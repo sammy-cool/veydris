@@ -1,0 +1,103 @@
+export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+
+export type VulnerabilityStatus = "OPEN" | "IN_REVIEW" | "RESOLVED" | "FALSE_POSITIVE";
+
+export type ScanProfile = "FAST_RECON" | "OWASP_TOP_10" | "FULL_DAST" | "SSL_AUDIT";
+
+export type ScanStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+
+export type Environment = "production" | "staging" | "development";
+
+export type ComplianceFramework = "OWASP_TOP_10" | "SOC_2" | "ISO_27001";
+
+export interface TargetDto {
+  id: string;
+  name: string;
+  url: string;
+  environment: Environment;
+  securityScore: number;
+  sslStatus: "Valid" | "Expiring" | "Invalid" | "None";
+  lastScannedAt: string | null;
+  createdAt: string;
+  _count?: {
+    vulnerabilities: number;
+    scanJobs: number;
+  };
+}
+
+export interface VulnerabilityDto {
+  id: string;
+  targetId: string;
+  targetName?: string;
+  targetUrl?: string;
+  scanJobId?: string | null;
+  title: string;
+  severity: Severity;
+  cveId?: string | null;
+  cweId?: string | null;
+  cvssScore: number;
+  status: VulnerabilityStatus;
+  affectedUrl: string;
+  httpMethod: string;
+  parameter?: string | null;
+  description: string;
+  proofOfConcept?: string | null;
+  remediation?: string | null;
+  detectedAt: string;
+  resolvedAt?: string | null;
+}
+
+export interface ScanJobDto {
+  id: string;
+  targetId: string;
+  targetName?: string;
+  targetUrl?: string;
+  profile: ScanProfile;
+  status: ScanStatus;
+  findingsCount: number;
+  durationSec: number;
+  logs: string[];
+  startedAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+}
+
+export interface DashboardStatsDto {
+  totalTargets: number;
+  activeVulnerabilities: number;
+  criticalVulnerabilities: number;
+  highVulnerabilities: number;
+  mediumVulnerabilities: number;
+  lowVulnerabilities: number;
+  securityPostureScore: number;
+  resolvedIssues: number;
+  severityBreakdown: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+    info: number;
+  };
+  postureTrends: {
+    date: string;
+    score: number;
+    openIssues: number;
+    resolvedIssues: number;
+  }[];
+}
+
+export interface ComplianceAuditDto {
+  id: string;
+  targetId: string;
+  framework: ComplianceFramework;
+  scorePercentage: number;
+  passingControls: number;
+  totalControls: number;
+  checklist: {
+    id: string;
+    title: string;
+    status: "PASS" | "FAIL" | "WARN";
+    details: string;
+  }[];
+  auditedAt: string;
+}

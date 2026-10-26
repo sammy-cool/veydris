@@ -1,0 +1,197 @@
+"use client";
+
+import React, { useEffect } from "react";
+import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, ExternalLink } from "lucide-react";
+import { Badge } from "./Badge";
+import { Button } from "./Button";
+import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
+
+interface DrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  vulnerability: VulnerabilityDto | null;
+  onStatusChange?: (vulnId: string, newStatus: VulnerabilityStatus) => void;
+}
+
+export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange }: DrawerProps) {
+  const [copied, setCopied] = React.useState(false);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    if (isOpen) {
+      document.body.style.overflow = "hidden";
+      window.addEventListener("keydown", handleKeyDown);
+    } else {
+      document.body.style.overflow = "auto";
+    }
+    return () => {
+      document.body.style.overflow = "auto";
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !vulnerability) return null;
+
+  const handleCopy = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-hidden">
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-navy-950/80 backdrop-blur-sm transition-opacity"
+        onClick={onClose}
+      />
+
+      <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
+        <div className="w-screen max-w-2xl bg-navy-900 border-l border-navy-800 shadow-2xl flex flex-col">
+          {/* Header */}
+          <div className="p-6 border-b border-navy-800 flex items-start justify-between bg-navy-950/40">
+            <div className="space-y-2 pr-6">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge variant={vulnerability.severity}>{vulnerability.severity}</Badge>
+                <span className="text-xs font-mono px-2 py-0.5 rounded bg-navy-800 text-slate-300 border border-navy-700">
+                  CVSS {vulnerability.cvssScore.toFixed(1)}
+                </span>
+                {vulnerability.cweId && (
+                  <span className="text-xs font-mono text-slate-400">
+                    {vulnerability.cweId}
+                  </span>
+                )}
+                {vulnerability.cveId && (
+                  <span className="text-xs font-mono text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded border border-brand-500/20">
+                    {vulnerability.cveId}
+                  </span>
+                )}
+              </div>
+              <h2 className="text-lg font-semibold text-white leading-snug">
+                {vulnerability.title}
+              </h2>
+            </div>
+            <button
+              onClick={onClose}
+              className="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-navy-800 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Drawer Body */}
+          <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            {/* Target Location Card */}
+            <div className="bg-navy-850 p-4 rounded-lg border border-navy-800 space-y-2">
+              <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">
+                Vulnerable Endpoint
+              </span>
+              <div className="flex items-center gap-2 text-sm font-mono text-slate-200 break-all bg-navy-900 p-2.5 rounded border border-navy-800">
+                <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-brand-600/20 text-brand-400 border border-brand-500/30">
+                  {vulnerability.httpMethod}
+                </span>
+                <span>{vulnerability.affectedUrl}</span>
+              </div>
+              {vulnerability.parameter && (
+                <div className="text-xs text-slate-400">
+                  Vulnerable Parameter:{" "}
+                  <code className="text-amber-400 bg-navy-900 px-1 py-0.5 rounded">
+                    {vulnerability.parameter}
+                  </code>
+                </div>
+              )}
+            </div>
+
+            {/* Description & Impact */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-brand-400" />
+                Vulnerability Impact & Analysis
+              </h4>
+              <p className="text-sm text-slate-300 leading-relaxed bg-navy-850 p-4 rounded-lg border border-navy-800">
+                {vulnerability.description}
+              </p>
+            </div>
+
+            {/* Proof of Concept Evidence */}
+            {vulnerability.proofOfConcept && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                    <Terminal className="w-4 h-4 text-amber-400" />
+                    Proof of Concept / Raw HTTP Evidence
+                  </h4>
+                  <button
+                    onClick={() => handleCopy(vulnerability.proofOfConcept!)}
+                    className="text-xs flex items-center gap-1 text-slate-400 hover:text-white"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? "Copied" : "Copy PoC"}
+                  </button>
+                </div>
+                <pre className="text-xs font-mono bg-navy-950 p-4 rounded-lg border border-navy-800 text-slate-300 overflow-x-auto whitespace-pre-wrap leading-normal">
+                  {vulnerability.proofOfConcept}
+                </pre>
+              </div>
+            )}
+
+            {/* Remediation Guide & Patch */}
+            {vulnerability.remediation && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Recommended Remediation
+                </h4>
+                <div className="bg-emerald-950/20 border border-emerald-500/20 rounded-lg p-4 space-y-2">
+                  <p className="text-sm text-emerald-200/90 leading-relaxed">
+                    {vulnerability.remediation}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Drawer Footer / Triage Actions */}
+          <div className="p-4 border-t border-navy-800 bg-navy-950/60 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-400">Current Status:</span>
+              <Badge variant={vulnerability.status}>{vulnerability.status}</Badge>
+            </div>
+            <div className="flex items-center gap-2">
+              {vulnerability.status !== "RESOLVED" && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => onStatusChange?.(vulnerability.id, "RESOLVED")}
+                >
+                  <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                  Mark as Resolved
+                </Button>
+              )}
+              {vulnerability.status === "OPEN" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onStatusChange?.(vulnerability.id, "IN_REVIEW")}
+                >
+                  Move to In Review
+                </Button>
+              )}
+              {vulnerability.status !== "FALSE_POSITIVE" && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onStatusChange?.(vulnerability.id, "FALSE_POSITIVE")}
+                >
+                  False Positive
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

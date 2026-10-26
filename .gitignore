@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Testing & Coverage
+coverage/
+*.tsbuildinfo
+
+# Next.js & Build Outputs
+.next/
+out/
+build/
+dist/
+
+# Environment Variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Database files
+prisma/*.db
+prisma/*.db-journal
+
+# Operating System Files
+.DS_Store
+*.pem
+
+# Antigravity, Agents & Artifacts (STRICTLY UNCOMMITTED)
+.gemini/
+brain/
+scratch/
+.agents/
+AGENTS.md
+CLAUDE.md
+*.log

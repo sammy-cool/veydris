@@ -1,0 +1,344 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import {
+  Radio,
+  Play,
+  Terminal,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  Plus,
+} from "lucide-react";
+import { TopHeader } from "@/components/layout/TopHeader";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
+import { ScanJobDto, TargetDto, ScanProfile } from "@/types";
+import { formatDuration, formatDate } from "@/lib/utils";
+
+export default function ScansPage() {
+  const [scans, setScans] = useState<ScanJobDto[]>([]);
+  const [targets, setTargets] = useState<TargetDto[]>([]);
+  const [selectedScan, setSelectedScan] = useState<ScanJobDto | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // New Scan Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
+  const [isScanning, setIsScanning] = useState(false);
+
+  const fetchScansAndTargets = async () => {
+    try {
+      setIsLoading(true);
+      const [scansRes, targetsRes] = await Promise.all([
+        fetch("/api/scans"),
+        fetch("/api/targets"),
+      ]);
+      const scansData = await scansRes.json();
+      const targetsData = await targetsRes.json();
+
+      setScans(scansData || []);
+      setTargets(targetsData || []);
+      if (targetsData?.length > 0 && !selectedTargetId) {
+        setSelectedTargetId(targetsData[0].id);
+      }
+      if (scansData?.length > 0 && !selectedScan) {
+        setSelectedScan(scansData[0]);
+      }
+    } catch (err) {
+      console.error("Failed to load scans", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchScansAndTargets();
+  }, []);
+
+  const handleLaunchScan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsScanning(true);
+    try {
+      const res = await fetch("/api/scans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetId: selectedTargetId,
+          profile: selectedProfile,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setIsModalOpen(false);
+        setSelectedScan(data);
+        await fetchScansAndTargets();
+      }
+    } catch (err) {
+      console.error("Error executing scan", err);
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const avgDuration =
+    scans.length > 0
+      ? Math.round(scans.reduce((acc, s) => acc + s.durationSec, 0) / scans.length)
+      : 0;
+
+  return (
+    <div className="flex flex-col min-h-screen">
+      <TopHeader
+        title="Security Scan Orchestrator"
+        description="Autonomous DAST execution logs, heuristic traces, and findings telemetry"
+        onNewScanClick={() => setIsModalOpen(true)}
+      />
+
+      <div className="p-6 space-y-6 flex-1">
+        {/* Metric Cards Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between">
+              <div>
+                <span className="text-xs text-slate-400">Total Scans Executed</span>
+                <div className="text-2xl font-bold text-white mt-1">{scans.length}</div>
+              </div>
+              <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
+                <Radio className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between">
+              <div>
+                <span className="text-xs text-slate-400">Average Audit Duration</span>
+                <div className="text-2xl font-bold text-slate-200 mt-1">{avgDuration}s</div>
+              </div>
+              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
+                <Clock className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between">
+              <div>
+                <span className="text-xs text-slate-400">Heuristic Engine Health</span>
+                <div className="text-2xl font-bold text-emerald-400 mt-1">100% Operational</div>
+              </div>
+              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Live Execution Console (Selected Scan) */}
+        {selectedScan && (
+          <Card className="border-brand-500/30">
+            <CardHeader className="bg-navy-950/60 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Terminal className="w-4 h-4 text-brand-400" />
+                <div>
+                  <CardTitle className="text-sm font-mono">
+                    Scan Log Telemetry: {selectedScan.targetName} ({selectedScan.profile})
+                  </CardTitle>
+                  <p className="text-[11px] text-slate-400 font-mono">
+                    ID: {selectedScan.id} • Duration: {formatDuration(selectedScan.durationSec)} • Findings: {selectedScan.findingsCount}
+                  </p>
+                </div>
+              </div>
+              <Badge variant={selectedScan.status === "COMPLETED" ? "success" : "warning"}>
+                {selectedScan.status}
+              </Badge>
+            </CardHeader>
+            <CardContent className="p-4 bg-navy-950">
+              <pre className="font-mono text-xs text-slate-300 space-y-1 overflow-x-auto max-h-60 leading-relaxed">
+                {selectedScan.logs?.length > 0 ? (
+                  selectedScan.logs.map((line, idx) => (
+                    <div key={idx} className="flex items-start gap-2">
+                      <span className="text-slate-600 select-none">{String(idx + 1).padStart(2, "0")}</span>
+                      <span
+                        className={
+                          line.includes("error") || line.includes("critical")
+                            ? "text-red-400"
+                            : line.includes("completed")
+                            ? "text-emerald-400 font-semibold"
+                            : "text-slate-300"
+                        }
+                      >
+                        {line}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-slate-500">No console output recorded for this run.</div>
+                )}
+              </pre>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Historical Scans Table */}
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Historical Scan Executions</CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">Click any record to inspect live telemetry output</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={fetchScansAndTargets} className="gap-1.5">
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th className="py-3 px-5">Target Domain</th>
+                  <th className="py-3 px-5">Scan Policy</th>
+                  <th className="py-3 px-5">Status</th>
+                  <th className="py-3 px-5">Findings Detected</th>
+                  <th className="py-3 px-5">Duration</th>
+                  <th className="py-3 px-5">Completed Date</th>
+                  <th className="py-3 px-5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-800">
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      Loading scan jobs...
+                    </td>
+                  </tr>
+                ) : scans.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      No scans executed. Launch a new scan to begin.
+                    </td>
+                  </tr>
+                ) : (
+                  scans.map((scan) => (
+                    <tr
+                      key={scan.id}
+                      onClick={() => setSelectedScan(scan)}
+                      className={`hover:bg-navy-850/60 transition-colors cursor-pointer ${
+                        selectedScan?.id === scan.id ? "bg-navy-850/80" : ""
+                      }`}
+                    >
+                      <td className="py-3.5 px-5 font-semibold text-white">
+                        {scan.targetName}
+                      </td>
+                      <td className="py-3.5 px-5 font-mono text-slate-300">
+                        {scan.profile}
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <Badge variant={scan.status === "COMPLETED" ? "success" : "warning"}>
+                          {scan.status}
+                        </Badge>
+                      </td>
+                      <td className="py-3.5 px-5 font-bold text-white">
+                        {scan.findingsCount} findings
+                      </td>
+                      <td className="py-3.5 px-5 font-mono text-slate-400">
+                        {formatDuration(scan.durationSec)}
+                      </td>
+                      <td className="py-3.5 px-5 text-slate-400">
+                        {formatDate(scan.completedAt || scan.createdAt)}
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedScan(scan);
+                          }}
+                          className="text-brand-400 hover:text-brand-300 text-[11px] font-medium"
+                        >
+                          View Logs
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* New Scan Modal */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title="Launch Autonomous Security Audit"
+        description="Choose target and profile parameters to execute the scan suite."
+      >
+        <form onSubmit={handleLaunchScan} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-300">Monitored Target</label>
+            <select
+              value={selectedTargetId}
+              onChange={(e) => setSelectedTargetId(e.target.value)}
+              className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+            >
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.url})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-300">Audit Profile</label>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setSelectedProfile("OWASP_TOP_10")}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  selectedProfile === "OWASP_TOP_10"
+                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>OWASP Top 10</div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Injection, Auth & Secrets</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedProfile("FULL_DAST")}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  selectedProfile === "FULL_DAST"
+                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>Full DAST Suite</div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Deep crawl & perimeter probes</div>
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={isScanning}>
+              Start Audit Run
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

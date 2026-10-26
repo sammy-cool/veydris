@@ -1,0 +1,290 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import {
+  ShieldAlert,
+  Search,
+  Filter,
+  CheckCircle2,
+  ExternalLink,
+  ChevronRight,
+  Terminal,
+  RefreshCw,
+} from "lucide-react";
+import { TopHeader } from "@/components/layout/TopHeader";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent } from "@/components/ui/Card";
+import { VulnerabilityDrawer } from "@/components/ui/Drawer";
+import { VulnerabilityDto, Severity, VulnerabilityStatus } from "@/types";
+import { formatDate } from "@/lib/utils";
+
+export default function VulnerabilitiesPage() {
+  const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
+  const [selectedVuln, setSelectedVuln] = useState<VulnerabilityDto | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Filters
+  const [selectedSeverity, setSelectedSeverity] = useState<string>("ALL");
+  const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const fetchVulnerabilities = async () => {
+    try {
+      setIsLoading(true);
+      const params = new URLSearchParams();
+      if (selectedSeverity !== "ALL") params.append("severity", selectedSeverity);
+      if (selectedStatus !== "ALL") params.append("status", selectedStatus);
+      if (searchQuery) params.append("q", searchQuery);
+
+      const res = await fetch(`/api/vulnerabilities?${params.toString()}`);
+      const data = await res.json();
+      setVulnerabilities(data || []);
+    } catch (err) {
+      console.error("Failed to load vulnerabilities", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchVulnerabilities();
+  }, [selectedSeverity, selectedStatus]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    fetchVulnerabilities();
+  };
+
+  const handleRowClick = (vuln: VulnerabilityDto) => {
+    setSelectedVuln(vuln);
+    setIsDrawerOpen(true);
+  };
+
+  const handleStatusChange = async (vulnId: string, newStatus: VulnerabilityStatus) => {
+    try {
+      const res = await fetch("/api/vulnerabilities", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: vulnId, status: newStatus }),
+      });
+      if (res.ok) {
+        setVulnerabilities((prev) =>
+          prev.map((v) => (v.id === vulnId ? { ...v, status: newStatus } : v))
+        );
+        if (selectedVuln?.id === vulnId) {
+          setSelectedVuln((prev) => (prev ? { ...prev, status: newStatus } : null));
+        }
+      }
+    } catch (err) {
+      console.error("Failed to update status", err);
+    }
+  };
+
+  const criticalCount = vulnerabilities.filter((v) => v.severity === "CRITICAL").length;
+  const highCount = vulnerabilities.filter((v) => v.severity === "HIGH").length;
+  const mediumCount = vulnerabilities.filter((v) => v.severity === "MEDIUM").length;
+  const lowCount = vulnerabilities.filter((v) => v.severity === "LOW").length;
+
+  return (
+    <div className="flex flex-col min-h-screen">
+      <TopHeader
+        title="Vulnerabilities & Findings Triage"
+        description="Deep inspection of active security risks, CVE records, and HTTP proof-of-concept evidence"
+      />
+
+      <div className="p-6 space-y-6 flex-1">
+        {/* Severity Summary Filter Pills (Figma dash_2.png) */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            onClick={() => setSelectedSeverity("ALL")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+              selectedSeverity === "ALL"
+                ? "bg-brand-600 border-brand-500 text-white font-semibold"
+                : "bg-navy-900 border-navy-800 text-slate-300 hover:text-white"
+            }`}
+          >
+            All Findings ({vulnerabilities.length})
+          </button>
+          <button
+            onClick={() => setSelectedSeverity("CRITICAL")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 ${
+              selectedSeverity === "CRITICAL"
+                ? "bg-red-500/20 border-red-500 text-red-300 font-semibold"
+                : "bg-navy-900 border-navy-800 text-slate-300 hover:text-red-400"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-red-500" />
+            Critical ({criticalCount})
+          </button>
+          <button
+            onClick={() => setSelectedSeverity("HIGH")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 ${
+              selectedSeverity === "HIGH"
+                ? "bg-orange-500/20 border-orange-500 text-orange-300 font-semibold"
+                : "bg-navy-900 border-navy-800 text-slate-300 hover:text-orange-400"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-orange-500" />
+            High ({highCount})
+          </button>
+          <button
+            onClick={() => setSelectedSeverity("MEDIUM")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 ${
+              selectedSeverity === "MEDIUM"
+                ? "bg-amber-500/20 border-amber-500 text-amber-300 font-semibold"
+                : "bg-navy-900 border-navy-800 text-slate-300 hover:text-amber-400"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-amber-500" />
+            Medium ({mediumCount})
+          </button>
+          <button
+            onClick={() => setSelectedSeverity("LOW")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 ${
+              selectedSeverity === "LOW"
+                ? "bg-cyan-500/20 border-cyan-500 text-cyan-300 font-semibold"
+                : "bg-navy-900 border-navy-800 text-slate-300 hover:text-cyan-400"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-cyan-500" />
+            Low ({lowCount})
+          </button>
+        </div>
+
+        {/* Search & Filter Toolbar */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-navy-900 p-4 rounded-xl border border-navy-800">
+          <form onSubmit={handleSearchSubmit} className="relative w-full sm:w-80">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search CVE, finding title, URL..."
+              className="w-full h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+            />
+          </form>
+
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value)}
+              className="h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500 w-full sm:w-auto"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="OPEN">Open Only</option>
+              <option value="IN_REVIEW">In Review</option>
+              <option value="RESOLVED">Resolved</option>
+              <option value="FALSE_POSITIVE">False Positive</option>
+            </select>
+
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={fetchVulnerabilities}
+              className="h-9 gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Findings Table */}
+        <Card>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th className="py-3 px-5">Severity</th>
+                  <th className="py-3 px-5">Vulnerability Title &amp; CVE</th>
+                  <th className="py-3 px-5">Affected Target Endpoint</th>
+                  <th className="py-3 px-5">CVSS</th>
+                  <th className="py-3 px-5">Status</th>
+                  <th className="py-3 px-5">Detected</th>
+                  <th className="py-3 px-5 text-right">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-800">
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-slate-500">
+                      Loading vulnerability records...
+                    </td>
+                  </tr>
+                ) : vulnerabilities.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-slate-500">
+                      No matching vulnerabilities found.
+                    </td>
+                  </tr>
+                ) : (
+                  vulnerabilities.map((vuln) => (
+                    <tr
+                      key={vuln.id}
+                      onClick={() => handleRowClick(vuln)}
+                      className="hover:bg-navy-850/60 transition-colors cursor-pointer group"
+                    >
+                      <td className="py-3.5 px-5">
+                        <Badge variant={vuln.severity}>{vuln.severity}</Badge>
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <div className="font-semibold text-white group-hover:text-brand-400 transition-colors">
+                          {vuln.title}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 font-mono">
+                          {vuln.cveId && (
+                            <span className="text-brand-400">{vuln.cveId}</span>
+                          )}
+                          {vuln.cweId && <span>{vuln.cweId}</span>}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-5 font-mono text-slate-300">
+                        <div className="flex items-center gap-1.5 max-w-xs truncate">
+                          <span className="px-1 py-0.2 rounded text-[10px] bg-navy-800 text-slate-400 border border-navy-700">
+                            {vuln.httpMethod}
+                          </span>
+                          <span className="truncate">{vuln.affectedUrl}</span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-5 font-mono font-semibold text-slate-200">
+                        {vuln.cvssScore.toFixed(1)}
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <Badge variant={vuln.status}>{vuln.status}</Badge>
+                      </td>
+                      <td className="py-3.5 px-5 text-slate-400">
+                        {formatDate(vuln.detectedAt)}
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRowClick(vuln);
+                          }}
+                          className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors inline-flex items-center gap-1 text-[11px]"
+                        >
+                          <span>Review</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Slide-over Drawer for Finding Details & Remediation (Figma dash_row2_1.png) */}
+      <VulnerabilityDrawer
+        isOpen={isDrawerOpen}
+        onClose={() => setIsDrawerOpen(false)}
+        vulnerability={selectedVuln}
+        onStatusChange={handleStatusChange}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,467 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Globe,
+  ShieldAlert,
+  ShieldCheck,
+  CheckCircle2,
+  TrendingUp,
+  Activity,
+  Radio,
+  ArrowUpRight,
+  RefreshCw,
+  Plus,
+} from "lucide-react";
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+} from "recharts";
+import { TopHeader } from "@/components/layout/TopHeader";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { DashboardStatsDto, ScanJobDto, TargetDto, ScanProfile } from "@/types";
+import { formatDuration, formatDate } from "@/lib/utils";
+
+export default function DashboardOverviewPage() {
+  const [stats, setStats] = useState<DashboardStatsDto | null>(null);
+  const [recentScans, setRecentScans] = useState<ScanJobDto[]>([]);
+  const [targets, setTargets] = useState<TargetDto[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // New Scan Modal State
+  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [customUrl, setCustomUrl] = useState("");
+  const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
+  const [isScanning, setIsScanning] = useState(false);
+
+  const fetchDashboardData = async () => {
+    try {
+      setIsLoading(true);
+      const [statsRes, targetsRes] = await Promise.all([
+        fetch("/api/stats"),
+        fetch("/api/targets"),
+      ]);
+      const statsData = await statsRes.json();
+      const targetsData = await targetsRes.json();
+
+      setStats(statsData);
+      setRecentScans(statsData.recentScans || []);
+      setTargets(targetsData || []);
+      if (targetsData?.length > 0 && !selectedTargetId) {
+        setSelectedTargetId(targetsData[0].id);
+      }
+    } catch (err) {
+      console.error("Failed to load dashboard data", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, []);
+
+  const handleLaunchScan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsScanning(true);
+    try {
+      const res = await fetch("/api/scans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetId: selectedTargetId || undefined,
+          targetUrl: !selectedTargetId ? customUrl : undefined,
+          profile: selectedProfile,
+        }),
+      });
+      if (res.ok) {
+        setIsScanModalOpen(false);
+        await fetchDashboardData();
+      }
+    } catch (err) {
+      console.error("Error executing scan", err);
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const pieData = stats
+    ? [
+        { name: "Critical", value: stats.severityBreakdown.critical, color: "#ef4444" },
+        { name: "High", value: stats.severityBreakdown.high, color: "#f97316" },
+        { name: "Medium", value: stats.severityBreakdown.medium, color: "#eab308" },
+        { name: "Low", value: stats.severityBreakdown.low, color: "#06b6d4" },
+      ]
+    : [];
+
+  return (
+    <div className="flex flex-col min-h-screen">
+      <TopHeader
+        title="Security Operations Overview"
+        description="Continuous attack surface telemetry and active vulnerability triage"
+        onNewScanClick={() => setIsScanModalOpen(true)}
+      />
+
+      <div className="p-6 space-y-6 flex-1">
+        {/* KPI Metric Strip (Figma Row 1) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Card 1: Monitored Targets */}
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between">
+              <div className="space-y-1">
+                <span className="text-xs font-medium text-slate-400">Monitored Targets</span>
+                <div className="text-2xl font-bold text-white">
+                  {stats ? stats.totalTargets : "—"}
+                </div>
+                <div className="flex items-center gap-1 text-[11px] text-emerald-400">
+                  <TrendingUp className="w-3 h-3" />
+                  <span>100% telemetry coverage</span>
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-lg bg-navy-800 border border-navy-700 flex items-center justify-center text-slate-300">
+                <Globe className="w-5 h-5 text-brand-400" />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 2: Active Vulnerabilities */}
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between">
+              <div className="space-y-1">
+                <span className="text-xs font-medium text-slate-400">Active Vulnerabilities</span>
+                <div className="text-2xl font-bold text-white">
+                  {stats ? stats.activeVulnerabilities : "—"}
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <span className="text-red-400 font-semibold">{stats?.criticalVulnerabilities || 0} Critical</span>
+                  <span className="text-slate-500">•</span>
+                  <span className="text-orange-400 font-semibold">{stats?.highVulnerabilities || 0} High</span>
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 3: Posture Score */}
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between">
+              <div className="space-y-1">
+                <span className="text-xs font-medium text-slate-400">Security Posture Score</span>
+                <div className="text-2xl font-bold text-emerald-400 flex items-baseline gap-1.5">
+                  {stats ? stats.securityPostureScore : "—"}
+                  <span className="text-xs text-slate-400 font-normal">/ 100</span>
+                </div>
+                <div className="text-[11px] text-emerald-400 font-medium">
+                  Grade A • Low Enterprise Exposure
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 4: Remediated Issues */}
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between">
+              <div className="space-y-1">
+                <span className="text-xs font-medium text-slate-400">Remediated Findings</span>
+                <div className="text-2xl font-bold text-white">
+                  {stats ? stats.resolvedIssues : "—"}
+                </div>
+                <div className="text-[11px] text-brand-400 font-medium">
+                  Verified with HTTP PoC
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Analytics Charts Section (Figma Row 2) */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Posture Trend Chart (2 cols) */}
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <div>
+                <CardTitle>Security Posture Trends</CardTitle>
+                <p className="text-xs text-slate-400 mt-0.5">30-day risk evolution and remediation progress</p>
+              </div>
+              <Badge variant="INFO">30 Days</Badge>
+            </CardHeader>
+            <CardContent className="p-5">
+              <div className="h-64 w-full">
+                {stats?.postureTrends && (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={stats.postureTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
+                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                        </linearGradient>
+                      </defs>
+                      <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickLine={false} />
+                      <YAxis domain={[50, 100]} stroke="#64748b" fontSize={11} tickLine={false} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0f172a",
+                          borderColor: "#1e293b",
+                          borderRadius: "8px",
+                          fontSize: "12px",
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="score"
+                        name="Security Score"
+                        stroke="#3b82f6"
+                        strokeWidth={2}
+                        fillOpacity={1}
+                        fill="url(#scoreGrad)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Severity Distribution Donut */}
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Severity Distribution</CardTitle>
+                <p className="text-xs text-slate-400 mt-0.5">Active vulnerabilities by impact</p>
+              </div>
+            </CardHeader>
+            <CardContent className="p-5 flex flex-col items-center justify-center">
+              <div className="h-44 w-full flex items-center justify-center">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={pieData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={45}
+                      outerRadius={70}
+                      paddingAngle={4}
+                      dataKey="value"
+                    >
+                      {pieData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#0f172a",
+                        borderColor: "#1e293b",
+                        borderRadius: "8px",
+                        fontSize: "12px",
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Legend */}
+              <div className="w-full grid grid-cols-2 gap-2 text-xs pt-3 border-t border-navy-800">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                  <span className="text-slate-300">Critical ({stats?.severityBreakdown.critical || 0})</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
+                  <span className="text-slate-300">High ({stats?.severityBreakdown.high || 0})</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                  <span className="text-slate-300">Medium ({stats?.severityBreakdown.medium || 0})</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
+                  <span className="text-slate-300">Low ({stats?.severityBreakdown.low || 0})</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Recent Scan Jobs Table (Figma Row 3) */}
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Recent Scan Audits & Telemetry</CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">Execution logs from continuous heuristic probes</p>
+            </div>
+            <Link href="/dashboard/scans">
+              <Button variant="ghost" size="sm" className="text-xs text-brand-400 hover:text-brand-300">
+                View All Scans
+                <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+              </Button>
+            </Link>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th className="py-3 px-5">Target Domain</th>
+                  <th className="py-3 px-5">Scan Profile</th>
+                  <th className="py-3 px-5">Execution Status</th>
+                  <th className="py-3 px-5">Findings</th>
+                  <th className="py-3 px-5">Duration</th>
+                  <th className="py-3 px-5">Completed At</th>
+                  <th className="py-3 px-5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-800">
+                {recentScans.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      No scans executed yet. Click &quot;New Scan&quot; to initiate audit.
+                    </td>
+                  </tr>
+                ) : (
+                  recentScans.map((scan) => (
+                    <tr key={scan.id} className="hover:bg-navy-850/50 transition-colors">
+                      <td className="py-3.5 px-5 font-medium text-white flex items-center gap-2">
+                        <Globe className="w-3.5 h-3.5 text-brand-400" />
+                        <span>{scan.targetName}</span>
+                      </td>
+                      <td className="py-3.5 px-5 font-mono text-slate-400">
+                        {scan.profile}
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <Badge variant={scan.status === "COMPLETED" ? "success" : "warning"}>
+                          {scan.status}
+                        </Badge>
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <span className="font-semibold text-white">{scan.findingsCount}</span> findings
+                      </td>
+                      <td className="py-3.5 px-5 font-mono text-slate-400">
+                        {formatDuration(scan.durationSec)}
+                      </td>
+                      <td className="py-3.5 px-5 text-slate-400">
+                        {formatDate(scan.completedAt || scan.createdAt)}
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        <Link href="/dashboard/vulnerabilities">
+                          <Button size="sm" variant="outline" className="h-7 text-[11px] px-2.5">
+                            Triage Findings
+                          </Button>
+                        </Link>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* New Scan Modal */}
+      <Modal
+        isOpen={isScanModalOpen}
+        onClose={() => setIsScanModalOpen(false)}
+        title="Execute Security Audit"
+        description="Select a monitored target or enter a new URL for automated vulnerability probing."
+      >
+        <form onSubmit={handleLaunchScan} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-300">Monitored Target</label>
+            <select
+              value={selectedTargetId}
+              onChange={(e) => {
+                setSelectedTargetId(e.target.value);
+                setCustomUrl("");
+              }}
+              className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+            >
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.url})
+                </option>
+              ))}
+              <option value="">Custom Endpoint URL...</option>
+            </select>
+          </div>
+
+          {!selectedTargetId && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Custom Target URL</label>
+              <input
+                type="url"
+                required
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="https://example.com"
+                className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-300">Scan Profile Policy</label>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setSelectedProfile("OWASP_TOP_10")}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  selectedProfile === "OWASP_TOP_10"
+                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>OWASP Top 10</div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Injection & misconfigurations</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedProfile("FAST_RECON")}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  selectedProfile === "FAST_RECON"
+                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>Fast Recon</div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Headers & TLS inspection</div>
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsScanModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={isScanning}>
+              Launch Security Audit
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

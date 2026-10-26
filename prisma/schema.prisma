@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Target {
+  id              String          @id @default(cuid())
+  name            String
+  url             String          @unique
+  environment     String          @default("production") // production, staging, development
+  securityScore   Int             @default(100)
+  sslStatus       String          @default("Valid") // Valid, Expiring, Invalid, None
+  lastScannedAt   DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  scanJobs        ScanJob[]
+  vulnerabilities Vulnerability[]
+  complianceAudits ComplianceAudit[]
+}
+
+model ScanJob {
+  id              String          @id @default(cuid())
+  targetId        String
+  target          Target          @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  profile         String          @default("OWASP_TOP_10") // FAST_RECON, OWASP_TOP_10, FULL_DAST, SSL_AUDIT
+  status          String          @default("QUEUED") // QUEUED, RUNNING, COMPLETED, FAILED
+  findingsCount   Int             @default(0)
+  durationSec     Int             @default(0)
+  logs            String          @default("[]") // JSON string of scan execution events
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime        @default(now())
+
+  vulnerabilities Vulnerability[]
+}
+
+model Vulnerability {
+  id              String          @id @default(cuid())
+  targetId        String
+  target          Target          @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  scanJobId       String?
+  scanJob         ScanJob?        @relation(fields: [scanJobId], references: [id], onDelete: SetNull)
+
+  title           String
+  severity        String          @default("MEDIUM") // CRITICAL, HIGH, MEDIUM, LOW, INFO
+  cveId           String?
+  cweId           String?
+  cvssScore       Float           @default(5.0)
+  status          String          @default("OPEN") // OPEN, IN_REVIEW, RESOLVED, FALSE_POSITIVE
+  
+  affectedUrl     String
+  httpMethod      String          @default("GET")
+  parameter       String?
+  
+  description     String
+  proofOfConcept  String?         // HTTP raw evidence or payload reproduction
+  remediation     String?         // Actionable steps and code patch
+
+  detectedAt      DateTime        @default(now())
+  resolvedAt      DateTime?
+}
+
+model ComplianceAudit {
+  id              String          @id @default(cuid())
+  targetId        String
+  target          Target          @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  
+  framework       String          // OWASP_TOP_10, SOC_2, ISO_27001
+  scorePercentage Int             @default(0)
+  passingControls Int             @default(0)
+  totalControls   Int             @default(10)
+  checklistJson   String          @default("[]") // Detailed checklist status
+  
+  auditedAt       DateTime        @default(now())
+}
+
+model ApiKey {
+  id              String          @id @default(cuid())
+  name            String
+  prefix          String
+  keyHash         String
+  lastUsedAt      DateTime?
+  createdAt       DateTime        @default(now())
+}

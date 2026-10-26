@@ -1,0 +1,28 @@
+import { describe, it, expect } from "vitest";
+import { SecurityScanOrchestrator } from "@/lib/scanner/orchestrator";
+
+describe("Scanner: SecurityScanOrchestrator", () => {
+  it("should run full scan in mock mode and return aggregated findings", async () => {
+    const orchestrator = new SecurityScanOrchestrator();
+    const result = await orchestrator.runScan("https://api.veydris.test", "OWASP_TOP_10", true);
+
+    expect(result.targetUrl).toBe("https://api.veydris.test");
+    expect(result.profile).toBe("OWASP_TOP_10");
+    expect(result.findings.length).toBeGreaterThan(0);
+    expect(result.logs.length).toBeGreaterThan(0);
+
+    // Verify finding attributes
+    const firstFinding = result.findings[0];
+    expect(firstFinding.title).toBeDefined();
+    expect(firstFinding.severity).toBeDefined();
+    expect(firstFinding.cvssScore).toBeGreaterThanOrEqual(0);
+    expect(firstFinding.remediation).toBeDefined();
+  });
+
+  it("should execute FAST_RECON with only header plugin", async () => {
+    const orchestrator = new SecurityScanOrchestrator();
+    const result = await orchestrator.runScan("https://api.veydris.test", "FAST_RECON", true);
+
+    expect(result.findings.some(f => f.title.includes("Content-Security-Policy"))).toBe(true);
+  });
+});
