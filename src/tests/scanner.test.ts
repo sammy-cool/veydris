@@ -19,10 +19,11 @@ describe("Scanner: SecurityScanOrchestrator", () => {
     expect(firstFinding.remediation).toBeDefined();
   });
 
-  it("should execute FAST_RECON with only header plugin", async () => {
+  it("should execute FAST_RECON with header and DNS security plugins", async () => {
     const orchestrator = new SecurityScanOrchestrator();
     const result = await orchestrator.runScan("https://api.veydris.test", "FAST_RECON", true);
 
     expect(result.findings.some(f => f.title.includes("Content-Security-Policy"))).toBe(true);
+    expect(result.findings.some(f => f.title.includes("DMARC") || f.title.includes("SPF"))).toBe(true);
   });
 });

@@ -2,6 +2,7 @@ import { ISecurityScannerPlugin, SecurityPluginContext, ScanFindingInput } from 
 import { SecurityHeadersPlugin } from "./plugins/headers";
 import { ExposureScannerPlugin } from "./plugins/exposure";
 import { OwaspTop10Plugin } from "./plugins/owasp";
+import { DnsSecurityPlugin } from "./plugins/dns";
 import { ScanProfile } from "@/types";
 
 export interface OrchestrationResult {
@@ -20,6 +21,7 @@ export class SecurityScanOrchestrator {
     this.plugins.push(new SecurityHeadersPlugin());
     this.plugins.push(new ExposureScannerPlugin());
     this.plugins.push(new OwaspTop10Plugin());
+    this.plugins.push(new DnsSecurityPlugin());
   }
 
   /**
@@ -48,7 +50,7 @@ export class SecurityScanOrchestrator {
     // Filter plugins by scan profile
     const activePlugins = this.plugins.filter((p) => {
       if (profile === "FAST_RECON") {
-        return p instanceof SecurityHeadersPlugin;
+        return p instanceof SecurityHeadersPlugin || p instanceof DnsSecurityPlugin;
       }
       if (profile === "SSL_AUDIT") {
         return p instanceof SecurityHeadersPlugin;

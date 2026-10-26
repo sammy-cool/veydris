@@ -1,0 +1,244 @@
+import { prisma } from "@/lib/db/prisma";
+import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { SecurityPluginContext, ScanFindingInput } from "@/lib/domain/ports";
+import { SecurityHeadersPlugin } from "@/lib/scanner/plugins/headers";
+import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
+import { ExposureScannerPlugin } from "@/lib/scanner/plugins/exposure";
+import { OwaspTop10Plugin } from "@/lib/scanner/plugins/owasp";
+import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = body;
+
+    let target = null;
+    if (targetId) {
+      target = await prisma.target.findUnique({ where: { id: targetId } });
+    } else if (targetUrl) {
+      target = await prisma.target.findFirst({ where: { url: targetUrl } });
+      if (!target) {
+        target = await prisma.target.create({
+          data: {
+            name: new URL(targetUrl).hostname || targetUrl,
+            url: targetUrl,
+            environment: "production",
+            securityScore: 100,
+            sslStatus: targetUrl.startsWith("https://") ? "Valid" : "None",
+          },
+        });
+      }
+    }
+
+    if (!target) {
+      return new Response(JSON.stringify({ error: "Target not found" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const encoder = new TextEncoder();
+    const resolvedTarget = target;
+
+    const stream = new ReadableStream({
+      async start(controller) {
+        function emit(data: Record<string, any>) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+        }
+
+        try {
+          const startTime = Date.now();
+          const allFindings: ScanFindingInput[] = [];
+          const allLogs: string[] = [];
+
+          emit({
+            type: "START",
+            message: `[Orchestrator] Launching ${profile} against ${resolvedTarget.url}`,
+            progress: 5,
+            targetName: resolvedTarget.name,
+          });
+
+          // Create initial database ScanJob
+          const scanJob = await prisma.scanJob.create({
+            data: {
+              targetId: resolvedTarget.id,
+              profile: profile as ScanProfile,
+              status: "RUNNING",
+              startedAt: new Date(),
+            },
+          });
+
+          const ctx: SecurityPluginContext = {
+            targetUrl: resolvedTarget.url,
+            timeoutMs: 6000,
+            mockMode: Boolean(mockMode),
+          };
+
+          // Step 1: Security Headers & CORS
+          emit({
+            type: "LOG",
+            message: "[HeadersPlugin] Probing HTTP response headers, CORS & TLS downgrade defense...",
+            progress: 20,
+          });
+          const headersPlugin = new SecurityHeadersPlugin();
+          const headersRes = await headersPlugin.execute(ctx);
+          allFindings.push(...headersRes.findings);
+          allLogs.push(...headersRes.logs);
+          for (const f of headersRes.findings) {
+            emit({ type: "FINDING", finding: f });
+          }
+
+          // Step 2: DNS Security & Spoofing
+          emit({
+            type: "LOG",
+            message: "[DnsPlugin] Resolving SPF / DMARC records for domain security posture...",
+            progress: 45,
+          });
+          const dnsPlugin = new DnsSecurityPlugin();
+          const dnsRes = await dnsPlugin.execute(ctx);
+          allFindings.push(...dnsRes.findings);
+          allLogs.push(...dnsRes.logs);
+          for (const f of dnsRes.findings) {
+            emit({ type: "FINDING", finding: f });
+          }
+
+          // Step 3: Sensitive Exposure Check
+          if (profile !== "FAST_RECON") {
+            emit({
+              type: "LOG",
+              message: "[ExposurePlugin] Scanning sensitive paths (/.env, /.git/HEAD, backups)...",
+              progress: 70,
+            });
+            const exposurePlugin = new ExposureScannerPlugin();
+            const exposureRes = await exposurePlugin.execute(ctx);
+            allFindings.push(...exposureRes.findings);
+            allLogs.push(...exposureRes.logs);
+            for (const f of exposureRes.findings) {
+              emit({ type: "FINDING", finding: f });
+            }
+          }
+
+          // Step 4: OWASP Top 10 Injection
+          if (profile === "OWASP_TOP_10" || profile === "FULL_DAST") {
+            emit({
+              type: "LOG",
+              message: "[OwaspPlugin] Simulating SQL injection & reflected XSS input reflection...",
+              progress: 88,
+            });
+            const owaspPlugin = new OwaspTop10Plugin();
+            const owaspRes = await owaspPlugin.execute(ctx);
+            allFindings.push(...owaspRes.findings);
+            allLogs.push(...owaspRes.logs);
+            for (const f of owaspRes.findings) {
+              emit({ type: "FINDING", finding: f });
+            }
+          }
+
+          // Step 5: Save findings to database
+          emit({
+            type: "LOG",
+            message: `[Orchestrator] Persisting ${allFindings.length} findings to SQLite database...`,
+            progress: 95,
+          });
+
+          for (const f of allFindings) {
+            await prisma.vulnerability.create({
+              data: {
+                targetId: resolvedTarget.id,
+                scanJobId: scanJob.id,
+                title: f.title,
+                severity: f.severity,
+                cveId: f.cveId || null,
+                cweId: f.cweId || null,
+                cvssScore: f.cvssScore,
+                status: "OPEN",
+                affectedUrl: f.affectedUrl,
+                httpMethod: f.httpMethod,
+                parameter: f.parameter || null,
+                description: f.description,
+                proofOfConcept: f.proofOfConcept || null,
+                remediation: f.remediation || null,
+              },
+            });
+          }
+
+          const durationSec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+          allLogs.push(`[Orchestrator] Scan execution finished with ${allFindings.length} findings in ${durationSec}s`);
+
+          // Update scanJob record
+          const completedScan = await prisma.scanJob.update({
+            where: { id: scanJob.id },
+            data: {
+              status: "COMPLETED",
+              findingsCount: allFindings.length,
+              durationSec,
+              logs: JSON.stringify(allLogs),
+              completedAt: new Date(),
+            },
+            include: {
+              target: { select: { name: true, url: true } },
+            },
+          });
+
+          // Recalculate target score
+          const targetVulns = await prisma.vulnerability.findMany({
+            where: { targetId: resolvedTarget.id },
+          });
+          const newScore = calculateSecurityScore(
+            targetVulns.map((v) => ({
+              severity: v.severity as Severity,
+              status: v.status as VulnerabilityStatus,
+            }))
+          );
+
+          await prisma.target.update({
+            where: { id: resolvedTarget.id },
+            data: {
+              securityScore: newScore,
+              lastScannedAt: new Date(),
+            },
+          });
+
+          emit({
+            type: "COMPLETE",
+            progress: 100,
+            message: `[Orchestrator] Audit complete! Monitored posture score: ${newScore}/100`,
+            scanJob: {
+              id: completedScan.id,
+              targetId: completedScan.targetId,
+              targetName: completedScan.target.name,
+              targetUrl: completedScan.target.url,
+              profile: completedScan.profile,
+              status: completedScan.status,
+              findingsCount: completedScan.findingsCount,
+              durationSec: completedScan.durationSec,
+              logs: allLogs,
+              findings: allFindings,
+              newSecurityScore: newScore,
+            },
+          });
+        } catch (err: any) {
+          emit({
+            type: "ERROR",
+            message: `[Orchestrator] Failure: ${err.message}`,
+          });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "keep-alive",
+      },
+    });
+  } catch (error: any) {
+    return new Response(
+      JSON.stringify({ error: "Failed to initiate stream", details: error.message }),
+      { status: 500, headers: { "Content-Type": "application/json" } }
+    );
+  }
+}

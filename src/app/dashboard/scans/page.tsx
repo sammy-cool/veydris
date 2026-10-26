@@ -31,6 +31,8 @@ export default function ScansPage() {
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
   const [isLiveProbe, setIsLiveProbe] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
+  const [liveLogs, setLiveLogs] = useState<string[]>([]);
+  const [liveProgress, setLiveProgress] = useState(0);
 
   const fetchScansAndTargets = async () => {
     try {
@@ -64,8 +66,14 @@ export default function ScansPage() {
   const handleLaunchScan = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsScanning(true);
+    setIsModalOpen(false);
+    setLiveProgress(5);
+    const targetObj = targets.find((t) => t.id === selectedTargetId);
+    const targetName = targetObj ? targetObj.name : "Target Domain";
+    setLiveLogs([`[SSE Stream] Connecting to heuristic scan engine for ${targetName}...`]);
+
     try {
-      const res = await fetch("/api/scans", {
+      const res = await fetch("/api/scans/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -74,14 +82,55 @@ export default function ScansPage() {
           mockMode: !isLiveProbe,
         }),
       });
-      const data = await res.json();
-      if (res.ok) {
-        setIsModalOpen(false);
-        setSelectedScan(data);
-        await fetchScansAndTargets();
+
+      if (!res.ok) {
+        throw new Error(`Stream connection failed with HTTP ${res.status}`);
       }
-    } catch (err) {
-      console.error("Error executing scan", err);
+
+      const reader = res.body?.getReader();
+      const decoder = new TextDecoder();
+      if (reader) {
+        let buffer = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop() || "";
+          for (const part of parts) {
+            const trimmed = part.trim();
+            if (trimmed.startsWith("data: ")) {
+              try {
+                const evt = JSON.parse(trimmed.slice(6));
+                if (evt.type === "START") {
+                  setLiveLogs((prev) => [...prev, evt.message]);
+                  if (evt.progress) setLiveProgress(evt.progress);
+                } else if (evt.type === "LOG") {
+                  setLiveLogs((prev) => [...prev, evt.message]);
+                  if (evt.progress) setLiveProgress(evt.progress);
+                } else if (evt.type === "FINDING") {
+                  setLiveLogs((prev) => [
+                    ...prev,
+                    `[Finding Discovered] [${evt.finding.severity}] ${evt.finding.title} (${evt.finding.affectedUrl})`,
+                  ]);
+                } else if (evt.type === "COMPLETE") {
+                  setLiveProgress(100);
+                  setLiveLogs((prev) => [...prev, evt.message]);
+                  setSelectedScan(evt.scanJob);
+                  await fetchScansAndTargets();
+                } else if (evt.type === "ERROR") {
+                  setLiveLogs((prev) => [...prev, `[ERROR] ${evt.message}`]);
+                }
+              } catch (parseErr) {
+                console.error("SSE parse error", parseErr);
+              }
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      console.error("Error executing streaming scan", err);
+      setLiveLogs((prev) => [...prev, `[Fatal Error] ${err.message}`]);
     } finally {
       setIsScanning(false);
     }
@@ -140,8 +189,62 @@ export default function ScansPage() {
           </Card>
         </div>
 
-        {/* Live Execution Console (Selected Scan) */}
-        {selectedScan && (
+        {/* Live SSE Streaming Terminal (Active Run) */}
+        {isScanning && (
+          <Card className="border-brand-500 shadow-lg shadow-brand-500/10">
+            <CardHeader className="bg-navy-950/80 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-3 h-3 rounded-full bg-brand-400 animate-ping" />
+                <div>
+                  <CardTitle className="text-sm font-mono text-white flex items-center gap-2">
+                    <Terminal className="w-4 h-4 text-brand-400" />
+                    Live SSE Telemetry Stream: In Progress ({liveProgress}%)
+                  </CardTitle>
+                  <p className="text-[11px] text-slate-400 font-mono">
+                    Streaming live DAST probe traces line-by-line via Server-Sent Events
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded text-[11px] font-mono bg-brand-500/20 text-brand-300 border border-brand-500/30 animate-pulse">
+                STREAMING LIVE
+              </span>
+            </CardHeader>
+            {/* Progress Bar */}
+            <div className="w-full bg-navy-950 h-1.5 overflow-hidden">
+              <div
+                className="bg-brand-500 h-full transition-all duration-300 ease-out"
+                style={{ width: `${liveProgress}%` }}
+              />
+            </div>
+            <CardContent className="p-4 bg-navy-950">
+              <pre className="font-mono text-xs text-slate-300 space-y-1.5 overflow-x-auto max-h-64 leading-relaxed">
+                {liveLogs.map((line, idx) => (
+                  <div key={idx} className="flex items-start gap-2">
+                    <span className="text-brand-500/60 select-none">{String(idx + 1).padStart(2, "0")}</span>
+                    <span
+                      className={
+                        line.includes("CRITICAL") || line.includes("ERROR")
+                          ? "text-red-400 font-semibold"
+                          : line.includes("HIGH")
+                          ? "text-amber-400"
+                          : line.includes("Finding Discovered")
+                          ? "text-brand-300 font-semibold"
+                          : line.includes("complete") || line.includes("Audit complete")
+                          ? "text-emerald-400 font-bold"
+                          : "text-slate-300"
+                      }
+                    >
+                      {line}
+                    </span>
+                  </div>
+                ))}
+              </pre>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Selected Scan Console (Historical or Completed) */}
+        {!isScanning && selectedScan && (
           <Card className="border-brand-500/30">
             <CardHeader className="bg-navy-950/60 flex items-center justify-between">
               <div className="flex items-center gap-3">

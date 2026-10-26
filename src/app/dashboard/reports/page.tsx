@@ -96,14 +96,37 @@ export default function ReportsPage() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      <TopHeader
-        title="Compliance & Regulatory Reports"
-        description="Audit scorecards, gap analysis, and one-click compliance export engine"
-      />
+      <div className="no-print">
+        <TopHeader
+          title="Compliance & Regulatory Reports"
+          description="Audit scorecards, gap analysis, and one-click compliance export engine"
+        />
+      </div>
 
       <div className="p-6 space-y-6 flex-1">
+        {/* Print-Only Executive Summary Header */}
+        <div className="print-only border-b-2 border-slate-900 pb-4 mb-4">
+          <div className="flex justify-between items-start">
+            <div>
+              <h1 className="text-xl font-black text-slate-900 tracking-tight">VEYDRIS CYBERSECURITY PLATFORM</h1>
+              <p className="text-xs font-semibold text-slate-600">Continuous Security Testing &amp; Vulnerability Governance</p>
+            </div>
+            <div className="text-right text-[11px] text-slate-600">
+              <p className="font-bold text-slate-900 uppercase">Executive Audit Summary</p>
+              <p>Generated: {new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</p>
+              <p>Classification: CONFIDENTIAL / INTERNAL USE</p>
+            </div>
+          </div>
+          <div className="mt-3 grid grid-cols-4 gap-2 text-xs border border-slate-300 p-2.5 rounded bg-slate-50">
+            <div><span className="font-bold text-slate-800">Audited Targets:</span> {report?.summary.totalTargets ?? 0}</div>
+            <div><span className="font-bold text-slate-800">Total Findings:</span> {report?.summary.totalVulnerabilities ?? 0}</div>
+            <div><span className="font-bold text-slate-800">Active Vulnerabilities:</span> {report?.summary.activeVulnerabilities ?? 0}</div>
+            <div><span className="font-bold text-slate-800">Remediated / Verified:</span> {report?.summary.resolvedVulnerabilities ?? 0}</div>
+          </div>
+        </div>
+
         {/* Dynamic Metric Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 no-print">
           <Card>
             <CardContent className="p-4">
               <span className="text-xs text-slate-400">Total Audited Targets</span>
@@ -139,7 +162,7 @@ export default function ReportsPage() {
         </div>
 
         {/* Export Action Card (Figma dash_row2_4.png) */}
-        <Card className="bg-gradient-to-r from-navy-900 to-navy-850 border-brand-500/20">
+        <Card className="bg-gradient-to-r from-navy-900 to-navy-850 border-brand-500/20 no-print">
           <CardContent className="p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
