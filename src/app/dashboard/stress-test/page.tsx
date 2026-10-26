@@ -1,0 +1,398 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import {
+  Zap,
+  Play,
+  Gauge,
+  ShieldCheck,
+  ShieldAlert,
+  Clock,
+  Activity,
+  Layers,
+  CheckCircle2,
+  AlertTriangle,
+} from "lucide-react";
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+import { TopHeader } from "@/components/layout/TopHeader";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { TargetDto } from "@/types";
+import { StressTestResult } from "@/lib/stress/types";
+
+export default function StressTestPage() {
+  const [targets, setTargets] = useState<TargetDto[]>([]);
+  const [targetUrl, setTargetUrl] = useState("https://api.veydris.io");
+  const [concurrency, setConcurrency] = useState(25);
+  const [durationSec, setDurationSec] = useState(5);
+  const [isRunning, setIsRunning] = useState(false);
+  const [result, setResult] = useState<StressTestResult | null>(null);
+
+  useEffect(() => {
+    fetch("/api/targets")
+      .then((res) => res.json())
+      .then((data) => {
+        setTargets(data || []);
+        if (data?.length > 0) {
+          setTargetUrl(data[0].url);
+        }
+      })
+      .catch((err) => console.error(err));
+  }, []);
+
+  const handleRunSimulation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsRunning(true);
+    try {
+      const res = await fetch("/api/stress-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUrl,
+          concurrency,
+          durationSec,
+        }),
+      });
+      const data = await res.json();
+      setResult(data);
+    } catch (err) {
+      console.error("Traffic simulation error", err);
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col min-h-screen">
+      <TopHeader
+        title="Traffic Simulation & Stress Testing Engine"
+        description="Autonomous burst concurrency load generator to evaluate DDoS resilience and WAF rate-limiting"
+      />
+
+      <div className="p-6 space-y-6 flex-1">
+        {/* Simulation Configuration Card */}
+        <Card className="border-brand-500/20">
+          <CardHeader>
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-brand-400" />
+                Burst Concurrency &amp; Load Parameters
+              </CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Configure concurrent client workers and simulation duration to stress test target endpoints.
+              </p>
+            </div>
+            <Badge variant="INFO">In-Process Engine</Badge>
+          </CardHeader>
+          <CardContent className="p-5">
+            <form onSubmit={handleRunSimulation} className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {/* Target Selector */}
+                <div className="space-y-1.5 md:col-span-1">
+                  <label className="text-xs font-medium text-slate-300">Target Endpoint</label>
+                  <select
+                    value={targetUrl}
+                    onChange={(e) => setTargetUrl(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                  >
+                    {targets.map((t) => (
+                      <option key={t.id} value={t.url}>
+                        {t.name} ({t.url})
+                      </option>
+                    ))}
+                    <option value="https://api.veydris.io">Default: https://api.veydris.io</option>
+                  </select>
+                </div>
+
+                {/* Concurrency Slider */}
+                <div className="space-y-1.5 md:col-span-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">
+                      Concurrency Workers: <span className="text-brand-400 font-bold">{concurrency}</span>
+                    </label>
+                    <span className="text-[11px] text-slate-500">Max 100 Workers</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="5"
+                    max="100"
+                    step="5"
+                    value={concurrency}
+                    onChange={(e) => setConcurrency(Number(e.target.value))}
+                    className="w-full accent-brand-500 cursor-pointer h-2 bg-navy-950 rounded-lg"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-500">
+                    <span>5 (Gentle)</span>
+                    <span>50 (Moderate)</span>
+                    <span>100 (High Stress)</span>
+                  </div>
+                </div>
+
+                {/* Duration Buttons */}
+                <div className="space-y-1.5 md:col-span-1">
+                  <label className="text-xs font-medium text-slate-300">Simulation Window</label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[5, 10, 15, 30].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setDurationSec(sec)}
+                        className={`h-10 rounded-lg text-xs font-medium border transition-all ${
+                          durationSec === sec
+                            ? "bg-brand-600 border-brand-500 text-white font-semibold"
+                            : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-navy-800">
+                <span className="text-xs text-slate-400">
+                  Estimated Load: ~<strong className="text-white">{concurrency * 8 * durationSec}</strong> HTTP probes
+                </span>
+                <Button type="submit" variant="primary" size="md" isLoading={isRunning} className="gap-2">
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Execute Traffic Simulation</span>
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        {/* Live Simulation Results Section */}
+        {result && (
+          <div className="space-y-6">
+            {/* KPI Metrics */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Card>
+                <CardContent className="p-5 flex items-center justify-between">
+                  <div>
+                    <span className="text-xs text-slate-400">Total Probes Fired</span>
+                    <div className="text-2xl font-bold text-white mt-1">
+                      {result.totalRequests.toLocaleString()}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      in {Math.round(result.durationMs / 1000)} seconds
+                    </div>
+                  </div>
+                  <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
+                    <Activity className="w-5 h-5" />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-5 flex items-center justify-between">
+                  <div>
+                    <span className="text-xs text-slate-400">Effective Throughput</span>
+                    <div className="text-2xl font-bold text-brand-400 mt-1">
+                      {result.rps} <span className="text-xs text-slate-400 font-normal">req/sec</span>
+                    </div>
+                    <div className="text-[11px] text-emerald-400 font-medium">
+                      Continuous worker stream
+                    </div>
+                  </div>
+                  <div className="w-10 h-10 rounded-lg bg-brand-500/10 flex items-center justify-center text-brand-400">
+                    <Gauge className="w-5 h-5" />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-5 flex items-center justify-between">
+                  <div>
+                    <span className="text-xs text-slate-400">P95 Latency Threshold</span>
+                    <div className="text-2xl font-bold text-amber-400 mt-1">
+                      {result.latency.p95}ms
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      P50: {result.latency.p50}ms • Min: {result.latency.min}ms
+                    </div>
+                  </div>
+                  <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400">
+                    <Clock className="w-5 h-5" />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-5 flex items-center justify-between">
+                  <div>
+                    <span className="text-xs text-slate-400">Rate Limiting Defense</span>
+                    <div className="mt-1">
+                      {result.rateLimitEnforced ? (
+                        <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4" />
+                          WAF Defending (429 Active)
+                        </span>
+                      ) : (
+                        <span className="text-sm font-bold text-red-400 flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4" />
+                          Unrestricted (High Risk)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {result.statusCodes.throttled429} requests throttled
+                    </div>
+                  </div>
+                  <div
+                    className={`w-10 h-10 rounded-lg flex items-center justify-center ${
+                      result.rateLimitEnforced
+                        ? "bg-emerald-500/10 text-emerald-400"
+                        : "bg-red-500/10 text-red-400"
+                    }`}
+                  >
+                    <Layers className="w-5 h-5" />
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Throughput & Latency Timeline Chart */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <Card className="lg:col-span-2">
+                <CardHeader>
+                  <div>
+                    <CardTitle>Throughput &amp; P95 Latency Trajectory</CardTitle>
+                    <p className="text-xs text-slate-400 mt-0.5">Second-by-second stress curve during burst load</p>
+                  </div>
+                  <Badge variant="INFO">{result.concurrency} Concurrent Workers</Badge>
+                </CardHeader>
+                <CardContent className="p-5">
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={result.timeline} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="rpsGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
+                            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                          </linearGradient>
+                        </defs>
+                        <XAxis dataKey="second" stroke="#64748b" fontSize={11} tickFormatter={(s) => `${s}s`} />
+                        <YAxis stroke="#64748b" fontSize={11} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "#0f172a",
+                            borderColor: "#1e293b",
+                            borderRadius: "8px",
+                            fontSize: "12px",
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="rps"
+                          name="Requests/sec"
+                          stroke="#3b82f6"
+                          strokeWidth={2}
+                          fillOpacity={1}
+                          fill="url(#rpsGrad)"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Status Code Breakdown Card */}
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>HTTP Response Codes</CardTitle>
+                    <p className="text-xs text-slate-400 mt-0.5">Distribution across status codes</p>
+                  </div>
+                </CardHeader>
+                <CardContent className="p-5 space-y-4">
+                  <div className="space-y-3">
+                    <div>
+                      <div className="flex justify-between text-xs text-slate-300 mb-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                          2xx Success
+                        </span>
+                        <span className="font-mono font-bold text-white">
+                          {result.statusCodes.success2xx}
+                        </span>
+                      </div>
+                      <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
+                        <div
+                          className="bg-emerald-500 h-full rounded-full"
+                          style={{
+                            width: `${(result.statusCodes.success2xx / result.totalRequests) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-xs text-slate-300 mb-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
+                          429 Rate-Limited (Throttled)
+                        </span>
+                        <span className="font-mono font-bold text-white">
+                          {result.statusCodes.throttled429}
+                        </span>
+                      </div>
+                      <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
+                        <div
+                          className="bg-orange-500 h-full rounded-full"
+                          style={{
+                            width: `${(result.statusCodes.throttled429 / result.totalRequests) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-xs text-slate-300 mb-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                          5xx Server Errors
+                        </span>
+                        <span className="font-mono font-bold text-white">
+                          {result.statusCodes.serverError5xx}
+                        </span>
+                      </div>
+                      <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
+                        <div
+                          className="bg-red-500 h-full rounded-full"
+                          style={{
+                            width: `${(result.statusCodes.serverError5xx / result.totalRequests) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-navy-800 text-xs text-slate-400 space-y-1">
+                    <div className="flex justify-between">
+                      <span>Max Observed Latency:</span>
+                      <span className="font-mono text-white">{result.latency.max}ms</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Average Latency:</span>
+                      <span className="font-mono text-white">{result.latency.avg}ms</span>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

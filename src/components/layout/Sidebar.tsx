@@ -12,6 +12,7 @@ import {
   Settings,
   LogOut,
   Activity,
+  Zap,
   CheckCircle2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ const navigationItems = [
   { name: "Vulnerabilities", href: "/dashboard/vulnerabilities", icon: ShieldAlert },
   { name: "Targets", href: "/dashboard/targets", icon: Globe },
   { name: "Scans", href: "/dashboard/scans", icon: Radio },
+  { name: "Traffic Simulation", href: "/dashboard/stress-test", icon: Zap },
   { name: "Reports", href: "/dashboard/reports", icon: FileText },
   { name: "Settings", href: "/dashboard/settings", icon: Settings },
 ];
