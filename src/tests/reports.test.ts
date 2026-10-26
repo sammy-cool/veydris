@@ -1,0 +1,36 @@
+import { describe, it, expect } from "vitest";
+import { GET } from "@/app/api/reports/route";
+
+describe("Dynamic Report Generation Engine", () => {
+  it("generates real-time JSON report with dynamic compliance controls from database", async () => {
+    const req = new Request("http://localhost:3000/api/reports?format=json");
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+
+    const data = await res.json();
+    console.log("[Dynamic Report Output] Platform:", data.platform);
+    console.log("[Dynamic Report Output] Total Targets:", data.summary.totalTargets);
+    console.log("[Dynamic Report Output] Total Vulnerabilities:", data.summary.totalVulnerabilities);
+    console.log("[Dynamic Report Output] OWASP Score:", data.frameworks[0]?.complianceScore + "%");
+    console.log("[Dynamic Report Output] SOC 2 Score:", data.frameworks[1]?.complianceScore + "%");
+
+    expect(data.platform).toContain("Veydris");
+    expect(data.summary.totalTargets).toBeGreaterThan(0);
+    expect(data.frameworks.length).toBe(2);
+    expect(data.targets.length).toBeGreaterThan(0);
+  });
+
+  it("generates real-time downloadable CSV stream from live database", async () => {
+    const req = new Request("http://localhost:3000/api/reports?format=csv");
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/csv");
+
+    const csvText = await res.text();
+    console.log("[CSV Output Preview - First 300 chars]:\n", csvText.slice(0, 300));
+
+    expect(csvText).toContain("Target Name,Target URL,Vulnerability Title,Severity,CVSS Score,Status,Affected Endpoint");
+    expect(csvText).toContain("Core Gateway API");
+    expect(csvText).toContain("https://api.veydris.io");
+  });
+});
