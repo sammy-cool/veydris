@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, ExternalLink } from "lucide-react";
+import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, ExternalLink, Download } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
@@ -40,6 +40,46 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleExportAdvisory = () => {
+    const mdContent = `# Security Advisory: ${vulnerability.title}
+
+- **Advisory ID**: VEYDRIS-${vulnerability.id.slice(0, 8).toUpperCase()}
+- **Date**: ${new Date(vulnerability.detectedAt).toUTCString()}
+- **Severity**: ${vulnerability.severity}
+- **CVSS Score**: ${vulnerability.cvssScore.toFixed(1)}
+- **CWE**: ${vulnerability.cweId || "N/A"}
+- **CVE**: ${vulnerability.cveId || "N/A"}
+- **Status**: ${vulnerability.status}
+
+## Affected Endpoint
+- **URL**: ${vulnerability.affectedUrl}
+- **Method**: ${vulnerability.httpMethod}
+${vulnerability.parameter ? `- **Parameter**: ${vulnerability.parameter}\n` : ""}
+## Vulnerability Impact & Analysis
+${vulnerability.description}
+
+## Proof of Concept / Raw HTTP Evidence
+\`\`\`http
+${vulnerability.proofOfConcept || "No raw payload recorded"}
+\`\`\`
+
+## Recommended Remediation
+${vulnerability.remediation || "Apply standard secure coding practices and patch dependencies."}
+
+---
+*Reported automatically by Veydris Continuous Security Testing & Vulnerability Management Platform*
+`;
+
+    const blob = new Blob([mdContent], { type: "text/markdown;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `veydris-advisory-${vulnerability.id.slice(0, 8)}.md`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
       {/* Backdrop */}
@@ -73,12 +113,24 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
                 {vulnerability.title}
               </h2>
             </div>
-            <button
-              onClick={onClose}
-              className="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-navy-800 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleExportAdvisory}
+                className="text-xs h-8 px-2.5 text-slate-300 hover:text-white"
+                title="Export Markdown Security Advisory"
+              >
+                <Download className="w-3.5 h-3.5 mr-1 text-brand-400" />
+                Export .md
+              </Button>
+              <button
+                onClick={onClose}
+                className="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-navy-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
 
           {/* Drawer Body */}

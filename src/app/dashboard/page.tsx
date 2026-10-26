@@ -44,6 +44,7 @@ export default function DashboardOverviewPage() {
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [customUrl, setCustomUrl] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
+  const [isLiveProbe, setIsLiveProbe] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
 
   const fetchDashboardData = async () => {
@@ -84,6 +85,7 @@ export default function DashboardOverviewPage() {
           targetId: selectedTargetId || undefined,
           targetUrl: !selectedTargetId ? customUrl : undefined,
           profile: selectedProfile,
+          mockMode: !isLiveProbe,
         }),
       });
       if (res.ok) {
@@ -443,6 +445,36 @@ export default function DashboardOverviewPage() {
               >
                 <div>Fast Recon</div>
                 <div className="text-[10px] text-slate-400 font-normal mt-0.5">Headers & TLS inspection</div>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-300">Execution Mode</label>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsLiveProbe(false)}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  !isLiveProbe
+                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>Simulation Mode</div>
+                <div className="text-[10px] text-slate-400 font-normal">Fast calibrated heuristics</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsLiveProbe(true)}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  isLiveProbe
+                    ? "bg-emerald-500/10 border-emerald-500 text-emerald-300 font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>Live Network Audit</div>
+                <div className="text-[10px] text-slate-400 font-normal">Real HTTP probes to host</div>
               </button>
             </div>
           </div>

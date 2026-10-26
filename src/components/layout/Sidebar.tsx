@@ -11,9 +11,8 @@ import {
   FileText,
   Settings,
   LogOut,
-  Activity,
   Zap,
-  CheckCircle2,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -27,20 +26,37 @@ const navigationItems = [
   { name: "Settings", href: "/dashboard/settings", icon: Settings },
 ];
 
-export function Sidebar() {
+interface SidebarProps {
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+}
+
+export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
 
-  return (
-    <aside className="w-64 bg-navy-950 border-r border-navy-800 flex flex-col fixed inset-y-0 z-30 select-none">
+  const content = (
+    <div className="flex flex-col h-full">
       {/* Brand Header */}
-      <div className="h-16 flex items-center px-6 border-b border-navy-800 gap-3">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center shadow-md shadow-brand-500/20">
-          <span className="text-white font-extrabold text-lg tracking-tighter">V</span>
+      <div className="h-16 flex items-center justify-between px-6 border-b border-navy-800">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center shadow-md shadow-brand-500/20">
+            <span className="text-white font-extrabold text-lg tracking-tighter">V</span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-base font-bold text-white tracking-tight">Veydris</span>
+            <span className="text-[10px] text-slate-400 font-mono">SecOps Console</span>
+          </div>
         </div>
-        <div className="flex flex-col">
-          <span className="text-base font-bold text-white tracking-tight">Veydris</span>
-          <span className="text-[10px] text-slate-400 font-mono">SecOps Console</span>
-        </div>
+
+        {/* Mobile Close Button */}
+        {onCloseMobile && (
+          <button
+            onClick={onCloseMobile}
+            className="md:hidden text-slate-400 hover:text-white p-1 rounded-lg hover:bg-navy-800"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
       </div>
 
       {/* Navigation List */}
@@ -58,6 +74,7 @@ export function Sidebar() {
             <Link
               key={item.name}
               href={item.href}
+              onClick={onCloseMobile}
               className={cn(
                 "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all group",
                 isActive
@@ -111,6 +128,28 @@ export function Sidebar() {
           <LogOut className="w-4 h-4" />
         </Link>
       </div>
-    </aside>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop Persistent Sidebar */}
+      <aside className="hidden md:flex w-64 bg-navy-950 border-r border-navy-800 flex-col fixed inset-y-0 z-30 select-none">
+        {content}
+      </aside>
+
+      {/* Mobile Slide-Out Drawer & Backdrop */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div
+            className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm transition-opacity"
+            onClick={onCloseMobile}
+          />
+          <aside className="fixed inset-y-0 left-0 w-64 bg-navy-950 border-r border-navy-800 flex flex-col z-50 shadow-2xl animate-in slide-in-from-left duration-200">
+            {content}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }

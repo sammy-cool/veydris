@@ -42,7 +42,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { targetId, targetUrl, profile = "OWASP_TOP_10" } = body;
+    const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = body;
 
     let target = null;
     if (targetId) {
@@ -77,7 +77,7 @@ export async function POST(req: Request) {
     });
 
     // Execute scan orchestrator
-    const result = await scanOrchestrator.runScan(target.url, profile as ScanProfile, true);
+    const result = await scanOrchestrator.runScan(target.url, profile as ScanProfile, Boolean(mockMode));
 
     // Save findings to database
     for (const f of result.findings) {

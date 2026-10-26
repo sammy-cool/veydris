@@ -12,6 +12,9 @@ import {
   Trash2,
   CheckCircle2,
   Lock,
+  RotateCcw,
+  Database,
+  AlertTriangle,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -21,6 +24,8 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 export default function SettingsPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testWebhookSuccess, setTestWebhookSuccess] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [seedResult, setSeedResult] = useState<string | null>(null);
 
   const [apiKeys, setApiKeys] = useState([
     { id: "1", name: "CI/CD GitHub Action Runner", prefix: "vyd_live_9a7f...", createdAt: "Oct 12, 2026", lastUsed: "10m ago" },
@@ -54,6 +59,27 @@ export default function SettingsPage() {
   const handleTestWebhook = () => {
     setTestWebhookSuccess(true);
     setTimeout(() => setTestWebhookSuccess(false), 3000);
+  };
+
+  const handleReseed = async () => {
+    if (!confirm("Are you sure you want to reset and re-seed the SQLite database with baseline telemetry?")) {
+      return;
+    }
+    setSeeding(true);
+    setSeedResult(null);
+    try {
+      const res = await fetch("/api/seed", { method: "POST" });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSeedResult(`Database successfully restored! (Targets: ${data.targetsCount}, Scans: ${data.scansCount}, Findings: ${data.findingsCount})`);
+      } else {
+        setSeedResult(`Error: ${data.error || "Failed to reset database"}`);
+      }
+    } catch (err: any) {
+      setSeedResult(`Error: ${err.message}`);
+    } finally {
+      setSeeding(false);
+    }
   };
 
   return (
@@ -245,6 +271,71 @@ export default function SettingsPage() {
                 </tr>
               </tbody>
             </table>
+          </CardContent>
+        </Card>
+
+        {/* Database & Demo Telemetry Operations */}
+        <Card className="border-navy-700 bg-navy-900/90">
+          <CardHeader>
+            <div>
+              <CardTitle className="flex items-center gap-2 text-white">
+                <Database className="w-4 h-4 text-brand-400" />
+                SQLite Local Telemetry &amp; Database Maintenance
+              </CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Manage local database state, restore baseline demo targets, and purge stale scan jobs.
+              </p>
+            </div>
+            <Badge variant="warning">Zero CC / Local Storage</Badge>
+          </CardHeader>
+          <CardContent className="p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-white flex items-center gap-2">
+                  <RotateCcw className="w-3.5 h-3.5 text-brand-400" />
+                  Reset &amp; Re-seed Baseline Telemetry
+                </div>
+                <p className="text-xs text-slate-400 max-w-lg">
+                  Cleans all current scan records and reloads pristine OWASP Top 10 findings, production targets, and compliance scorecards into SQLite.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={seeding}
+                onClick={handleReseed}
+                className="whitespace-nowrap"
+              >
+                {seeding ? (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    Re-seeding...
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                    Re-seed Demo Data
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {seedResult && (
+              <div
+                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+                  seedResult.startsWith("Error")
+                    ? "bg-red-950/40 text-red-300 border border-red-500/30"
+                    : "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
+                }`}
+              >
+                {seedResult.startsWith("Error") ? (
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+                )}
+                <span>{seedResult}</span>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
