@@ -67,10 +67,12 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
 
         if (res.status === 200) {
           const text = await res.text();
-          if (
-            (item.path.includes(".git") && text.includes("ref: refs/")) ||
-            (item.path.includes(".env") && (text.includes("KEY") || text.includes("SECRET") || text.includes("DATABASE_URL")))
-          ) {
+          const isGit = item.path.includes(".git") && text.includes("ref: refs/");
+          const isEnv = item.path.includes(".env") && (text.includes("KEY") || text.includes("SECRET") || text.includes("DATABASE_URL") || text.includes("="));
+          const isBak = item.path.includes(".bak") && (text.includes("<?php") || text.includes("define(") || text.includes("DB_"));
+          const isServerStatus = item.path.includes("server-status") && (text.includes("Apache Server Status") || text.includes("Server Version"));
+
+          if (isGit || isEnv || isBak || isServerStatus) {
             findings.push({
               title: item.title,
               severity: item.severity,

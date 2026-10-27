@@ -24,6 +24,7 @@ export default function TargetsPage() {
   const [targets, setTargets] = useState<TargetDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [scanningTargetId, setScanningTargetId] = useState<string | null>(null);
+  const [recheckingTargetId, setRecheckingTargetId] = useState<string | null>(null);
 
   // Add Target Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -81,13 +82,31 @@ export default function TargetsPage() {
       await fetch("/api/scans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetId, profile: "OWASP_TOP_10" }),
+        body: JSON.stringify({ targetId, profile: "OWASP_TOP_10", mockMode: false }),
       });
       await fetchTargets();
     } catch (err) {
       console.error("Failed to run quick scan", err);
     } finally {
       setScanningTargetId(null);
+    }
+  };
+
+  const handleRecheckHealth = async (id: string) => {
+    try {
+      setRecheckingTargetId(id);
+      const res = await fetch("/api/targets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (res.ok) {
+        await fetchTargets();
+      }
+    } catch (err) {
+      console.error("Failed to re-probe target", err);
+    } finally {
+      setRecheckingTargetId(null);
     }
   };
 
@@ -235,7 +254,33 @@ export default function TargetsPage() {
                         </span>
                       </td>
                       <td className="py-3.5 px-5">
-                        <Badge variant="success">{target.sslStatus}</Badge>
+                        <div className="flex items-center gap-1.5">
+                          <Badge
+                            variant={
+                              target.sslStatus === "Valid"
+                                ? "success"
+                                : target.sslStatus === "Expiring"
+                                ? "warning"
+                                : target.sslStatus === "None"
+                                ? "neutral"
+                                : "danger"
+                            }
+                          >
+                            {target.sslStatus}
+                          </Badge>
+                          <button
+                            onClick={() => handleRecheckHealth(target.id)}
+                            disabled={recheckingTargetId === target.id}
+                            title="Re-probe SSL & live endpoint health"
+                            className="text-slate-500 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
+                          >
+                            <RefreshCw
+                              className={`w-3 h-3 ${
+                                recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""
+                              }`}
+                            />
+                          </button>
+                        </div>
                       </td>
                       <td className="py-3.5 px-5 font-semibold text-white">
                         {target._count?.vulnerabilities || 0} issues
@@ -312,6 +357,11 @@ export default function TargetsPage() {
               placeholder="https://api.yourdomain.com"
               className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
             />
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-navy-950/80 border border-navy-800 text-[11px] text-slate-400 flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 text-brand-400 flex-shrink-0" />
+            <span>SSL certificate validity, expiration, and reachability are automatically probed live over the network upon registration.</span>
           </div>
 
           <div className="space-y-1.5">

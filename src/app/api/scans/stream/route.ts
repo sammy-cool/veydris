@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { SecurityPluginContext, ScanFindingInput } from "@/lib/domain/ports";
 import { SecurityHeadersPlugin } from "@/lib/scanner/plugins/headers";
 import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
@@ -18,13 +19,14 @@ export async function POST(req: Request) {
     } else if (targetUrl) {
       target = await prisma.target.findFirst({ where: { url: targetUrl } });
       if (!target) {
+        const probe = await inspectTargetTlsAndHealth(targetUrl);
         target = await prisma.target.create({
           data: {
             name: new URL(targetUrl).hostname || targetUrl,
             url: targetUrl,
             environment: "production",
-            securityScore: 100,
-            sslStatus: targetUrl.startsWith("https://") ? "Valid" : "None",
+            securityScore: probe.securityScore,
+            sslStatus: probe.sslStatus,
           },
         });
       }
@@ -180,7 +182,7 @@ export async function POST(req: Request) {
             },
           });
 
-          // Recalculate target score
+          // Recalculate target score and re-verify SSL
           const targetVulns = await prisma.vulnerability.findMany({
             where: { targetId: resolvedTarget.id },
           });
@@ -191,10 +193,13 @@ export async function POST(req: Request) {
             }))
           );
 
+          const sslProbe = await inspectTargetTlsAndHealth(resolvedTarget.url);
+
           await prisma.target.update({
             where: { id: resolvedTarget.id },
             data: {
               securityScore: newScore,
+              sslStatus: sslProbe.sslStatus,
               lastScannedAt: new Date(),
             },
           });

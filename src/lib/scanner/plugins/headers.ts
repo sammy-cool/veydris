@@ -45,17 +45,51 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
     }
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), ctx.timeoutMs || 5000);
+      let res: Response | null = null;
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), ctx.timeoutMs || 4000);
+        const headRes = await fetch(ctx.targetUrl, {
+          method: "HEAD",
+          signal: controller.signal,
+          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+        });
+        clearTimeout(timeoutId);
+        if (headRes.status !== 405 && headRes.status !== 501) {
+          res = headRes;
+        }
+      } catch {
+        // Fallback to GET below
+      }
 
-      const res = await fetch(ctx.targetUrl, {
-        method: "HEAD",
-        signal: controller.signal,
-        headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-      });
-      clearTimeout(timeoutId);
+      if (!res) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), ctx.timeoutMs || 4000);
+        res = await fetch(ctx.targetUrl, {
+          method: "GET",
+          signal: controller.signal,
+          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+        });
+        clearTimeout(timeoutId);
+      }
 
       const headers = res.headers;
+
+      // Plaintext HTTP Check
+      if (ctx.targetUrl.startsWith("http://")) {
+        findings.push({
+          title: "Insecure Plaintext HTTP Transport (Missing TLS)",
+          severity: "HIGH",
+          cweId: "CWE-319",
+          cvssScore: 7.5,
+          affectedUrl: ctx.targetUrl,
+          httpMethod: "GET",
+          description: "The target communicates over unencrypted plaintext HTTP, exposing all session tokens, cookies, and sensitive payloads to eavesdropping and Man-in-the-Middle (MitM) attacks.",
+          proofOfConcept: `Request URL: ${ctx.targetUrl} (Scheme: http://)`,
+          remediation: "Enforce HTTPS transport and configure 301 Permanent Redirects from HTTP to HTTPS.",
+        });
+        logs.push(`[HeadersPlugin] [WARN] Plaintext HTTP detected`);
+      }
 
       if (!headers.get("content-security-policy")) {
         findings.push({
@@ -71,7 +105,7 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
         });
       }
 
-      if (!headers.get("strict-transport-security")) {
+      if (ctx.targetUrl.startsWith("https://") && !headers.get("strict-transport-security")) {
         findings.push({
           title: "Missing Strict-Transport-Security (HSTS)",
           severity: "MEDIUM",
@@ -96,6 +130,35 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
           description: "X-Frame-Options is missing, allowing the page to be framed by external origins.",
           proofOfConcept: "Missing X-Frame-Options in HTTP response.",
           remediation: "Set `X-Frame-Options: DENY` or `SAMEORIGIN`.",
+        });
+      }
+
+      if (!headers.get("x-content-type-options")) {
+        findings.push({
+          title: "Missing MIME-Sniffing Defense (X-Content-Type-Options)",
+          severity: "LOW",
+          cweId: "CWE-16",
+          cvssScore: 3.2,
+          affectedUrl: ctx.targetUrl,
+          httpMethod: "GET",
+          description: "The X-Content-Type-Options: nosniff header is missing, allowing browsers to incorrectly sniff MIME types.",
+          proofOfConcept: "Missing X-Content-Type-Options header.",
+          remediation: "Add header: `X-Content-Type-Options: nosniff`",
+        });
+      }
+
+      const poweredBy = headers.get("x-powered-by");
+      if (poweredBy) {
+        findings.push({
+          title: "Framework Technology Disclosure (X-Powered-By)",
+          severity: "LOW",
+          cweId: "CWE-200",
+          cvssScore: 3.0,
+          affectedUrl: ctx.targetUrl,
+          httpMethod: "GET",
+          description: `The application discloses underlying backend technology via X-Powered-By: '${poweredBy}'.`,
+          proofOfConcept: `X-Powered-By: ${poweredBy}`,
+          remediation: "Remove the X-Powered-By header from HTTP responses (e.g. `app.disable('x-powered-by')` in Express).",
         });
       }
 

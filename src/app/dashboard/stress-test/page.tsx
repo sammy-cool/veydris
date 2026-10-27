@@ -39,7 +39,7 @@ function StressTestContent() {
   const [customUrl, setCustomUrl] = useState(urlParam);
   const [concurrency, setConcurrency] = useState(25);
   const [durationSec, setDurationSec] = useState(5);
-  const [isLiveTraffic, setIsLiveTraffic] = useState(false);
+  const [isLiveTraffic, setIsLiveTraffic] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
   const [result, setResult] = useState<StressTestResult | null>(null);
 

@@ -84,6 +84,7 @@ function VulnerabilitiesContent() {
     } else {
       fetchVulnerabilities();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, selectedSeverity, selectedStatus]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {

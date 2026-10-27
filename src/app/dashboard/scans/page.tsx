@@ -33,7 +33,7 @@ export default function ScansPage() {
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [customUrl, setCustomUrl] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
-  const [isLiveProbe, setIsLiveProbe] = useState(false);
+  const [isLiveProbe, setIsLiveProbe] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
   const [liveProgress, setLiveProgress] = useState(0);
@@ -72,6 +72,7 @@ export default function ScansPage() {
 
   useEffect(() => {
     fetchScansAndTargets();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleLaunchScan = async (e: React.FormEvent) => {

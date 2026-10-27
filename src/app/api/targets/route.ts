@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 
 export async function GET() {
   try {
@@ -36,20 +37,62 @@ export async function POST(req: Request) {
       formattedUrl = `https://${formattedUrl}`;
     }
 
+    // Automatically probe target SSL status & live perimeter reachability
+    const probe = await inspectTargetTlsAndHealth(formattedUrl);
+
     const target = await prisma.target.create({
       data: {
         name,
         url: formattedUrl,
         environment: environment || "production",
-        securityScore: 100,
-        sslStatus: formattedUrl.startsWith("https://") ? "Valid" : "None",
+        securityScore: probe.securityScore,
+        sslStatus: probe.sslStatus,
       },
     });
 
-    return NextResponse.json(target, { status: 201 });
+    return NextResponse.json({ ...target, probeDetails: probe }, { status: 201 });
   } catch (error: unknown) {
     return NextResponse.json(
       { error: "Failed to create target", details: (error as Error).message },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const body = await req.json();
+    const { id } = body;
+
+    if (!id) {
+      return NextResponse.json({ error: "Target id is required for health probe" }, { status: 400 });
+    }
+
+    const existing = await prisma.target.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ error: "Target not found" }, { status: 404 });
+    }
+
+    // Run dynamic live SSL & perimeter probe
+    const probe = await inspectTargetTlsAndHealth(existing.url);
+
+    const updated = await prisma.target.update({
+      where: { id },
+      data: {
+        sslStatus: probe.sslStatus,
+        securityScore: probe.securityScore,
+      },
+      include: {
+        _count: {
+          select: { vulnerabilities: true, scanJobs: true },
+        },
+      },
+    });
+
+    return NextResponse.json({ ...updated, probeDetails: probe });
+  } catch (error: unknown) {
+    return NextResponse.json(
+      { error: "Failed to update target health", details: (error as Error).message },
       { status: 500 }
     );
   }

@@ -16,7 +16,7 @@ export interface TargetDto {
   url: string;
   environment: Environment;
   securityScore: number;
-  sslStatus: "Valid" | "Expiring" | "Invalid" | "None";
+  sslStatus: "Valid" | "Expiring" | "Invalid" | "None" | "Unreachable";
   lastScannedAt: string | null;
   createdAt: string;
   _count?: {
