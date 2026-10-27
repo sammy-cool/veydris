@@ -119,6 +119,105 @@ export default function DashboardOverviewPage() {
       />
 
       <div className="p-6 space-y-6 flex-1">
+        {/* Real-Time SOC Threat Level Banner (DEFCON Posture) */}
+        {stats && (
+          <div
+            className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all ${
+              stats.criticalVulnerabilities > 0
+                ? "bg-red-950/40 border-red-500/40 shadow-lg shadow-red-950/20"
+                : stats.highVulnerabilities > 0
+                ? "bg-orange-950/40 border-orange-500/40 shadow-lg shadow-orange-950/20"
+                : stats.mediumVulnerabilities > 0
+                ? "bg-amber-950/40 border-amber-500/40"
+                : "bg-emerald-950/30 border-emerald-500/30"
+            }`}
+          >
+            <div className="flex items-center gap-3.5">
+              <div
+                className={`w-10 h-10 rounded-lg flex items-center justify-center font-mono font-black text-sm shrink-0 border ${
+                  stats.criticalVulnerabilities > 0
+                    ? "bg-red-600 text-white border-red-400 animate-pulse shadow-md shadow-red-500/30"
+                    : stats.highVulnerabilities > 0
+                    ? "bg-orange-600 text-white border-orange-400 shadow-md shadow-orange-500/30"
+                    : stats.mediumVulnerabilities > 0
+                    ? "bg-amber-600 text-white border-amber-400"
+                    : "bg-emerald-600 text-white border-emerald-400"
+                }`}
+              >
+                {stats.criticalVulnerabilities > 0
+                  ? "DEF-1"
+                  : stats.highVulnerabilities > 0
+                  ? "DEF-2"
+                  : stats.mediumVulnerabilities > 0
+                  ? "DEF-3"
+                  : "DEF-5"}
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-white">
+                    SOC Threat Posture:{" "}
+                    {stats.criticalVulnerabilities > 0
+                      ? "DEFCON 1 (Critical Emergency)"
+                      : stats.highVulnerabilities > 0
+                      ? "DEFCON 2 (Elevated Threat Level)"
+                      : stats.mediumVulnerabilities > 0
+                      ? "DEFCON 3 (Guarded Risk Level)"
+                      : "DEFCON 5 (Hardened & Secure)"}
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      stats.criticalVulnerabilities > 0
+                        ? "bg-red-500/20 text-red-300 border border-red-500/30"
+                        : stats.highVulnerabilities > 0
+                        ? "bg-orange-500/20 text-orange-300 border border-orange-500/30"
+                        : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                    }`}
+                  >
+                    Active Heuristics
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  {stats.criticalVulnerabilities > 0
+                    ? `${stats.criticalVulnerabilities} Critical security vulnerabilities detected. Immediate triage and remediation required.`
+                    : stats.highVulnerabilities > 0
+                    ? `${stats.highVulnerabilities} High severity findings flagged across monitored targets. Patching recommended.`
+                    : stats.mediumVulnerabilities > 0
+                    ? `${stats.mediumVulnerabilities} Medium severity findings flagged. Domain posture remains guarded.`
+                    : "All registered assets pass perimeter security standards. No active high-risk vulnerabilities."}
+                </p>
+              </div>
+            </div>
+
+            <div className="shrink-0 flex items-center gap-2">
+              {stats.criticalVulnerabilities > 0 ? (
+                <Link href="/dashboard/vulnerabilities?severity=CRITICAL">
+                  <Button size="sm" variant="danger" className="text-xs gap-1.5 whitespace-nowrap">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    Triage Criticals ({stats.criticalVulnerabilities})
+                  </Button>
+                </Link>
+              ) : stats.highVulnerabilities > 0 ? (
+                <Link href="/dashboard/vulnerabilities?severity=HIGH">
+                  <Button size="sm" variant="secondary" className="text-xs gap-1.5 whitespace-nowrap">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    Review High Risks
+                  </Button>
+                </Link>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setIsScanModalOpen(true)}
+                  className="text-xs gap-1.5 whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  Run Audit
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* KPI Metric Strip (Figma Row 1) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Card 1: Monitored Targets */}

@@ -4,7 +4,7 @@ import { Severity, VulnerabilityStatus } from "@/types";
 
 interface BadgeProps {
   children: React.ReactNode;
-  variant?: Severity | VulnerabilityStatus | "default" | "success" | "warning" | "danger" | "neutral";
+  variant?: Severity | VulnerabilityStatus | "default" | "success" | "warning" | "danger" | "neutral" | "primary";
   className?: string;
 }
 
@@ -12,6 +12,9 @@ export function Badge({ children, variant = "default", className }: BadgeProps) 
   let colorClasses = "bg-slate-800 text-slate-300 border-slate-700";
 
   switch (variant) {
+    case "primary":
+      colorClasses = "bg-brand-500/10 text-brand-400 border-brand-500/20";
+      break;
     case "CRITICAL":
     case "danger":
       colorClasses = "bg-red-500/10 text-red-400 border-red-500/20";

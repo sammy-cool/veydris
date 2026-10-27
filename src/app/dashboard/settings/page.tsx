@@ -15,6 +15,9 @@ import {
   RotateCcw,
   Database,
   AlertTriangle,
+  GitBranch,
+  Calendar,
+  Code2,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -61,6 +64,17 @@ export default function SettingsPage() {
   const [newlyGeneratedToken, setNewlyGeneratedToken] = useState<{ name: string; token: string } | null>(null);
   const [copiedNewToken, setCopiedNewToken] = useState(false);
 
+  // CI/CD Gate State
+  const [selectedCiPlatform, setSelectedCiPlatform] = useState<"github" | "gitlab" | "curl">("github");
+  const [ciProfile, setCiProfile] = useState<string>("OWASP_TOP_10");
+  const [ciFailOn, setCiFailOn] = useState<"CRITICAL" | "HIGH">("CRITICAL");
+  const [copiedCiSnippet, setCopiedCiSnippet] = useState(false);
+
+  // Scheduled Audit State
+  const [scanSchedule, setScanSchedule] = useState("daily");
+  const [scheduleSaved, setScheduleSaved] = useState(false);
+  const [copiedCron, setCopiedCron] = useState(false);
+
   const fetchKeys = async () => {
     try {
       setIsKeysLoading(true);
@@ -80,15 +94,116 @@ export default function SettingsPage() {
     const savedDomain = localStorage.getItem("veydris_org_domain");
     const savedWebhook = localStorage.getItem("veydris_webhook_url");
     const savedTeam = localStorage.getItem("veydris_team_members");
+    const savedSchedule = localStorage.getItem("veydris_scan_schedule");
     if (savedOrg) setOrgName(savedOrg);
     if (savedDomain) setPrimaryDomain(savedDomain);
     if (savedWebhook) setWebhookUrl(savedWebhook);
+    if (savedSchedule) setScanSchedule(savedSchedule);
     if (savedTeam) {
       try {
         setTeamMembers(JSON.parse(savedTeam));
       } catch {}
     }
   }, []);
+
+  const handleSaveSchedule = (freq: string) => {
+    setScanSchedule(freq);
+    localStorage.setItem("veydris_scan_schedule", freq);
+    setScheduleSaved(true);
+    setTimeout(() => setScheduleSaved(false), 2000);
+  };
+
+  const getCiSnippet = () => {
+    if (selectedCiPlatform === "github") {
+      return `# .github/workflows/veydris-dast-gate.yml
+name: Veydris Continuous DAST Security Gate
+
+on:
+  pull_request:
+    branches: [main, master, staging]
+  workflow_dispatch:
+
+jobs:
+  dast-security-audit:
+    name: Autonomous DAST Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Execute Veydris Security Audit
+        env:
+          VEYDRIS_ENDPOINT: "https://your-veydris-instance.internal"
+          VEYDRIS_TOKEN: "\${{ secrets.VEYDRIS_API_KEY }}"
+          TARGET_URL: "https://staging.yourdomain.com"
+        run: |
+          echo "Initiating autonomous Veydris security audit against \${TARGET_URL}..."
+          SCAN_RES=$(curl -s -X POST "\${VEYDRIS_ENDPOINT}/api/scans" \\
+            -H "Content-Type: application/json" \\
+            -H "Authorization: Bearer \${VEYDRIS_TOKEN}" \\
+            -d "{\\"targetUrl\\": \\"\${TARGET_URL}\\", \\"profile\\": \\"${ciProfile}\\"}")
+
+          echo "Audit result: \${SCAN_RES}"
+          SCORE=$(echo "\${SCAN_RES}" | jq -r '.newSecurityScore // 100')
+          CRITICALS=$(echo "\${SCAN_RES}" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
+          HIGHS=$(echo "\${SCAN_RES}" | jq '[.findings[] | select(.severity == "HIGH")] | length')
+
+          echo "Calculated Posture Score: \${SCORE}/100 (Criticals: \${CRITICALS}, Highs: \${HIGHS})"
+
+          ${
+            ciFailOn === "HIGH"
+              ? 'if [ "\${CRITICALS}" -gt 0 ] || [ "\${HIGHS}" -gt 0 ]; then\n            echo "::error::Veydris Security Gate Failed! Discovered \${CRITICALS} critical and \${HIGHS} high vulnerabilities."\n            exit 1\n          fi'
+              : 'if [ "\${CRITICALS}" -gt 0 ]; then\n            echo "::error::Veydris Security Gate Failed! Discovered \${CRITICALS} critical vulnerabilities."\n            exit 1\n          fi'
+          }
+          echo "Security Gate Passed: Target meets required posture standards."
+`;
+    }
+    if (selectedCiPlatform === "gitlab") {
+      return `# .gitlab-ci.yml
+stages:
+  - security-audit
+
+veydris-dast-gate:
+  stage: security-audit
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - |
+      SCAN_RES=$(curl -s -X POST "$VEYDRIS_ENDPOINT/api/scans" \\
+        -H "Content-Type: application/json" \\
+        -H "Authorization: Bearer $VEYDRIS_TOKEN" \\
+        -d "{\\"targetUrl\\": \\"$TARGET_URL\\", \\"profile\\": \\"${ciProfile}\\"}")
+      CRITICALS=$(echo "$SCAN_RES" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
+      if [ "$CRITICALS" -gt 0 ]; then
+        echo "Veydris Gate: Failing pipeline due to $CRITICALS critical vulnerability findings."
+        exit 1
+      fi
+  only:
+    - merge_requests
+`;
+    }
+    return `# Headless cURL CLI One-Liner (Local / CI Runner)
+curl -s -X POST "http://localhost:3000/api/scans" \\
+  -H "Content-Type: application/json" \\
+  -d '{"targetUrl": "https://api.yourdomain.com", "profile": "${ciProfile}", "mockMode": false}' \\
+  | jq '{status: .status, score: .newSecurityScore, findings: .findingsCount}'
+`;
+  };
+
+  const getCronSnippet = () => {
+    const cronTime =
+      scanSchedule === "6h"
+        ? "0 */6 * * *"
+        : scanSchedule === "weekly"
+        ? "0 0 * * 0"
+        : "0 0 * * *"; // daily
+
+    return `# Crontab Configuration (Run via crontab -e on Linux / Docker Host)
+# Autonomous Veydris Security Audit (${scanSchedule} schedule)
+${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: application/json" -d '{"targetUrl":"https://api.veydris.io","profile":"FULL_DAST"}' > /dev/null 2>&1
+`;
+  };
 
   const handleAddTeamMember = (e: React.FormEvent) => {
     e.preventDefault();
@@ -398,6 +513,109 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
+        {/* CI/CD Pipeline Security Gate Automation */}
+        <Card className="border-brand-500/20">
+          <CardHeader>
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <GitBranch className="w-4 h-4 text-brand-400" />
+                CI/CD Security Quality Gate Automation
+              </CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Block PR merges and build pipelines automatically if new vulnerabilities exceed your threshold.
+              </p>
+            </div>
+            <Badge variant="primary">Shift-Left DevSecOps</Badge>
+          </CardHeader>
+          <CardContent className="p-5 space-y-4">
+            {/* Parameters Selector */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">CI/CD Platform</label>
+                <div className="flex rounded-lg bg-navy-950 p-1 border border-navy-800">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCiPlatform("github")}
+                    className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
+                      selectedCiPlatform === "github" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    GitHub Actions
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCiPlatform("gitlab")}
+                    className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
+                      selectedCiPlatform === "gitlab" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    GitLab CI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCiPlatform("curl")}
+                    className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
+                      selectedCiPlatform === "curl" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    cURL CLI
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">Scan Profile</label>
+                <select
+                  value={ciProfile}
+                  onChange={(e) => setCiProfile(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+                >
+                  <option value="FAST_RECON">Fast Perimeter Recon</option>
+                  <option value="OWASP_TOP_10">OWASP Top 10 Core Audit</option>
+                  <option value="FULL_DAST">Full Comprehensive DAST</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">Fail Pipeline On</label>
+                <select
+                  value={ciFailOn}
+                  onChange={(e) => setCiFailOn(e.target.value as any)}
+                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+                >
+                  <option value="CRITICAL">Critical Severity Findings Only</option>
+                  <option value="HIGH">Critical OR High Severity Findings</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Code Snippet Box */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-300 font-mono">
+                  {selectedCiPlatform === "github" ? ".github/workflows/veydris-dast-gate.yml" : selectedCiPlatform === "gitlab" ? ".gitlab-ci.yml" : "Autonomous Bash / Terminal cURL"}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    navigator.clipboard.writeText(getCiSnippet());
+                    setCopiedCiSnippet(true);
+                    setTimeout(() => setCopiedCiSnippet(false), 2000);
+                  }}
+                  className="h-7 text-xs gap-1.5"
+                >
+                  {copiedCiSnippet ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedCiSnippet ? "Copied!" : "Copy Workflow YAML"}</span>
+                </Button>
+              </div>
+              <pre className="p-4 rounded-lg bg-navy-950 border border-navy-800 text-xs font-mono text-slate-300 overflow-x-auto whitespace-pre leading-relaxed max-h-56">
+                {getCiSnippet()}
+              </pre>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Webhooks & Alerts */}
         <Card>
           <CardHeader>
@@ -452,6 +670,73 @@ export default function SettingsPage() {
                   <span>{webhookResult.message}</span>
                 </div>
               )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Scheduled Headless Continuous Audits */}
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-emerald-400" />
+                Scheduled Continuous Auditing &amp; Cron Engine
+              </CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Automatically trigger autonomous vulnerability re-probes without manual intervention.
+              </p>
+            </div>
+            {scheduleSaved && (
+              <Badge variant="success">Schedule Saved!</Badge>
+            )}
+          </CardHeader>
+          <CardContent className="p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Automated Audit Frequency</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { key: "manual", label: "Manual Only" },
+                    { key: "6h", label: "Every 6 Hours" },
+                    { key: "daily", label: "Daily (00:00)" },
+                    { key: "weekly", label: "Weekly (Sun)" },
+                  ].map((freq) => (
+                    <button
+                      key={freq.key}
+                      type="button"
+                      onClick={() => handleSaveSchedule(freq.key)}
+                      className={`py-2 px-2.5 rounded-lg text-xs font-medium border text-center transition-all ${
+                        scanSchedule === freq.key
+                          ? "bg-brand-600 border-brand-500 text-white font-semibold shadow-sm"
+                          : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {freq.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-300">Linux / Docker Crontab One-Liner</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(getCronSnippet());
+                      setCopiedCron(true);
+                      setTimeout(() => setCopiedCron(false), 2000);
+                    }}
+                    className="text-[11px] text-brand-400 hover:text-brand-300 flex items-center gap-1"
+                  >
+                    {copiedCron ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedCron ? "Copied Crontab!" : "Copy Crontab"}</span>
+                  </button>
+                </div>
+                <pre className="p-2.5 rounded-lg bg-navy-950 border border-navy-800 text-[11px] font-mono text-emerald-300 overflow-x-auto whitespace-pre leading-relaxed">
+                  {getCronSnippet()}
+                </pre>
+              </div>
             </div>
           </CardContent>
         </Card>

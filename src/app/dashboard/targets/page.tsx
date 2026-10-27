@@ -11,7 +11,10 @@ import {
   Lock,
   RefreshCw,
   Trash2,
+  LayoutGrid,
+  List,
 } from "lucide-react";
+import Link from "next/link";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -19,12 +22,14 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { TargetDto } from "@/types";
 import { formatDate } from "@/lib/utils";
+import { getScoreGrade } from "@/lib/domain/calculator";
 
 export default function TargetsPage() {
   const [targets, setTargets] = useState<TargetDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [scanningTargetId, setScanningTargetId] = useState<string | null>(null);
   const [recheckingTargetId, setRecheckingTargetId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"table" | "matrix">("table");
 
   // Add Target Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -189,18 +194,181 @@ export default function TargetsPage() {
         </div>
 
         {/* Action Bar */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-white">Target Inventory</h3>
+            <h3 className="text-base font-semibold text-white">Target Inventory &amp; Attack Surface</h3>
             <p className="text-xs text-slate-400">Configured hostnames and continuous API endpoints</p>
           </div>
-          <Button size="sm" variant="primary" onClick={() => setIsModalOpen(true)} className="gap-1.5">
-            <Plus className="w-4 h-4" />
-            <span>Add Target Domain</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            <div className="flex rounded-lg bg-navy-950 p-1 border border-navy-800">
+              <button
+                type="button"
+                onClick={() => setViewMode("table")}
+                className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
+                  viewMode === "table" ? "bg-navy-850 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Table</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("matrix")}
+                className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
+                  viewMode === "matrix" ? "bg-brand-600 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Surface Heatmap</span>
+              </button>
+            </div>
+            <Button size="sm" variant="primary" onClick={() => setIsModalOpen(true)} className="gap-1.5">
+              <Plus className="w-4 h-4" />
+              <span>Add Target Domain</span>
+            </Button>
+          </div>
         </div>
 
-        {/* Targets Table */}
+        {viewMode === "matrix" ? (
+          /* Attack Surface Heatmap Matrix */
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {targets.map((target) => {
+              const grade = getScoreGrade(target.securityScore);
+              const isHttps = target.url.startsWith("https://");
+              return (
+                <Card
+                  key={target.id}
+                  className={`border transition-all hover:border-brand-500/40 ${
+                    target.securityScore < 70
+                      ? "border-red-500/30 bg-red-950/10"
+                      : target.securityScore < 85
+                      ? "border-amber-500/30 bg-amber-950/10"
+                      : "border-navy-800 bg-navy-900/60"
+                  }`}
+                >
+                  <CardHeader className="pb-3 border-b border-navy-800/60 flex items-start justify-between">
+                    <div className="space-y-1 min-w-0 pr-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-white text-sm truncate">{target.name}</span>
+                        <span
+                          className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-semibold border ${
+                            target.environment === "production"
+                              ? "bg-red-500/10 text-red-400 border-red-500/20"
+                              : "bg-blue-500/10 text-blue-400 border-blue-500/20"
+                          }`}
+                        >
+                          {target.environment}
+                        </span>
+                      </div>
+                      <a
+                        href={target.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-brand-400 hover:text-brand-300 font-mono truncate flex items-center gap-1"
+                      >
+                        <span className="truncate">{target.url}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    </div>
+                    <div
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center font-black text-sm border shrink-0 ${
+                        grade === "A"
+                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                          : grade === "B"
+                          ? "bg-blue-500/20 text-blue-300 border-blue-500/40"
+                          : grade === "C"
+                          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                          : "bg-red-500/20 text-red-300 border-red-500/40"
+                      }`}
+                    >
+                      {grade}
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-4 space-y-3.5">
+                    {/* Score Bar */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-400">Security Score</span>
+                        <span className="font-bold text-white">{target.securityScore}/100</span>
+                      </div>
+                      <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden border border-navy-800">
+                        <div
+                          className={`h-full transition-all ${
+                            target.securityScore >= 85
+                              ? "bg-emerald-500"
+                              : target.securityScore >= 70
+                              ? "bg-amber-500"
+                              : "bg-red-500"
+                          }`}
+                          style={{ width: `${target.securityScore}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Threat Vectors & Status */}
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="p-2 rounded bg-navy-950/80 border border-navy-800 space-y-0.5">
+                        <span className="text-slate-400">Transport Layer</span>
+                        <div className="flex items-center gap-1 font-semibold text-white">
+                          <Lock className={`w-3 h-3 ${isHttps ? "text-emerald-400" : "text-red-400"}`} />
+                          <span>{isHttps ? "HTTPS TLS" : "Plaintext HTTP"}</span>
+                        </div>
+                      </div>
+                      <div className="p-2 rounded bg-navy-950/80 border border-navy-800 space-y-0.5">
+                        <span className="text-slate-400">SSL Certificate</span>
+                        <div className="font-semibold">
+                          <span
+                            className={
+                              target.sslStatus === "Valid"
+                                ? "text-emerald-400"
+                                : target.sslStatus === "Expiring"
+                                ? "text-amber-400"
+                                : "text-red-400"
+                            }
+                          >
+                            {target.sslStatus}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Active Issues Breakdown */}
+                    <div className="flex items-center justify-between pt-1 border-t border-navy-800/80 text-xs">
+                      <Link
+                        href={`/dashboard/vulnerabilities?targetId=${target.id}`}
+                        className="text-slate-400 hover:text-white flex items-center gap-1 text-[11px]"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                        <span className="font-semibold text-white">{target._count?.vulnerabilities || 0}</span> findings
+                      </Link>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleRecheckHealth(target.id)}
+                          disabled={recheckingTargetId === target.id}
+                          className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-navy-800"
+                          title="Re-probe TLS Health"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""}`} />
+                        </button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={scanningTargetId === target.id}
+                          onClick={() => handleQuickScan(target.id)}
+                          className="h-7 text-[11px] px-2 gap-1"
+                        >
+                          <Radio className="w-3 h-3 text-brand-400" />
+                          <span>Audit</span>
+                        </Button>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        ) : (
+          /* Targets Table */
         <Card>
           <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-300">
@@ -336,6 +504,7 @@ export default function TargetsPage() {
             </table>
           </CardContent>
         </Card>
+        )}
       </div>
 
       {/* Add Target Modal */}

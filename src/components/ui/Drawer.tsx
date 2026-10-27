@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect } from "react";
-import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, ExternalLink, Download } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, ExternalLink, Download, Code2 } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
+import { generateRemediationPatches } from "@/lib/remediation/patchGenerator";
 
 interface DrawerProps {
   isOpen: boolean;
@@ -15,6 +16,8 @@ interface DrawerProps {
 
 export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange }: DrawerProps) {
   const [copied, setCopied] = React.useState(false);
+  const [selectedFramework, setSelectedFramework] = useState<"nextjs" | "nginx" | "apache" | "express">("nextjs");
+  const [copiedPatch, setCopiedPatch] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -203,6 +206,60 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                 </div>
               </div>
             )}
+
+            {/* Automated Remediation Patch Generator (Framework Diffs) */}
+            {(() => {
+              const patches = generateRemediationPatches(vulnerability.title, vulnerability.cweId);
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-semibold text-brand-300 uppercase tracking-wider flex items-center gap-2">
+                      <Code2 className="w-4 h-4 text-brand-400" />
+                      One-Click Framework Patch Diffs
+                    </h4>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(patches[selectedFramework]);
+                        setCopiedPatch(true);
+                        setTimeout(() => setCopiedPatch(false), 2000);
+                      }}
+                      className="text-xs flex items-center gap-1.5 px-2.5 py-1 rounded bg-navy-800 text-slate-300 hover:text-white hover:bg-navy-700 transition-colors"
+                    >
+                      {copiedPatch ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedPatch ? "Copied Patch!" : "Copy Drop-In Patch"}</span>
+                    </button>
+                  </div>
+
+                  <div className="rounded-lg border border-navy-800 bg-navy-950 overflow-hidden shadow-lg">
+                    {/* Framework Selector Tabs */}
+                    <div className="flex items-center border-b border-navy-800 bg-navy-900/90 px-2 pt-2 gap-1 overflow-x-auto">
+                      {[
+                        { key: "nextjs", label: "Next.js / Node" },
+                        { key: "nginx", label: "NGINX (conf)" },
+                        { key: "apache", label: "Apache (.htaccess)" },
+                        { key: "express", label: "Express.js (Helmet)" },
+                      ].map((tab) => (
+                        <button
+                          key={tab.key}
+                          onClick={() => setSelectedFramework(tab.key as any)}
+                          className={`px-3 py-1.5 text-xs font-medium rounded-t transition-colors whitespace-nowrap ${
+                            selectedFramework === tab.key
+                              ? "bg-navy-950 text-white border-t-2 border-brand-500 font-semibold shadow"
+                              : "text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <pre className="p-4 text-xs font-mono text-emerald-300/95 overflow-x-auto whitespace-pre leading-relaxed max-h-60">
+                      {patches[selectedFramework]}
+                    </pre>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Drawer Footer / Triage Actions */}
