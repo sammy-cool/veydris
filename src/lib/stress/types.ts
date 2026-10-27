@@ -1,3 +1,15 @@
+export interface WafEvasionProbe {
+  id: string;
+  technique: string;
+  description: string;
+  mutation: string;
+  headerOverrides?: Record<string, string>;
+  blocked: boolean;
+  statusCode: number;
+  latencyMs: number;
+  mitigationRule?: string;
+}
+
 export interface StressTestConfig {
   targetUrl: string;
   concurrency: number; // e.g. 5 to 100
@@ -6,6 +18,7 @@ export interface StressTestConfig {
   headers?: Record<string, string>;
   payload?: string;
   mockMode?: boolean;
+  wafEvasion?: boolean;
 }
 
 export interface LatencyMetrics {
@@ -46,4 +59,6 @@ export interface StressTestResult {
     rps: number;
     p95Latency: number;
   }[];
+  wafEvasionProbes?: WafEvasionProbe[];
+  wafResilienceScore?: number;
 }

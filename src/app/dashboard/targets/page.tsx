@@ -13,6 +13,9 @@ import {
   Trash2,
   LayoutGrid,
   List,
+  Radar,
+  Server,
+  Check,
 } from "lucide-react";
 import Link from "next/link";
 import { TopHeader } from "@/components/layout/TopHeader";
@@ -42,6 +45,64 @@ export default function TargetsPage() {
   // Delete Target Modal State
   const [targetToDelete, setTargetToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Subdomain Discovery Modal State
+  const [subdomainModalTarget, setSubdomainModalTarget] = useState<TargetDto | null>(null);
+  const [isDiscoveringSubdomains, setIsDiscoveringSubdomains] = useState(false);
+  const [discoveredSubdomains, setDiscoveredSubdomains] = useState<
+    Array<{
+      subdomain: string;
+      fqdn: string;
+      ipAddresses: string[];
+      cnames: string[];
+      isAlive: boolean;
+      httpStatus?: number;
+      server?: string;
+      responseTimeMs?: number;
+    }>
+  >([]);
+  const [addingSubdomain, setAddingSubdomain] = useState<string | null>(null);
+
+  const handleOpenSubdomainDiscovery = async (target: TargetDto) => {
+    setSubdomainModalTarget(target);
+    setIsDiscoveringSubdomains(true);
+    setDiscoveredSubdomains([]);
+    try {
+      const res = await fetch("/api/targets/subdomains", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetId: target.id }),
+      });
+      const data = await res.json();
+      setDiscoveredSubdomains(data.subdomains || []);
+    } catch (err) {
+      console.error("Subdomain discovery failed", err);
+    } finally {
+      setIsDiscoveringSubdomains(false);
+    }
+  };
+
+  const handleAddDiscoveredAsTarget = async (fqdn: string) => {
+    setAddingSubdomain(fqdn);
+    try {
+      const res = await fetch("/api/targets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: fqdn,
+          url: `https://${fqdn}`,
+          environment: subdomainModalTarget?.environment || "production",
+        }),
+      });
+      if (res.ok) {
+        await fetchTargets();
+      }
+    } catch (err) {
+      console.error("Failed to add subdomain as target", err);
+    } finally {
+      setAddingSubdomain(null);
+    }
+  };
 
   const fetchTargets = async () => {
     try {
@@ -352,6 +413,16 @@ export default function TargetsPage() {
                         </button>
                         <Button
                           size="sm"
+                          variant="ghost"
+                          onClick={() => handleOpenSubdomainDiscovery(target)}
+                          className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
+                          title="Discover Subdomains & Shadow IT"
+                        >
+                          <Radar className="w-3 h-3 text-brand-400" />
+                          <span>Subdomains</span>
+                        </Button>
+                        <Button
+                          size="sm"
                           variant="secondary"
                           disabled={scanningTargetId === target.id}
                           onClick={() => handleQuickScan(target.id)}
@@ -469,6 +540,16 @@ export default function TargetsPage() {
                       </td>
                       <td className="py-3.5 px-5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleOpenSubdomainDiscovery(target)}
+                            className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
+                            title="Discover Subdomains & Shadow IT"
+                          >
+                            <Radar className="w-3 h-3 text-brand-400" />
+                            <span>Subdomains</span>
+                          </Button>
                           <Button
                             size="sm"
                             variant="outline"
@@ -615,6 +696,127 @@ export default function TargetsPage() {
               onClick={handleConfirmDelete}
             >
               Delete Target
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Subdomain Discovery Modal */}
+      <Modal
+        isOpen={Boolean(subdomainModalTarget)}
+        onClose={() => setSubdomainModalTarget(null)}
+        title="Subdomain Discovery & Attack Surface Mapping"
+        description={`Passive and active DNS/HTTP reconnaissance for ${subdomainModalTarget?.name}`}
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300">
+            <div>
+              <span className="text-slate-400">Target Apex Domain:</span>{" "}
+              <span className="font-mono font-semibold text-white">{subdomainModalTarget?.url}</span>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isDiscoveringSubdomains}
+              onClick={() => subdomainModalTarget && handleOpenSubdomainDiscovery(subdomainModalTarget)}
+              className="h-7 text-xs px-2.5 gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-brand-400 ${isDiscoveringSubdomains ? "animate-spin" : ""}`} />
+              <span>{isDiscoveringSubdomains ? "Scanning DNS..." : "Re-scan"}</span>
+            </Button>
+          </div>
+
+          {isDiscoveringSubdomains ? (
+            <div className="py-12 flex flex-col items-center justify-center space-y-3">
+              <Radar className="w-10 h-10 text-brand-400 animate-pulse" />
+              <div className="text-center">
+                <p className="text-sm font-semibold text-white">Enumerating High-Value Subdomains</p>
+                <p className="text-xs text-slate-400 mt-1">Probing A, CNAME records &amp; HTTP availability across 20+ hostnames...</p>
+              </div>
+            </div>
+          ) : discoveredSubdomains.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400 space-y-2">
+              <Server className="w-8 h-8 text-slate-500 mx-auto" />
+              <p>No active subdomains discovered from the baseline wordlist.</p>
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              <div className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                <span>Discovered Hostnames ({discoveredSubdomains.length})</span>
+                <span className="text-[11px] text-slate-500 font-mono">1-Click Attack Surface Ingestion</span>
+              </div>
+              <div className="space-y-2">
+                {discoveredSubdomains.map((item) => {
+                  const alreadyAdded = targets.some((t) => t.url.includes(item.fqdn));
+                  return (
+                    <div
+                      key={item.fqdn}
+                      className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold text-white truncate">{item.fqdn}</span>
+                          {item.httpStatus && (
+                            <span
+                              className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                                item.httpStatus < 400
+                                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                  : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                              }`}
+                            >
+                              HTTP {item.httpStatus}
+                            </span>
+                          )}
+                          {item.responseTimeMs && (
+                            <span className="text-[10px] font-mono text-slate-500">
+                              {item.responseTimeMs}ms
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono truncate">
+                          {item.ipAddresses.length > 0 && (
+                            <span>IP: {item.ipAddresses.join(", ")}</span>
+                          )}
+                          {item.cnames.length > 0 && (
+                            <span className="text-brand-300">CNAME: {item.cnames[0]}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        {alreadyAdded ? (
+                          <span className="px-2 py-1 rounded bg-navy-800 text-slate-400 text-[11px] font-medium border border-navy-700 flex items-center gap-1">
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span>Monitored</span>
+                          </span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={addingSubdomain === item.fqdn}
+                            onClick={() => handleAddDiscoveredAsTarget(item.fqdn)}
+                            className="h-7 text-[11px] px-2.5 gap-1"
+                          >
+                            <Plus className="w-3 h-3 text-brand-400" />
+                            <span>{addingSubdomain === item.fqdn ? "Adding..." : "Add Target"}</span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-navy-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSubdomainModalTarget(null)}
+            >
+              Close
             </Button>
           </div>
         </div>

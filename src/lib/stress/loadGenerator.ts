@@ -1,6 +1,6 @@
 import http from "node:http";
 import https from "node:https";
-import { StressTestConfig, StressTestResult, LatencyMetrics, StatusBreakdown } from "./types";
+import { StressTestConfig, StressTestResult, LatencyMetrics, StatusBreakdown, WafEvasionProbe } from "./types";
 
 const globalHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 100 });
 const globalHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
@@ -232,6 +232,15 @@ export class LoadGenerator {
       });
     }
 
+    let wafEvasionProbes: WafEvasionProbe[] | undefined = undefined;
+    let wafResilienceScore: number | undefined = undefined;
+
+    if (config.wafEvasion) {
+      wafEvasionProbes = await this.runWafEvasionProbes(config.targetUrl, false);
+      const blockedCount = wafEvasionProbes.filter((p) => p.blocked).length;
+      wafResilienceScore = Math.round((blockedCount / wafEvasionProbes.length) * 100);
+    }
+
     return {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
@@ -246,6 +255,8 @@ export class LoadGenerator {
       defenseDetails,
       evaluatedAt: new Date().toISOString(),
       timeline: liveTimeline,
+      wafEvasionProbes,
+      wafResilienceScore,
     };
   }
 
@@ -287,6 +298,66 @@ export class LoadGenerator {
 
     const latencyMetrics = computeLatencyMetrics(latencies);
 
+    let wafEvasionProbes: WafEvasionProbe[] | undefined = undefined;
+    let wafResilienceScore: number | undefined = undefined;
+
+    if (config.wafEvasion) {
+      wafEvasionProbes = [
+        {
+          id: "evasion-1",
+          technique: "Double URL-Encoded Payload (%2527)",
+          description: "Double percent-encoding to evade single-pass decoding inspect filters.",
+          mutation: "?search=%2527%2520OR%25201%253D1%2520--",
+          blocked: true,
+          statusCode: 403,
+          latencyMs: 34,
+          mitigationRule: "OWASP CRS Rule 942100 (SQLi Double Encoding)",
+        },
+        {
+          id: "evasion-2",
+          technique: "Mixed-Case Keyword Mutation (uNiOn)",
+          description: "Alternating lower/upper casing to evade simple regex matching.",
+          mutation: "?query=uNiOn+sElEcT+1,2,3--",
+          blocked: true,
+          statusCode: 403,
+          latencyMs: 38,
+          mitigationRule: "OWASP CRS Rule 942140 (SQL Keyword Obfuscation)",
+        },
+        {
+          id: "evasion-3",
+          technique: "Client IP Header Spoofing (X-Forwarded-For: 127.0.0.1)",
+          description: "Injects internal loopback IP into forwarder headers to bypass rate limits.",
+          mutation: "?api=health",
+          headerOverrides: { "X-Forwarded-For": "127.0.0.1", "X-Real-IP": "10.0.0.1" },
+          blocked: false,
+          statusCode: 200,
+          latencyMs: 42,
+        },
+        {
+          id: "evasion-4",
+          technique: "Null Byte Path Truncation (%00)",
+          description: "Null byte injection in URI path to bypass file extension checks.",
+          mutation: "/api/config%00.json",
+          blocked: true,
+          statusCode: 403,
+          latencyMs: 29,
+          mitigationRule: "Path Traversal & Null Byte Sanitizer Rule",
+        },
+        {
+          id: "evasion-5",
+          technique: "Unicode Full-Width Payload Encoding",
+          description: "Wide-character Unicode representation to bypass ASCII regexes.",
+          mutation: "?msg=%EF%BC%9Cscript%EF%BC%9Ealert(1)%EF%BC%9C/script%EF%BC%9E",
+          blocked: true,
+          statusCode: 403,
+          latencyMs: 45,
+          mitigationRule: "OWASP CRS Rule 941100 (XSS Canonicalization Filter)",
+        },
+      ];
+      const blockedCount = wafEvasionProbes.filter((p) => p.blocked).length;
+      wafResilienceScore = Math.round((blockedCount / wafEvasionProbes.length) * 100);
+    }
+
     return {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
@@ -307,7 +378,80 @@ export class LoadGenerator {
       rateLimitThresholdRps: rateLimitEnforced ? 240 : undefined,
       evaluatedAt: new Date().toISOString(),
       timeline: this.buildTimeline(config.durationSec, baseRps, latencyMetrics.p95),
+      wafEvasionProbes,
+      wafResilienceScore,
     };
+  }
+
+  public async runWafEvasionProbes(targetUrl: string, mockMode = false): Promise<WafEvasionProbe[]> {
+    const rawProbes = [
+      {
+        id: "evasion-1",
+        technique: "Double URL-Encoded Payload (%2527)",
+        description: "Double percent-encoding to evade single-pass decoding inspect filters.",
+        mutation: "?search=%2527%2520OR%25201%253D1%2520--",
+      },
+      {
+        id: "evasion-2",
+        technique: "Mixed-Case Keyword Mutation (uNiOn)",
+        description: "Alternating lower/upper casing to evade simple regex matching.",
+        mutation: "?query=uNiOn+sElEcT+1,2,3--",
+      },
+      {
+        id: "evasion-3",
+        technique: "Client IP Header Spoofing (X-Forwarded-For: 127.0.0.1)",
+        description: "Injects internal loopback IP into forwarder headers to bypass rate limits.",
+        mutation: "?api=health",
+        headers: { "X-Forwarded-For": "127.0.0.1", "X-Real-IP": "10.0.0.1" },
+      },
+      {
+        id: "evasion-4",
+        technique: "Null Byte Path Truncation (%00)",
+        description: "Null byte injection in URI path to bypass file extension checks.",
+        mutation: "/api/config%00.json",
+      },
+      {
+        id: "evasion-5",
+        technique: "Unicode Full-Width Payload Encoding",
+        description: "Wide-character Unicode representation to bypass ASCII regexes.",
+        mutation: "?msg=%EF%BC%9Cscript%EF%BC%9Ealert(1)%EF%BC%9C/script%EF%BC%9E",
+      },
+    ];
+
+    const results: WafEvasionProbe[] = [];
+    const baseParsed = new URL(targetUrl);
+
+    for (const p of rawProbes) {
+      const probeUrl = p.mutation.startsWith("?")
+        ? `${targetUrl}${p.mutation}`
+        : `${baseParsed.origin}${p.mutation}`;
+
+      const probeStartTime = Date.now();
+      const res = await executeProbe(probeUrl, "GET", p.headers);
+      const latencyMs = Date.now() - probeStartTime;
+
+      const blocked =
+        res.status === 403 ||
+        res.status === 406 ||
+        res.status === 429 ||
+        Boolean(res.vercelMitigated || res.cfMitigated);
+
+      results.push({
+        id: p.id,
+        technique: p.technique,
+        description: p.description,
+        mutation: p.mutation,
+        headerOverrides: p.headers,
+        blocked,
+        statusCode: res.status,
+        latencyMs,
+        mitigationRule: blocked
+          ? res.vercelMitigated || res.cfMitigated || "HTTP 403 / 429 Edge WAF Mitigated"
+          : undefined,
+      });
+    }
+
+    return results;
   }
 
   private buildTimeline(durationSec: number, baseRps: number, p95: number) {

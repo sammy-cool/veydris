@@ -18,12 +18,15 @@ import {
   GitBranch,
   Calendar,
   Code2,
+  Sliders,
+  CheckSquare,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
+import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesEngine";
 
 interface TeamMember {
   id: string;
@@ -75,6 +78,97 @@ export default function SettingsPage() {
   const [scheduleSaved, setScheduleSaved] = useState(false);
   const [copiedCron, setCopiedCron] = useState(false);
 
+  // Custom Enterprise Rules Engine State
+  const [customRules, setCustomRules] = useState<CustomSecurityRule[]>(DEFAULT_ENTERPRISE_RULES);
+  const [isRulesLoading, setIsRulesLoading] = useState(false);
+  const [isRuleModalOpen, setIsRuleModalOpen] = useState(false);
+  const [newRuleName, setNewRuleName] = useState("");
+  const [newRuleDesc, setNewRuleDesc] = useState("");
+  const [newRuleSeverity, setNewRuleSeverity] = useState<"CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO">("HIGH");
+  const [newRuleMatchType, setNewRuleMatchType] = useState<
+    "header_missing" | "header_contains" | "header_not_contains" | "body_contains" | "status_code_equals"
+  >("header_missing");
+  const [newRuleHeader, setNewRuleHeader] = useState("");
+  const [newRulePattern, setNewRulePattern] = useState("");
+  const [newRuleRemediation, setNewRuleRemediation] = useState("");
+
+  const fetchRules = async () => {
+    try {
+      setIsRulesLoading(true);
+      const res = await fetch("/api/settings/rules");
+      const data = await res.json();
+      if (data.rules && Array.isArray(data.rules)) {
+        setCustomRules(data.rules);
+      }
+    } catch (err) {
+      console.error("Failed to fetch custom rules", err);
+    } finally {
+      setIsRulesLoading(false);
+    }
+  };
+
+  const handleToggleRule = async (ruleId: string) => {
+    try {
+      setCustomRules((prev) =>
+        prev.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r))
+      );
+      await fetch("/api/settings/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "toggle", ruleId }),
+      });
+    } catch (err) {
+      console.error("Failed to toggle rule", err);
+    }
+  };
+
+  const handleDeleteRule = async (ruleId: string) => {
+    try {
+      setCustomRules((prev) => prev.filter((r) => r.id !== ruleId));
+      await fetch("/api/settings/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", ruleId }),
+      });
+    } catch (err) {
+      console.error("Failed to delete rule", err);
+    }
+  };
+
+  const handleCreateRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch("/api/settings/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create",
+          rule: {
+            name: newRuleName,
+            description: newRuleDesc,
+            severity: newRuleSeverity,
+            matchType: newRuleMatchType,
+            targetHeader: newRuleHeader,
+            pattern: newRulePattern,
+            remediation: newRuleRemediation,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (data.rules) {
+        setCustomRules(data.rules);
+      }
+      setIsRuleModalOpen(false);
+      setNewRuleName("");
+      setNewRuleDesc("");
+      setNewRuleHeader("");
+      setNewRulePattern("");
+      setNewRuleRemediation("");
+    } catch (err) {
+      console.error("Failed to create custom rule", err);
+    }
+  };
+
   const fetchKeys = async () => {
     try {
       setIsKeysLoading(true);
@@ -90,6 +184,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     fetchKeys();
+    fetchRules();
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
     const savedWebhook = localStorage.getItem("veydris_webhook_url");
@@ -862,6 +957,218 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
               </Button>
               <Button type="submit" variant="primary" size="sm">
                 Add Team Member
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Custom Enterprise Security Rules Engine */}
+        <Card>
+          <CardHeader className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-brand-400" />
+                Custom Enterprise Security Rules (No-Code Rule Builder)
+              </CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Define bespoke compliance checks, mandated headers, and data leakage matchers evaluated during all automated DAST scans.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => setIsRuleModalOpen(true)}
+              className="gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create Rule</span>
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th className="py-3 px-5">Status</th>
+                  <th className="py-3 px-5">Rule Name &amp; Description</th>
+                  <th className="py-3 px-5">Severity</th>
+                  <th className="py-3 px-5">Evaluation Matcher</th>
+                  <th className="py-3 px-5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-800">
+                {isRulesLoading ? (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                      Loading enterprise rules...
+                    </td>
+                  </tr>
+                ) : customRules.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                      No custom rules configured. Click &quot;Create Rule&quot; to define an audit check.
+                    </td>
+                  </tr>
+                ) : (
+                  customRules.map((rule) => (
+                    <tr key={rule.id} className="hover:bg-navy-850/50 transition-colors">
+                      <td className="py-3.5 px-5">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRule(rule.id)}
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                            rule.enabled
+                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
+                              : "bg-navy-950 text-slate-500 border border-navy-800"
+                          }`}
+                        >
+                          {rule.enabled ? "Active" : "Disabled"}
+                        </button>
+                      </td>
+                      <td className="py-3.5 px-5 max-w-xs">
+                        <div className="font-semibold text-white">{rule.name}</div>
+                        <div className="text-[11px] text-slate-400 truncate mt-0.5">{rule.description}</div>
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <Badge variant={rule.severity}>{rule.severity}</Badge>
+                      </td>
+                      <td className="py-3.5 px-5 font-mono text-[11px] text-slate-300">
+                        <span className="px-1.5 py-0.5 rounded bg-navy-950 border border-navy-800 text-brand-300 mr-1.5">
+                          {rule.matchType}
+                        </span>
+                        {rule.targetHeader && <span className="text-amber-300">{rule.targetHeader}: </span>}
+                        {rule.pattern && <span className="text-slate-400">&quot;{rule.pattern}&quot;</span>}
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRule(rule.id)}
+                          className="text-slate-500 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+                          title="Delete Rule"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+
+        {/* Create Rule Modal */}
+        <Modal
+          isOpen={isRuleModalOpen}
+          onClose={() => setIsRuleModalOpen(false)}
+          title="Create Custom Security Rule"
+          description="Build a no-code security policy rule evaluated across all monitored targets during scans."
+        >
+          <form onSubmit={handleCreateRule} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Rule Name</label>
+              <input
+                type="text"
+                required
+                value={newRuleName}
+                onChange={(e) => setNewRuleName(e.target.value)}
+                placeholder="e.g., Mandatory X-Enterprise-Tenant-ID Header"
+                className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Description &amp; Policy Objective</label>
+              <textarea
+                rows={2}
+                value={newRuleDesc}
+                onChange={(e) => setNewRuleDesc(e.target.value)}
+                placeholder="Explain the security rationale or compliance standard requirement..."
+                className="w-full p-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 resize-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Severity</label>
+                <select
+                  value={newRuleSeverity}
+                  onChange={(e) => setNewRuleSeverity(e.target.value as any)}
+                  className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                >
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="LOW">LOW</option>
+                  <option value="INFO">INFO</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Condition / Matcher</label>
+                <select
+                  value={newRuleMatchType}
+                  onChange={(e) => setNewRuleMatchType(e.target.value as any)}
+                  className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                >
+                  <option value="header_missing">Header is Missing</option>
+                  <option value="header_contains">Header Contains Value</option>
+                  <option value="header_not_contains">Header Missing Value</option>
+                  <option value="body_contains">Response Body Contains Pattern</option>
+                  <option value="status_code_equals">HTTP Status Code Equals</option>
+                </select>
+              </div>
+            </div>
+
+            {newRuleMatchType.startsWith("header_") && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Target Header Name</label>
+                <input
+                  type="text"
+                  required
+                  value={newRuleHeader}
+                  onChange={(e) => setNewRuleHeader(e.target.value)}
+                  placeholder="e.g., x-frame-options or permissions-policy"
+                  className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                />
+              </div>
+            )}
+
+            {newRuleMatchType !== "header_missing" && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Match Pattern / Value / Status</label>
+                <input
+                  type="text"
+                  required
+                  value={newRulePattern}
+                  onChange={(e) => setNewRulePattern(e.target.value)}
+                  placeholder={newRuleMatchType === "status_code_equals" ? "e.g., 500" : "e.g., wildcard * or staging-secret"}
+                  className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Remediation Guidance</label>
+              <textarea
+                rows={2}
+                value={newRuleRemediation}
+                onChange={(e) => setNewRuleRemediation(e.target.value)}
+                placeholder="Recommended developer fix action..."
+                className="w-full p-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 resize-none"
+              />
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsRuleModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm">
+                Save &amp; Activate Rule
               </Button>
             </div>
           </form>

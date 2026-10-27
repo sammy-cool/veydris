@@ -3,6 +3,7 @@ import { SecurityHeadersPlugin } from "./plugins/headers";
 import { ExposureScannerPlugin } from "./plugins/exposure";
 import { OwaspTop10Plugin } from "./plugins/owasp";
 import { DnsSecurityPlugin } from "./plugins/dns";
+import { CustomRulesScannerPlugin } from "./customRulesEngine";
 import { ScanProfile } from "@/types";
 
 export interface OrchestrationResult {
@@ -22,6 +23,7 @@ export class SecurityScanOrchestrator {
     this.plugins.push(new ExposureScannerPlugin());
     this.plugins.push(new OwaspTop10Plugin());
     this.plugins.push(new DnsSecurityPlugin());
+    this.plugins.push(new CustomRulesScannerPlugin());
   }
 
   /**

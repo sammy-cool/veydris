@@ -40,6 +40,7 @@ function StressTestContent() {
   const [concurrency, setConcurrency] = useState(25);
   const [durationSec, setDurationSec] = useState(5);
   const [isLiveTraffic, setIsLiveTraffic] = useState(true);
+  const [wafEvasion, setWafEvasion] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
   const [result, setResult] = useState<StressTestResult | null>(null);
 
@@ -68,6 +69,7 @@ function StressTestContent() {
           concurrency,
           durationSec,
           mockMode: !isLiveTraffic,
+          wafEvasion,
         }),
       });
       const data = await res.json();
@@ -215,6 +217,28 @@ function StressTestContent() {
                     <div className="text-[10px] text-slate-400 font-normal">Dispatches real concurrent HTTP requests over the network</div>
                   </button>
                 </div>
+              </div>
+
+              {/* WAF Evasion & Payload Encoding Mutation Toggle */}
+              <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-brand-400" />
+                    <span>WAF Evasion &amp; Payload Encoding Mutations</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Probes perimeter inspection resilience against double-encoding (%2527), mixed-casing (uNiOn), loopback IP spoofing, and Unicode bypasses.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={wafEvasion}
+                    onChange={(e) => setWafEvasion(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-navy-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-600"></div>
+                </label>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-navy-800">
@@ -537,6 +561,104 @@ function StressTestContent() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* WAF Evasion & Payload Encoding Resilience Matrix */}
+            {result.wafEvasionProbes && result.wafEvasionProbes.length > 0 && (
+              <Card>
+                <CardHeader className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      WAF Evasion &amp; Payload Encoding Resilience Matrix
+                    </CardTitle>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Empirical evaluation of perimeter WAF inspection depth against advanced encoding mutations and spoofing techniques.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-slate-400">Resilience Score:</span>
+                    <Badge
+                      variant={
+                        (result.wafResilienceScore || 0) >= 80
+                          ? "success"
+                          : (result.wafResilienceScore || 0) >= 50
+                          ? "warning"
+                          : "danger"
+                      }
+                    >
+                      {result.wafResilienceScore}% Resilience ({result.wafEvasionProbes.filter((p) => p.blocked).length}/{result.wafEvasionProbes.length} Blocked)
+                    </Badge>
+                  </div>
+                </CardHeader>
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full text-left text-xs text-slate-300">
+                    <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
+                      <tr>
+                        <th className="py-3 px-5">Evasion Technique</th>
+                        <th className="py-3 px-5">Mutated Payload Signature</th>
+                        <th className="py-3 px-5">Status Code</th>
+                        <th className="py-3 px-5">Latency</th>
+                        <th className="py-3 px-5 text-right">WAF Inspection Verdict</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-navy-800">
+                      {result.wafEvasionProbes.map((probe) => (
+                        <tr key={probe.id} className="hover:bg-navy-850/50 transition-colors">
+                          <td className="py-3.5 px-5">
+                            <div className="font-semibold text-white">{probe.technique}</div>
+                            <div className="text-[11px] text-slate-400 mt-0.5">{probe.description}</div>
+                          </td>
+                          <td className="py-3.5 px-5 font-mono text-[11px] text-slate-300 max-w-xs truncate">
+                            <code className="bg-navy-950 px-1.5 py-0.5 rounded border border-navy-800 text-amber-300">
+                              {probe.mutation}
+                            </code>
+                            {probe.headerOverrides && (
+                              <div className="text-[10px] text-brand-300 mt-1">
+                                {Object.entries(probe.headerOverrides).map(([k, v]) => `${k}: ${v}`).join(" | ")}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-5 font-mono font-bold">
+                            <span
+                              className={
+                                probe.statusCode === 403 || probe.statusCode === 429
+                                  ? "text-emerald-400"
+                                  : probe.statusCode >= 500
+                                  ? "text-red-400"
+                                  : "text-amber-400"
+                              }
+                            >
+                              HTTP {probe.statusCode}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 font-mono text-slate-400">
+                            {probe.latencyMs}ms
+                          </td>
+                          <td className="py-3.5 px-5 text-right">
+                            {probe.blocked ? (
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Blocked (Protected)</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-semibold bg-red-500/10 text-red-400 border border-red-500/20">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                <span>Bypassed (Perimeter Gap)</span>
+                              </span>
+                            )}
+                            {probe.mitigationRule && (
+                              <div className="text-[10px] font-mono text-slate-400 mt-1 truncate">
+                                {probe.mitigationRule}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            )}
           </div>
         )}
       </div>
