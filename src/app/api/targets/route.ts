@@ -37,6 +37,14 @@ export async function POST(req: Request) {
       formattedUrl = `https://${formattedUrl}`;
     }
 
+    const existing = await prisma.target.findUnique({ where: { url: formattedUrl } });
+    if (existing) {
+      return NextResponse.json(
+        { error: `Target with URL '${formattedUrl}' is already registered.` },
+        { status: 409 }
+      );
+    }
+
     // Automatically probe target SSL status & live perimeter reachability
     const probe = await inspectTargetTlsAndHealth(formattedUrl);
 

@@ -409,7 +409,7 @@ export default function DashboardOverviewPage() {
                         {formatDate(scan.completedAt || scan.createdAt)}
                       </td>
                       <td className="py-3.5 px-5 text-right">
-                        <Link href="/dashboard/vulnerabilities">
+                        <Link href={`/dashboard/vulnerabilities?targetId=${scan.targetId}`}>
                           <Button size="sm" variant="outline" className="h-7 text-[11px] px-2.5">
                             Triage Findings
                           </Button>

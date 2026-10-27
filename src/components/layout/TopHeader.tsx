@@ -18,7 +18,21 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
   const { toggleMobileMenu } = useContext(MobileNavContext);
   const [searchQuery, setSearchQuery] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<any[]>([]);
   const notifRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (showNotifications) {
+      fetch("/api/vulnerabilities?status=OPEN")
+        .then((res) => res.json())
+        .then((data) => {
+          if (Array.isArray(data)) {
+            setNotifications(data.slice(0, 4));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [showNotifications]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -98,30 +112,42 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
                 </button>
               </div>
 
-              <div className="space-y-2 text-xs">
-                <div className="p-2.5 rounded-lg bg-red-950/30 border border-red-500/20 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-red-300">CRITICAL Injection Alert</span>
-                    <span className="text-[10px] text-slate-400 font-mono">10m ago</span>
+              <div className="space-y-2 text-xs max-h-72 overflow-y-auto">
+                {notifications.length === 0 ? (
+                  <div className="p-3 text-center text-slate-400 text-xs">
+                    No active open vulnerabilities. All attack surfaces secure.
                   </div>
-                  <p className="text-[11px] text-slate-300">SQL injection reflection detected in search query parameter.</p>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-orange-950/30 border border-orange-500/20 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-orange-300">HIGH Header Misconfiguration</span>
-                    <span className="text-[10px] text-slate-400 font-mono">45m ago</span>
-                  </div>
-                  <p className="text-[11px] text-slate-300">Missing Content-Security-Policy header on production gateway.</p>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-brand-300">DAST Scan Completed</span>
-                    <span className="text-[10px] text-slate-400 font-mono">1h ago</span>
-                  </div>
-                  <p className="text-[11px] text-slate-400">OWASP Top 10 automated heuristic probe finished with 0 fatal errors.</p>
-                </div>
+                ) : (
+                  notifications.map((vuln) => (
+                    <div
+                      key={vuln.id}
+                      className={`p-2.5 rounded-lg border space-y-1 ${
+                        vuln.severity === "CRITICAL"
+                          ? "bg-red-950/30 border-red-500/20"
+                          : vuln.severity === "HIGH"
+                          ? "bg-orange-950/30 border-orange-500/20"
+                          : "bg-navy-950 border-navy-800"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`font-semibold ${
+                            vuln.severity === "CRITICAL"
+                              ? "text-red-300"
+                              : vuln.severity === "HIGH"
+                              ? "text-orange-300"
+                              : "text-amber-300"
+                          }`}
+                        >
+                          [{vuln.severity}] {vuln.title}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate font-mono">
+                        {vuln.targetName || vuln.affectedUrl}
+                      </p>
+                    </div>
+                  ))
+                )}
               </div>
 
               <div className="pt-2 border-t border-navy-800 text-center">

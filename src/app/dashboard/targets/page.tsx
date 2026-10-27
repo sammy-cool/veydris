@@ -32,6 +32,7 @@ export default function TargetsPage() {
   const [targetUrl, setTargetUrl] = useState("");
   const [environment, setEnvironment] = useState<"production" | "staging" | "development">("production");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const fetchTargets = async () => {
     try {
@@ -53,6 +54,7 @@ export default function TargetsPage() {
   const handleAddTarget = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setAddError(null);
     try {
       const res = await fetch("/api/targets", {
         method: "POST",
@@ -68,9 +70,12 @@ export default function TargetsPage() {
         setTargetName("");
         setTargetUrl("");
         await fetchTargets();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setAddError(data.error || "Failed to register target.");
       }
-    } catch (err) {
-      console.error("Error creating target", err);
+    } catch (err: any) {
+      setAddError(err.message || "Network error registering target.");
     } finally {
       setIsSubmitting(false);
     }
@@ -376,6 +381,13 @@ export default function TargetsPage() {
               <option value="development">Development</option>
             </select>
           </div>
+
+          {addError && (
+            <div className="p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-xs text-red-300 flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
+              <span>{addError}</span>
+            </div>
+          )}
 
           <div className="pt-2 flex items-center justify-end gap-2">
             <Button

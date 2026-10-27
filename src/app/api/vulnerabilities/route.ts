@@ -22,11 +22,12 @@ export async function GET(req: Request) {
     if (targetId && targetId !== "ALL") {
       whereClause.targetId = targetId;
     }
-    if (query) {
+    if (query && query.trim()) {
+      const q = query.trim();
       whereClause.OR = [
-        { title: { contains: query } },
-        { cveId: { contains: query } },
-        { affectedUrl: { contains: query } },
+        { title: { contains: q } },
+        { cveId: { contains: q } },
+        { affectedUrl: { contains: q } },
       ];
     }
 

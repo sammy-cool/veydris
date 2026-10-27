@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, Suspense } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Radio,
@@ -283,6 +284,13 @@ export default function ScansPage() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                {selectedScan.findingsCount > 0 && (
+                  <Link href={`/dashboard/vulnerabilities?targetId=${selectedScan.targetId}`}>
+                    <Button size="sm" variant="secondary" className="h-7 text-[11px] px-2.5">
+                      View {selectedScan.findingsCount} Findings
+                    </Button>
+                  </Link>
+                )}
                 {selectedScan.logs?.length > 0 && (
                   <Button
                     size="sm"
@@ -394,15 +402,22 @@ export default function ScansPage() {
                         {formatDate(scan.completedAt || scan.createdAt)}
                       </td>
                       <td className="py-3.5 px-5 text-right">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedScan(scan);
-                          }}
-                          className="text-brand-400 hover:text-brand-300 text-[11px] font-medium"
-                        >
-                          View Logs
-                        </button>
+                        <div className="flex items-center justify-end gap-2.5" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={() => setSelectedScan(scan)}
+                            className="text-brand-400 hover:text-brand-300 text-[11px] font-medium"
+                          >
+                            View Logs
+                          </button>
+                          {scan.findingsCount > 0 && (
+                            <Link
+                              href={`/dashboard/vulnerabilities?targetId=${scan.targetId}`}
+                              className="text-slate-400 hover:text-brand-300 text-[11px] underline"
+                            >
+                              Findings ({scan.findingsCount})
+                            </Link>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))

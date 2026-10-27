@@ -64,6 +64,7 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
           headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
         });
         clearTimeout(timeoutId);
+        logs.push(`[ExposurePlugin] Probed ${item.path} (HTTP ${res.status})`);
 
         if (res.status === 200) {
           const text = await res.text();
@@ -73,6 +74,7 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
           const isServerStatus = item.path.includes("server-status") && (text.includes("Apache Server Status") || text.includes("Server Version"));
 
           if (isGit || isEnv || isBak || isServerStatus) {
+            logs.push(`[ExposurePlugin] [CRITICAL] Sensitive resource exposure confirmed at ${item.path}!`);
             findings.push({
               title: item.title,
               severity: item.severity,
@@ -86,10 +88,12 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
             });
           }
         }
-      } catch {
-        // Network failure ignored
+      } catch (e: any) {
+        logs.push(`[ExposurePlugin] Path ${item.path} unreachable: ${e.message}`);
       }
     }
+
+    logs.push(`[ExposurePlugin] Sensitive exposure audit finished with ${findings.length} findings.`);
 
     return {
       pluginName: this.name,

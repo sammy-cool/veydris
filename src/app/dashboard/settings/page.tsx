@@ -36,6 +36,8 @@ export default function SettingsPage() {
   const [isSavedOrg, setIsSavedOrg] = useState(false);
 
   const [webhookUrl, setWebhookUrl] = useState("https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX");
+  const [newlyGeneratedToken, setNewlyGeneratedToken] = useState<{ name: string; token: string } | null>(null);
+  const [copiedNewToken, setCopiedNewToken] = useState(false);
 
   const fetchKeys = async () => {
     try {
@@ -54,8 +56,10 @@ export default function SettingsPage() {
     fetchKeys();
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
+    const savedWebhook = localStorage.getItem("veydris_webhook_url");
     if (savedOrg) setOrgName(savedOrg);
     if (savedDomain) setPrimaryDomain(savedDomain);
+    if (savedWebhook) setWebhookUrl(savedWebhook);
   }, []);
 
   const handleSaveOrg = (e: React.FormEvent) => {
@@ -72,6 +76,12 @@ export default function SettingsPage() {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
+  const handleCopyNewToken = (token: string) => {
+    navigator.clipboard.writeText(token);
+    setCopiedNewToken(true);
+    setTimeout(() => setCopiedNewToken(false), 2500);
+  };
+
   const handleCreateKey = async () => {
     try {
       const res = await fetch("/api/keys", {
@@ -80,6 +90,10 @@ export default function SettingsPage() {
         body: JSON.stringify({ name: "CI/CD Security Runner Token" }),
       });
       if (res.ok) {
+        const data = await res.json();
+        if (data.token) {
+          setNewlyGeneratedToken({ name: data.name, token: data.token });
+        }
         await fetchKeys();
       }
     } catch (err) {
@@ -218,6 +232,48 @@ export default function SettingsPage() {
               <span>Generate API Key</span>
             </Button>
           </CardHeader>
+          {newlyGeneratedToken && (
+            <div className="mx-5 mb-4 p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/30 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                  New API Token Generated: {newlyGeneratedToken.name}
+                </span>
+                <button
+                  onClick={() => setNewlyGeneratedToken(null)}
+                  className="text-slate-400 hover:text-white text-xs font-mono"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-300">
+                Copy this secret token now. For security purposes, this secret will <strong>never be shown again</strong>.
+              </p>
+              <div className="flex items-center gap-2 pt-1">
+                <code className="flex-1 px-3 py-2 rounded-lg bg-navy-950 border border-navy-800 text-xs font-mono text-emerald-300 truncate select-all">
+                  {newlyGeneratedToken.token}
+                </code>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => handleCopyNewToken(newlyGeneratedToken.token)}
+                  className="gap-1.5 h-8 text-xs shrink-0"
+                >
+                  {copiedNewToken ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-300" />
+                      <span>Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Token</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+          )}
           <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
@@ -297,7 +353,12 @@ export default function SettingsPage() {
                 <input
                   type="url"
                   value={webhookUrl}
-                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  onChange={(e) => {
+                    setWebhookUrl(e.target.value);
+                    try {
+                      localStorage.setItem("veydris_webhook_url", e.target.value);
+                    } catch {}
+                  }}
                   className="flex-1 h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
                 />
                 <Button

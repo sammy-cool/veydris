@@ -41,6 +41,9 @@ function executeProbe(
           },
         },
         (res) => {
+          res.on("error", () => {
+            resolve({ status: 0, duration: Date.now() - start });
+          });
           res.resume();
           res.on("end", () => {
             const duration = Date.now() - start;
@@ -131,6 +134,11 @@ export class LoadGenerator {
     let observedWafHeader: string | null = null;
     let observedServer: string | null = null;
 
+    const secondBuckets = new Map<number, { count: number; latencies: number[] }>();
+    for (let s = 1; s <= config.durationSec; s++) {
+      secondBuckets.set(s, { count: 0, latencies: [] });
+    }
+
     const endTime = startTime + durationMs;
     const workerPromises: Promise<void>[] = [];
 
@@ -144,6 +152,14 @@ export class LoadGenerator {
               config.headers
             );
             latencies.push(probeRes.duration);
+
+            const now = Date.now();
+            const sec = Math.min(config.durationSec, Math.max(1, Math.ceil((now - startTime) / 1000)));
+            const bucket = secondBuckets.get(sec);
+            if (bucket) {
+              bucket.count++;
+              bucket.latencies.push(probeRes.duration);
+            }
 
             if (probeRes.vercelMitigated) observedWafHeader = "Vercel Edge Bot Mitigation";
             if (probeRes.cfMitigated) observedWafHeader = "Cloudflare DDoS Shield";
@@ -202,6 +218,20 @@ export class LoadGenerator {
       defenseDetails = `${statusCodes.throttled429} probes were throttled with HTTP 429 Too Many Requests.`;
     }
 
+    const liveTimeline = [];
+    for (let s = 1; s <= config.durationSec; s++) {
+      const b = secondBuckets.get(s) || { count: 0, latencies: [] };
+      const bucketP95 =
+        b.latencies.length > 0
+          ? calculatePercentile([...b.latencies].sort((a, b) => a - b), 95)
+          : latencyMetrics.p95;
+      liveTimeline.push({
+        second: s,
+        rps: b.count,
+        p95Latency: bucketP95,
+      });
+    }
+
     return {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
@@ -215,7 +245,7 @@ export class LoadGenerator {
       defenseType,
       defenseDetails,
       evaluatedAt: new Date().toISOString(),
-      timeline: this.buildTimeline(config.durationSec, rps, latencyMetrics.p95),
+      timeline: liveTimeline,
     };
   }
 

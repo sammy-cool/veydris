@@ -22,6 +22,8 @@ export async function POST(req: Request) {
           "User-Agent": "Veydris-Webhook-Dispatcher/1.0",
         },
         body: JSON.stringify({
+          text: "🔔 [Veydris SecOps] Test alert payload delivery verification.",
+          content: "🔔 [Veydris SecOps] Test alert payload delivery verification.",
           event: "veydris.test_ping",
           timestamp: new Date().toISOString(),
           platform: "Veydris Security Operations Platform",

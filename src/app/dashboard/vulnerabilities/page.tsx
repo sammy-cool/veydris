@@ -23,6 +23,7 @@ import { formatDate } from "@/lib/utils";
 function VulnerabilitiesContent() {
   const searchParams = useSearchParams();
   const initialQ = searchParams.get("q") || "";
+  const initialTargetId = searchParams.get("targetId") || "ALL";
 
   const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
   const [selectedVuln, setSelectedVuln] = useState<VulnerabilityDto | null>(null);
@@ -32,8 +33,20 @@ function VulnerabilitiesContent() {
   // Filters
   const [selectedSeverity, setSelectedSeverity] = useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
+  const [selectedTargetId, setSelectedTargetId] = useState<string>(initialTargetId);
+  const [targetsList, setTargetsList] = useState<{ id: string; name: string }[]>([]);
   const [searchQuery, setSearchQuery] = useState(initialQ);
   const [totalCounts, setTotalCounts] = useState({ all: 0, critical: 0, high: 0, medium: 0, low: 0 });
+
+  const fetchTargetsList = async () => {
+    try {
+      const res = await fetch("/api/targets");
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setTargetsList(data.map((t: any) => ({ id: t.id, name: t.name })));
+      }
+    } catch {}
+  };
 
   const fetchGlobalCounts = async () => {
     try {
@@ -59,6 +72,7 @@ function VulnerabilitiesContent() {
       const params = new URLSearchParams();
       if (selectedSeverity !== "ALL") params.append("severity", selectedSeverity);
       if (selectedStatus !== "ALL") params.append("status", selectedStatus);
+      if (selectedTargetId !== "ALL") params.append("targetId", selectedTargetId);
       const activeQ = queryOverride !== undefined ? queryOverride : searchQuery;
       if (activeQ) params.append("q", activeQ);
 
@@ -73,11 +87,18 @@ function VulnerabilitiesContent() {
   };
 
   useEffect(() => {
+    fetchTargetsList();
     fetchGlobalCounts();
   }, []);
 
   useEffect(() => {
     const qFromUrl = searchParams.get("q") || "";
+    const targetFromUrl = searchParams.get("targetId") || "ALL";
+
+    if (targetFromUrl !== selectedTargetId) {
+      setSelectedTargetId(targetFromUrl);
+    }
+
     if (qFromUrl !== searchQuery) {
       setSearchQuery(qFromUrl);
       fetchVulnerabilities(qFromUrl);
@@ -85,7 +106,7 @@ function VulnerabilitiesContent() {
       fetchVulnerabilities();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, selectedSeverity, selectedStatus]);
+  }, [searchParams, selectedSeverity, selectedStatus, selectedTargetId]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -197,7 +218,20 @@ function VulnerabilitiesContent() {
             />
           </form>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto flex-wrap">
+            <select
+              value={selectedTargetId}
+              onChange={(e) => setSelectedTargetId(e.target.value)}
+              className="h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500 w-full sm:w-auto max-w-xs"
+            >
+              <option value="ALL">All Monitored Targets</option>
+              {targetsList.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}

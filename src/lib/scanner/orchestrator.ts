@@ -34,7 +34,7 @@ export class SecurityScanOrchestrator {
   /**
    * Executes security scanning suite based on selected profile.
    */
-  public async runScan(targetUrl: string, profile: ScanProfile = "OWASP_TOP_10", mockMode = true): Promise<OrchestrationResult> {
+  public async runScan(targetUrl: string, profile: ScanProfile = "OWASP_TOP_10", mockMode = false): Promise<OrchestrationResult> {
     const startTime = Date.now();
     const allFindings: ScanFindingInput[] = [];
     const executionLogs: string[] = [];

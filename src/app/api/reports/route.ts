@@ -101,14 +101,15 @@ export async function GET(req: Request) {
     };
 
     if (format === "csv") {
+      const escapeCsv = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;
       let csv = "Target Name,Target URL,Vulnerability Title,Severity,CVSS Score,Status,Affected Endpoint,Report Generated\n";
       const timestamp = new Date().toISOString();
       for (const t of reportData.targets) {
         if (t.vulnerabilities.length === 0) {
-          csv += `"${t.name}","${t.url}","No Vulnerabilities Detected","NONE",0,"CLEAN","${t.url}","${timestamp}"\n`;
+          csv += `${escapeCsv(t.name)},${escapeCsv(t.url)},"No Vulnerabilities Detected","NONE",0,"CLEAN",${escapeCsv(t.url)},"${timestamp}"\n`;
         } else {
           for (const v of t.vulnerabilities) {
-            csv += `"${t.name}","${t.url}","${v.title}","${v.severity}",${v.cvssScore},"${v.status}","${v.affectedUrl}","${timestamp}"\n`;
+            csv += `${escapeCsv(t.name)},${escapeCsv(t.url)},${escapeCsv(v.title)},${escapeCsv(v.severity)},${v.cvssScore},${escapeCsv(v.status)},${escapeCsv(v.affectedUrl)},"${timestamp}"\n`;
           }
         }
       }

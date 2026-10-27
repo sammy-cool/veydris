@@ -62,6 +62,23 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
       };
     }
 
+    const isLocalOrIp =
+      domain === "localhost" ||
+      domain.endsWith(".local") ||
+      domain.endsWith(".internal") ||
+      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(domain) ||
+      domain.includes(":");
+
+    if (isLocalOrIp) {
+      logs.push(`[DnsPlugin] Target host '${domain}' is an IP/internal host; skipping SPF/DMARC email authentication records.`);
+      return {
+        pluginName: this.name,
+        durationMs: Date.now() - start,
+        findings: [],
+        logs,
+      };
+    }
+
     // Live DNS Inspection
     try {
       logs.push(`[DnsPlugin] Querying TXT records for ${domain}...`);
