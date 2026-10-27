@@ -15,6 +15,12 @@ export default function LoginPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    try {
+      localStorage.setItem("veydris_user", JSON.stringify({
+        name: email.split("@")[0].toUpperCase() || "SecOps Admin",
+        email: email || "admin@veydris.local",
+      }));
+    } catch {}
     // Instant zero-cost local auth redirect
     setTimeout(() => {
       router.push("/dashboard");

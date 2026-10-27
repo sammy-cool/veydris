@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Lock,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -83,6 +84,20 @@ export default function TargetsPage() {
       await fetchTargets();
     } catch (err) {
       console.error("Failed to run quick scan", err);
+    }
+  };
+
+  const handleDeleteTarget = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to remove target "${name}"? All associated findings and scan logs will be purged.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/targets?id=${id}`, { method: "DELETE" });
+      if (res.ok) {
+        await fetchTargets();
+      }
+    } catch (err) {
+      console.error("Failed to delete target", err);
     }
   };
 
@@ -225,15 +240,24 @@ export default function TargetsPage() {
                         {formatDate(target.lastScannedAt)}
                       </td>
                       <td className="py-3.5 px-5 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleQuickScan(target.id)}
-                          className="h-7 text-[11px] px-2.5 gap-1"
-                        >
-                          <Radio className="w-3 h-3 text-brand-400" />
-                          <span>Audit Now</span>
-                        </Button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleQuickScan(target.id)}
+                            className="h-7 text-[11px] px-2.5 gap-1"
+                          >
+                            <Radio className="w-3 h-3 text-brand-400" />
+                            <span>Audit Now</span>
+                          </Button>
+                          <button
+                            onClick={() => handleDeleteTarget(target.id, target.name)}
+                            className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+                            title="Delete Target"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))

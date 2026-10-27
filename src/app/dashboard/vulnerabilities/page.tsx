@@ -29,6 +29,25 @@ export default function VulnerabilitiesPage() {
   const [selectedSeverity, setSelectedSeverity] = useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [totalCounts, setTotalCounts] = useState({ all: 0, critical: 0, high: 0, medium: 0, low: 0 });
+
+  const fetchGlobalCounts = async () => {
+    try {
+      const res = await fetch("/api/vulnerabilities");
+      const all: VulnerabilityDto[] = await res.json();
+      if (Array.isArray(all)) {
+        setTotalCounts({
+          all: all.length,
+          critical: all.filter((v) => v.severity === "CRITICAL").length,
+          high: all.filter((v) => v.severity === "HIGH").length,
+          medium: all.filter((v) => v.severity === "MEDIUM").length,
+          low: all.filter((v) => v.severity === "LOW").length,
+        });
+      }
+    } catch (e) {
+      // ignore
+    }
+  };
 
   const fetchVulnerabilities = async () => {
     try {
@@ -47,6 +66,10 @@ export default function VulnerabilitiesPage() {
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchGlobalCounts();
+  }, []);
 
   useEffect(() => {
     fetchVulnerabilities();
@@ -76,16 +99,12 @@ export default function VulnerabilitiesPage() {
         if (selectedVuln?.id === vulnId) {
           setSelectedVuln((prev) => (prev ? { ...prev, status: newStatus } : null));
         }
+        await fetchGlobalCounts();
       }
     } catch (err) {
       console.error("Failed to update status", err);
     }
   };
-
-  const criticalCount = vulnerabilities.filter((v) => v.severity === "CRITICAL").length;
-  const highCount = vulnerabilities.filter((v) => v.severity === "HIGH").length;
-  const mediumCount = vulnerabilities.filter((v) => v.severity === "MEDIUM").length;
-  const lowCount = vulnerabilities.filter((v) => v.severity === "LOW").length;
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -105,7 +124,7 @@ export default function VulnerabilitiesPage() {
                 : "bg-navy-900 border-navy-800 text-slate-300 hover:text-white"
             }`}
           >
-            All Findings ({vulnerabilities.length})
+            All Findings ({totalCounts.all})
           </button>
           <button
             onClick={() => setSelectedSeverity("CRITICAL")}
@@ -116,7 +135,7 @@ export default function VulnerabilitiesPage() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-red-500" />
-            Critical ({criticalCount})
+            Critical ({totalCounts.critical})
           </button>
           <button
             onClick={() => setSelectedSeverity("HIGH")}
@@ -127,7 +146,7 @@ export default function VulnerabilitiesPage() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-orange-500" />
-            High ({highCount})
+            High ({totalCounts.high})
           </button>
           <button
             onClick={() => setSelectedSeverity("MEDIUM")}
@@ -138,7 +157,7 @@ export default function VulnerabilitiesPage() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-amber-500" />
-            Medium ({mediumCount})
+            Medium ({totalCounts.medium})
           </button>
           <button
             onClick={() => setSelectedSeverity("LOW")}
@@ -149,7 +168,7 @@ export default function VulnerabilitiesPage() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-cyan-500" />
-            Low ({lowCount})
+            Low ({totalCounts.low})
           </button>
         </div>
 

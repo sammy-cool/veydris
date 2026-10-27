@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/prisma";
 export async function POST() {
   try {
     // 1. Clean existing records in sequence
+    await prisma.apiKey.deleteMany();
     await prisma.vulnerability.deleteMany();
     await prisma.scanJob.deleteMany();
     await prisma.complianceAudit.deleteMany();
@@ -209,6 +210,24 @@ export async function POST() {
           { id: "A10", title: "Server-Side Request Forgery", status: "PASS", details: "Egress IP filtering enforced" },
         ]),
       },
+    });
+
+    // 6. Seed Default API Keys
+    await prisma.apiKey.createMany({
+      data: [
+        {
+          name: "CI/CD GitHub Action Runner",
+          prefix: "vyd_live_9a7f...",
+          keyHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          lastUsedAt: new Date(Date.now() - 1000 * 60 * 10),
+        },
+        {
+          name: "Production Kubernetes Ingress Probe",
+          prefix: "vyd_live_4b2c...",
+          keyHash: "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+          lastUsedAt: new Date(Date.now() - 1000 * 60 * 60),
+        },
+      ],
     });
 
     return NextResponse.json({

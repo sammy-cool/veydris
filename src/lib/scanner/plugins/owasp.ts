@@ -60,6 +60,148 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
       };
     }
 
+    // --- REAL LIVE NETWORK OWASP PROBES ---
+    // 1. Reflected XSS Canary Check
+    try {
+      const canaryToken = `<veydris-xss-${Math.random().toString(36).substring(2, 7)}>`;
+      const testXssUrl = new URL(ctx.targetUrl);
+      testXssUrl.searchParams.set("veydris_canary", canaryToken);
+
+      logs.push(`[OwaspPlugin] Probing reflected input sanitization at ${testXssUrl.pathname}...`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+      const resXss = await fetch(testXssUrl.toString(), {
+        method: "GET",
+        signal: controller.signal,
+        headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+      });
+      clearTimeout(timeoutId);
+
+      const bodyText = await resXss.text();
+      if (bodyText.includes(canaryToken)) {
+        findings.push({
+          title: "Reflected Cross-Site Scripting (XSS) Input Reflection",
+          severity: "HIGH",
+          cweId: "CWE-79",
+          cvssScore: 8.1,
+          affectedUrl: testXssUrl.toString(),
+          httpMethod: "GET",
+          parameter: "veydris_canary",
+          description: "Raw unencoded HTML canary tags were reflected directly in the HTTP response body without contextual encoding or sanitization.",
+          proofOfConcept: `Request: GET ${testXssUrl.pathname}?veydris_canary=${encodeURIComponent(canaryToken)}\nResponse reflected raw token: ${canaryToken}`,
+          remediation: "Enforce HTML context escaping before rendering untrusted request query parameters into the DOM.",
+        });
+        logs.push(`[OwaspPlugin] [CRITICAL] Reflected XSS canary echoed in response!`);
+      } else {
+        logs.push(`[OwaspPlugin] [PASS] Reflected canary was safely sanitized or not reflected.`);
+      }
+    } catch (err: any) {
+      logs.push(`[OwaspPlugin] XSS canary probe note: ${err.message}`);
+    }
+
+    // 2. SQL Syntax Error Disclosure Probe
+    try {
+      const sqlUrl = new URL(ctx.targetUrl);
+      sqlUrl.searchParams.set("q", "' OR '1'='1");
+      logs.push(`[OwaspPlugin] Probing database error leakage via injection canaries...`);
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+      const resSql = await fetch(sqlUrl.toString(), {
+        method: "GET",
+        signal: controller.signal,
+        headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+      });
+      clearTimeout(timeoutId);
+
+      const sqlText = await resSql.text();
+      const dbErrorPatterns = [
+        /SQL syntax.*?MySQL/i,
+        /Warning.*?\Wmysqli?_/i,
+        /PostgreSQL.*?ERROR/i,
+        /valid PostgreSQL result/i,
+        /SQLSTATE\[/i,
+        /sqlite3::/i,
+        /Microsoft OLE DB Provider for SQL Server/i,
+        /Unclosed quotation mark/i,
+        /ORA-01756/i,
+      ];
+
+      const matchedPattern = dbErrorPatterns.find((pattern) => pattern.test(sqlText));
+      if (matchedPattern) {
+        findings.push({
+          title: "SQL Database Error Signature Disclosure (A03: Injection)",
+          severity: "CRITICAL",
+          cweId: "CWE-89",
+          cvssScore: 9.2,
+          affectedUrl: sqlUrl.toString(),
+          httpMethod: "GET",
+          parameter: "q",
+          description: "Database error messages or syntax stack traces were exposed in the HTTP response body, facilitating automated SQL injection mapping.",
+          proofOfConcept: `Trigger: GET ${sqlUrl.pathname}?q=' OR '1'='1\nMatched DB Error: ${matchedPattern.toString()}`,
+          remediation: "Disable verbose error display in production and use parameterized prepared statements.",
+        });
+        logs.push(`[OwaspPlugin] [CRITICAL] Database error pattern disclosed!`);
+      } else {
+        logs.push(`[OwaspPlugin] [PASS] No database syntax errors disclosed.`);
+      }
+    } catch (err: any) {
+      logs.push(`[OwaspPlugin] SQL error canary probe note: ${err.message}`);
+    }
+
+    // 3. Insecure HTTP Method & Server Version Fingerprinting
+    try {
+      logs.push(`[OwaspPlugin] Probing allowed HTTP methods & server banner disclosure...`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+      const resOptions = await fetch(ctx.targetUrl, {
+        method: "OPTIONS",
+        signal: controller.signal,
+        headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+      });
+      clearTimeout(timeoutId);
+
+      const allowHeader = resOptions.headers.get("allow") || "";
+      const serverHeader = resOptions.headers.get("server") || "";
+
+      if (allowHeader.toUpperCase().includes("TRACE")) {
+        findings.push({
+          title: "Insecure HTTP TRACE Method Enabled (Cross-Site Tracing Risk)",
+          severity: "MEDIUM",
+          cweId: "CWE-200",
+          cvssScore: 5.5,
+          affectedUrl: ctx.targetUrl,
+          httpMethod: "OPTIONS",
+          description: "The web server enables the HTTP TRACE method, which reflects the full client request and can be exploited for Cross-Site Tracing (XST) attacks.",
+          proofOfConcept: `OPTIONS / HTTP/1.1\nAllow: ${allowHeader}`,
+          remediation: "Disable HTTP TRACE/TRACK methods in web server configuration (e.g. `TraceEnable off` in Apache).",
+        });
+        logs.push(`[OwaspPlugin] [WARN] HTTP TRACE enabled on host!`);
+      }
+
+      if (serverHeader && /[0-9]+\.[0-9]+/.test(serverHeader)) {
+        findings.push({
+          title: "Verbose Web Server Banner Disclosure",
+          severity: "LOW",
+          cweId: "CWE-200",
+          cvssScore: 3.8,
+          affectedUrl: ctx.targetUrl,
+          httpMethod: "GET",
+          description: `The web server discloses its exact software version in the Server header: '${serverHeader}', simplifying vulnerability reconnaissance.`,
+          proofOfConcept: `Server: ${serverHeader}`,
+          remediation: "Suppress version numbers in server response headers (e.g. `ServerTokens Prod` or `server_tokens off`).",
+        });
+        logs.push(`[OwaspPlugin] [INFO] Server banner discloses version: ${serverHeader}`);
+      }
+    } catch (err: any) {
+      logs.push(`[OwaspPlugin] Method options probe note: ${err.message}`);
+    }
+
+    logs.push(`[OwaspPlugin] Live OWASP Top 10 evaluation completed with ${findings.length} findings.`);
+
     return {
       pluginName: this.name,
       durationMs: Date.now() - start,

@@ -4,7 +4,7 @@ import { loadGenerator } from "@/lib/stress/loadGenerator";
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { targetUrl, concurrency = 20, durationSec = 5 } = body;
+    const { targetUrl, concurrency = 20, durationSec = 5, mockMode = true } = body;
 
     if (!targetUrl) {
       return NextResponse.json({ error: "targetUrl is required" }, { status: 400 });
@@ -14,7 +14,7 @@ export async function POST(req: Request) {
       targetUrl,
       concurrency: Number(concurrency),
       durationSec: Number(durationSec),
-      mockMode: true,
+      mockMode: Boolean(mockMode),
     });
 
     return NextResponse.json(result);

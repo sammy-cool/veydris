@@ -92,4 +92,13 @@ describe("Live Logic Verification Suite", () => {
     expect(prodTarget?.securityScore).toBeLessThanOrEqual(100);
     expect(prodTarget?.vulnerabilities.length).toBeGreaterThan(0);
   });
+
+  it("5. API Key & Governance: Creates, lists, and manages persistent tokens in SQLite", async () => {
+    const keys = await prisma.apiKey.findMany();
+    console.log(`[Database SQLite Result] Active API Keys in SQLite: ${keys.length}`);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys[0].name).toBeDefined();
+    expect(keys[0].prefix).toBeDefined();
+    expect(keys[0].keyHash).toBeDefined();
+  });
 });

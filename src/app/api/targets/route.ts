@@ -54,3 +54,35 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export async function DELETE(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    let targetId = searchParams.get("id");
+
+    if (!targetId) {
+      try {
+        const body = await req.json();
+        targetId = body.id;
+      } catch {
+        // Body might be empty if query param used
+      }
+    }
+
+    if (!targetId) {
+      return NextResponse.json({ error: "Target id is required for deletion" }, { status: 400 });
+    }
+
+    // Delete target (cascades to scanJobs and vulnerabilities)
+    await prisma.target.delete({
+      where: { id: targetId },
+    });
+
+    return NextResponse.json({ success: true, message: "Target deleted successfully" });
+  } catch (error: unknown) {
+    return NextResponse.json(
+      { error: "Failed to delete target", details: (error as Error).message },
+      { status: 500 }
+    );
+  }
+}

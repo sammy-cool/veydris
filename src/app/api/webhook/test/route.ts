@@ -1,0 +1,63 @@
+import { NextResponse } from "next/server";
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const { url } = body;
+
+    if (!url || !url.startsWith("http")) {
+      return NextResponse.json({ success: false, error: "A valid HTTP/HTTPS webhook URL is required" }, { status: 400 });
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
+
+    const startTime = Date.now();
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "Veydris-Webhook-Dispatcher/1.0",
+        },
+        body: JSON.stringify({
+          event: "veydris.test_ping",
+          timestamp: new Date().toISOString(),
+          platform: "Veydris Security Operations Platform",
+          message: "Test alert payload delivery verification.",
+          sampleFinding: {
+            title: "Sample Security Notification (Test Ping)",
+            severity: "HIGH",
+            cvss: 7.5,
+          },
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+    } catch (fetchErr: any) {
+      clearTimeout(timeoutId);
+      return NextResponse.json({
+        success: false,
+        error: `Network dispatch failed: ${fetchErr.message || "Connection timed out"}`,
+      }, { status: 502 });
+    }
+
+    const latencyMs = Date.now() - startTime;
+
+    return NextResponse.json({
+      success: res.ok,
+      status: res.status,
+      statusText: res.statusText,
+      latencyMs,
+      message: res.ok
+        ? `Delivered test webhook payload with HTTP ${res.status} OK in ${latencyMs}ms!`
+        : `Webhook server responded with HTTP ${res.status} ${res.statusText}`,
+    });
+  } catch (error: any) {
+    return NextResponse.json(
+      { success: false, error: error.message || "Failed to test webhook" },
+      { status: 500 }
+    );
+  }
+}

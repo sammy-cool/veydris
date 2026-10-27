@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -33,6 +33,39 @@ interface SidebarProps {
 
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
+  const [currentUser, setCurrentUser] = useState({
+    name: "Security Admin",
+    email: "admin@veydris.local",
+    initials: "SA",
+  });
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("veydris_user");
+      if (stored) {
+        const u = JSON.parse(stored);
+        if (u.name) {
+          const parts = u.name.trim().split(" ");
+          const initials =
+            parts.length > 1
+              ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+              : u.name.slice(0, 2).toUpperCase();
+          setCurrentUser({
+            name: u.name,
+            email: u.email || "user@veydris.local",
+            initials,
+          });
+        }
+      }
+    } catch {}
+  }, []);
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem("veydris_user");
+    } catch {}
+    window.location.href = "/login";
+  };
 
   const content = (
     <div className="flex flex-col h-full">
@@ -111,22 +144,22 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
 
       {/* User Footer */}
       <div className="p-4 border-t border-navy-800 flex items-center justify-between bg-navy-950/60">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-navy-800 border border-navy-700 flex items-center justify-center text-xs font-bold text-brand-400">
-            SA
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-8 h-8 rounded-full bg-navy-800 border border-navy-700 flex items-center justify-center text-xs font-bold text-brand-400 flex-shrink-0">
+            {currentUser.initials}
           </div>
-          <div className="flex flex-col">
-            <span className="text-xs font-semibold text-white">Security Admin</span>
-            <span className="text-[10px] text-slate-400">admin@veydris.local</span>
+          <div className="flex flex-col min-w-0 truncate">
+            <span className="text-xs font-semibold text-white truncate">{currentUser.name}</span>
+            <span className="text-[10px] text-slate-400 truncate">{currentUser.email}</span>
           </div>
         </div>
-        <Link
-          href="/"
-          title="Exit to Landing"
-          className="text-slate-400 hover:text-white p-1.5 rounded hover:bg-navy-850 transition-colors"
+        <button
+          onClick={handleLogout}
+          title="Sign out of console"
+          className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-850 transition-colors flex-shrink-0"
         >
           <LogOut className="w-4 h-4" />
-        </Link>
+        </button>
       </div>
     </div>
   );

@@ -33,6 +33,7 @@ export default function StressTestPage() {
   const [targetUrl, setTargetUrl] = useState("https://api.veydris.io");
   const [concurrency, setConcurrency] = useState(25);
   const [durationSec, setDurationSec] = useState(5);
+  const [isLiveTraffic, setIsLiveTraffic] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [result, setResult] = useState<StressTestResult | null>(null);
 
@@ -59,6 +60,7 @@ export default function StressTestPage() {
           targetUrl,
           concurrency,
           durationSec,
+          mockMode: !isLiveTraffic,
         }),
       });
       const data = await res.json();
@@ -155,6 +157,37 @@ export default function StressTestPage() {
                       </button>
                     ))}
                   </div>
+                </div>
+              </div>
+
+              {/* Traffic Mode Selector */}
+              <div className="space-y-1.5 pt-1">
+                <label className="text-xs font-medium text-slate-300">Traffic Generation Mode</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsLiveTraffic(false)}
+                    className={`p-2.5 rounded-lg border text-left transition-all ${
+                      !isLiveTraffic
+                        ? "bg-brand-600/15 border-brand-500 text-white font-semibold"
+                        : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <div className="text-xs">Calibrated Heuristic Simulation</div>
+                    <div className="text-[10px] text-slate-400 font-normal">Calculates percentile curves & rate limits offline</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsLiveTraffic(true)}
+                    className={`p-2.5 rounded-lg border text-left transition-all ${
+                      isLiveTraffic
+                        ? "bg-emerald-500/15 border-emerald-500 text-emerald-300 font-semibold"
+                        : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <div className="text-xs">Live HTTP Concurrency Flood</div>
+                    <div className="text-[10px] text-slate-400 font-normal">Dispatches real concurrent HTTP requests over the network</div>
+                  </button>
                 </div>
               </div>
 

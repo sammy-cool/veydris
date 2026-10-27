@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Key,
   Webhook,
@@ -23,16 +23,48 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 
 export default function SettingsPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [testWebhookSuccess, setTestWebhookSuccess] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [webhookResult, setWebhookResult] = useState<{ success: boolean; message: string } | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [seedResult, setSeedResult] = useState<string | null>(null);
 
-  const [apiKeys, setApiKeys] = useState([
-    { id: "1", name: "CI/CD GitHub Action Runner", prefix: "vyd_live_9a7f...", createdAt: "Oct 12, 2026", lastUsed: "10m ago" },
-    { id: "2", name: "Production Kubernetes Ingress Probe", prefix: "vyd_live_4b2c...", createdAt: "Oct 20, 2026", lastUsed: "1h ago" },
-  ]);
+  const [apiKeys, setApiKeys] = useState<any[]>([]);
+  const [isKeysLoading, setIsKeysLoading] = useState(true);
+
+  const [orgName, setOrgName] = useState("Veydris Security Operations");
+  const [primaryDomain, setPrimaryDomain] = useState("veydris.local");
+  const [isSavedOrg, setIsSavedOrg] = useState(false);
 
   const [webhookUrl, setWebhookUrl] = useState("https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX");
+
+  const fetchKeys = async () => {
+    try {
+      setIsKeysLoading(true);
+      const res = await fetch("/api/keys");
+      const data = await res.json();
+      setApiKeys(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error("Failed to load API keys", err);
+    } finally {
+      setIsKeysLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchKeys();
+    const savedOrg = localStorage.getItem("veydris_org_name");
+    const savedDomain = localStorage.getItem("veydris_org_domain");
+    if (savedOrg) setOrgName(savedOrg);
+    if (savedDomain) setPrimaryDomain(savedDomain);
+  }, []);
+
+  const handleSaveOrg = (e: React.FormEvent) => {
+    e.preventDefault();
+    localStorage.setItem("veydris_org_name", orgName);
+    localStorage.setItem("veydris_org_domain", primaryDomain);
+    setIsSavedOrg(true);
+    setTimeout(() => setIsSavedOrg(false), 2500);
+  };
 
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -40,25 +72,58 @@ export default function SettingsPage() {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleCreateKey = () => {
-    const randomHex = Math.random().toString(16).substring(2, 8);
-    const newKey = {
-      id: Date.now().toString(),
-      name: "New Security Auditor Token",
-      prefix: `vyd_live_${randomHex}...`,
-      createdAt: "Just now",
-      lastUsed: "Never",
-    };
-    setApiKeys([newKey, ...apiKeys]);
+  const handleCreateKey = async () => {
+    try {
+      const res = await fetch("/api/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "CI/CD Security Runner Token" }),
+      });
+      if (res.ok) {
+        await fetchKeys();
+      }
+    } catch (err) {
+      console.error("Failed to create key", err);
+    }
   };
 
-  const handleDeleteKey = (id: string) => {
-    setApiKeys(apiKeys.filter((k) => k.id !== id));
+  const handleDeleteKey = async (id: string) => {
+    if (!confirm("Are you sure you want to revoke this API token? Any active CI/CD pipelines using it will fail.")) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/keys?id=${id}`, { method: "DELETE" });
+      if (res.ok) {
+        await fetchKeys();
+      }
+    } catch (err) {
+      console.error("Failed to delete key", err);
+    }
   };
 
-  const handleTestWebhook = () => {
-    setTestWebhookSuccess(true);
-    setTimeout(() => setTestWebhookSuccess(false), 3000);
+  const handleTestWebhook = async () => {
+    setTestingWebhook(true);
+    setWebhookResult(null);
+    try {
+      const res = await fetch("/api/webhook/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: webhookUrl }),
+      });
+      const data = await res.json();
+      setWebhookResult({
+        success: data.success,
+        message: data.message || data.error || "Webhook test complete",
+      });
+    } catch (err: any) {
+      setWebhookResult({
+        success: false,
+        message: `Network error: ${err.message}`,
+      });
+    } finally {
+      setTestingWebhook(false);
+      setTimeout(() => setWebhookResult(null), 6000);
+    }
   };
 
   const handleReseed = async () => {
@@ -100,24 +165,39 @@ export default function SettingsPage() {
             <Badge variant="success">Community Open Source (0 CC)</Badge>
           </CardHeader>
           <CardContent className="p-5 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Organization Name</label>
-                <input
-                  type="text"
-                  defaultValue="Veydris Security Operations"
-                  className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
+            <form onSubmit={handleSaveOrg} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Organization Name</label>
+                  <input
+                    type="text"
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Primary Domain</label>
+                  <input
+                    type="text"
+                    value={primaryDomain}
+                    onChange={(e) => setPrimaryDomain(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Primary Domain</label>
-                <input
-                  type="text"
-                  defaultValue="veydris.local"
-                  className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
-                />
+              <div className="flex items-center justify-between pt-1">
+                <Button size="sm" variant="secondary" type="submit">
+                  Save Organization Settings
+                </Button>
+                {isSavedOrg && (
+                  <span className="text-xs text-emerald-400 flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Organization profile updated!
+                  </span>
+                )}
               </div>
-            </div>
+            </form>
           </CardContent>
         </Card>
 
@@ -150,34 +230,48 @@ export default function SettingsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {apiKeys.map((key) => (
-                  <tr key={key.id} className="hover:bg-navy-850/50 transition-colors">
-                    <td className="py-3.5 px-5 font-semibold text-white">{key.name}</td>
-                    <td className="py-3.5 px-5 font-mono text-slate-400">{key.prefix}</td>
-                    <td className="py-3.5 px-5 text-slate-400">{key.createdAt}</td>
-                    <td className="py-3.5 px-5 text-slate-400">{key.lastUsed}</td>
-                    <td className="py-3.5 px-5 text-right flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => handleCopy(key.id, key.prefix)}
-                        className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors"
-                        title="Copy Key Prefix"
-                      >
-                        {copiedKey === key.id ? (
-                          <Check className="w-4 h-4 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )}
-                      </button>
-                      <button
-                        onClick={() => handleDeleteKey(key.id)}
-                        className="text-red-400 hover:text-red-300 p-1 rounded hover:bg-navy-800 transition-colors"
-                        title="Revoke Token"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                {isKeysLoading ? (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                      Loading API tokens from database...
                     </td>
                   </tr>
-                ))}
+                ) : apiKeys.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                      No active API keys found. Click &quot;Generate API Key&quot; to issue a token.
+                    </td>
+                  </tr>
+                ) : (
+                  apiKeys.map((key) => (
+                    <tr key={key.id} className="hover:bg-navy-850/50 transition-colors">
+                      <td className="py-3.5 px-5 font-semibold text-white">{key.name}</td>
+                      <td className="py-3.5 px-5 font-mono text-slate-400">{key.prefix}</td>
+                      <td className="py-3.5 px-5 text-slate-400">{key.createdAt}</td>
+                      <td className="py-3.5 px-5 text-slate-400">{key.lastUsed}</td>
+                      <td className="py-3.5 px-5 text-right flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => handleCopy(key.id, key.prefix)}
+                          className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors"
+                          title="Copy Key Prefix"
+                        >
+                          {copiedKey === key.id ? (
+                            <Check className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-4 h-4" />
+                          )}
+                        </button>
+                        <button
+                          onClick={() => handleDeleteKey(key.id)}
+                          className="text-red-400 hover:text-red-300 p-1 rounded hover:bg-navy-800 transition-colors"
+                          title="Revoke Token"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </CardContent>
@@ -206,14 +300,30 @@ export default function SettingsPage() {
                   onChange={(e) => setWebhookUrl(e.target.value)}
                   className="flex-1 h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
                 />
-                <Button size="sm" variant="secondary" onClick={handleTestWebhook}>
-                  Send Test Ping
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={testingWebhook}
+                  onClick={handleTestWebhook}
+                  className="whitespace-nowrap"
+                >
+                  {testingWebhook ? "Pinging..." : "Send Test Ping"}
                 </Button>
               </div>
-              {testWebhookSuccess && (
-                <div className="text-xs text-emerald-400 flex items-center gap-1.5 pt-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Test webhook payload delivered with HTTP 200 OK!</span>
+              {webhookResult && (
+                <div
+                  className={`text-xs flex items-center gap-1.5 pt-1.5 p-2 rounded ${
+                    webhookResult.success
+                      ? "text-emerald-300 bg-emerald-950/30 border border-emerald-500/20"
+                      : "text-amber-300 bg-amber-950/30 border border-amber-500/20"
+                  }`}
+                >
+                  {webhookResult.success ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                  )}
+                  <span>{webhookResult.message}</span>
                 </div>
               )}
             </div>

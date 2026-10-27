@@ -16,6 +16,12 @@ export default function RegisterPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    try {
+      localStorage.setItem("veydris_user", JSON.stringify({
+        name: name || "SecOps Engineer",
+        email: email || "engineer@veydris.local",
+      }));
+    } catch {}
     setTimeout(() => {
       router.push("/dashboard");
     }, 400);

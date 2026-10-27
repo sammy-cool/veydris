@@ -26,4 +26,13 @@ describe("Scanner: SecurityScanOrchestrator", () => {
     expect(result.findings.some(f => f.title.includes("Content-Security-Policy"))).toBe(true);
     expect(result.findings.some(f => f.title.includes("DMARC") || f.title.includes("SPF"))).toBe(true);
   });
+
+  it("should execute OwaspTop10Plugin in live mode and complete safely without throwing", async () => {
+    const orchestrator = new SecurityScanOrchestrator();
+    const result = await orchestrator.runScan("https://localhost:9999", "OWASP_TOP_10", false);
+
+    expect(result.targetUrl).toBe("https://localhost:9999");
+    expect(result.logs.length).toBeGreaterThan(0);
+    expect(result.logs.some(l => l.includes("OWASP"))).toBe(true);
+  });
 });
