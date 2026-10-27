@@ -17,6 +17,7 @@ export function formatDuration(seconds: number): string {
 export function formatDate(date: string | Date | null | undefined): string {
   if (!date) return "Never";
   const d = typeof date === "string" ? new Date(date) : date;
+  if (isNaN(d.getTime())) return "Never";
   return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -27,6 +28,7 @@ export function formatDate(date: string | Date | null | undefined): string {
 export function formatDateTime(date: string | Date | null | undefined): string {
   if (!date) return "Never";
   const d = typeof date === "string" ? new Date(date) : date;
+  if (isNaN(d.getTime())) return "Never";
   return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",

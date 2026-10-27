@@ -212,6 +212,15 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
               <Badge variant={vulnerability.status}>{vulnerability.status}</Badge>
             </div>
             <div className="flex items-center gap-2">
+              {vulnerability.status !== "OPEN" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onStatusChange?.(vulnerability.id, "OPEN")}
+                >
+                  Reopen Issue
+                </Button>
+              )}
               {vulnerability.status !== "RESOLVED" && (
                 <Button
                   size="sm"

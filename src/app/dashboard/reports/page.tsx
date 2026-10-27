@@ -49,11 +49,27 @@ export default function ReportsPage() {
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
+  const [selectedTargetId, setSelectedTargetId] = useState("ALL");
+  const [targetsList, setTargetsList] = useState<{ id: string; name: string }[]>([]);
 
-  const fetchDynamicReport = async () => {
+  const fetchTargetsList = async () => {
+    try {
+      const res = await fetch("/api/targets");
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setTargetsList(data.map((t: any) => ({ id: t.id, name: t.name })));
+      }
+    } catch {}
+  };
+
+  const fetchDynamicReport = async (targetId = selectedTargetId) => {
     try {
       setIsLoading(true);
-      const res = await fetch("/api/reports?format=json");
+      const url =
+        targetId !== "ALL"
+          ? `/api/reports?format=json&targetId=${targetId}`
+          : "/api/reports?format=json";
+      const res = await fetch(url);
       const data = await res.json();
       setReport(data);
     } catch (err) {
@@ -64,27 +80,42 @@ export default function ReportsPage() {
   };
 
   useEffect(() => {
+    fetchTargetsList();
     fetchDynamicReport();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleTargetChange = (newTargetId: string) => {
+    setSelectedTargetId(newTargetId);
+    fetchDynamicReport(newTargetId);
+  };
 
   const handleDownloadCsv = () => {
     setDownloadingFormat("csv");
-    window.location.href = "/api/reports?format=csv";
+    const url =
+      selectedTargetId !== "ALL"
+        ? `/api/reports?format=csv&targetId=${selectedTargetId}`
+        : "/api/reports?format=csv";
+    window.location.href = url;
     setTimeout(() => setDownloadingFormat(null), 1000);
   };
 
   const handleDownloadJson = async () => {
     setDownloadingFormat("json");
     try {
-      const res = await fetch("/api/reports?format=json");
+      const url =
+        selectedTargetId !== "ALL"
+          ? `/api/reports?format=json&targetId=${selectedTargetId}`
+          : "/api/reports?format=json";
+      const res = await fetch(url);
       const data = await res.json();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
+      const dlUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url;
+      a.href = dlUrl;
       a.download = `veydris-compliance-report-${new Date().toISOString().split("T")[0]}.json`;
       a.click();
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(dlUrl);
     } finally {
       setDownloadingFormat(null);
     }
@@ -175,6 +206,19 @@ export default function ReportsPage() {
             </div>
 
             <div className="flex items-center gap-2.5 flex-wrap">
+              <select
+                value={selectedTargetId}
+                onChange={(e) => handleTargetChange(e.target.value)}
+                className="h-8 px-2.5 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+              >
+                <option value="ALL">Audit Scope: All Targets</option>
+                {targetsList.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Scope: {t.name}
+                  </option>
+                ))}
+              </select>
+
               <Button
                 variant="outline"
                 size="sm"

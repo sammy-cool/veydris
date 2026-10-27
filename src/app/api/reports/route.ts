@@ -5,8 +5,10 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const format = searchParams.get("format") || "json";
+    const targetId = searchParams.get("targetId");
 
     const targets = await prisma.target.findMany({
+      where: targetId && targetId !== "ALL" ? { id: targetId } : {},
       include: {
         vulnerabilities: true,
         complianceAudits: true,
