@@ -1,4 +1,75 @@
+import http from "node:http";
+import https from "node:https";
 import { StressTestConfig, StressTestResult, LatencyMetrics, StatusBreakdown } from "./types";
+
+const globalHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 100 });
+const globalHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
+
+function executeProbe(
+  urlStr: string,
+  method = "GET",
+  headers?: Record<string, string>
+): Promise<{
+  status: number;
+  duration: number;
+  vercelMitigated?: string;
+  cfMitigated?: string;
+  server?: string;
+}> {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    try {
+      const parsed = new URL(urlStr);
+      const isHttps = parsed.protocol === "https:";
+      const client = isHttps ? https : http;
+      const agent = isHttps ? globalHttpsAgent : globalHttpAgent;
+
+      const req = client.request(
+        parsed,
+        {
+          method,
+          agent,
+          timeout: 4000,
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Cache-Control": "no-cache",
+            Pragma: "no-cache",
+            ...(headers || {}),
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => {
+            const duration = Date.now() - start;
+            const status = res.statusCode || 0;
+            const vercelMitigated = res.headers["x-vercel-mitigated"] as string | undefined;
+            const cfMitigated = res.headers["cf-mitigated"] as string | undefined;
+            const server = (Array.isArray(res.headers["server"])
+              ? res.headers["server"][0]
+              : res.headers["server"]) as string | undefined;
+            resolve({ status, duration, vercelMitigated, cfMitigated, server });
+          });
+        }
+      );
+
+      req.on("error", () => {
+        resolve({ status: 0, duration: Date.now() - start });
+      });
+
+      req.on("timeout", () => {
+        req.destroy();
+        resolve({ status: 0, duration: Date.now() - start });
+      });
+
+      req.end();
+    } catch {
+      resolve({ status: 0, duration: Date.now() - start });
+    }
+  });
+}
 
 export function calculatePercentile(sortedValues: number[], percentile: number): number {
   if (sortedValues.length === 0) return 0;
@@ -50,11 +121,15 @@ export class LoadGenerator {
     const latencies: number[] = [];
     const statusCodes: StatusBreakdown = {
       success2xx: 0,
+      wafMitigated403: 0,
       throttled429: 0,
       clientError4xx: 0,
       serverError5xx: 0,
       timeouts: 0,
     };
+
+    let observedWafHeader: string | null = null;
+    let observedServer: string | null = null;
 
     const endTime = startTime + durationMs;
     const workerPromises: Promise<void>[] = [];
@@ -63,34 +138,36 @@ export class LoadGenerator {
       workerPromises.push(
         (async () => {
           while (Date.now() < endTime) {
-            const reqStart = Date.now();
-            try {
-              const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 2500);
+            const probeRes = await executeProbe(
+              config.targetUrl,
+              config.httpMethod || "GET",
+              config.headers
+            );
+            latencies.push(probeRes.duration);
 
-              const res = await fetch(config.targetUrl, {
-                method: config.httpMethod || "GET",
-                headers: config.headers,
-                body: config.payload,
-                signal: controller.signal,
-              });
-              clearTimeout(timeoutId);
+            if (probeRes.vercelMitigated) observedWafHeader = "Vercel Edge Bot Mitigation";
+            if (probeRes.cfMitigated) observedWafHeader = "Cloudflare DDoS Shield";
+            if (probeRes.server) observedServer = probeRes.server;
 
-              const reqDuration = Date.now() - reqStart;
-              latencies.push(reqDuration);
-
-              if (res.status >= 200 && res.status < 300) {
-                statusCodes.success2xx++;
-              } else if (res.status === 429) {
-                statusCodes.throttled429++;
-              } else if (res.status >= 400 && res.status < 500) {
-                statusCodes.clientError4xx++;
-              } else if (res.status >= 500) {
-                statusCodes.serverError5xx++;
-              }
-            } catch (err: unknown) {
+            const code = probeRes.status;
+            if (code >= 200 && code < 300) {
+              statusCodes.success2xx++;
+            } else if (code === 429) {
+              statusCodes.throttled429++;
+            } else if (
+              code === 403 &&
+              (probeRes.vercelMitigated ||
+                probeRes.cfMitigated ||
+                probeRes.server?.toLowerCase().includes("vercel") ||
+                probeRes.server?.toLowerCase().includes("cloudflare"))
+            ) {
+              statusCodes.wafMitigated403++;
+            } else if (code >= 400 && code < 500) {
+              statusCodes.clientError4xx++;
+            } else if (code >= 500) {
+              statusCodes.serverError5xx++;
+            } else {
               statusCodes.timeouts++;
-              latencies.push(2500);
             }
           }
         })()
@@ -102,6 +179,7 @@ export class LoadGenerator {
     const actualDurationMs = Date.now() - startTime;
     const totalRequests =
       statusCodes.success2xx +
+      statusCodes.wafMitigated403 +
       statusCodes.throttled429 +
       statusCodes.clientError4xx +
       statusCodes.serverError5xx +
@@ -109,6 +187,20 @@ export class LoadGenerator {
 
     const rps = Math.round((totalRequests / (actualDurationMs / 1000)) * 10) / 10;
     const latencyMetrics = computeLatencyMetrics(latencies);
+    const rateLimitEnforced = statusCodes.throttled429 > 0 || statusCodes.wafMitigated403 > 0;
+
+    let defenseType: string | undefined = undefined;
+    let defenseDetails: string | undefined = undefined;
+
+    if (statusCodes.wafMitigated403 > 0) {
+      defenseType = observedWafHeader || `${observedServer || "Edge"} WAF Bot Challenge`;
+      defenseDetails = `${statusCodes.wafMitigated403} probes were intercepted and challenged by ${
+        observedServer ? observedServer + " " : ""
+      }Edge Bot Shield (${observedWafHeader || "HTTP 403 Challenge Checkpoint"}).`;
+    } else if (statusCodes.throttled429 > 0) {
+      defenseType = "HTTP 429 Rate Limiter";
+      defenseDetails = `${statusCodes.throttled429} probes were throttled with HTTP 429 Too Many Requests.`;
+    }
 
     return {
       id: `stress_${Date.now()}`,
@@ -119,7 +211,9 @@ export class LoadGenerator {
       rps,
       statusCodes,
       latency: latencyMetrics,
-      rateLimitEnforced: statusCodes.throttled429 > 0,
+      rateLimitEnforced,
+      defenseType,
+      defenseDetails,
       evaluatedAt: new Date().toISOString(),
       timeline: this.buildTimeline(config.durationSec, rps, latencyMetrics.p95),
     };
@@ -172,6 +266,7 @@ export class LoadGenerator {
       rps: baseRps,
       statusCodes: {
         success2xx,
+        wafMitigated403: 0,
         throttled429,
         clientError4xx: 0,
         serverError5xx,

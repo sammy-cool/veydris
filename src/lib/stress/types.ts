@@ -20,6 +20,7 @@ export interface LatencyMetrics {
 
 export interface StatusBreakdown {
   success2xx: number;
+  wafMitigated403: number;
   throttled429: number;
   clientError4xx: number;
   serverError5xx: number;
@@ -37,6 +38,8 @@ export interface StressTestResult {
   latency: LatencyMetrics;
   rateLimitEnforced: boolean;
   rateLimitThresholdRps?: number;
+  defenseType?: string;
+  defenseDetails?: string;
   evaluatedAt: string;
   timeline: {
     second: number;

@@ -289,29 +289,36 @@ function StressTestContent() {
               <Card>
                 <CardContent className="p-5 flex items-center justify-between">
                   <div>
-                    <span className="text-xs text-slate-400">Rate Limiting Defense</span>
+                    <span className="text-xs text-slate-400">Rate Limiting &amp; Defense</span>
                     <div className="mt-1">
-                      {result.rateLimitEnforced ? (
+                      {result.statusCodes.wafMitigated403 > 0 ? (
+                        <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4" />
+                          WAF Bot Shield Active
+                        </span>
+                      ) : result.rateLimitEnforced ? (
                         <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
                           <ShieldCheck className="w-4 h-4" />
                           WAF Defending (429 Active)
                         </span>
                       ) : (
-                        <span className="text-sm font-bold text-red-400 flex items-center gap-1.5">
+                        <span className="text-sm font-bold text-amber-400 flex items-center gap-1.5">
                           <AlertTriangle className="w-4 h-4" />
                           Unrestricted (High Risk)
                         </span>
                       )}
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
-                      {result.statusCodes.throttled429} requests throttled
+                      {result.statusCodes.wafMitigated403 > 0
+                        ? `${result.statusCodes.wafMitigated403} requests mitigated at edge`
+                        : `${result.statusCodes.throttled429} requests throttled`}
                     </div>
                   </div>
                   <div
                     className={`w-10 h-10 rounded-lg flex items-center justify-center ${
                       result.rateLimitEnforced
                         ? "bg-emerald-500/10 text-emerald-400"
-                        : "bg-red-500/10 text-red-400"
+                        : "bg-amber-500/10 text-amber-400"
                     }`}
                   >
                     <Layers className="w-5 h-5" />
@@ -319,6 +326,21 @@ function StressTestContent() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Edge Defense Verification Banner */}
+            {result.defenseDetails && (
+              <div className="p-4 rounded-xl bg-brand-950/40 border border-brand-500/30 flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-brand-400 flex-shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-semibold text-brand-300">
+                    Perimeter Defense Verification: {result.defenseType || "Edge WAF Active"}
+                  </div>
+                  <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                    {result.defenseDetails}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Throughput & Latency Timeline Chart */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -395,6 +417,28 @@ function StressTestContent() {
                       </div>
                     </div>
 
+                    {result.statusCodes.wafMitigated403 > 0 && (
+                      <div>
+                        <div className="flex justify-between text-xs text-slate-300 mb-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
+                            WAF Challenge / Bot Shield
+                          </span>
+                          <span className="font-mono font-bold text-white">
+                            {result.statusCodes.wafMitigated403}
+                          </span>
+                        </div>
+                        <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
+                          <div
+                            className="bg-indigo-500 h-full rounded-full"
+                            style={{
+                              width: `${(result.statusCodes.wafMitigated403 / result.totalRequests) * 100}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     <div>
                       <div className="flex justify-between text-xs text-slate-300 mb-1">
                         <span className="flex items-center gap-1.5">
@@ -415,6 +459,28 @@ function StressTestContent() {
                       </div>
                     </div>
 
+                    {result.statusCodes.clientError4xx > 0 && (
+                      <div>
+                        <div className="flex justify-between text-xs text-slate-300 mb-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                            4xx Client Errors
+                          </span>
+                          <span className="font-mono font-bold text-white">
+                            {result.statusCodes.clientError4xx}
+                          </span>
+                        </div>
+                        <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
+                          <div
+                            className="bg-amber-500 h-full rounded-full"
+                            style={{
+                              width: `${(result.statusCodes.clientError4xx / result.totalRequests) * 100}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     <div>
                       <div className="flex justify-between text-xs text-slate-300 mb-1">
                         <span className="flex items-center gap-1.5">
@@ -434,6 +500,28 @@ function StressTestContent() {
                         />
                       </div>
                     </div>
+
+                    {result.statusCodes.timeouts > 0 && (
+                      <div>
+                        <div className="flex justify-between text-xs text-slate-300 mb-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-full bg-slate-500" />
+                            Timeouts / Network Drops
+                          </span>
+                          <span className="font-mono font-bold text-white">
+                            {result.statusCodes.timeouts}
+                          </span>
+                        </div>
+                        <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
+                          <div
+                            className="bg-slate-500 h-full rounded-full"
+                            style={{
+                              width: `${(result.statusCodes.timeouts / result.totalRequests) * 100}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-3 border-t border-navy-800 text-xs text-slate-400 space-y-1">
