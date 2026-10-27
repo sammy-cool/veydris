@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Zap,
   Play,
@@ -28,9 +29,14 @@ import { Button } from "@/components/ui/Button";
 import { TargetDto } from "@/types";
 import { StressTestResult } from "@/lib/stress/types";
 
-export default function StressTestPage() {
+function StressTestContent() {
+  const searchParams = useSearchParams();
+  const urlParam = searchParams.get("targetUrl") || searchParams.get("url") || "";
+
   const [targets, setTargets] = useState<TargetDto[]>([]);
-  const [targetUrl, setTargetUrl] = useState("https://api.veydris.io");
+  const [targetUrl, setTargetUrl] = useState(urlParam || "https://api.veydris.io");
+  const [isCustomUrl, setIsCustomUrl] = useState(Boolean(urlParam));
+  const [customUrl, setCustomUrl] = useState(urlParam);
   const [concurrency, setConcurrency] = useState(25);
   const [durationSec, setDurationSec] = useState(5);
   const [isLiveTraffic, setIsLiveTraffic] = useState(false);
@@ -42,22 +48,23 @@ export default function StressTestPage() {
       .then((res) => res.json())
       .then((data) => {
         setTargets(data || []);
-        if (data?.length > 0) {
+        if (data?.length > 0 && !urlParam) {
           setTargetUrl(data[0].url);
         }
       })
       .catch((err) => console.error(err));
-  }, []);
+  }, [urlParam]);
 
   const handleRunSimulation = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsRunning(true);
+    const activeTarget = (isCustomUrl ? customUrl : targetUrl).trim();
     try {
       const res = await fetch("/api/stress-test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          targetUrl,
+          targetUrl: activeTarget,
           concurrency,
           durationSec,
           mockMode: !isLiveTraffic,
@@ -101,8 +108,16 @@ export default function StressTestPage() {
                 <div className="space-y-1.5 md:col-span-1">
                   <label className="text-xs font-medium text-slate-300">Target Endpoint</label>
                   <select
-                    value={targetUrl}
-                    onChange={(e) => setTargetUrl(e.target.value)}
+                    value={isCustomUrl ? "CUSTOM" : targetUrl}
+                    onChange={(e) => {
+                      if (e.target.value === "CUSTOM") {
+                        setIsCustomUrl(true);
+                        if (!customUrl) setCustomUrl("https://");
+                      } else {
+                        setIsCustomUrl(false);
+                        setTargetUrl(e.target.value);
+                      }
+                    }}
                     className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
                   >
                     {targets.map((t) => (
@@ -111,7 +126,18 @@ export default function StressTestPage() {
                       </option>
                     ))}
                     <option value="https://api.veydris.io">Default: https://api.veydris.io</option>
+                    <option value="CUSTOM">Custom Endpoint URL...</option>
                   </select>
+                  {isCustomUrl && (
+                    <input
+                      type="url"
+                      required
+                      value={customUrl}
+                      onChange={(e) => setCustomUrl(e.target.value)}
+                      placeholder="https://api.domain.com/v1"
+                      className="w-full h-9 px-3 mt-1.5 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                    />
+                  )}
                 </div>
 
                 {/* Concurrency Slider */}
@@ -427,5 +453,13 @@ export default function StressTestPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function StressTestPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading stress engine...</div>}>
+      <StressTestContent />
+    </Suspense>
   );
 }

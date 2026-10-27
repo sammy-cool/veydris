@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Radio,
   Play,
@@ -10,6 +11,8 @@ import {
   AlertTriangle,
   RefreshCw,
   Plus,
+  Copy,
+  Check,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -28,11 +31,19 @@ export default function ScansPage() {
   // New Scan Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [customUrl, setCustomUrl] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
   const [isLiveProbe, setIsLiveProbe] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
   const [liveProgress, setLiveProgress] = useState(0);
+  const [copiedLogs, setCopiedLogs] = useState(false);
+
+  const handleCopyLogs = (logs: string[]) => {
+    navigator.clipboard.writeText(logs.join("\n"));
+    setCopiedLogs(true);
+    setTimeout(() => setCopiedLogs(false), 2000);
+  };
 
   const fetchScansAndTargets = async () => {
     try {
@@ -69,7 +80,7 @@ export default function ScansPage() {
     setIsModalOpen(false);
     setLiveProgress(5);
     const targetObj = targets.find((t) => t.id === selectedTargetId);
-    const targetName = targetObj ? targetObj.name : "Target Domain";
+    const targetName = targetObj ? targetObj.name : customUrl || "Target Domain";
     setLiveLogs([`[SSE Stream] Connecting to heuristic scan engine for ${targetName}...`]);
 
     try {
@@ -77,7 +88,8 @@ export default function ScansPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          targetId: selectedTargetId,
+          targetId: selectedTargetId || undefined,
+          targetUrl: !selectedTargetId ? customUrl : undefined,
           profile: selectedProfile,
           mockMode: !isLiveProbe,
         }),
@@ -205,9 +217,20 @@ export default function ScansPage() {
                   </p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded text-[11px] font-mono bg-brand-500/20 text-brand-300 border border-brand-500/30 animate-pulse">
-                STREAMING LIVE
-              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleCopyLogs(liveLogs)}
+                  className="h-7 text-[11px] px-2.5 gap-1 text-slate-300"
+                >
+                  {copiedLogs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLogs ? "Copied" : "Copy Logs"}</span>
+                </Button>
+                <span className="px-2.5 py-1 rounded text-[11px] font-mono bg-brand-500/20 text-brand-300 border border-brand-500/30 animate-pulse">
+                  STREAMING LIVE
+                </span>
+              </div>
             </CardHeader>
             {/* Progress Bar */}
             <div className="w-full bg-navy-950 h-1.5 overflow-hidden">
@@ -258,9 +281,22 @@ export default function ScansPage() {
                   </p>
                 </div>
               </div>
-              <Badge variant={selectedScan.status === "COMPLETED" ? "success" : "warning"}>
-                {selectedScan.status}
-              </Badge>
+              <div className="flex items-center gap-2">
+                {selectedScan.logs?.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleCopyLogs(selectedScan.logs)}
+                    className="h-7 text-[11px] px-2.5 gap-1 text-slate-300"
+                  >
+                    {copiedLogs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedLogs ? "Copied" : "Copy Logs"}</span>
+                  </Button>
+                )}
+                <Badge variant={selectedScan.status === "COMPLETED" ? "success" : "warning"}>
+                  {selectedScan.status}
+                </Badge>
+              </div>
             </CardHeader>
             <CardContent className="p-4 bg-navy-950">
               <pre className="font-mono text-xs text-slate-300 space-y-1 overflow-x-auto max-h-60 leading-relaxed">
@@ -388,7 +424,10 @@ export default function ScansPage() {
             <label className="text-xs font-medium text-slate-300">Monitored Target</label>
             <select
               value={selectedTargetId}
-              onChange={(e) => setSelectedTargetId(e.target.value)}
+              onChange={(e) => {
+                setSelectedTargetId(e.target.value);
+                setCustomUrl("");
+              }}
               className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
             >
               {targets.map((t) => (
@@ -396,8 +435,23 @@ export default function ScansPage() {
                   {t.name} ({t.url})
                 </option>
               ))}
+              <option value="">Custom Endpoint URL...</option>
             </select>
           </div>
+
+          {!selectedTargetId && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Custom Target URL</label>
+              <input
+                type="url"
+                required
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="https://example.com"
+                className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-slate-300">Audit Profile</label>
@@ -416,6 +470,18 @@ export default function ScansPage() {
               </button>
               <button
                 type="button"
+                onClick={() => setSelectedProfile("FAST_RECON")}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  selectedProfile === "FAST_RECON"
+                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>Fast Recon</div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Headers & TLS inspection</div>
+              </button>
+              <button
+                type="button"
                 onClick={() => setSelectedProfile("FULL_DAST")}
                 className={`p-3 rounded-lg border text-left transition-all ${
                   selectedProfile === "FULL_DAST"
@@ -425,6 +491,18 @@ export default function ScansPage() {
               >
                 <div>Full DAST Suite</div>
                 <div className="text-[10px] text-slate-400 font-normal mt-0.5">Deep crawl & perimeter probes</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedProfile("SSL_AUDIT")}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  selectedProfile === "SSL_AUDIT"
+                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>SSL / TLS Audit</div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Ciphers & downgrade defense</div>
               </button>
             </div>
           </div>

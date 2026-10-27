@@ -16,6 +16,8 @@ import {
   Radio,
   FileCheck,
   AlertTriangle,
+  Copy,
+  Check,
 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/Button";
@@ -24,6 +26,15 @@ import { Card, CardContent } from "@/components/ui/Card";
 
 export default function LandingPage() {
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
+  const [copiedCurl, setCopiedCurl] = useState(false);
+
+  const handleCopyCurl = () => {
+    navigator.clipboard.writeText(
+      `curl -X POST http://localhost:3000/api/scans \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://api.veydris.io", "profile": "OWASP_TOP_10"}'`
+    );
+    setCopiedCurl(true);
+    setTimeout(() => setCopiedCurl(false), 2000);
+  };
 
   const faqs = [
     {
@@ -257,7 +268,13 @@ export default function LandingPage() {
                   <Terminal className="w-3.5 h-3.5 text-brand-400" />
                   bash - curl scan trigger
                 </span>
-                <span className="text-[10px]">HTTP/1.1 POST</span>
+                <button
+                  onClick={handleCopyCurl}
+                  className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-navy-900 border border-navy-800 transition-colors"
+                >
+                  {copiedCurl ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                  <span>{copiedCurl ? "Copied" : "Copy cURL"}</span>
+                </button>
               </div>
               <pre className="pt-4 text-slate-300 overflow-x-auto leading-relaxed">
                 <span className="text-brand-400">$</span> curl -X POST http://localhost:3000/api/scans \<br />

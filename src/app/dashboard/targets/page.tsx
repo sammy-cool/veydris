@@ -23,6 +23,7 @@ import { formatDate } from "@/lib/utils";
 export default function TargetsPage() {
   const [targets, setTargets] = useState<TargetDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [scanningTargetId, setScanningTargetId] = useState<string | null>(null);
 
   // Add Target Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -76,6 +77,7 @@ export default function TargetsPage() {
 
   const handleQuickScan = async (targetId: string) => {
     try {
+      setScanningTargetId(targetId);
       await fetch("/api/scans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -84,6 +86,8 @@ export default function TargetsPage() {
       await fetchTargets();
     } catch (err) {
       console.error("Failed to run quick scan", err);
+    } finally {
+      setScanningTargetId(null);
     }
   };
 
@@ -244,11 +248,21 @@ export default function TargetsPage() {
                           <Button
                             size="sm"
                             variant="outline"
+                            disabled={scanningTargetId === target.id}
                             onClick={() => handleQuickScan(target.id)}
                             className="h-7 text-[11px] px-2.5 gap-1"
                           >
-                            <Radio className="w-3 h-3 text-brand-400" />
-                            <span>Audit Now</span>
+                            {scanningTargetId === target.id ? (
+                              <>
+                                <RefreshCw className="w-3 h-3 text-brand-400 animate-spin" />
+                                <span>Auditing...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Radio className="w-3 h-3 text-brand-400" />
+                                <span>Audit Now</span>
+                              </>
+                            )}
                           </Button>
                           <button
                             onClick={() => handleDeleteTarget(target.id, target.name)}

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   ShieldAlert,
   Search,
@@ -19,7 +20,10 @@ import { VulnerabilityDrawer } from "@/components/ui/Drawer";
 import { VulnerabilityDto, Severity, VulnerabilityStatus } from "@/types";
 import { formatDate } from "@/lib/utils";
 
-export default function VulnerabilitiesPage() {
+function VulnerabilitiesContent() {
+  const searchParams = useSearchParams();
+  const initialQ = searchParams.get("q") || "";
+
   const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
   const [selectedVuln, setSelectedVuln] = useState<VulnerabilityDto | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -28,7 +32,7 @@ export default function VulnerabilitiesPage() {
   // Filters
   const [selectedSeverity, setSelectedSeverity] = useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialQ);
   const [totalCounts, setTotalCounts] = useState({ all: 0, critical: 0, high: 0, medium: 0, low: 0 });
 
   const fetchGlobalCounts = async () => {
@@ -49,13 +53,14 @@ export default function VulnerabilitiesPage() {
     }
   };
 
-  const fetchVulnerabilities = async () => {
+  const fetchVulnerabilities = async (queryOverride?: string) => {
     try {
       setIsLoading(true);
       const params = new URLSearchParams();
       if (selectedSeverity !== "ALL") params.append("severity", selectedSeverity);
       if (selectedStatus !== "ALL") params.append("status", selectedStatus);
-      if (searchQuery) params.append("q", searchQuery);
+      const activeQ = queryOverride !== undefined ? queryOverride : searchQuery;
+      if (activeQ) params.append("q", activeQ);
 
       const res = await fetch(`/api/vulnerabilities?${params.toString()}`);
       const data = await res.json();
@@ -72,8 +77,14 @@ export default function VulnerabilitiesPage() {
   }, []);
 
   useEffect(() => {
-    fetchVulnerabilities();
-  }, [selectedSeverity, selectedStatus]);
+    const qFromUrl = searchParams.get("q") || "";
+    if (qFromUrl !== searchQuery) {
+      setSearchQuery(qFromUrl);
+      fetchVulnerabilities(qFromUrl);
+    } else {
+      fetchVulnerabilities();
+    }
+  }, [searchParams, selectedSeverity, selectedStatus]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,7 +212,7 @@ export default function VulnerabilitiesPage() {
             <Button
               size="sm"
               variant="outline"
-              onClick={fetchVulnerabilities}
+              onClick={() => fetchVulnerabilities()}
               className="h-9 gap-1.5"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -305,5 +316,13 @@ export default function VulnerabilitiesPage() {
         onStatusChange={handleStatusChange}
       />
     </div>
+  );
+}
+
+export default function VulnerabilitiesPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading vulnerabilities...</div>}>
+      <VulnerabilitiesContent />
+    </Suspense>
   );
 }
