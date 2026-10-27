@@ -20,6 +20,22 @@ import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
+
+interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  roleBadge: string;
+  status: "Active" | "Pending";
+}
+
+const defaultTeam: TeamMember[] = [
+  { id: "1", name: "Security Admin", email: "admin@veydris.local", role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
+  { id: "2", name: "DevOps CI Automation", email: "ci-bot@veydris.local", role: "Service Account", roleBadge: "bg-slate-800 text-slate-300 border-slate-700", status: "Active" },
+  { id: "3", name: "Lead Security Researcher", email: "research@veydris.local", role: "Security Auditor", roleBadge: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20", status: "Active" },
+];
 
 export default function SettingsPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -27,6 +43,12 @@ export default function SettingsPage() {
   const [webhookResult, setWebhookResult] = useState<{ success: boolean; message: string } | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [seedResult, setSeedResult] = useState<string | null>(null);
+
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>(defaultTeam);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [inviteName, setInviteName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("Security Auditor");
 
   const [apiKeys, setApiKeys] = useState<any[]>([]);
   const [isKeysLoading, setIsKeysLoading] = useState(true);
@@ -57,10 +79,53 @@ export default function SettingsPage() {
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
     const savedWebhook = localStorage.getItem("veydris_webhook_url");
+    const savedTeam = localStorage.getItem("veydris_team_members");
     if (savedOrg) setOrgName(savedOrg);
     if (savedDomain) setPrimaryDomain(savedDomain);
     if (savedWebhook) setWebhookUrl(savedWebhook);
+    if (savedTeam) {
+      try {
+        setTeamMembers(JSON.parse(savedTeam));
+      } catch {}
+    }
   }, []);
+
+  const handleAddTeamMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteName.trim() || !inviteEmail.trim()) return;
+
+    let badgeClass = "bg-cyan-500/10 text-cyan-400 border-cyan-500/20";
+    if (inviteRole.includes("Admin")) badgeClass = "bg-brand-500/10 text-brand-400 border-brand-500/20";
+    if (inviteRole.includes("DevOps")) badgeClass = "bg-slate-800 text-slate-300 border-slate-700";
+
+    const newMember: TeamMember = {
+      id: `member_${Date.now()}`,
+      name: inviteName.trim(),
+      email: inviteEmail.trim(),
+      role: inviteRole,
+      roleBadge: badgeClass,
+      status: "Active",
+    };
+
+    const updated = [...teamMembers, newMember];
+    setTeamMembers(updated);
+    try {
+      localStorage.setItem("veydris_team_members", JSON.stringify(updated));
+    } catch {}
+
+    setInviteName("");
+    setInviteEmail("");
+    setIsInviteModalOpen(false);
+  };
+
+  const handleRemoveTeamMember = (id: string) => {
+    if (id === "1") return; // Keep primary owner
+    const updated = teamMembers.filter((m) => m.id !== id);
+    setTeamMembers(updated);
+    try {
+      localStorage.setItem("veydris_team_members", JSON.stringify(updated));
+    } catch {}
+  };
 
   const handleSaveOrg = (e: React.FormEvent) => {
     e.preventDefault();
@@ -399,8 +464,17 @@ export default function SettingsPage() {
                 <Users className="w-4 h-4 text-blue-400" />
                 SecOps Team Members &amp; RBAC
               </CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">Configured roles and permissions</p>
+              <p className="text-xs text-slate-400 mt-0.5">Configured roles and access permissions</p>
             </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setIsInviteModalOpen(true)}
+              className="gap-1.5 text-xs"
+            >
+              <Plus className="w-3.5 h-3.5 text-brand-400" />
+              Invite Member
+            </Button>
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-300">
@@ -409,41 +483,104 @@ export default function SettingsPage() {
                   <th className="py-3 px-5">Name &amp; Email</th>
                   <th className="py-3 px-5">Role Permission</th>
                   <th className="py-3 px-5">Status</th>
+                  <th className="py-3 px-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                <tr className="hover:bg-navy-850/50">
-                  <td className="py-3.5 px-5">
-                    <div className="font-semibold text-white">Security Admin</div>
-                    <div className="text-[11px] text-slate-400">admin@veydris.local</div>
-                  </td>
-                  <td className="py-3.5 px-5">
-                    <span className="px-2 py-0.5 rounded text-[10px] bg-brand-500/10 text-brand-400 border border-brand-500/20 font-semibold">
-                      Owner / SecOps
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-5">
-                    <Badge variant="success">Active</Badge>
-                  </td>
-                </tr>
-                <tr className="hover:bg-navy-850/50">
-                  <td className="py-3.5 px-5">
-                    <div className="font-semibold text-white">DevOps CI Automation</div>
-                    <div className="text-[11px] text-slate-400">ci-bot@veydris.local</div>
-                  </td>
-                  <td className="py-3.5 px-5">
-                    <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700">
-                      Service Account
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-5">
-                    <Badge variant="success">Active</Badge>
-                  </td>
-                </tr>
+                {teamMembers.map((member) => (
+                  <tr key={member.id} className="hover:bg-navy-850/50">
+                    <td className="py-3.5 px-5">
+                      <div className="font-semibold text-white">{member.name}</div>
+                      <div className="text-[11px] text-slate-400">{member.email}</div>
+                    </td>
+                    <td className="py-3.5 px-5">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${member.roleBadge}`}>
+                        {member.role}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-5">
+                      <Badge variant="success">{member.status}</Badge>
+                    </td>
+                    <td className="py-3.5 px-5 text-right">
+                      {member.id !== "1" ? (
+                        <button
+                          onClick={() => handleRemoveTeamMember(member.id)}
+                          className="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-navy-800 transition-colors"
+                          title="Remove Team Member"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <span className="text-[10px] text-slate-500 italic">Primary</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </CardContent>
         </Card>
+
+        {/* Invite Team Member Modal */}
+        <Modal
+          isOpen={isInviteModalOpen}
+          onClose={() => setIsInviteModalOpen(false)}
+          title="Invite SecOps Team Member"
+          description="Grant team access with granular role-based security permissions."
+        >
+          <form onSubmit={handleAddTeamMember} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Full Name</label>
+              <input
+                type="text"
+                required
+                value={inviteName}
+                onChange={(e) => setInviteName(e.target.value)}
+                placeholder="e.g. Rachel Adams"
+                className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Email Address</label>
+              <input
+                type="email"
+                required
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="rachel@veydris.local"
+                className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Role &amp; Permission Level</label>
+              <select
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+              >
+                <option value="Security Auditor">Security Auditor (Read-only + Reports)</option>
+                <option value="DevOps Engineer">DevOps Engineer (Target &amp; Scan Runner)</option>
+                <option value="Security Admin">Security Admin (Full Management)</option>
+              </select>
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsInviteModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm">
+                Add Team Member
+              </Button>
+            </div>
+          </form>
+        </Modal>
 
         {/* Database & Demo Telemetry Operations */}
         <Card className="border-navy-700 bg-navy-900/90">

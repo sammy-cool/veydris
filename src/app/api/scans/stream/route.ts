@@ -48,6 +48,7 @@ export async function POST(req: Request) {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
         }
 
+        let scanJob: any = null;
         try {
           const startTime = Date.now();
           const allFindings: ScanFindingInput[] = [];
@@ -61,7 +62,7 @@ export async function POST(req: Request) {
           });
 
           // Create initial database ScanJob
-          const scanJob = await prisma.scanJob.create({
+          scanJob = await prisma.scanJob.create({
             data: {
               targetId: resolvedTarget.id,
               profile: profile as ScanProfile,
@@ -143,25 +144,47 @@ export async function POST(req: Request) {
             progress: 95,
           });
 
+          // Save findings with de-duplication to prevent duplicate score penalties
           for (const f of allFindings) {
-            await prisma.vulnerability.create({
-              data: {
+            const existingVuln = await prisma.vulnerability.findFirst({
+              where: {
                 targetId: resolvedTarget.id,
-                scanJobId: scanJob.id,
                 title: f.title,
-                severity: f.severity,
-                cveId: f.cveId || null,
-                cweId: f.cweId || null,
-                cvssScore: f.cvssScore,
-                status: "OPEN",
                 affectedUrl: f.affectedUrl,
-                httpMethod: f.httpMethod,
-                parameter: f.parameter || null,
-                description: f.description,
-                proofOfConcept: f.proofOfConcept || null,
-                remediation: f.remediation || null,
+                status: { in: ["OPEN", "IN_REVIEW"] },
               },
             });
+
+            if (existingVuln) {
+              await prisma.vulnerability.update({
+                where: { id: existingVuln.id },
+                data: {
+                  scanJobId: scanJob.id,
+                  detectedAt: new Date(),
+                  proofOfConcept: f.proofOfConcept || existingVuln.proofOfConcept,
+                  remediation: f.remediation || existingVuln.remediation,
+                },
+              });
+            } else {
+              await prisma.vulnerability.create({
+                data: {
+                  targetId: resolvedTarget.id,
+                  scanJobId: scanJob.id,
+                  title: f.title,
+                  severity: f.severity,
+                  cveId: f.cveId || null,
+                  cweId: f.cweId || null,
+                  cvssScore: f.cvssScore,
+                  status: "OPEN",
+                  affectedUrl: f.affectedUrl,
+                  httpMethod: f.httpMethod,
+                  parameter: f.parameter || null,
+                  description: f.description,
+                  proofOfConcept: f.proofOfConcept || null,
+                  remediation: f.remediation || null,
+                },
+              });
+            }
           }
 
           const durationSec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
@@ -223,6 +246,19 @@ export async function POST(req: Request) {
             },
           });
         } catch (err: any) {
+          try {
+            if (scanJob?.id) {
+              await prisma.scanJob.update({
+                where: { id: scanJob.id },
+                data: {
+                  status: "FAILED",
+                  completedAt: new Date(),
+                  logs: JSON.stringify([`[Orchestrator] Scan execution failed: ${err.message}`]),
+                },
+              });
+            }
+          } catch {}
+
           emit({
             type: "ERROR",
             message: `[Orchestrator] Failure: ${err.message}`,

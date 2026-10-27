@@ -78,83 +78,117 @@ export async function POST(req: Request) {
       },
     });
 
-    // Execute scan orchestrator
-    const result = await scanOrchestrator.runScan(target.url, profile as ScanProfile, Boolean(mockMode));
+    try {
+      // Execute scan orchestrator
+      const result = await scanOrchestrator.runScan(target.url, profile as ScanProfile, Boolean(mockMode));
 
-    // Save findings to database
-    for (const f of result.findings) {
-      await prisma.vulnerability.create({
+      // Save findings to database with de-duplication to prevent duplicate score penalties
+      for (const f of result.findings) {
+        const existingVuln = await prisma.vulnerability.findFirst({
+          where: {
+            targetId: target.id,
+            title: f.title,
+            affectedUrl: f.affectedUrl,
+            status: { in: ["OPEN", "IN_REVIEW"] },
+          },
+        });
+
+        if (existingVuln) {
+          await prisma.vulnerability.update({
+            where: { id: existingVuln.id },
+            data: {
+              scanJobId: scanJob.id,
+              detectedAt: new Date(),
+              proofOfConcept: f.proofOfConcept || existingVuln.proofOfConcept,
+              remediation: f.remediation || existingVuln.remediation,
+            },
+          });
+        } else {
+          await prisma.vulnerability.create({
+            data: {
+              targetId: target.id,
+              scanJobId: scanJob.id,
+              title: f.title,
+              severity: f.severity,
+              cveId: f.cveId || null,
+              cweId: f.cweId || null,
+              cvssScore: f.cvssScore,
+              status: "OPEN",
+              affectedUrl: f.affectedUrl,
+              httpMethod: f.httpMethod,
+              parameter: f.parameter || null,
+              description: f.description,
+              proofOfConcept: f.proofOfConcept || null,
+              remediation: f.remediation || null,
+            },
+          });
+        }
+      }
+
+      const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
+
+      // Update scan job record
+      const updatedScan = await prisma.scanJob.update({
+        where: { id: scanJob.id },
         data: {
-          targetId: target.id,
-          scanJobId: scanJob.id,
-          title: f.title,
-          severity: f.severity,
-          cveId: f.cveId || null,
-          cweId: f.cweId || null,
-          cvssScore: f.cvssScore,
-          status: "OPEN",
-          affectedUrl: f.affectedUrl,
-          httpMethod: f.httpMethod,
-          parameter: f.parameter || null,
-          description: f.description,
-          proofOfConcept: f.proofOfConcept || null,
-          remediation: f.remediation || null,
+          status: "COMPLETED",
+          findingsCount: result.findings.length,
+          durationSec,
+          logs: JSON.stringify(result.logs),
+          completedAt: new Date(),
+        },
+        include: {
+          target: { select: { name: true, url: true } },
         },
       });
+
+      // Recalculate target score and re-verify SSL posture
+      const targetVulns = await prisma.vulnerability.findMany({
+        where: { targetId: target.id },
+      });
+      const newScore = calculateSecurityScore(
+        targetVulns.map((v) => ({
+          severity: v.severity as Severity,
+          status: v.status as VulnerabilityStatus,
+        }))
+      );
+
+      const sslProbe = await inspectTargetTlsAndHealth(target.url);
+
+      await prisma.target.update({
+        where: { id: target.id },
+        data: {
+          securityScore: newScore,
+          sslStatus: sslProbe.sslStatus,
+          lastScannedAt: new Date(),
+        },
+      });
+
+      return NextResponse.json({
+        id: updatedScan.id,
+        targetId: updatedScan.targetId,
+        targetName: updatedScan.target.name,
+        targetUrl: updatedScan.target.url,
+        profile: updatedScan.profile,
+        status: updatedScan.status,
+        findingsCount: updatedScan.findingsCount,
+        durationSec: updatedScan.durationSec,
+        logs: result.logs,
+        findings: result.findings,
+        newSecurityScore: newScore,
+      });
+    } catch (scanError: unknown) {
+      // Mark scan job as FAILED with error details
+      await prisma.scanJob.update({
+        where: { id: scanJob.id },
+        data: {
+          status: "FAILED",
+          completedAt: new Date(),
+          logs: JSON.stringify([`[Orchestrator] Scan execution failed: ${(scanError as Error).message}`]),
+        },
+      });
+      throw scanError;
     }
-
-    const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
-
-    // Update scan job record
-    const updatedScan = await prisma.scanJob.update({
-      where: { id: scanJob.id },
-      data: {
-        status: "COMPLETED",
-        findingsCount: result.findings.length,
-        durationSec,
-        logs: JSON.stringify(result.logs),
-        completedAt: new Date(),
-      },
-      include: {
-        target: { select: { name: true, url: true } },
-      },
-    });
-
-    // Recalculate target score and re-verify SSL posture
-    const targetVulns = await prisma.vulnerability.findMany({
-      where: { targetId: target.id },
-    });
-    const newScore = calculateSecurityScore(
-      targetVulns.map((v) => ({
-        severity: v.severity as Severity,
-        status: v.status as VulnerabilityStatus,
-      }))
-    );
-
-    const sslProbe = await inspectTargetTlsAndHealth(target.url);
-
-    await prisma.target.update({
-      where: { id: target.id },
-      data: {
-        securityScore: newScore,
-        sslStatus: sslProbe.sslStatus,
-        lastScannedAt: new Date(),
-      },
-    });
-
-    return NextResponse.json({
-      id: updatedScan.id,
-      targetId: updatedScan.targetId,
-      targetName: updatedScan.target.name,
-      targetUrl: updatedScan.target.url,
-      profile: updatedScan.profile,
-      status: updatedScan.status,
-      findingsCount: updatedScan.findingsCount,
-      durationSec: updatedScan.durationSec,
-      logs: result.logs,
-      findings: result.findings,
-      newSecurityScore: newScore,
-    });
   } catch (error: unknown) {
     return NextResponse.json(
       { error: "Failed to execute scan", details: (error as Error).message },

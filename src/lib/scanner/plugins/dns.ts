@@ -9,8 +9,19 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
     try {
       const parsed = new URL(rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`);
       const hostname = parsed.hostname;
-      // Strip common subdomains if desired, or test apex/hostname
       const parts = hostname.split(".");
+
+      // Recognition for multi-part country code top-level domains (ccTLDs)
+      const commonSecondLevels = new Set(["co", "com", "gov", "org", "edu", "net", "ac", "nic", "res"]);
+      if (
+        parts.length >= 3 &&
+        commonSecondLevels.has(parts[parts.length - 2].toLowerCase()) &&
+        parts[parts.length - 1].length === 2
+      ) {
+        // e.g. api.service.gov.in -> service.gov.in, gitroast.co.uk -> gitroast.co.uk
+        return parts.slice(-3).join(".");
+      }
+
       if (parts.length > 2) {
         // e.g. api.veydris.io -> veydris.io
         return parts.slice(-2).join(".");

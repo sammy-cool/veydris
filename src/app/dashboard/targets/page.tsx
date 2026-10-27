@@ -34,6 +34,10 @@ export default function TargetsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
+  // Delete Target Modal State
+  const [targetToDelete, setTargetToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const fetchTargets = async () => {
     try {
       setIsLoading(true);
@@ -115,17 +119,19 @@ export default function TargetsPage() {
     }
   };
 
-  const handleDeleteTarget = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to remove target "${name}"? All associated findings and scan logs will be purged.`)) {
-      return;
-    }
+  const handleConfirmDelete = async () => {
+    if (!targetToDelete) return;
     try {
-      const res = await fetch(`/api/targets?id=${id}`, { method: "DELETE" });
+      setIsDeleting(true);
+      const res = await fetch(`/api/targets?id=${targetToDelete.id}`, { method: "DELETE" });
       if (res.ok) {
+        setTargetToDelete(null);
         await fetchTargets();
       }
     } catch (err) {
       console.error("Failed to delete target", err);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -315,7 +321,7 @@ export default function TargetsPage() {
                             )}
                           </Button>
                           <button
-                            onClick={() => handleDeleteTarget(target.id, target.name)}
+                            onClick={() => setTargetToDelete({ id: target.id, name: target.name })}
                             className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
                             title="Delete Target"
                           >
@@ -403,6 +409,46 @@ export default function TargetsPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(targetToDelete)}
+        onClose={() => setTargetToDelete(null)}
+        title="Delete Monitored Target"
+        description="Permanently remove target and purge all associated scan logs and findings."
+      >
+        <div className="space-y-4">
+          <div className="p-3 rounded-lg bg-red-950/30 border border-red-500/30 text-xs text-red-200 space-y-1">
+            <p className="font-semibold flex items-center gap-1.5 text-red-300">
+              <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
+              Destructive Action Warning
+            </p>
+            <p>
+              Are you sure you want to delete <span className="font-bold text-white">&quot;{targetToDelete?.name}&quot;</span>? All associated vulnerability reports, audit history, and telemetry data will be immediately removed.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setTargetToDelete(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              isLoading={isDeleting}
+              onClick={handleConfirmDelete}
+            >
+              Delete Target
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

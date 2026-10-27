@@ -35,4 +35,12 @@ describe("Scanner: SecurityScanOrchestrator", () => {
     expect(result.logs.length).toBeGreaterThan(0);
     expect(result.logs.some(l => l.includes("OWASP"))).toBe(true);
   });
+
+  it("should correctly handle multi-part ccTLDs like .co.uk and .gov.in in DNS plugin", async () => {
+    const orchestrator = new SecurityScanOrchestrator();
+    const result = await orchestrator.runScan("https://sub.portal.gov.in", "FAST_RECON", true);
+
+    expect(result.targetUrl).toBe("https://sub.portal.gov.in");
+    expect(result.logs.some(l => l.includes("portal.gov.in"))).toBe(true);
+  });
 });
