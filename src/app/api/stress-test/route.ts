@@ -18,8 +18,13 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { targetUrl, concurrency = 20, durationSec = 5, mockMode = true, wafEvasion = false } = body;
 
-    if (!targetUrl) {
+    if (!targetUrl || typeof targetUrl !== "string" || !targetUrl.trim()) {
       return NextResponse.json({ error: "targetUrl is required" }, { status: 400 });
+    }
+
+    let normalizedTarget = targetUrl.trim();
+    if (!normalizedTarget.startsWith("http://") && !normalizedTarget.startsWith("https://")) {
+      normalizedTarget = `https://${normalizedTarget}`;
     }
 
     // Authentication & SSRF validation for live stress traffic
@@ -32,7 +37,7 @@ export async function POST(req: Request) {
         );
       }
 
-      const ssrfCheck = await validateSsrfTarget(targetUrl);
+      const ssrfCheck = await validateSsrfTarget(normalizedTarget);
       if (!ssrfCheck.valid) {
         return NextResponse.json(
           { error: `SSRF Security Violation: ${ssrfCheck.error}` },
@@ -42,7 +47,7 @@ export async function POST(req: Request) {
     }
 
     const result = await loadGenerator.execute({
-      targetUrl,
+      targetUrl: normalizedTarget,
       concurrency: Number(concurrency),
       durationSec: Number(durationSec),
       mockMode: Boolean(mockMode),

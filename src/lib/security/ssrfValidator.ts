@@ -74,7 +74,11 @@ export interface SsrfValidationResult {
  */
 export async function validateSsrfTarget(urlStr: string): Promise<SsrfValidationResult> {
   try {
-    const parsed = new URL(urlStr);
+    let normalized = urlStr.trim();
+    if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) {
+      normalized = `https://${normalized}`;
+    }
+    const parsed = new URL(normalized);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return { valid: false, error: "Only http and https protocols are permitted." };
     }

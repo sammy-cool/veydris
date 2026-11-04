@@ -30,14 +30,22 @@ export async function POST(req: Request) {
     let target = null;
     if (targetId) {
       target = await prisma.target.findUnique({ where: { id: targetId } });
-    } else if (targetUrl) {
-      target = await prisma.target.findFirst({ where: { url: targetUrl } });
+    } else if (targetUrl && typeof targetUrl === "string") {
+      let formattedUrl = targetUrl.trim();
+      if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
+        formattedUrl = `https://${formattedUrl}`;
+      }
+      target = await prisma.target.findFirst({ where: { url: formattedUrl } });
       if (!target) {
-        const probe = await inspectTargetTlsAndHealth(targetUrl);
+        const probe = await inspectTargetTlsAndHealth(formattedUrl);
+        let parsedHost = formattedUrl;
+        try {
+          parsedHost = new URL(formattedUrl).hostname || formattedUrl;
+        } catch {}
         target = await prisma.target.create({
           data: {
-            name: new URL(targetUrl).hostname || targetUrl,
-            url: targetUrl,
+            name: parsedHost,
+            url: formattedUrl,
             environment: "production",
             securityScore: probe.securityScore,
             sslStatus: probe.sslStatus,
