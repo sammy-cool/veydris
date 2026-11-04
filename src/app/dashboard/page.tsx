@@ -56,14 +56,17 @@ export default function DashboardOverviewPage() {
         fetch("/api/stats"),
         fetch("/api/targets"),
       ]);
-      const statsData = await statsRes.json();
-      const targetsData = await targetsRes.json();
+      const statsData = statsRes.ok ? await statsRes.json() : null;
+      const targetsData = targetsRes.ok ? await targetsRes.json() : [];
 
-      setStats(statsData);
-      setRecentScans(statsData.recentScans || []);
-      setTargets(targetsData || []);
-      if (targetsData?.length > 0 && !selectedTargetId) {
-        setSelectedTargetId(targetsData[0].id);
+      if (statsData && !statsData.error) {
+        setStats(statsData);
+        setRecentScans(Array.isArray(statsData.recentScans) ? statsData.recentScans : []);
+      }
+      const safeTargets = Array.isArray(targetsData) ? targetsData : [];
+      setTargets(safeTargets);
+      if (safeTargets.length > 0 && !selectedTargetId) {
+        setSelectedTargetId(safeTargets[0].id);
       }
     } catch (err) {
       console.error("Failed to load dashboard data", err);

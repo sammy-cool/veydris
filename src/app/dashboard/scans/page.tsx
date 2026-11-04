@@ -53,19 +53,24 @@ export default function ScansPage() {
         fetch("/api/scans"),
         fetch("/api/targets"),
       ]);
-      const scansData = await scansRes.json();
-      const targetsData = await targetsRes.json();
+      const scansData = scansRes.ok ? await scansRes.json() : [];
+      const targetsData = targetsRes.ok ? await targetsRes.json() : [];
 
-      setScans(scansData || []);
-      setTargets(targetsData || []);
-      if (targetsData?.length > 0 && !selectedTargetId) {
-        setSelectedTargetId(targetsData[0].id);
+      const safeScans = Array.isArray(scansData) ? scansData : [];
+      const safeTargets = Array.isArray(targetsData) ? targetsData : [];
+
+      setScans(safeScans);
+      setTargets(safeTargets);
+      if (safeTargets.length > 0 && !selectedTargetId) {
+        setSelectedTargetId(safeTargets[0].id);
       }
-      if (scansData?.length > 0 && !selectedScan) {
-        setSelectedScan(scansData[0]);
+      if (safeScans.length > 0 && !selectedScan) {
+        setSelectedScan(safeScans[0]);
       }
     } catch (err) {
       console.error("Failed to load scans", err);
+      setScans([]);
+      setTargets([]);
     } finally {
       setIsLoading(false);
     }

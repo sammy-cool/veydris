@@ -16,12 +16,19 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
   const authHeader = req.headers.get("authorization");
 
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    // Check if request is from authenticated browser session or genuine same-origin Next.js dashboard UI
+    // 1. Authenticated browser session cookie
     const cookieHeader = req.headers.get("cookie");
     if (cookieHeader && cookieHeader.includes("veydris_session=")) {
       return { authenticated: true, source: "internal_session" };
     }
 
+    // 2. Browser-enforced Sec-Fetch-Site header (same-origin dashboard requests)
+    const secFetchSite = req.headers.get("sec-fetch-site");
+    if (secFetchSite === "same-origin") {
+      return { authenticated: true, source: "internal_session" };
+    }
+
+    // 3. Same-origin Referer header verification
     const referer = req.headers.get("referer");
     const host = req.headers.get("host");
     if (referer && host) {
@@ -34,6 +41,15 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
         // Invalid referer URL format
       }
     }
+
+    // 4. In local development environment, permit same-host requests
+    if (process.env.NODE_ENV !== "production") {
+      const hostStr = host || "";
+      if (hostStr.includes("localhost") || hostStr.includes("127.0.0.1")) {
+        return { authenticated: true, source: "internal_session" };
+      }
+    }
+
     return { authenticated: false, source: "unauthenticated" };
   }
 

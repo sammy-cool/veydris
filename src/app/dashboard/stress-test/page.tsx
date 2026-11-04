@@ -43,23 +43,35 @@ function StressTestContent() {
   const [wafEvasion, setWafEvasion] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
   const [result, setResult] = useState<StressTestResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/targets")
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
-        setTargets(data || []);
-        if (data?.length > 0 && !urlParam) {
-          setTargetUrl(data[0].url);
+        const list = Array.isArray(data) ? data : [];
+        setTargets(list);
+        if (list.length > 0 && !urlParam) {
+          setTargetUrl(list[0].url);
         }
       })
-      .catch((err) => console.error(err));
+      .catch((err) => {
+        console.error(err);
+        setTargets([]);
+      });
   }, [urlParam]);
 
   const handleRunSimulation = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsRunning(true);
+    setError(null);
     const activeTarget = (isCustomUrl ? customUrl : targetUrl).trim();
+    if (!activeTarget) {
+      setError("Target URL is required to execute traffic simulation.");
+      setIsRunning(false);
+      return;
+    }
+
     try {
       const res = await fetch("/api/stress-test", {
         method: "POST",
@@ -73,9 +85,21 @@ function StressTestContent() {
         }),
       });
       const data = await res.json();
+      if (!res.ok || data.error) {
+        setError(data.error || "Simulation failed to execute.");
+        setResult(null);
+        return;
+      }
+      if (!data.totalRequests || !data.latency || !data.statusCodes) {
+        setError("Invalid response format received from stress simulation engine.");
+        setResult(null);
+        return;
+      }
       setResult(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Traffic simulation error", err);
+      setError(err.message || "Failed to connect to simulation engine.");
+      setResult(null);
     } finally {
       setIsRunning(false);
     }
@@ -254,8 +278,26 @@ function StressTestContent() {
           </CardContent>
         </Card>
 
+        {/* Error Banner */}
+        {error && (
+          <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-3 animate-in fade-in">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setError(null)}
+              className="h-6 text-[10px] border-rose-500/30 text-rose-300 hover:text-white"
+            >
+              Dismiss
+            </Button>
+          </div>
+        )}
+
         {/* Live Simulation Results Section */}
-        {result && (
+        {result && result.totalRequests !== undefined && result.latency && (
           <div className="space-y-6">
             {/* KPI Metrics */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -264,10 +306,10 @@ function StressTestContent() {
                   <div>
                     <span className="text-xs text-slate-400">Total Probes Fired</span>
                     <div className="text-2xl font-bold text-white mt-1">
-                      {result.totalRequests.toLocaleString()}
+                      {(result.totalRequests ?? 0).toLocaleString()}
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      in {Math.round(result.durationMs / 1000)} seconds
+                      in {Math.round((result.durationMs || 0) / 1000)} seconds
                     </div>
                   </div>
                   <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
@@ -281,7 +323,7 @@ function StressTestContent() {
                   <div>
                     <span className="text-xs text-slate-400">Effective Throughput</span>
                     <div className="text-2xl font-bold text-brand-400 mt-1">
-                      {result.rps} <span className="text-xs text-slate-400 font-normal">req/sec</span>
+                      {result.rps ?? 0} <span className="text-xs text-slate-400 font-normal">req/sec</span>
                     </div>
                     <div className="text-[11px] text-emerald-400 font-medium">
                       Continuous worker stream
@@ -298,10 +340,10 @@ function StressTestContent() {
                   <div>
                     <span className="text-xs text-slate-400">P95 Latency Threshold</span>
                     <div className="text-2xl font-bold text-amber-400 mt-1">
-                      {result.latency.p95}ms
+                      {result.latency?.p95 ?? 0}ms
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      P50: {result.latency.p50}ms • Min: {result.latency.min}ms
+                      P50: {result.latency?.p50 ?? 0}ms • Min: {result.latency?.min ?? 0}ms
                     </div>
                   </div>
                   <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400">
@@ -315,7 +357,7 @@ function StressTestContent() {
                   <div>
                     <span className="text-xs text-slate-400">Rate Limiting &amp; Defense</span>
                     <div className="mt-1">
-                      {result.statusCodes.wafMitigated403 > 0 ? (
+                      {(result.statusCodes?.wafMitigated403 ?? 0) > 0 ? (
                         <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
                           <ShieldCheck className="w-4 h-4" />
                           WAF Bot Shield Active
@@ -333,9 +375,9 @@ function StressTestContent() {
                       )}
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
-                      {result.statusCodes.wafMitigated403 > 0
-                        ? `${result.statusCodes.wafMitigated403} requests mitigated at edge`
-                        : `${result.statusCodes.throttled429} requests throttled`}
+                      {(result.statusCodes?.wafMitigated403 ?? 0) > 0
+                        ? `${result.statusCodes?.wafMitigated403} requests mitigated at edge`
+                        : `${result.statusCodes?.throttled429 ?? 0} requests throttled`}
                     </div>
                   </div>
                   <div
@@ -428,20 +470,20 @@ function StressTestContent() {
                           2xx Success
                         </span>
                         <span className="font-mono font-bold text-white">
-                          {result.statusCodes.success2xx}
+                          {result.statusCodes?.success2xx ?? 0}
                         </span>
                       </div>
                       <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
                         <div
-                          className="bg-emerald-500 h-full rounded-full"
+                          className="bg-emerald-500 h-full rounded-full transition-all duration-500"
                           style={{
-                            width: `${(result.statusCodes.success2xx / result.totalRequests) * 100}%`,
+                            width: `${Math.round(((result.statusCodes?.success2xx ?? 0) / Math.max(1, result.totalRequests || 1)) * 100)}%`,
                           }}
                         />
                       </div>
                     </div>
 
-                    {result.statusCodes.wafMitigated403 > 0 && (
+                    {(result.statusCodes?.wafMitigated403 ?? 0) > 0 && (
                       <div>
                         <div className="flex justify-between text-xs text-slate-300 mb-1">
                           <span className="flex items-center gap-1.5">
@@ -449,14 +491,14 @@ function StressTestContent() {
                             WAF Challenge / Bot Shield
                           </span>
                           <span className="font-mono font-bold text-white">
-                            {result.statusCodes.wafMitigated403}
+                            {result.statusCodes?.wafMitigated403 ?? 0}
                           </span>
                         </div>
                         <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
                           <div
-                            className="bg-indigo-500 h-full rounded-full"
+                            className="bg-indigo-500 h-full rounded-full transition-all duration-500"
                             style={{
-                              width: `${(result.statusCodes.wafMitigated403 / result.totalRequests) * 100}%`,
+                              width: `${Math.round(((result.statusCodes?.wafMitigated403 ?? 0) / Math.max(1, result.totalRequests || 1)) * 100)}%`,
                             }}
                           />
                         </div>
@@ -470,20 +512,20 @@ function StressTestContent() {
                           429 Rate-Limited (Throttled)
                         </span>
                         <span className="font-mono font-bold text-white">
-                          {result.statusCodes.throttled429}
+                          {result.statusCodes?.throttled429 ?? 0}
                         </span>
                       </div>
                       <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
                         <div
-                          className="bg-orange-500 h-full rounded-full"
+                          className="bg-orange-500 h-full rounded-full transition-all duration-500"
                           style={{
-                            width: `${(result.statusCodes.throttled429 / result.totalRequests) * 100}%`,
+                            width: `${Math.round(((result.statusCodes?.throttled429 ?? 0) / Math.max(1, result.totalRequests || 1)) * 100)}%`,
                           }}
                         />
                       </div>
                     </div>
 
-                    {result.statusCodes.clientError4xx > 0 && (
+                    {(result.statusCodes?.clientError4xx ?? 0) > 0 && (
                       <div>
                         <div className="flex justify-between text-xs text-slate-300 mb-1">
                           <span className="flex items-center gap-1.5">
@@ -491,14 +533,14 @@ function StressTestContent() {
                             4xx Client Errors
                           </span>
                           <span className="font-mono font-bold text-white">
-                            {result.statusCodes.clientError4xx}
+                            {result.statusCodes?.clientError4xx ?? 0}
                           </span>
                         </div>
                         <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
                           <div
-                            className="bg-amber-500 h-full rounded-full"
+                            className="bg-amber-500 h-full rounded-full transition-all duration-500"
                             style={{
-                              width: `${(result.statusCodes.clientError4xx / result.totalRequests) * 100}%`,
+                              width: `${Math.round(((result.statusCodes?.clientError4xx ?? 0) / Math.max(1, result.totalRequests || 1)) * 100)}%`,
                             }}
                           />
                         </div>
@@ -512,20 +554,20 @@ function StressTestContent() {
                           5xx Server Errors
                         </span>
                         <span className="font-mono font-bold text-white">
-                          {result.statusCodes.serverError5xx}
+                          {result.statusCodes?.serverError5xx ?? 0}
                         </span>
                       </div>
                       <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
                         <div
-                          className="bg-red-500 h-full rounded-full"
+                          className="bg-red-500 h-full rounded-full transition-all duration-500"
                           style={{
-                            width: `${(result.statusCodes.serverError5xx / result.totalRequests) * 100}%`,
+                            width: `${Math.round(((result.statusCodes?.serverError5xx ?? 0) / Math.max(1, result.totalRequests || 1)) * 100)}%`,
                           }}
                         />
                       </div>
                     </div>
 
-                    {result.statusCodes.timeouts > 0 && (
+                    {(result.statusCodes?.timeouts ?? 0) > 0 && (
                       <div>
                         <div className="flex justify-between text-xs text-slate-300 mb-1">
                           <span className="flex items-center gap-1.5">
@@ -533,14 +575,14 @@ function StressTestContent() {
                             Timeouts / Network Drops
                           </span>
                           <span className="font-mono font-bold text-white">
-                            {result.statusCodes.timeouts}
+                            {result.statusCodes?.timeouts ?? 0}
                           </span>
                         </div>
                         <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden">
                           <div
-                            className="bg-slate-500 h-full rounded-full"
+                            className="bg-slate-500 h-full rounded-full transition-all duration-500"
                             style={{
-                              width: `${(result.statusCodes.timeouts / result.totalRequests) * 100}%`,
+                              width: `${Math.round(((result.statusCodes?.timeouts ?? 0) / Math.max(1, result.totalRequests || 1)) * 100)}%`,
                             }}
                           />
                         </div>
@@ -551,11 +593,11 @@ function StressTestContent() {
                   <div className="pt-3 border-t border-navy-800 text-xs text-slate-400 space-y-1">
                     <div className="flex justify-between">
                       <span>Max Observed Latency:</span>
-                      <span className="font-mono text-white">{result.latency.max}ms</span>
+                      <span className="font-mono text-white">{result.latency?.max ?? 0}ms</span>
                     </div>
                     <div className="flex justify-between">
                       <span>Average Latency:</span>
-                      <span className="font-mono text-white">{result.latency.avg}ms</span>
+                      <span className="font-mono text-white">{result.latency?.avg ?? 0}ms</span>
                     </div>
                   </div>
                 </CardContent>

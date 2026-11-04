@@ -108,10 +108,15 @@ export default function TargetsPage() {
     try {
       setIsLoading(true);
       const res = await fetch("/api/targets");
-      const data = await res.json();
-      setTargets(data || []);
+      if (res.ok) {
+        const data = await res.json();
+        setTargets(Array.isArray(data) ? data : []);
+      } else {
+        setTargets([]);
+      }
     } catch (err) {
       console.error("Failed to load targets", err);
+      setTargets([]);
     } finally {
       setIsLoading(false);
     }

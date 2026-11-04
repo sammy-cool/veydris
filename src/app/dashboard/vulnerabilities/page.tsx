@@ -97,7 +97,7 @@ function VulnerabilitiesContent() {
 
       const res = await fetch(`/api/vulnerabilities?${params.toString()}`);
       const data = await res.json();
-      setVulnerabilities(data || []);
+      setVulnerabilities(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Failed to load vulnerabilities", err);
     } finally {

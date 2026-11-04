@@ -92,8 +92,12 @@ export default function ReportsPage() {
           ? `/api/reports?format=json&targetId=${targetId}`
           : "/api/reports?format=json";
       const res = await fetch(url);
-      const data = await res.json();
-      setReport(data);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && !data.error && data.summary) {
+          setReport(data);
+        }
+      }
     } catch (err) {
       console.error("Failed to load dynamic report", err);
     } finally {
@@ -163,10 +167,10 @@ export default function ReportsPage() {
       ? { level: "DEFCON 3", status: "Substantial Threat Vector Alert", color: "text-amber-400 border-amber-500/30 bg-amber-500/10" }
       : { level: "DEFCON 2", status: "Severe Risk / Imminent Incident", color: "text-red-400 border-red-500/30 bg-red-500/10" };
 
-  const remediationRate = report
+  const remediationRate = report?.summary
     ? Math.round(
-        (report.summary.resolvedVulnerabilities /
-          Math.max(1, report.summary.totalVulnerabilities)) *
+        ((report.summary.resolvedVulnerabilities ?? 0) /
+          Math.max(1, report.summary.totalVulnerabilities ?? 1)) *
           100
       )
     : 0;
@@ -201,8 +205,8 @@ export default function ReportsPage() {
           </div>
           <div className="mt-3 grid grid-cols-4 gap-2 text-xs border border-slate-300 p-2.5 rounded bg-slate-50">
             <div><span className="font-bold text-slate-800">Overall Grade:</span> Grade {grade} ({avgScore}/100)</div>
-            <div><span className="font-bold text-slate-800">Perimeter Scope:</span> {report?.summary.totalTargets ?? 0} Targets</div>
-            <div><span className="font-bold text-slate-800">Active Findings:</span> {report?.summary.activeVulnerabilities ?? 0}</div>
+            <div><span className="font-bold text-slate-800">Perimeter Scope:</span> {report?.summary?.totalTargets ?? 0} Targets</div>
+            <div><span className="font-bold text-slate-800">Active Findings:</span> {report?.summary?.activeVulnerabilities ?? 0}</div>
             <div><span className="font-bold text-slate-800">Remediation Rate:</span> {remediationRate}%</div>
           </div>
         </div>
@@ -213,7 +217,7 @@ export default function ReportsPage() {
             <CardContent className="p-4">
               <span className="text-xs text-slate-400">Total Audited Targets</span>
               <div className="text-2xl font-bold text-white mt-1">
-                {report?.summary.totalTargets ?? "—"}
+                {report?.summary?.totalTargets ?? "—"}
               </div>
             </CardContent>
           </Card>
@@ -221,7 +225,7 @@ export default function ReportsPage() {
             <CardContent className="p-4">
               <span className="text-xs text-slate-400">Total Findings Recorded</span>
               <div className="text-2xl font-bold text-brand-400 mt-1">
-                {report?.summary.totalVulnerabilities ?? "—"}
+                {report?.summary?.totalVulnerabilities ?? "—"}
               </div>
             </CardContent>
           </Card>
@@ -229,7 +233,7 @@ export default function ReportsPage() {
             <CardContent className="p-4">
               <span className="text-xs text-slate-400">Active Vulnerabilities</span>
               <div className="text-2xl font-bold text-amber-400 mt-1">
-                {report?.summary.activeVulnerabilities ?? "—"}
+                {report?.summary?.activeVulnerabilities ?? "—"}
               </div>
             </CardContent>
           </Card>
@@ -237,7 +241,7 @@ export default function ReportsPage() {
             <CardContent className="p-4">
               <span className="text-xs text-slate-400">Remediated / Verified</span>
               <div className="text-2xl font-bold text-emerald-400 mt-1">
-                {report?.summary.resolvedVulnerabilities ?? "—"}
+                {report?.summary?.resolvedVulnerabilities ?? "—"}
               </div>
             </CardContent>
           </Card>
@@ -398,16 +402,16 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent className="p-6 space-y-4 text-xs text-slate-300 leading-relaxed">
                 <p>
-                  During the continuous testing window, Veydris Autonomous Security Platform conducted non-disruptive dynamic probes across <strong>{report?.summary.totalTargets} monitored target domains</strong>. The global perimeter posture score stands at <strong>{avgScore}/100 (Letter Grade {grade})</strong>, reflecting rigorous adherence to secure transmission baselines and perimeter hygiene.
+                  During the continuous testing window, Veydris Autonomous Security Platform conducted non-disruptive dynamic probes across <strong>{report?.summary?.totalTargets ?? 0} monitored target domains</strong>. The global perimeter posture score stands at <strong>{avgScore}/100 (Letter Grade {grade})</strong>, reflecting rigorous adherence to secure transmission baselines and perimeter hygiene.
                 </p>
                 <p>
-                  A cumulative total of <strong>{report?.summary.totalVulnerabilities} findings</strong> were evaluated. Through automated regression verification and targeted remediation patch deployments, <strong>{report?.summary.resolvedVulnerabilities} issues have been successfully remediated and verified live</strong>, yielding an overall resolution efficacy rate of <strong>{remediationRate}%</strong>.
+                  A cumulative total of <strong>{report?.summary?.totalVulnerabilities ?? 0} findings</strong> were evaluated. Through automated regression verification and targeted remediation patch deployments, <strong>{report?.summary?.resolvedVulnerabilities ?? 0} issues have been successfully remediated and verified live</strong>, yielding an overall resolution efficacy rate of <strong>{remediationRate}%</strong>.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
                     <span className="text-slate-400 font-medium">Critical Findings</span>
                     <div className="text-lg font-bold text-red-400">
-                      {report?.summary.activeVulnerabilities === 0 ? "0 Active" : `${report?.summary.activeVulnerabilities} Require Triage`}
+                      {report?.summary?.activeVulnerabilities === 0 ? "0 Active" : `${report?.summary?.activeVulnerabilities ?? 0} Require Triage`}
                     </div>
                     <span className="text-[10px] text-slate-500">Zero active remote code executions</span>
                   </div>
