@@ -30,7 +30,7 @@ const SAST_RULES: RuleDefinition[] = [
     title: "SQL Injection: Dynamic Query Concatenation",
     cweId: "CWE-89",
     effortMin: 45,
-    pattern: /(?:SELECT|INSERT|UPDATE|DELETE|DROP|ALTER)\s+.*(?:\+\s*[`"']|\$\{[^}]+\}|%\s*\w+|\.format\()/i,
+    pattern: /(?:SELECT|INSERT|UPDATE|DELETE|DROP|ALTER)\s+.*(?:[`"']\s*\+\s*\w+|\+\s*[`"']|\$\{[^}]+\}|%\s*\w+|\.format\()/i,
     message: (_, line) => `Line ${line}: Unsanitized user variable detected inside raw SQL string. This enables SQL Injection.`,
     remediation: "Use parameterized queries or prepared statements (e.g., ORM query binding, `db.query('SELECT $1', [id])`).",
   },
