@@ -83,6 +83,38 @@ export async function GET() {
       },
     });
 
+    const codeAnalyses = await prisma.codeAnalysis.findMany();
+    const totalAudits = codeAnalyses.length;
+    const passedGates = codeAnalyses.filter((a) => a.qualityGate === "PASSED").length;
+    const failedGates = codeAnalyses.filter((a) => a.qualityGate === "FAILED").length;
+    const qualityGatePassRate = totalAudits > 0 ? Math.round((passedGates / totalAudits) * 100) : 100;
+    const totalLinesOfCode = codeAnalyses.reduce((acc, a) => acc + (a.linesOfCode || 0), 0);
+    const totalTechnicalDebtMinutes = codeAnalyses.reduce((acc, a) => acc + (a.technicalDebtMin || 0), 0);
+    const totalVulnerabilities = codeAnalyses.reduce((acc, a) => acc + (a.vulnsCount || 0), 0);
+    const totalBugs = codeAnalyses.reduce((acc, a) => acc + (a.bugsCount || 0), 0);
+    const totalSmells = codeAnalyses.reduce((acc, a) => acc + (a.smellsCount || 0), 0);
+    const totalHotspots = codeAnalyses.reduce((acc, a) => acc + (a.hotspotsCount || 0), 0);
+    const overallGateStatus =
+      totalAudits === 0
+        ? "NOT_CONFIGURED"
+        : failedGates > 0
+        ? "FAILED"
+        : "PASSED";
+
+    const codeQuality = {
+      totalAudits,
+      passedGates,
+      failedGates,
+      qualityGatePassRate,
+      totalLinesOfCode,
+      totalTechnicalDebtMinutes,
+      totalVulnerabilities,
+      totalBugs,
+      totalSmells,
+      totalHotspots,
+      overallGateStatus,
+    };
+
     return NextResponse.json({
       totalTargets: targets.length,
       activeVulnerabilities: activeVulns.length,
@@ -100,6 +132,7 @@ export async function GET() {
         info: infoCount,
       },
       postureTrends,
+      codeQuality,
       recentScans: recentScans.map((s) => ({
         id: s.id,
         targetId: s.targetId,

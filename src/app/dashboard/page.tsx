@@ -458,17 +458,40 @@ export default function DashboardOverviewPage() {
                 <Code2 className="w-6 h-6" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
                     Clean as You Code Posture
                   </span>
                   <Badge variant="primary">Sonar SAST Engine</Badge>
+                  {stats?.codeQuality && stats.codeQuality.totalAudits > 0 && (
+                    <Badge
+                      variant={
+                        stats.codeQuality.overallGateStatus === "PASSED"
+                          ? "success"
+                          : "danger"
+                      }
+                    >
+                      Gate: {stats.codeQuality.overallGateStatus}
+                    </Badge>
+                  )}
                 </div>
                 <h3 className="text-base font-bold text-white mt-0.5">
                   Automated Code Quality &amp; Security Vulnerability Triage
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Continuously audits static codebases, detects SQLi/SSRF/CORS vectors, and measures technical debt.
+                  {stats?.codeQuality && stats.codeQuality.totalAudits > 0 ? (
+                    <>
+                      Audited <span className="text-slate-200 font-semibold">{stats.codeQuality.totalLinesOfCode.toLocaleString()} LOC</span> across{" "}
+                      <span className="text-slate-200 font-semibold">{stats.codeQuality.totalAudits} audits</span>. Found{" "}
+                      <span className="text-red-400 font-semibold">{stats.codeQuality.totalVulnerabilities} SAST vulns</span>,{" "}
+                      <span className="text-orange-400 font-semibold">{stats.codeQuality.totalBugs} bugs</span>, and{" "}
+                      <span className="text-brand-400 font-semibold">
+                        {Math.round(stats.codeQuality.totalTechnicalDebtMinutes / 60)}h tech debt
+                      </span>.
+                    </>
+                  ) : (
+                    "Continuously audits static codebases, detects SQLi/SSRF/CORS vectors, and measures technical debt."
+                  )}
                 </p>
               </div>
             </div>
@@ -476,7 +499,19 @@ export default function DashboardOverviewPage() {
             <div className="flex items-center gap-3 shrink-0 flex-wrap">
               <div className="text-right hidden sm:block">
                 <div className="text-xs text-slate-400">Quality Gate Standard</div>
-                <div className="text-xs font-mono font-bold text-emerald-400">PASSED / Zero Blocker</div>
+                <div
+                  className={`text-xs font-mono font-bold ${
+                    !stats?.codeQuality || stats.codeQuality.totalAudits === 0
+                      ? "text-brand-400"
+                      : stats.codeQuality.overallGateStatus === "PASSED"
+                      ? "text-emerald-400"
+                      : "text-red-400"
+                  }`}
+                >
+                  {!stats?.codeQuality || stats.codeQuality.totalAudits === 0
+                    ? "Awaiting SAST Scans"
+                    : `${stats.codeQuality.overallGateStatus} (${stats.codeQuality.qualityGatePassRate}% Pass Rate)`}
+                </div>
               </div>
               <Link href="/dashboard/code-analysis">
                 <Button size="sm" variant="primary" className="gap-1.5 text-xs">

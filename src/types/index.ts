@@ -76,6 +76,20 @@ export interface ScanJobDto {
   createdAt: string;
 }
 
+export interface CodeQualityStatsDto {
+  totalAudits: number;
+  passedGates: number;
+  failedGates: number;
+  qualityGatePassRate: number;
+  totalLinesOfCode: number;
+  totalTechnicalDebtMinutes: number;
+  totalVulnerabilities: number;
+  totalBugs: number;
+  totalSmells: number;
+  totalHotspots: number;
+  overallGateStatus: "PASSED" | "FAILED" | "NOT_CONFIGURED";
+}
+
 export interface DashboardStatsDto {
   totalTargets: number;
   activeVulnerabilities: number;
@@ -98,6 +112,7 @@ export interface DashboardStatsDto {
     openIssues: number;
     resolvedIssues: number;
   }[];
+  codeQuality?: CodeQualityStatsDto;
 }
 
 export interface ComplianceAuditDto {
