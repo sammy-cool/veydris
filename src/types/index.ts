@@ -22,7 +22,21 @@ export interface TargetDto {
   _count?: {
     vulnerabilities: number;
     scanJobs: number;
+    codeAnalyses?: number;
   };
+  codeAnalyses?: {
+    id: string;
+    qualityGate: string;
+    securityRating: string;
+    reliabilityRating: string;
+    maintainabilityRating: string;
+    hotspotsRating: string;
+    technicalDebtMin: number;
+    bugsCount: number;
+    vulnsCount: number;
+    smellsCount: number;
+    analyzedAt: string;
+  }[];
 }
 
 export interface VulnerabilityDto {

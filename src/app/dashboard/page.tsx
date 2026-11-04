@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   RefreshCw,
   Plus,
+  Code2,
 } from "lucide-react";
 import {
   AreaChart,
@@ -448,6 +449,43 @@ export default function DashboardOverviewPage() {
             </CardContent>
           </Card>
         </div>
+
+        {/* Sonar Quality Gate & SAST Posture Widget */}
+        <Card className="bg-gradient-to-r from-navy-900 via-navy-900 to-navy-950 border-navy-800">
+          <CardContent className="p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-brand-500/10 border border-brand-500/20 text-brand-400 shrink-0">
+                <Code2 className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                    Clean as You Code Posture
+                  </span>
+                  <Badge variant="primary">Sonar SAST Engine</Badge>
+                </div>
+                <h3 className="text-base font-bold text-white mt-0.5">
+                  Automated Code Quality &amp; Security Vulnerability Triage
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Continuously audits static codebases, detects SQLi/SSRF/CORS vectors, and measures technical debt.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 flex-wrap">
+              <div className="text-right hidden sm:block">
+                <div className="text-xs text-slate-400">Quality Gate Standard</div>
+                <div className="text-xs font-mono font-bold text-emerald-400">PASSED / Zero Blocker</div>
+              </div>
+              <Link href="/dashboard/code-analysis">
+                <Button size="sm" variant="primary" className="gap-1.5 text-xs">
+                  Launch SAST Workspace <ArrowUpRight className="w-3.5 h-3.5" />
+                </Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Recent Scan Jobs Table (Figma Row 3) */}
         <Card>

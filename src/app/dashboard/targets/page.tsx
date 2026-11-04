@@ -448,6 +448,7 @@ export default function TargetsPage() {
                   <th className="py-3 px-5">Target Name &amp; URL</th>
                   <th className="py-3 px-5">Environment</th>
                   <th className="py-3 px-5">Security Posture</th>
+                  <th className="py-3 px-5">Quality Gate</th>
                   <th className="py-3 px-5">SSL / TLS</th>
                   <th className="py-3 px-5">Active Findings</th>
                   <th className="py-3 px-5">Last Audited</th>
@@ -457,13 +458,13 @@ export default function TargetsPage() {
               <tbody className="divide-y divide-navy-800">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                    <td colSpan={8} className="py-8 text-center text-slate-500">
                       Loading targets...
                     </td>
                   </tr>
                 ) : targets.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                    <td colSpan={8} className="py-8 text-center text-slate-500">
                       No targets added yet. Click &quot;Add Target Domain&quot; to begin.
                     </td>
                   </tr>
@@ -502,6 +503,34 @@ export default function TargetsPage() {
                         >
                           {target.securityScore} / 100
                         </span>
+                      </td>
+                      <td className="py-3.5 px-5">
+                        {target.codeAnalyses && target.codeAnalyses.length > 0 ? (
+                          <Link
+                            href={`/dashboard/code-analysis`}
+                            className="flex items-center gap-1.5 hover:opacity-80 transition"
+                          >
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                target.codeAnalyses[0].qualityGate === "PASSED"
+                                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                  : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                              }`}
+                            >
+                              {target.codeAnalyses[0].qualityGate}
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-mono hidden xl:inline">
+                              ({target.codeAnalyses[0].securityRating}/{target.codeAnalyses[0].reliabilityRating}/{target.codeAnalyses[0].maintainabilityRating})
+                            </span>
+                          </Link>
+                        ) : (
+                          <Link
+                            href={`/dashboard/code-analysis`}
+                            className="text-[10px] text-slate-500 hover:text-brand-400 italic"
+                          >
+                            + Run SAST
+                          </Link>
+                        )}
                       </td>
                       <td className="py-3.5 px-5">
                         <div className="flex items-center gap-1.5">

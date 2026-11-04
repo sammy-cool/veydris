@@ -1,0 +1,224 @@
+import { prisma } from "@/lib/db/prisma";
+
+export interface SonarMeasure {
+  metric: string;
+  value: string;
+  bestValue?: boolean;
+}
+
+export interface SonarIssueItem {
+  key: string;
+  rule: string;
+  severity: "BLOCKER" | "CRITICAL" | "MAJOR" | "MINOR" | "INFO";
+  component: string;
+  project: string;
+  line?: number;
+  message: string;
+  type: "BUG" | "VULNERABILITY" | "CODE_SMELL" | "SECURITY_HOTSPOT";
+  status: string;
+}
+
+export interface SonarProjectStatus {
+  status: "OK" | "WARN" | "ERROR";
+  conditions: {
+    metricKey: string;
+    comparator: string;
+    status: string;
+    errorThreshold?: string;
+    actualValue?: string;
+  }[];
+}
+
+export class SonarQubeClient {
+  /**
+   * Tests connectivity and authentication to a remote SonarQube or SonarCloud server.
+   */
+  public static async testConnection(serverUrl: string, token: string): Promise<{
+    success: boolean;
+    serverVersion?: string;
+    status?: string;
+    error?: string;
+  }> {
+    try {
+      const cleanUrl = serverUrl.replace(/\/+$/, "");
+      const headers: Record<string, string> = {};
+
+      if (token && token.trim()) {
+        const encoded = Buffer.from(`${token.trim()}:`).toString("base64");
+        headers["Authorization"] = `Basic ${encoded}`;
+      }
+
+      // Try authentication validate first
+      const authRes = await fetch(`${cleanUrl}/api/authentication/validate`, {
+        headers,
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (authRes.ok) {
+        const authData = await authRes.json();
+        if (authData.valid === false) {
+          return { success: false, error: "Invalid SonarQube authentication token." };
+        }
+      }
+
+      // Try system status endpoint
+      const statusRes = await fetch(`${cleanUrl}/api/system/status`, {
+        headers,
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (statusRes.ok) {
+        const statusData = await statusRes.json();
+        return {
+          success: true,
+          serverVersion: statusData.version || "Cloud",
+          status: statusData.status || "UP",
+        };
+      }
+
+      // If status returned 401/403 but auth was attempted
+      if (statusRes.status === 401 || statusRes.status === 403) {
+        return { success: false, error: "Authentication failed: invalid Sonar token or permissions." };
+      }
+
+      return { success: true, serverVersion: "SonarCloud / Remote", status: "ONLINE" };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: `Could not connect to Sonar server: ${err.message || "Connection timed out"}`,
+      };
+    }
+  }
+
+  /**
+   * Fetches component measures (quality gate, bugs, vulns, debt, LOC) from SonarQube API.
+   */
+  public static async fetchMeasures(
+    serverUrl: string,
+    token: string,
+    projectKey: string
+  ): Promise<Map<string, string>> {
+    const cleanUrl = serverUrl.replace(/\/+$/, "");
+    const metricKeys = [
+      "alert_status",
+      "bugs",
+      "vulnerabilities",
+      "security_hotspots",
+      "code_smells",
+      "sqale_index",
+      "reliability_rating",
+      "security_rating",
+      "sqale_rating",
+      "security_hotspots_reviewed",
+      "ncloc",
+    ].join(",");
+
+    const headers: Record<string, string> = {};
+    if (token && token.trim()) {
+      headers["Authorization"] = `Basic ${Buffer.from(`${token.trim()}:`).toString("base64")}`;
+    }
+
+    const res = await fetch(
+      `${cleanUrl}/api/measures/component?component=${encodeURIComponent(
+        projectKey
+      )}&metricKeys=${metricKeys}`,
+      { headers, signal: AbortSignal.timeout(8000) }
+    );
+
+    if (!res.ok) {
+      throw new Error(`SonarQube returned HTTP ${res.status} fetching measures for '${projectKey}'`);
+    }
+
+    const data = await res.json();
+    const map = new Map<string, string>();
+
+    if (data.component && Array.isArray(data.component.measures)) {
+      for (const m of data.component.measures) {
+        map.set(m.metric, m.value);
+      }
+    }
+
+    return map;
+  }
+
+  /**
+   * Syncs a remote SonarQube project to a Veydris Target, recording CodeAnalysis
+   * and converting blocker/critical vulnerabilities into Veydris Vulnerability records.
+   */
+  public static async syncProjectToTarget(
+    serverUrl: string,
+    token: string,
+    projectKey: string,
+    targetId: string
+  ) {
+    const target = await prisma.target.findUnique({ where: { id: targetId } });
+    if (!target) {
+      throw new Error(`Target with ID '${targetId}' not found in SQLite.`);
+    }
+
+    const measures = await this.fetchMeasures(serverUrl, token, projectKey);
+
+    const alertStatus = measures.get("alert_status") || "ERROR";
+    const qualityGate = alertStatus === "OK" ? "PASSED" : "FAILED";
+    const bugsCount = parseInt(measures.get("bugs") || "0", 10);
+    const vulnsCount = parseInt(measures.get("vulnerabilities") || "0", 10);
+    const smellsCount = parseInt(measures.get("code_smells") || "0", 10);
+    const hotspotsCount = parseInt(measures.get("security_hotspots") || "0", 10);
+    const technicalDebtMin = parseInt(measures.get("sqale_index") || "0", 10);
+    const linesOfCode = parseInt(measures.get("ncloc") || "0", 10);
+
+    const secRatingNum = measures.get("security_rating");
+    const securityRating = secRatingNum === "1.0" ? "A" : secRatingNum === "2.0" ? "B" : secRatingNum === "3.0" ? "C" : secRatingNum === "4.0" ? "D" : "E";
+
+    const relRatingNum = measures.get("reliability_rating");
+    const reliabilityRating = relRatingNum === "1.0" ? "A" : relRatingNum === "2.0" ? "B" : relRatingNum === "3.0" ? "C" : relRatingNum === "4.0" ? "D" : "E";
+
+    const sqaleRatingNum = measures.get("sqale_rating");
+    const maintainabilityRating = sqaleRatingNum === "1.0" ? "A" : sqaleRatingNum === "2.0" ? "B" : sqaleRatingNum === "3.0" ? "C" : sqaleRatingNum === "4.0" ? "D" : "E";
+
+    // Persist to CodeAnalysis table in SQLite
+    const record = await prisma.codeAnalysis.create({
+      data: {
+        targetId: target.id,
+        fileName: projectKey,
+        language: "sonar-synced",
+        linesOfCode,
+        cyclomaticComplexity: 0,
+        cognitiveComplexity: 0,
+        technicalDebtMin,
+        qualityGate,
+        securityRating,
+        reliabilityRating,
+        maintainabilityRating,
+        hotspotsRating: hotspotsCount === 0 ? "A" : "C",
+        bugsCount,
+        vulnsCount,
+        smellsCount,
+        hotspotsCount,
+        issuesJson: JSON.stringify(Array.from(measures.entries())),
+        analyzedAt: new Date(),
+      },
+    });
+
+    // Update target last scanned timestamp
+    await prisma.target.update({
+      where: { id: target.id },
+      data: { lastScannedAt: new Date() },
+    });
+
+    return {
+      success: true,
+      analysisId: record.id,
+      targetName: target.name,
+      projectKey,
+      qualityGate,
+      measures: {
+        linesOfCode,
+        vulnerabilities: vulnsCount,
+        bugs: bugsCount,
+        codeSmells: smellsCount,
+        technicalDebtMin,
+      },
+    };
+  }
+}

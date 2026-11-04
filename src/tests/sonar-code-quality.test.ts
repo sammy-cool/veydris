@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
+import { BatchCodeQualityAnalyzer } from "@/lib/sonar/batchAnalyzer";
+import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 
 describe("SonarQube SAST & Code Quality Engine Suite", () => {
   it("detects SQL injection and hardcoded credentials in vulnerable code", () => {
@@ -137,5 +139,46 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
     expect(report.cyclomaticComplexity).toBeGreaterThanOrEqual(7);
     expect(report.cognitiveComplexity).toBeGreaterThan(0);
     expect(typeof report.technicalDebtMin).toBe("number");
+  });
+
+  it("executes multi-file batch SAST analysis and aggregates repository metrics", () => {
+    const files = [
+      {
+        path: "src/auth.ts",
+        content: `
+          export function login(user) {
+            const token = Math.random().toString();
+            return { token };
+          }
+        `,
+        language: "typescript",
+      },
+      {
+        path: "src/safe.ts",
+        content: `
+          export class Vault {
+            public getStatus() {
+              return "ACTIVE";
+            }
+          }
+        `,
+        language: "typescript",
+      },
+    ];
+
+    const batchReport = BatchCodeQualityAnalyzer.analyzeProject(files, "Test Microservices");
+
+    expect(batchReport.totalFiles).toBe(2);
+    expect(batchReport.totalLinesOfCode).toBeGreaterThan(0);
+    expect(batchReport.fileReports.length).toBe(2);
+    expect(batchReport.projectName).toBe("Test Microservices");
+    expect(typeof batchReport.averageCyclomaticComplexity).toBe("number");
+  });
+
+  it("handles remote Sonar server connection testing gracefully", async () => {
+    // Testing against an unreachable local port should return handled failure, never throw
+    const res = await SonarQubeClient.testConnection("http://127.0.0.1:59999", "fake-token");
+    expect(res.success).toBe(false);
+    expect(typeof res.error).toBe("string");
   });
 });

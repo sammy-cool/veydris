@@ -156,4 +156,17 @@ model CodeAnalysis {
   analyzedAt            DateTime  @default(now())
 }
 
+model SonarConfig {
+  id            String    @id @default(cuid())
+  serverUrl     String    @default("https://sonarcloud.io")
+  token         String    @default("")
+  organization  String?
+  defaultGate   String    @default("Sonar way")
+  autoSync      Boolean   @default(false)
+  lastSyncedAt  DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+
 

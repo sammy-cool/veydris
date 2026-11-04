@@ -1,0 +1,67 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db/prisma";
+import { BatchCodeQualityAnalyzer, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { files, projectName, targetId } = body;
+
+    if (!Array.isArray(files) || files.length === 0) {
+      return NextResponse.json(
+        { error: "Array of files is required for batch project analysis" },
+        { status: 400 }
+      );
+    }
+
+    if (files.length > 50) {
+      return NextResponse.json(
+        { error: "Batch analysis capped at 50 files per request" },
+        { status: 413 }
+      );
+    }
+
+    const report = BatchCodeQualityAnalyzer.analyzeProject(
+      files as SourceFilePayload[],
+      projectName || "Batch Scan"
+    );
+
+    // Save batch summary in SQLite
+    const record = await prisma.codeAnalysis.create({
+      data: {
+        targetId: targetId || null,
+        fileName: `${report.projectName} (${report.totalFiles} files)`,
+        language: "multi-language",
+        linesOfCode: report.totalLinesOfCode,
+        cyclomaticComplexity: report.maxCyclomaticComplexity,
+        cognitiveComplexity: 0,
+        technicalDebtMin: report.totalTechnicalDebtMin,
+        qualityGate: report.qualityGate,
+        securityRating: report.ratings.security,
+        reliabilityRating: report.ratings.reliability,
+        maintainabilityRating: report.ratings.maintainability,
+        hotspotsRating: report.ratings.hotspots,
+        bugsCount: report.counts.bugs,
+        vulnsCount: report.counts.vulnerabilities,
+        smellsCount: report.counts.codeSmells,
+        hotspotsCount: report.counts.securityHotspots,
+        issuesJson: JSON.stringify(report.qualityGateConditions),
+      },
+    });
+
+    return NextResponse.json(
+      {
+        id: record.id,
+        report,
+        savedAt: record.analyzedAt,
+      },
+      { status: 201 }
+    );
+  } catch (error: any) {
+    console.error("[Batch Code Analysis Error]:", error);
+    return NextResponse.json(
+      { error: error.message || "Failed to execute batch code analysis" },
+      { status: 500 }
+    );
+  }
+}

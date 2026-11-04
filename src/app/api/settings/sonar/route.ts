@@ -1,0 +1,116 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db/prisma";
+import { SonarQubeClient } from "@/lib/sonar/sonarClient";
+
+export async function GET() {
+  try {
+    let config = await prisma.sonarConfig.findFirst();
+    if (!config) {
+      config = await prisma.sonarConfig.create({
+        data: {
+          serverUrl: "https://sonarcloud.io",
+          token: "",
+          organization: "",
+          defaultGate: "Sonar way",
+          autoSync: false,
+        },
+      });
+    }
+
+    return NextResponse.json({
+      config: {
+        id: config.id,
+        serverUrl: config.serverUrl,
+        hasToken: Boolean(config.token && config.token.length > 0),
+        organization: config.organization || "",
+        defaultGate: config.defaultGate,
+        autoSync: config.autoSync,
+        lastSyncedAt: config.lastSyncedAt,
+      },
+    });
+  } catch (error) {
+    console.error("[Settings Sonar GET Error]:", error);
+    return NextResponse.json({ error: "Failed to load Sonar configuration" }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { serverUrl, token, organization, defaultGate, autoSync } = body;
+
+    if (!serverUrl || typeof serverUrl !== "string") {
+      return NextResponse.json({ error: "Sonar server URL is required" }, { status: 400 });
+    }
+
+    let existing = await prisma.sonarConfig.findFirst();
+    if (existing) {
+      const updateData: any = {
+        serverUrl: serverUrl.trim(),
+        organization: organization?.trim() || null,
+        defaultGate: defaultGate || "Sonar way",
+        autoSync: Boolean(autoSync),
+      };
+      if (typeof token === "string" && token.trim().length > 0) {
+        updateData.token = token.trim();
+      }
+
+      existing = await prisma.sonarConfig.update({
+        where: { id: existing.id },
+        data: updateData,
+      });
+    } else {
+      existing = await prisma.sonarConfig.create({
+        data: {
+          serverUrl: serverUrl.trim(),
+          token: token?.trim() || "",
+          organization: organization?.trim() || null,
+          defaultGate: defaultGate || "Sonar way",
+          autoSync: Boolean(autoSync),
+        },
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "SonarQube configuration saved successfully",
+      config: {
+        serverUrl: existing.serverUrl,
+        hasToken: Boolean(existing.token && existing.token.length > 0),
+        organization: existing.organization,
+        autoSync: existing.autoSync,
+      },
+    });
+  } catch (error) {
+    console.error("[Settings Sonar POST Error]:", error);
+    return NextResponse.json({ error: "Failed to update Sonar configuration" }, { status: 500 });
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { serverUrl, token } = body;
+
+    let targetUrl = serverUrl;
+    let targetToken = token;
+
+    if (!targetUrl) {
+      const config = await prisma.sonarConfig.findFirst();
+      if (!config) {
+        return NextResponse.json({ error: "No Sonar server configured" }, { status: 400 });
+      }
+      targetUrl = config.serverUrl;
+      targetToken = config.token;
+    }
+
+    const result = await SonarQubeClient.testConnection(targetUrl, targetToken || "");
+    return NextResponse.json(result);
+  } catch (error: any) {
+    console.error("[Settings Sonar PUT Error]:", error);
+    return NextResponse.json(
+      { success: false, error: error.message || "Failed to test Sonar server connection" },
+      { status: 500 }
+    );
+  }
+}

@@ -78,6 +78,83 @@ export default function SettingsPage() {
   const [scheduleSaved, setScheduleSaved] = useState(false);
   const [copiedCron, setCopiedCron] = useState(false);
 
+  // SonarQube & SonarCloud Integration State
+  const [sonarServerUrl, setSonarServerUrl] = useState("https://sonarcloud.io");
+  const [sonarToken, setSonarToken] = useState("");
+  const [sonarOrg, setSonarOrg] = useState("");
+  const [sonarGate, setSonarGate] = useState("Sonar way");
+  const [sonarAutoSync, setSonarAutoSync] = useState(false);
+  const [sonarTesting, setSonarTesting] = useState(false);
+  const [sonarTestResult, setSonarTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [sonarSaving, setSonarSaving] = useState(false);
+  const [sonarSaveSuccess, setSonarSaveSuccess] = useState(false);
+
+  const fetchSonarConfig = async () => {
+    try {
+      const res = await fetch("/api/settings/sonar");
+      const data = await res.json();
+      if (data.config) {
+        setSonarServerUrl(data.config.serverUrl || "https://sonarcloud.io");
+        setSonarOrg(data.config.organization || "");
+        setSonarGate(data.config.defaultGate || "Sonar way");
+        setSonarAutoSync(Boolean(data.config.autoSync));
+      }
+    } catch (err) {
+      console.error("Failed to fetch Sonar config", err);
+    }
+  };
+
+  const handleTestSonar = async () => {
+    setSonarTesting(true);
+    setSonarTestResult(null);
+    try {
+      const res = await fetch("/api/settings/sonar", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serverUrl: sonarServerUrl, token: sonarToken }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSonarTestResult({
+          success: true,
+          message: `Connected successfully! (Server: ${data.serverVersion || "Online"}, Status: ${data.status || "UP"})`,
+        });
+      } else {
+        setSonarTestResult({
+          success: false,
+          message: data.error || "Connection test failed",
+        });
+      }
+    } catch (err: any) {
+      setSonarTestResult({ success: false, message: err.message || "Network error" });
+    } finally {
+      setSonarTesting(false);
+    }
+  };
+
+  const handleSaveSonar = async () => {
+    setSonarSaving(true);
+    try {
+      await fetch("/api/settings/sonar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serverUrl: sonarServerUrl,
+          token: sonarToken,
+          organization: sonarOrg,
+          defaultGate: sonarGate,
+          autoSync: sonarAutoSync,
+        }),
+      });
+      setSonarSaveSuccess(true);
+      setTimeout(() => setSonarSaveSuccess(false), 2500);
+    } catch (err) {
+      console.error("Failed to save Sonar config", err);
+    } finally {
+      setSonarSaving(false);
+    }
+  };
+
   // Custom Enterprise Rules Engine State
   const [customRules, setCustomRules] = useState<CustomSecurityRule[]>(DEFAULT_ENTERPRISE_RULES);
   const [isRulesLoading, setIsRulesLoading] = useState(false);
@@ -224,6 +301,7 @@ export default function SettingsPage() {
     fetchTeam();
     fetchSchedule();
     fetchWebhook();
+    fetchSonarConfig();
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
     if (savedOrg) setOrgName(savedOrg);
@@ -1221,6 +1299,122 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
             </div>
           </form>
         </Modal>
+
+        {/* SonarQube & SonarCloud Server Integration */}
+        <Card>
+          <CardHeader className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Code2 className="w-4 h-4 text-brand-400" />
+                SonarQube &amp; SonarCloud Server Integration
+              </CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Connect your central SonarQube instance or SonarCloud organization to synchronize Quality Gate ratings, code smells, and SAST vulnerabilities.
+              </p>
+            </div>
+            <Badge variant="primary">Clean as You Code</Badge>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Sonar Server URL</label>
+                <input
+                  type="text"
+                  value={sonarServerUrl}
+                  onChange={(e) => setSonarServerUrl(e.target.value)}
+                  placeholder="https://sonarcloud.io or http://localhost:9000"
+                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">User / Analysis Token</label>
+                <input
+                  type="password"
+                  value={sonarToken}
+                  onChange={(e) => setSonarToken(e.target.value)}
+                  placeholder="squ_... or sqp_... (leaves unchanged if blank)"
+                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Organization Key (SonarCloud)</label>
+                <input
+                  type="text"
+                  value={sonarOrg}
+                  onChange={(e) => setSonarOrg(e.target.value)}
+                  placeholder="e.g. veydris-secops"
+                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Default Quality Gate Profile</label>
+                <input
+                  type="text"
+                  value={sonarGate}
+                  onChange={(e) => setSonarGate(e.target.value)}
+                  placeholder="Sonar way"
+                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={sonarTesting}
+                  onClick={handleTestSonar}
+                  className="gap-1.5"
+                >
+                  {sonarTesting ? (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                      Testing Connection...
+                    </>
+                  ) : (
+                    "Test Connection"
+                  )}
+                </Button>
+
+                {sonarSaveSuccess && (
+                  <span className="text-xs text-emerald-400 flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Sonar settings saved!
+                  </span>
+                )}
+              </div>
+
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={sonarSaving}
+                onClick={handleSaveSonar}
+              >
+                {sonarSaving ? "Saving..." : "Save Sonar Configuration"}
+              </Button>
+            </div>
+
+            {sonarTestResult && (
+              <div
+                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+                  sonarTestResult.success
+                    ? "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
+                    : "bg-red-950/40 text-red-300 border border-red-500/30"
+                }`}
+              >
+                {sonarTestResult.success ? (
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
+                )}
+                <span>{sonarTestResult.message}</span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Database & Demo Telemetry Operations */}
         <Card className="border-navy-700 bg-navy-900/90">

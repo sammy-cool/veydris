@@ -10,7 +10,24 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       include: {
         _count: {
-          select: { vulnerabilities: true, scanJobs: true },
+          select: { vulnerabilities: true, scanJobs: true, codeAnalyses: true },
+        },
+        codeAnalyses: {
+          orderBy: { analyzedAt: "desc" },
+          take: 1,
+          select: {
+            id: true,
+            qualityGate: true,
+            securityRating: true,
+            reliabilityRating: true,
+            maintainabilityRating: true,
+            hotspotsRating: true,
+            technicalDebtMin: true,
+            bugsCount: true,
+            vulnsCount: true,
+            smellsCount: true,
+            analyzedAt: true,
+          },
         },
       },
     });
@@ -114,7 +131,24 @@ export async function PATCH(req: Request) {
       },
       include: {
         _count: {
-          select: { vulnerabilities: true, scanJobs: true },
+          select: { vulnerabilities: true, scanJobs: true, codeAnalyses: true },
+        },
+        codeAnalyses: {
+          orderBy: { analyzedAt: "desc" },
+          take: 1,
+          select: {
+            id: true,
+            qualityGate: true,
+            securityRating: true,
+            reliabilityRating: true,
+            maintainabilityRating: true,
+            hotspotsRating: true,
+            technicalDebtMin: true,
+            bugsCount: true,
+            vulnsCount: true,
+            smellsCount: true,
+            analyzedAt: true,
+          },
         },
       },
     });
