@@ -165,10 +165,55 @@ export async function POST(req: Request) {
             verificationNote = "HTML canary tag properly sanitized and not reflected in response.";
           }
         }
-        // Default / Generic fallback
+        // SQL Injection Probe
+        else if (titleLower.includes("sql") || cwe === "CWE-89") {
+          const testUrl = new URL(vuln.affectedUrl);
+          testUrl.searchParams.set("q", "' OR '1'='1");
+          const sqlRes = await fetch(testUrl.toString(), {
+            headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
+          });
+          const sqlBody = await sqlRes.text();
+          const hasDbError = /SQL syntax|PostgreSQL|ORA-|sqlite3|SQLSTATE|mysqli/i.test(sqlBody);
+          if (hasDbError) {
+            isResolved = false;
+            verificationNote = "Database syntax error pattern still triggered on injection canary payload.";
+          } else {
+            isResolved = true;
+            verificationNote = "No database syntax error signatures disclosed on injection payload.";
+          }
+        }
+        // CORS Wildcard
+        else if (titleLower.includes("cors") || cwe === "CWE-942") {
+          const acao = headers.get("access-control-allow-origin");
+          if (!acao || acao !== "*") {
+            isResolved = true;
+            verificationNote = acao
+              ? `CORS policy restricted to origin: ${acao}`
+              : "Access-Control-Allow-Origin header is no longer wildcard '*'.";
+          } else {
+            isResolved = false;
+            verificationNote = "Access-Control-Allow-Origin is still set to wildcard '*'.";
+          }
+        }
+        // Insecure HTTP TRACE Method
+        else if (titleLower.includes("trace")) {
+          const optRes = await fetch(vuln.affectedUrl, {
+            method: "OPTIONS",
+            headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
+          });
+          const allow = optRes.headers.get("allow") || "";
+          if (allow.toUpperCase().includes("TRACE")) {
+            isResolved = false;
+            verificationNote = `HTTP TRACE method is still enabled in Allow header: ${allow}`;
+          } else {
+            isResolved = true;
+            verificationNote = "HTTP TRACE method successfully disabled on server.";
+          }
+        }
+        // Strict Fallback: Never falsely report resolved on unknown findings
         else {
-          isResolved = res.status < 400;
-          verificationNote = `Endpoint responded with HTTP ${res.status} OK. Verified baseline perimeter availability.`;
+          isResolved = false;
+          verificationNote = `Endpoint is reachable (HTTP ${res.status}), but automated network probe cannot verify remediation for '${vuln.title}'. Code-level verification required.`;
         }
 
         evidence = `Probed: ${vuln.httpMethod} ${vuln.affectedUrl} -> HTTP ${res.status} (${Date.now() - startTime}ms)`;

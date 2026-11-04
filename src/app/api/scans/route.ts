@@ -3,6 +3,9 @@ import { prisma } from "@/lib/db/prisma";
 import { scanOrchestrator } from "@/lib/scanner/orchestrator";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
+import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET() {
@@ -42,6 +45,28 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    // 1. Rate limiting check
+    const clientIp = getClientIp(req);
+    const rl = checkRateLimit(`scan_${clientIp}`, 30, 60000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Rate limit exceeded. Try again in ${rl.resetSeconds}s.` },
+        { status: 429 }
+      );
+    }
+
+    // 2. Headless API Token Verification (if Authorization header passed)
+    const authHeader = req.headers.get("authorization");
+    if (authHeader) {
+      const auth = await validateRequestAuth(req);
+      if (!auth.authenticated) {
+        return NextResponse.json(
+          { error: "Invalid or revoked API bearer token." },
+          { status: 401 }
+        );
+      }
+    }
+
     const body = await req.json();
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = body;
 
@@ -163,6 +188,9 @@ export async function POST(req: Request) {
           lastScannedAt: new Date(),
         },
       });
+
+      // Dispatch automated alert webhook asynchronously if critical/high vulnerabilities found
+      dispatchScanWebhookAlert(updatedScan.target.name, updatedScan.target.url, result.findings, newScore).catch(() => null);
 
       return NextResponse.json({
         id: updatedScan.id,

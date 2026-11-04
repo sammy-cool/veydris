@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 export async function POST(req: Request) {
   try {
@@ -7,6 +8,15 @@ export async function POST(req: Request) {
 
     if (!url || !url.startsWith("http")) {
       return NextResponse.json({ success: false, error: "A valid HTTP/HTTPS webhook URL is required" }, { status: 400 });
+    }
+
+    // SSRF Prevention Filter
+    const ssrfCheck = await validateSsrfTarget(url);
+    if (!ssrfCheck.valid) {
+      return NextResponse.json({
+        success: false,
+        error: `SSRF Security Violation: ${ssrfCheck.error}`,
+      }, { status: 403 });
     }
 
     const controller = new AbortController();

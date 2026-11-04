@@ -4,6 +4,7 @@ import {
   SecurityPluginExecutionResult,
   ScanFindingInput,
 } from "@/lib/domain/ports";
+import { prisma } from "@/lib/db/prisma";
 
 export interface CustomSecurityRule {
   id: string;
@@ -86,6 +87,26 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
     const startTime = Date.now();
     const findings: ScanFindingInput[] = [];
     const logs: string[] = [];
+
+    // Attempt to load live rules persisted in SQLite
+    try {
+      const dbRules = await prisma.customRule.findMany({ where: { enabled: true } });
+      if (dbRules && dbRules.length > 0) {
+        this.rules = dbRules.map((r) => ({
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          severity: r.severity as any,
+          matchType: r.matchType as any,
+          targetHeader: r.targetHeader || undefined,
+          pattern: r.pattern,
+          remediation: r.remediation,
+          enabled: r.enabled,
+        }));
+      }
+    } catch {
+      // Fallback to constructor rules if DB inaccessible during isolated unit testing
+    }
 
     logs.push(`[CustomRules] Running ${this.rules.filter((r) => r.enabled).length} enabled enterprise security rules`);
 

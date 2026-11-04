@@ -182,30 +182,67 @@ export default function SettingsPage() {
     }
   };
 
+  const fetchTeam = async () => {
+    try {
+      const res = await fetch("/api/settings/team");
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        setTeamMembers(data);
+      }
+    } catch (err) {
+      console.error("Failed to load team members", err);
+    }
+  };
+
+  const fetchSchedule = async () => {
+    try {
+      const res = await fetch("/api/settings/schedule");
+      const data = await res.json();
+      if (data.frequency) {
+        setScanSchedule(data.frequency);
+      }
+    } catch (err) {
+      console.error("Failed to load schedule", err);
+    }
+  };
+
+  const fetchWebhook = async () => {
+    try {
+      const res = await fetch("/api/settings/webhook");
+      const data = await res.json();
+      if (data.url) {
+        setWebhookUrl(data.url);
+      }
+    } catch (err) {
+      console.error("Failed to load webhook", err);
+    }
+  };
+
   useEffect(() => {
     fetchKeys();
     fetchRules();
+    fetchTeam();
+    fetchSchedule();
+    fetchWebhook();
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
-    const savedWebhook = localStorage.getItem("veydris_webhook_url");
-    const savedTeam = localStorage.getItem("veydris_team_members");
-    const savedSchedule = localStorage.getItem("veydris_scan_schedule");
     if (savedOrg) setOrgName(savedOrg);
     if (savedDomain) setPrimaryDomain(savedDomain);
-    if (savedWebhook) setWebhookUrl(savedWebhook);
-    if (savedSchedule) setScanSchedule(savedSchedule);
-    if (savedTeam) {
-      try {
-        setTeamMembers(JSON.parse(savedTeam));
-      } catch {}
-    }
   }, []);
 
-  const handleSaveSchedule = (freq: string) => {
+  const handleSaveSchedule = async (freq: string) => {
     setScanSchedule(freq);
-    localStorage.setItem("veydris_scan_schedule", freq);
-    setScheduleSaved(true);
-    setTimeout(() => setScheduleSaved(false), 2000);
+    try {
+      await fetch("/api/settings/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frequency: freq, enabled: true }),
+      });
+      setScheduleSaved(true);
+      setTimeout(() => setScheduleSaved(false), 2000);
+    } catch (err) {
+      console.error("Failed to save schedule", err);
+    }
   };
 
   const getCiSnippet = () => {
@@ -300,41 +337,45 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
 `;
   };
 
-  const handleAddTeamMember = (e: React.FormEvent) => {
+  const handleAddTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteName.trim() || !inviteEmail.trim()) return;
 
-    let badgeClass = "bg-cyan-500/10 text-cyan-400 border-cyan-500/20";
-    if (inviteRole.includes("Admin")) badgeClass = "bg-brand-500/10 text-brand-400 border-brand-500/20";
-    if (inviteRole.includes("DevOps")) badgeClass = "bg-slate-800 text-slate-300 border-slate-700";
-
-    const newMember: TeamMember = {
-      id: `member_${Date.now()}`,
-      name: inviteName.trim(),
-      email: inviteEmail.trim(),
-      role: inviteRole,
-      roleBadge: badgeClass,
-      status: "Active",
-    };
-
-    const updated = [...teamMembers, newMember];
-    setTeamMembers(updated);
     try {
-      localStorage.setItem("veydris_team_members", JSON.stringify(updated));
-    } catch {}
+      const res = await fetch("/api/settings/team", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: inviteName.trim(),
+          email: inviteEmail.trim(),
+          role: inviteRole,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.members) {
+        setTeamMembers(data.members);
+      }
+    } catch (err) {
+      console.error("Failed to add team member", err);
+    }
 
     setInviteName("");
     setInviteEmail("");
     setIsInviteModalOpen(false);
   };
 
-  const handleRemoveTeamMember = (id: string) => {
-    if (id === "1") return; // Keep primary owner
-    const updated = teamMembers.filter((m) => m.id !== id);
-    setTeamMembers(updated);
+  const handleRemoveTeamMember = async (id: string) => {
     try {
-      localStorage.setItem("veydris_team_members", JSON.stringify(updated));
-    } catch {}
+      const res = await fetch(`/api/settings/team?id=${id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (res.ok && data.members) {
+        setTeamMembers(data.members);
+      } else {
+        setTeamMembers((prev) => prev.filter((m) => m.id !== id));
+      }
+    } catch (err) {
+      console.error("Failed to remove team member", err);
+    }
   };
 
   const handleSaveOrg = (e: React.FormEvent) => {
@@ -394,6 +435,13 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
     setTestingWebhook(true);
     setWebhookResult(null);
     try {
+      // Save webhook URL persistently to SQLite
+      await fetch("/api/settings/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: webhookUrl, enabled: true }),
+      }).catch(() => null);
+
       const res = await fetch("/api/webhook/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

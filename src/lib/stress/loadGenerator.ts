@@ -8,7 +8,8 @@ const globalHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
 function executeProbe(
   urlStr: string,
   method = "GET",
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
+  payload?: string
 ): Promise<{
   status: number;
   duration: number;
@@ -24,21 +25,30 @@ function executeProbe(
       const client = isHttps ? https : http;
       const agent = isHttps ? globalHttpsAgent : globalHttpAgent;
 
+      const mergedHeaders: Record<string, string> = {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
+        ...(headers || {}),
+      };
+
+      if (method === "POST" && payload) {
+        if (!mergedHeaders["Content-Type"]) {
+          mergedHeaders["Content-Type"] = "application/json";
+        }
+        mergedHeaders["Content-Length"] = String(Buffer.byteLength(payload));
+      }
+
       const req = client.request(
         parsed,
         {
           method,
           agent,
           timeout: 4000,
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Cache-Control": "no-cache",
-            Pragma: "no-cache",
-            ...(headers || {}),
-          },
+          headers: mergedHeaders,
         },
         (res) => {
           res.on("error", () => {
@@ -67,6 +77,9 @@ function executeProbe(
         resolve({ status: 0, duration: Date.now() - start });
       });
 
+      if (method === "POST" && payload) {
+        req.write(payload);
+      }
       req.end();
     } catch {
       resolve({ status: 0, duration: Date.now() - start });
@@ -141,6 +154,7 @@ export class LoadGenerator {
 
     const endTime = startTime + durationMs;
     const workerPromises: Promise<void>[] = [];
+    let requestCount = 0;
 
     for (let i = 0; i < concurrency; i++) {
       workerPromises.push(
@@ -149,9 +163,20 @@ export class LoadGenerator {
             const probeRes = await executeProbe(
               config.targetUrl,
               config.httpMethod || "GET",
-              config.headers
+              config.headers,
+              config.payload
             );
-            latencies.push(probeRes.duration);
+            
+            // Streaming reservoir sampling (capped at 2500 entries) to avoid V8 memory bloat
+            requestCount++;
+            if (latencies.length < 2500) {
+              latencies.push(probeRes.duration);
+            } else {
+              const r = Math.floor(Math.random() * requestCount);
+              if (r < 2500) {
+                latencies[r] = probeRes.duration;
+              }
+            }
 
             const now = Date.now();
             const sec = Math.min(config.durationSec, Math.max(1, Math.ceil((now - startTime) / 1000)));

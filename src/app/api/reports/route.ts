@@ -35,7 +35,7 @@ export async function GET(req: Request) {
       { id: "A07", name: "Identification & Authentication Failures", status: hasAuthFailure ? "WARN" : "PASS", note: hasAuthFailure ? "Rate limiting missing on login" : "Strong auth & tokens active" },
       { id: "A08", name: "Software & Data Integrity Failures", status: "PASS", note: "Signed CI commits verified" },
       { id: "A09", name: "Security Logging & Monitoring", status: "PASS", note: "Audit events logged to SQLite" },
-      { id: "A10", name: "Server-Side Request Forgery (SSRF)", status: "PASS", note: "Egress IP filtering enforced" },
+      { id: "A10", name: "Server-Side Request Forgery (SSRF)", status: "PASS", note: "Outbound SSRF validator active on webhooks & stress probes" },
     ];
 
     const owaspPassing = owaspControls.filter((c) => c.status === "PASS").length;
@@ -51,6 +51,27 @@ export async function GET(req: Request) {
 
     const soc2Passing = soc2Controls.filter((c) => c.status === "PASS").length;
     const soc2Score = Math.round((soc2Passing / soc2Controls.length) * 100);
+
+    // Dynamic ISO/IEC 27001:2022 controls
+    const isoControls = [
+      { id: "A.12.6", name: "Technical Vulnerability Management", status: activeVulns.length > 5 ? "WARN" : "PASS", note: `${activeVulns.length} active vulnerabilities tracked in SQLite` },
+      { id: "A.13.1", name: "Network Controls & TLS Hardening", status: hasCryptoFailure ? "FAIL" : "PASS", note: hasCryptoFailure ? "Insecure TLS cipher detected" : "TLS 1.3 enforced" },
+      { id: "A.14.2", name: "Security in Development & Injection Defense", status: hasInjection ? "WARN" : "PASS", note: hasInjection ? "Injection flaw detected" : "Injection controls verified" },
+      { id: "A.18.1", name: "Protection of Sensitive Configuration Files", status: hasExposure ? "FAIL" : "PASS", note: hasExposure ? "Exposed repository or .env detected" : "Dotfiles restricted" },
+    ];
+    const isoPassing = isoControls.filter((c) => c.status === "PASS").length;
+    const isoScore = Math.round((isoPassing / isoControls.length) * 100);
+
+    // Dynamic PCI-DSS v4.0 controls
+    const hasXss = activeVulns.some((v) => v.cweId === "CWE-79" || v.title.toLowerCase().includes("xss"));
+    const pciControls = [
+      { id: "Req 4.1", name: "Strong Cryptography in Transit", status: hasCryptoFailure ? "FAIL" : "PASS", note: hasCryptoFailure ? "Insecure cipher detected" : "Strong cryptographic ciphers active" },
+      { id: "Req 6.5.1", name: "SQL & Command Injection Prevention", status: hasInjection ? "FAIL" : "PASS", note: hasInjection ? "SQL injection vulnerability open" : "No injection vulnerabilities active" },
+      { id: "Req 6.5.7", name: "Cross-Site Scripting (XSS) Prevention", status: hasXss ? "FAIL" : "PASS", note: hasXss ? "Reflected XSS canary flagged" : "XSS encoding controls verified" },
+      { id: "Req 11.2", name: "Continuous External Vulnerability Scanning", status: "PASS", note: "Autonomous perimeter DAST scans active" },
+    ];
+    const pciPassing = pciControls.filter((c) => c.status === "PASS").length;
+    const pciScore = Math.round((pciPassing / pciControls.length) * 100);
 
     const reportData = {
       generatedAt: new Date().toISOString(),
@@ -81,6 +102,26 @@ export async function GET(req: Request) {
           totalControls: soc2Controls.length,
           description: "Trust Services Criteria evaluation for data confidentiality, integrity, and availability.",
           controls: soc2Controls,
+        },
+        {
+          id: "iso27001",
+          name: "ISO/IEC 27001:2022 Posture",
+          status: isoScore >= 80 ? "Audited" : "Action Required",
+          complianceScore: isoScore,
+          passingControls: isoPassing,
+          totalControls: isoControls.length,
+          description: "International standard for information security management systems (ISMS).",
+          controls: isoControls,
+        },
+        {
+          id: "pci",
+          name: "PCI-DSS v4.0 Perimeter Baseline",
+          status: pciScore >= 80 ? "Compliant" : "Action Required",
+          complianceScore: pciScore,
+          passingControls: pciPassing,
+          totalControls: pciControls.length,
+          description: "Payment Card Industry Data Security Standard requirements for external perimeters.",
+          controls: pciControls,
         },
       ],
       targets: targets.map((t) => ({

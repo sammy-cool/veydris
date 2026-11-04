@@ -87,3 +87,48 @@ model ApiKey {
   lastUsedAt      DateTime?
   createdAt       DateTime        @default(now())
 }
+
+model CustomRule {
+  id              String          @id @default(cuid())
+  name            String
+  description     String
+  severity        String          @default("HIGH")
+  matchType       String          // header_missing, header_contains, header_not_contains, body_contains, status_code_equals
+  targetHeader    String?
+  pattern         String
+  remediation     String
+  enabled         Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+model TeamMember {
+  id              String          @id @default(cuid())
+  name            String
+  email           String          @unique
+  role            String          @default("Security Auditor")
+  roleBadge       String          @default("bg-cyan-500/10 text-cyan-400 border-cyan-500/20")
+  status          String          @default("Active") // Active, Pending
+  createdAt       DateTime        @default(now())
+}
+
+model WebhookConfig {
+  id               String         @id @default(cuid())
+  url              String
+  enabled          Boolean        @default(true)
+  notifyOnCritical Boolean        @default(true)
+  notifyOnHigh     Boolean        @default(true)
+  lastDispatchedAt DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+model ScanSchedule {
+  id               String         @id @default(cuid())
+  frequency        String         @default("daily") // manual, 6h, daily, weekly
+  enabled          Boolean        @default(true)
+  lastRunAt        DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+

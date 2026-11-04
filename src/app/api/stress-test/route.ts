@@ -1,13 +1,35 @@
 import { NextResponse } from "next/server";
 import { loadGenerator } from "@/lib/stress/loadGenerator";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 
 export async function POST(req: Request) {
   try {
+    const clientIp = getClientIp(req);
+    const rl = checkRateLimit(`stress_${clientIp}`, 15, 60000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Stress engine rate limit exceeded. Retry in ${rl.resetSeconds}s.` },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json();
     const { targetUrl, concurrency = 20, durationSec = 5, mockMode = true, wafEvasion = false } = body;
 
     if (!targetUrl) {
       return NextResponse.json({ error: "targetUrl is required" }, { status: 400 });
+    }
+
+    // SSRF validation for live stress traffic
+    if (!mockMode) {
+      const ssrfCheck = await validateSsrfTarget(targetUrl);
+      if (!ssrfCheck.valid) {
+        return NextResponse.json(
+          { error: `SSRF Security Violation: ${ssrfCheck.error}` },
+          { status: 403 }
+        );
+      }
     }
 
     const result = await loadGenerator.execute({

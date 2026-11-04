@@ -16,11 +16,17 @@ export default function RegisterPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    const sessionData = {
+      name: name || "SecOps Engineer",
+      email: email || "engineer@veydris.local",
+      role: "Security Auditor",
+      loggedAt: Date.now(),
+    };
     try {
-      localStorage.setItem("veydris_user", JSON.stringify({
-        name: name || "SecOps Engineer",
-        email: email || "engineer@veydris.local",
-      }));
+      localStorage.setItem("veydris_user", JSON.stringify(sessionData));
+      document.cookie = `veydris_session=${encodeURIComponent(
+        JSON.stringify(sessionData)
+      )}; path=/; max-age=604800; SameSite=Lax`;
     } catch {}
     setTimeout(() => {
       router.push("/dashboard");

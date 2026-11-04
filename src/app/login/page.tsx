@@ -15,11 +15,17 @@ export default function LoginPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    const sessionData = {
+      name: email.split("@")[0].toUpperCase() || "SecOps Admin",
+      email: email || "admin@veydris.local",
+      role: "Security Admin",
+      loggedAt: Date.now(),
+    };
     try {
-      localStorage.setItem("veydris_user", JSON.stringify({
-        name: email.split("@")[0].toUpperCase() || "SecOps Admin",
-        email: email || "admin@veydris.local",
-      }));
+      localStorage.setItem("veydris_user", JSON.stringify(sessionData));
+      document.cookie = `veydris_session=${encodeURIComponent(
+        JSON.stringify(sessionData)
+      )}; path=/; max-age=604800; SameSite=Lax`;
     } catch {}
     // Instant zero-cost local auth redirect
     setTimeout(() => {

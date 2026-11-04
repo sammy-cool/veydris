@@ -6,6 +6,8 @@ import { SecurityHeadersPlugin } from "@/lib/scanner/plugins/headers";
 import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
 import { ExposureScannerPlugin } from "@/lib/scanner/plugins/exposure";
 import { OwaspTop10Plugin } from "@/lib/scanner/plugins/owasp";
+import { CustomRulesScannerPlugin } from "@/lib/scanner/customRulesEngine";
+import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 
 export async function POST(req: Request) {
@@ -137,6 +139,20 @@ export async function POST(req: Request) {
             }
           }
 
+          // Step 4b: Custom Enterprise Security Rules
+          emit({
+            type: "LOG",
+            message: "[CustomRules] Evaluating custom enterprise security policies and data matchers...",
+            progress: 92,
+          });
+          const customPlugin = new CustomRulesScannerPlugin();
+          const customRes = await customPlugin.execute(ctx);
+          allFindings.push(...customRes.findings);
+          allLogs.push(...customRes.logs);
+          for (const f of customRes.findings) {
+            emit({ type: "FINDING", finding: f });
+          }
+
           // Step 5: Save findings to database
           emit({
             type: "LOG",
@@ -226,6 +242,9 @@ export async function POST(req: Request) {
               lastScannedAt: new Date(),
             },
           });
+
+          // Dispatch real-time webhook alert if critical/high vulnerabilities discovered
+          dispatchScanWebhookAlert(resolvedTarget.name, resolvedTarget.url, allFindings, newScore).catch(() => null);
 
           emit({
             type: "COMPLETE",

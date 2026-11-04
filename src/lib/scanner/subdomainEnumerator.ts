@@ -1,4 +1,4 @@
-import { resolve4, resolveCname } from "node:dns/promises";
+import { resolve4, resolve6, resolveCname } from "node:dns/promises";
 
 export interface DiscoveredSubdomain {
   subdomain: string;
@@ -81,6 +81,35 @@ export async function enumerateSubdomains(
   const domain = extractDomain(targetDomain);
   const discovered: DiscoveredSubdomain[] = [];
 
+  // Guard against IPs, localhost, or invalid domains
+  if (
+    domain === "localhost" ||
+    domain.endsWith(".local") ||
+    domain.endsWith(".internal") ||
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(domain) ||
+    domain.includes(":")
+  ) {
+    return [];
+  }
+
+  // Baseline Wildcard DNS resolution probe
+  const wildcardIps = new Set<string>();
+  try {
+    const canaryHost = `vyd-wildcard-${Math.random().toString(36).substring(2, 8)}.${domain}`;
+    const [canaryA, canaryAAAA] = await Promise.allSettled([
+      resolve4(canaryHost),
+      resolve6(canaryHost),
+    ]);
+    if (canaryA.status === "fulfilled") {
+      canaryA.value.forEach((ip) => wildcardIps.add(ip));
+    }
+    if (canaryAAAA.status === "fulfilled") {
+      canaryAAAA.value.forEach((ip) => wildcardIps.add(ip));
+    }
+  } catch {
+    // Non-wildcard
+  }
+
   const probeSubdomain = async (sub: string): Promise<DiscoveredSubdomain | null> => {
     const fqdn = `${sub}.${domain}`;
     const startTime = Date.now();
@@ -88,21 +117,34 @@ export async function enumerateSubdomains(
     let ipAddresses: string[] = [];
     let cnames: string[] = [];
 
-    // Parallel DNS resolution
-    const [aResult, cnameResult] = await Promise.allSettled([
+    // Parallel DNS resolution across IPv4, IPv6 (AAAA), and CNAME
+    const [aResult, aaaaResult, cnameResult] = await Promise.allSettled([
       resolve4(fqdn),
+      resolve6(fqdn),
       resolveCname(fqdn),
     ]);
 
     if (aResult.status === "fulfilled" && aResult.value.length > 0) {
-      ipAddresses = aResult.value;
+      ipAddresses.push(...aResult.value);
+    }
+
+    if (aaaaResult.status === "fulfilled" && aaaaResult.value.length > 0) {
+      ipAddresses.push(...aaaaResult.value);
     }
 
     if (cnameResult.status === "fulfilled" && cnameResult.value.length > 0) {
-      cnames = cnameResult.value;
+      cnames.push(...cnameResult.value);
     }
 
-    // If neither A nor CNAME resolved, it's not active
+    // Filter out wildcard false-positive IPs
+    if (wildcardIps.size > 0) {
+      ipAddresses = ipAddresses.filter((ip) => !wildcardIps.has(ip));
+      if (ipAddresses.length === 0 && cnames.length === 0) {
+        return null;
+      }
+    }
+
+    // If neither A/AAAA nor CNAME resolved, it's not active
     if (ipAddresses.length === 0 && cnames.length === 0) {
       return null;
     }

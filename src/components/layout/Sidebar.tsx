@@ -63,6 +63,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const handleLogout = () => {
     try {
       localStorage.removeItem("veydris_user");
+      document.cookie = "veydris_session=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT";
     } catch {}
     window.location.href = "/login";
   };
