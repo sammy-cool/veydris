@@ -1,0 +1,122 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db/prisma";
+import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { code, fileName, language, targetId } = body;
+
+    if (!code || typeof code !== "string" || code.trim().length === 0) {
+      return NextResponse.json(
+        { error: "Source code is required for SAST and code quality analysis" },
+        { status: 400 }
+      );
+    }
+
+    if (code.length > 500_000) {
+      return NextResponse.json(
+        { error: "Payload exceeds 500KB analysis limit for single file" },
+        { status: 413 }
+      );
+    }
+
+    const effectiveFileName = fileName?.trim() || "source.ts";
+    const effectiveLanguage = language?.trim() || "typescript";
+
+    const report = CodeQualityAnalyzer.analyzeCode(
+      code,
+      effectiveFileName,
+      effectiveLanguage
+    );
+
+    // Persist analysis report to SQLite
+    const saved = await prisma.codeAnalysis.create({
+      data: {
+        targetId: targetId || null,
+        fileName: report.fileName,
+        language: report.language,
+        linesOfCode: report.linesOfCode,
+        cyclomaticComplexity: report.cyclomaticComplexity,
+        cognitiveComplexity: report.cognitiveComplexity,
+        technicalDebtMin: report.technicalDebtMin,
+        qualityGate: report.qualityGate,
+        securityRating: report.ratings.security,
+        reliabilityRating: report.ratings.reliability,
+        maintainabilityRating: report.ratings.maintainability,
+        hotspotsRating: report.ratings.hotspots,
+        bugsCount: report.counts.bugs,
+        vulnsCount: report.counts.vulnerabilities,
+        smellsCount: report.counts.codeSmells,
+        hotspotsCount: report.counts.securityHotspots,
+        issuesJson: JSON.stringify(report.issues),
+      },
+    });
+
+    return NextResponse.json(
+      {
+        id: saved.id,
+        report,
+        savedAt: saved.analyzedAt,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("[CodeAnalysis API Error]:", error);
+    return NextResponse.json(
+      { error: "Failed to execute code quality analysis" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const targetId = searchParams.get("targetId");
+
+    const analyses = await prisma.codeAnalysis.findMany({
+      where: targetId ? { targetId } : undefined,
+      include: {
+        target: {
+          select: {
+            id: true,
+            name: true,
+            url: true,
+          },
+        },
+      },
+      orderBy: { analyzedAt: "desc" },
+      take: 20,
+    });
+
+    return NextResponse.json({ analyses });
+  } catch (error) {
+    console.error("[CodeAnalysis API GET Error]:", error);
+    return NextResponse.json(
+      { error: "Failed to fetch code quality history" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+
+    if (id) {
+      await prisma.codeAnalysis.delete({ where: { id } });
+    } else {
+      await prisma.codeAnalysis.deleteMany({});
+    }
+
+    return NextResponse.json({ success: true, message: "Analysis records cleared" });
+  } catch (error) {
+    console.error("[CodeAnalysis API DELETE Error]:", error);
+    return NextResponse.json(
+      { error: "Failed to delete code analysis record" },
+      { status: 500 }
+    );
+  }
+}

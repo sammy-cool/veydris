@@ -1,0 +1,968 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import {
+  Code2,
+  ShieldCheck,
+  ShieldAlert,
+  Bug,
+  Flame,
+  FileCode,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Cpu,
+  Layers,
+  ArrowRight,
+  Play,
+  RotateCcw,
+  Copy,
+  Check,
+  ExternalLink,
+  ChevronDown,
+  ChevronRight,
+  Filter,
+} from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { CodeQualityReport, CodeIssue } from "@/lib/sonar/types";
+
+const CODE_PRESETS = [
+  {
+    name: "Vulnerable: SQL Injection & Hardcoded Secret",
+    language: "typescript",
+    fileName: "authController.ts",
+    code: `import { Request, Response } from 'express';
+import crypto from 'crypto';
+
+// Insecure hardcoded API secret
+const JWT_SECRET = "super_secret_jwt_key_123456789";
+const API_TOKEN = "AKIAIOSFODNN7EXAMPLE";
+
+export async function loginUser(req: Request, res: Response) {
+  const { username, password } = req.body;
+
+  // Potential Null/Undefined dereference without checks
+  const len = username.length;
+
+  // Critical: SQL Injection via direct concatenation
+  const query = "SELECT * FROM users WHERE username = '" + username + "' AND password = '" + password + "'";
+  const user = await db.query(query);
+
+  // Deprecated weak hash algorithm
+  const hash = crypto.createHash('md5').update(password).digest('hex');
+
+  // Insecure PRNG for security token
+  const sessionToken = Math.random().toString(36).substring(2);
+
+  return res.json({ token: sessionToken, hash });
+}`,
+  },
+  {
+    name: "Vulnerable: SSRF & Command Injection",
+    language: "typescript",
+    fileName: "webhookHandler.ts",
+    code: `import { execSync } from 'child_process';
+import axios from 'axios';
+
+// Permissive CORS with credentials
+const corsConfig = {
+  origin: "*",
+  credentials: true
+};
+
+export async function processWebhook(req: any) {
+  const destUrl = req.body.destUrl;
+
+  // Blocker: SSRF vulnerability via unvalidated URL
+  const response = await axios.get(destUrl);
+
+  // Blocker: Command Injection via shell execution
+  const cmd = \`ping -c 3 \${req.query.host}\`;
+  const output = execSync(cmd);
+
+  // Empty catch block - silently swallows failure
+  try {
+    saveLogs(output);
+  } catch (e) {}
+
+  return response.data;
+}`,
+  },
+  {
+    name: "Clean & Compliant (Quality Gate PASSED)",
+    language: "typescript",
+    fileName: "secureVault.ts",
+    code: `import crypto from 'crypto';
+
+export interface UserRecord {
+  id: string;
+  username: string;
+  role: string;
+}
+
+export class SecureVault {
+  private readonly secretKey: Buffer;
+
+  constructor(secretKeyHex: string) {
+    if (!secretKeyHex || secretKeyHex.length < 32) {
+      throw new Error("Invalid cryptographic key: minimum 256 bits required");
+    }
+    this.secretKey = Buffer.from(secretKeyHex, 'hex');
+  }
+
+  public generateSessionToken(): string {
+    // Cryptographically secure pseudorandom token
+    return crypto.randomBytes(32).toString('hex');
+  }
+
+  public async findUserById(id: string): Promise<UserRecord | null> {
+    if (!id || typeof id !== 'string') {
+      return null;
+    }
+    // Safe parameterized query binding
+    const result = await db.query(
+      'SELECT id, username, role FROM users WHERE id = $1',
+      [id]
+    );
+    return result.rows[0] ?? null;
+  }
+}`,
+  },
+];
+
+export default function CodeAnalysisPage() {
+  const [sourceCode, setSourceCode] = useState(CODE_PRESETS[0].code);
+  const [fileName, setFileName] = useState(CODE_PRESETS[0].fileName);
+  const [language, setLanguage] = useState(CODE_PRESETS[0].language);
+  const [selectedTargetId, setSelectedTargetId] = useState<string>("");
+  const [targets, setTargets] = useState<{ id: string; name: string }[]>([]);
+
+  const [loading, setLoading] = useState(false);
+  const [report, setReport] = useState<CodeQualityReport | null>(null);
+  const [expandedIssue, setExpandedIssue] = useState<string | null>(null);
+  const [filterCategory, setFilterCategory] = useState<string>("ALL");
+  const [filterSeverity, setFilterSeverity] = useState<string>("ALL");
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
+
+  const [history, setHistory] = useState<any[]>([]);
+  const [activeTab, setActiveTab] = useState<"analysis" | "webhook" | "history">("analysis");
+
+  // Load targets and recent history
+  useEffect(() => {
+    fetchTargets();
+    fetchHistory();
+  }, []);
+
+  const fetchTargets = async () => {
+    try {
+      const res = await fetch("/api/targets");
+      const data = await res.json();
+      if (Array.isArray(data.targets)) {
+        setTargets(data.targets);
+      }
+    } catch (err) {
+      console.error("Failed to load targets:", err);
+    }
+  };
+
+  const fetchHistory = async () => {
+    try {
+      const res = await fetch("/api/code-analysis");
+      const data = await res.json();
+      if (Array.isArray(data.analyses)) {
+        setHistory(data.analyses);
+      }
+    } catch (err) {
+      console.error("Failed to load history:", err);
+    }
+  };
+
+  const handleRunAnalysis = async () => {
+    if (!sourceCode.trim()) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/code-analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: sourceCode,
+          fileName,
+          language,
+          targetId: selectedTargetId || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.report) {
+        setReport(data.report);
+        fetchHistory();
+      }
+    } catch (err) {
+      console.error("Analysis execution failed:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadPreset = (index: number) => {
+    const preset = CODE_PRESETS[index];
+    if (preset) {
+      setSourceCode(preset.code);
+      setFileName(preset.fileName);
+      setLanguage(preset.language);
+      setReport(null);
+    }
+  };
+
+  const copyWebhookUrl = () => {
+    const url = `${window.location.origin}/api/sonar/webhook`;
+    navigator.clipboard.writeText(url);
+    setCopiedWebhook(true);
+    setTimeout(() => setCopiedWebhook(false), 2000);
+  };
+
+  const filteredIssues = (report?.issues || []).filter((issue) => {
+    if (filterCategory !== "ALL" && issue.category !== filterCategory) return false;
+    if (filterSeverity !== "ALL" && issue.severity !== filterSeverity) return false;
+    return true;
+  });
+
+  const getRatingColor = (rating: string) => {
+    switch (rating) {
+      case "A":
+        return "text-emerald-400 bg-emerald-500/10 border-emerald-500/20";
+      case "B":
+        return "text-lime-400 bg-lime-500/10 border-lime-500/20";
+      case "C":
+        return "text-amber-400 bg-amber-500/10 border-amber-500/20";
+      case "D":
+        return "text-orange-400 bg-orange-500/10 border-orange-500/20";
+      default:
+        return "text-rose-400 bg-rose-500/10 border-rose-500/20";
+    }
+  };
+
+  const getSeverityBadge = (severity: string) => {
+    switch (severity) {
+      case "BLOCKER":
+        return <Badge className="bg-rose-500/20 text-rose-300 border-rose-500/30">BLOCKER</Badge>;
+      case "CRITICAL":
+        return <Badge className="bg-red-500/20 text-red-400 border-red-500/30">CRITICAL</Badge>;
+      case "MAJOR":
+        return <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30">MAJOR</Badge>;
+      case "MINOR":
+        return <Badge className="bg-cyan-500/20 text-cyan-400 border-cyan-500/30">MINOR</Badge>;
+      default:
+        return <Badge className="bg-slate-700 text-slate-300 border-slate-600">INFO</Badge>;
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-navy-800">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-lg bg-brand-500/10 border border-brand-500/20 text-brand-400">
+              <Code2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-white tracking-tight">
+                Code Quality & Sonar SAST Engine
+              </h1>
+              <p className="text-xs text-slate-400">
+                Static Application Security Testing, Technical Debt, Clean Code Standards & Quality Gates
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* View Switcher */}
+        <div className="flex items-center gap-2 bg-navy-900 border border-navy-800 p-1 rounded-lg">
+          <button
+            onClick={() => setActiveTab("analysis")}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+              activeTab === "analysis"
+                ? "bg-brand-500 text-white shadow-sm"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Code Analyzer
+          </button>
+          <button
+            onClick={() => setActiveTab("webhook")}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+              activeTab === "webhook"
+                ? "bg-brand-500 text-white shadow-sm"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            SonarQube CI/CD
+          </button>
+          <button
+            onClick={() => setActiveTab("history")}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+              activeTab === "history"
+                ? "bg-brand-500 text-white shadow-sm"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Audit History ({history.length})
+          </button>
+        </div>
+      </div>
+
+      {activeTab === "analysis" && (
+        <>
+          {/* Code Input & Setup Card */}
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col md:flex-row md:items-center justify-between w-full gap-3">
+                <div>
+                  <CardTitle>SAST Code Inspection Workspace</CardTitle>
+                  <CardDescription>
+                    Paste or load source code to inspect for security vulnerabilities, bugs, cognitive complexity, and quality gates.
+                  </CardDescription>
+                </div>
+
+                {/* Preset Selector */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs text-slate-400">Load Preset:</span>
+                  {CODE_PRESETS.map((p, idx) => (
+                    <button
+                      key={p.name}
+                      onClick={() => loadPreset(idx)}
+                      className="text-[11px] px-2.5 py-1 rounded bg-navy-800 hover:bg-navy-700 text-slate-300 border border-navy-700 transition"
+                    >
+                      Sample {idx + 1}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              {/* Configuration Bar */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                    File Name
+                  </label>
+                  <input
+                    type="text"
+                    value={fileName}
+                    onChange={(e) => setFileName(e.target.value)}
+                    className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+                    placeholder="e.g. authService.ts"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                    Language
+                  </label>
+                  <select
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+                  >
+                    <option value="typescript">TypeScript / JavaScript</option>
+                    <option value="python">Python</option>
+                    <option value="go">Go</option>
+                    <option value="java">Java</option>
+                    <option value="bash">Shell Script</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                    Attach Target (Optional)
+                  </label>
+                  <select
+                    value={selectedTargetId}
+                    onChange={(e) => setSelectedTargetId(e.target.value)}
+                    className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+                  >
+                    <option value="">No Target Attached (Standalone)</option>
+                    {targets.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Source Code Editor Area */}
+              <div className="relative">
+                <textarea
+                  value={sourceCode}
+                  onChange={(e) => setSourceCode(e.target.value)}
+                  rows={14}
+                  className="w-full font-mono text-xs bg-navy-950 border border-navy-800 rounded-lg p-4 text-emerald-400 focus:outline-none focus:border-brand-500 transition leading-relaxed resize-y selection:bg-brand-500/30"
+                  placeholder="// Paste source code here..."
+                />
+                <div className="absolute right-3 bottom-3 text-[10px] text-slate-500 font-mono bg-navy-900/90 px-2 py-1 rounded border border-navy-800">
+                  {sourceCode.split("\n").length} lines • {sourceCode.length} chars
+                </div>
+              </div>
+
+              {/* Action Button */}
+              <div className="flex items-center justify-between">
+                <button
+                  onClick={() => {
+                    setSourceCode("");
+                    setReport(null);
+                  }}
+                  className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1 transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Clear Editor
+                </button>
+
+                <Button
+                  onClick={handleRunAnalysis}
+                  disabled={loading || !sourceCode.trim()}
+                  className="flex items-center gap-2 px-6"
+                >
+                  {loading ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                      Analyzing Codebase...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-4 h-4 fill-white" /> Run SAST & Quality Gate
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Report Results */}
+          {report && (
+            <div className="space-y-6 animate-in fade-in duration-300">
+              {/* Sonar Quality Gate Banner */}
+              <div
+                className={`p-5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                  report.qualityGate === "PASSED"
+                    ? "bg-emerald-950/30 border-emerald-500/30"
+                    : "bg-rose-950/30 border-rose-500/30"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`p-3 rounded-lg ${
+                      report.qualityGate === "PASSED"
+                        ? "bg-emerald-500/10 text-emerald-400"
+                        : "bg-rose-500/10 text-rose-400"
+                    }`}
+                  >
+                    {report.qualityGate === "PASSED" ? (
+                      <CheckCircle2 className="w-8 h-8" />
+                    ) : (
+                      <XCircle className="w-8 h-8" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
+                        Sonar Quality Gate Status
+                      </span>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded font-bold uppercase ${
+                          report.qualityGate === "PASSED"
+                            ? "bg-emerald-500 text-white"
+                            : "bg-rose-600 text-white"
+                        }`}
+                      >
+                        {report.qualityGate}
+                      </span>
+                    </div>
+                    <h2 className="text-lg font-bold text-white mt-0.5">
+                      {report.qualityGate === "PASSED"
+                        ? "Clean Code Standard Met: Ready for Release"
+                        : "Quality Gate Failed: Fix Blocker Issues Before Merging"}
+                    </h2>
+                  </div>
+                </div>
+
+                {/* Conditions Grid */}
+                <div className="flex flex-wrap items-center gap-3">
+                  {report.qualityGateConditions.map((cond) => (
+                    <div
+                      key={cond.metric}
+                      className="px-3 py-1.5 rounded-lg bg-navy-900/80 border border-navy-800 text-xs flex items-center gap-2"
+                    >
+                      {cond.passed ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                      )}
+                      <div>
+                        <div className="text-[10px] text-slate-400">{cond.metric}</div>
+                        <div
+                          className={`font-mono font-bold ${
+                            cond.passed ? "text-emerald-400" : "text-rose-400"
+                          }`}
+                        >
+                          {cond.actual} / limit {cond.threshold}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 4 Sonar Pillars Ratings Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* 1. Security */}
+                <Card>
+                  <CardContent className="p-5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                        Security
+                      </span>
+                      <ShieldAlert className="w-4 h-4 text-brand-400" />
+                    </div>
+                    <div className="flex items-center justify-between mt-3">
+                      <div>
+                        <div className="text-2xl font-extrabold text-white">
+                          {report.counts.vulnerabilities}
+                        </div>
+                        <div className="text-xs text-slate-400">Vulnerabilities</div>
+                      </div>
+                      <div
+                        className={`w-12 h-12 rounded-xl border flex items-center justify-center text-xl font-black ${getRatingColor(
+                          report.ratings.security
+                        )}`}
+                      >
+                        {report.ratings.security}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 2. Reliability */}
+                <Card>
+                  <CardContent className="p-5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                        Reliability
+                      </span>
+                      <Bug className="w-4 h-4 text-rose-400" />
+                    </div>
+                    <div className="flex items-center justify-between mt-3">
+                      <div>
+                        <div className="text-2xl font-extrabold text-white">
+                          {report.counts.bugs}
+                        </div>
+                        <div className="text-xs text-slate-400">Reliability Bugs</div>
+                      </div>
+                      <div
+                        className={`w-12 h-12 rounded-xl border flex items-center justify-center text-xl font-black ${getRatingColor(
+                          report.ratings.reliability
+                        )}`}
+                      >
+                        {report.ratings.reliability}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 3. Maintainability */}
+                <Card>
+                  <CardContent className="p-5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                        Maintainability
+                      </span>
+                      <Flame className="w-4 h-4 text-amber-400" />
+                    </div>
+                    <div className="flex items-center justify-between mt-3">
+                      <div>
+                        <div className="text-2xl font-extrabold text-white">
+                          {report.counts.codeSmells}
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          Code Smells • {report.technicalDebtMin}m debt
+                        </div>
+                      </div>
+                      <div
+                        className={`w-12 h-12 rounded-xl border flex items-center justify-center text-xl font-black ${getRatingColor(
+                          report.ratings.maintainability
+                        )}`}
+                      >
+                        {report.ratings.maintainability}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 4. Security Hotspots */}
+                <Card>
+                  <CardContent className="p-5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                        Security Hotspots
+                      </span>
+                      <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                    </div>
+                    <div className="flex items-center justify-between mt-3">
+                      <div>
+                        <div className="text-2xl font-extrabold text-white">
+                          {report.counts.securityHotspots}
+                        </div>
+                        <div className="text-xs text-slate-400">To Review</div>
+                      </div>
+                      <div
+                        className={`w-12 h-12 rounded-xl border flex items-center justify-center text-xl font-black ${getRatingColor(
+                          report.ratings.hotspots
+                        )}`}
+                      >
+                        {report.ratings.hotspots}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Code Complexity & Size Bar */}
+              <div className="bg-navy-900 border border-navy-800 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-center">
+                <div>
+                  <div className="text-xs text-slate-400">Lines of Code</div>
+                  <div className="text-base font-bold text-white font-mono mt-0.5">
+                    {report.linesOfCode}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Cyclomatic Complexity</div>
+                  <div
+                    className={`text-base font-bold font-mono mt-0.5 ${
+                      report.cyclomaticComplexity > 15 ? "text-amber-400" : "text-emerald-400"
+                    }`}
+                  >
+                    {report.cyclomaticComplexity}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Cognitive Complexity</div>
+                  <div className="text-base font-bold text-white font-mono mt-0.5">
+                    {report.cognitiveComplexity}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Comments / Blank</div>
+                  <div className="text-base font-bold text-white font-mono mt-0.5">
+                    {report.commentLines} / {report.blankLines}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Technical Debt</div>
+                  <div className="text-base font-bold text-amber-400 font-mono mt-0.5">
+                    {report.technicalDebtMin} min
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Debt Ratio</div>
+                  <div
+                    className={`text-base font-bold font-mono mt-0.5 ${
+                      report.technicalDebtRatio <= 5 ? "text-emerald-400" : "text-rose-400"
+                    }`}
+                  >
+                    {report.technicalDebtRatio}%
+                  </div>
+                </div>
+              </div>
+
+              {/* Issues Explorer */}
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-col md:flex-row md:items-center justify-between w-full gap-3">
+                    <div>
+                      <CardTitle>Issues & Rule Violations ({filteredIssues.length})</CardTitle>
+                      <CardDescription>
+                        Explore detected vulnerabilities, bugs, code smells, and remediation steps.
+                      </CardDescription>
+                    </div>
+
+                    {/* Filter controls */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-1 bg-navy-950 border border-navy-800 rounded-lg px-2 py-1 text-xs">
+                        <Filter className="w-3.5 h-3.5 text-slate-400" />
+                        <select
+                          value={filterCategory}
+                          onChange={(e) => setFilterCategory(e.target.value)}
+                          className="bg-transparent text-slate-200 focus:outline-none"
+                        >
+                          <option value="ALL">All Categories</option>
+                          <option value="VULNERABILITY">Vulnerabilities</option>
+                          <option value="BUG">Bugs</option>
+                          <option value="SECURITY_HOTSPOT">Security Hotspots</option>
+                          <option value="CODE_SMELL">Code Smells</option>
+                        </select>
+                      </div>
+
+                      <div className="flex items-center gap-1 bg-navy-950 border border-navy-800 rounded-lg px-2 py-1 text-xs">
+                        <select
+                          value={filterSeverity}
+                          onChange={(e) => setFilterSeverity(e.target.value)}
+                          className="bg-transparent text-slate-200 focus:outline-none"
+                        >
+                          <option value="ALL">All Severities</option>
+                          <option value="BLOCKER">Blocker</option>
+                          <option value="CRITICAL">Critical</option>
+                          <option value="MAJOR">Major</option>
+                          <option value="MINOR">Minor</option>
+                          <option value="INFO">Info</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                </CardHeader>
+
+                <CardContent className="space-y-3">
+                  {filteredIssues.length === 0 ? (
+                    <div className="text-center py-10 text-slate-400">
+                      <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2 opacity-80" />
+                      <p className="font-semibold text-white">No rule violations matching filter</p>
+                      <p className="text-xs text-slate-500 mt-1">Codebase meets clean code standards.</p>
+                    </div>
+                  ) : (
+                    filteredIssues.map((issue) => {
+                      const isExpanded = expandedIssue === issue.id;
+                      return (
+                        <div
+                          key={issue.id}
+                          className="border border-navy-800 rounded-xl bg-navy-950/50 overflow-hidden transition"
+                        >
+                          <div
+                            onClick={() => setExpandedIssue(isExpanded ? null : issue.id)}
+                            className="p-4 flex items-center justify-between cursor-pointer hover:bg-navy-800/40 transition gap-3"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="shrink-0">{getSeverityBadge(issue.severity)}</span>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-mono text-xs text-brand-400 font-semibold">
+                                    {issue.ruleId}
+                                  </span>
+                                  {issue.cweId && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                                      {issue.cweId}
+                                    </span>
+                                  )}
+                                  <span className="text-xs font-semibold text-white truncate">
+                                    {issue.title}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-400 mt-0.5 truncate">
+                                  {issue.message}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-3 shrink-0">
+                              <div className="text-right hidden sm:block">
+                                <div className="text-xs font-mono text-slate-300">
+                                  Line {issue.line}
+                                </div>
+                                <div className="text-[10px] text-amber-400">
+                                  +{issue.effortMin}m debt
+                                </div>
+                              </div>
+                              {isExpanded ? (
+                                <ChevronDown className="w-4 h-4 text-slate-400" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4 text-slate-400" />
+                              )}
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="p-4 border-t border-navy-800 bg-navy-900/60 space-y-3 text-xs">
+                              <div>
+                                <span className="font-semibold text-slate-300">Code Snippet:</span>
+                                <div className="mt-1 p-2.5 rounded bg-navy-950 border border-navy-800 font-mono text-rose-300 overflow-x-auto">
+                                  <span className="text-slate-500 mr-3">{issue.line} |</span>
+                                  {issue.snippet}
+                                </div>
+                              </div>
+
+                              <div>
+                                <span className="font-semibold text-emerald-400">
+                                  Remediation Guidance:
+                                </span>
+                                <p className="mt-1 text-slate-300 leading-relaxed bg-navy-950 p-2.5 rounded border border-navy-800">
+                                  {issue.remediation}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Tab 2: SonarQube & SonarCloud Webhook CI/CD */}
+      {activeTab === "webhook" && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>SonarQube / SonarCloud CI/CD Ingestion</CardTitle>
+              <CardDescription>
+                Synchronize Quality Gate results from SonarQube or SonarCloud pipelines into Veydris automatically via webhooks.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Veydris Ingestion Webhook URL
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={`${typeof window !== "undefined" ? window.location.origin : ""}/api/sonar/webhook`}
+                    className="flex-1 bg-navy-950 border border-navy-800 rounded-lg px-3 py-2 text-xs font-mono text-brand-400 select-all"
+                  />
+                  <Button onClick={copyWebhookUrl} variant="outline" className="shrink-0 flex items-center gap-1.5">
+                    {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedWebhook ? "Copied" : "Copy URL"}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-lg bg-navy-950 border border-navy-800 space-y-2">
+                <div className="text-xs font-semibold text-white">How it works:</div>
+                <ol className="list-decimal list-inside text-xs text-slate-400 space-y-1.5 leading-relaxed">
+                  <li>In your SonarQube server or SonarCloud console, navigate to <strong>Administration &gt; Configuration &gt; Webhooks</strong>.</li>
+                  <li>Click <strong>Create</strong> and paste the webhook URL above.</li>
+                  <li>Whenever a CI pipeline scans your repository, SonarQube sends the Quality Gate verdict, new bugs, and vulnerabilities directly to Veydris.</li>
+                  <li>Veydris matches the repository to your monitored targets and records the Quality Gate audit.</li>
+                </ol>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold text-slate-300 mb-2">
+                  GitHub Actions Workflow Example (.github/workflows/sonar.yml)
+                </div>
+                <pre className="p-3 rounded-lg bg-navy-950 border border-navy-800 font-mono text-[11px] text-slate-300 overflow-x-auto leading-relaxed">
+{`name: SonarQube Quality Analysis
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    types: [ opened, synchronize, reopened ]
+jobs:
+  sonar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm run test:coverage
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v4
+        env:
+          SONAR_TOKEN: \${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: \${{ secrets.SONAR_HOST_URL }}`}
+                </pre>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Tab 3: Historical Audits */}
+      {activeTab === "history" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Historical Code Quality & SAST Audits</CardTitle>
+            <CardDescription>
+              Review past static analysis records and quality gate passes.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {history.length === 0 ? (
+              <div className="text-center py-12 text-slate-400">
+                <FileCode className="w-10 h-10 mx-auto mb-2 opacity-50" />
+                <p>No code quality analysis runs recorded yet.</p>
+                <p className="text-xs text-slate-500 mt-1">Run an analysis in the workspace to save records.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-navy-800 text-slate-400 uppercase tracking-wider font-semibold">
+                    <tr>
+                      <th className="pb-3">Source / File</th>
+                      <th className="pb-3">Quality Gate</th>
+                      <th className="pb-3">LOC</th>
+                      <th className="pb-3">Complexity</th>
+                      <th className="pb-3">Ratings (S/R/M)</th>
+                      <th className="pb-3">Issues Breakdown</th>
+                      <th className="pb-3">Analyzed At</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-navy-800/50">
+                    {history.map((record) => (
+                      <tr key={record.id} className="hover:bg-navy-800/30">
+                        <td className="py-3 font-mono text-slate-200">
+                          <div>{record.fileName}</div>
+                          {record.target && (
+                            <span className="text-[10px] text-brand-400">
+                              Target: {record.target.name}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              record.qualityGate === "PASSED"
+                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                            }`}
+                          >
+                            {record.qualityGate}
+                          </span>
+                        </td>
+                        <td className="py-3 font-mono text-slate-300">{record.linesOfCode}</td>
+                        <td className="py-3 font-mono text-slate-300">
+                          {record.cyclomaticComplexity}
+                        </td>
+                        <td className="py-3 font-mono font-bold">
+                          <span className="text-emerald-400">{record.securityRating}</span> /{" "}
+                          <span className="text-rose-400">{record.reliabilityRating}</span> /{" "}
+                          <span className="text-amber-400">{record.maintainabilityRating}</span>
+                        </td>
+                        <td className="py-3 text-slate-400">
+                          <span className="text-rose-400">{record.vulnsCount}v</span> •{" "}
+                          <span className="text-amber-400">{record.bugsCount}b</span> •{" "}
+                          <span className="text-slate-300">{record.smellsCount}s</span>
+                        </td>
+                        <td className="py-3 text-slate-400">
+                          {new Date(record.analyzedAt).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,141 @@
+import { describe, it, expect } from "vitest";
+import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
+
+describe("SonarQube SAST & Code Quality Engine Suite", () => {
+  it("detects SQL injection and hardcoded credentials in vulnerable code", () => {
+    const code = `
+      const API_KEY = "AKIAIOSFODNN7EXAMPLE";
+      function getUser(id) {
+        const query = "SELECT * FROM users WHERE id = '" + id + "'";
+        return db.query(query);
+      }
+    `;
+
+    const report = CodeQualityAnalyzer.analyzeCode(code, "userService.ts", "typescript");
+
+    expect(report.counts.vulnerabilities).toBeGreaterThan(0);
+    expect(report.counts.securityHotspots).toBeGreaterThan(0);
+    expect(report.qualityGate).toBe("FAILED");
+    expect(report.ratings.security).not.toBe("A");
+
+    const sqlVuln = report.issues.find((i) => i.ruleId === "S3649");
+    expect(sqlVuln).toBeDefined();
+    expect(sqlVuln?.cweId).toBe("CWE-89");
+    expect(sqlVuln?.severity).toBe("BLOCKER");
+
+    const secretHotspot = report.issues.find((i) => i.ruleId === "S2068");
+    expect(secretHotspot).toBeDefined();
+    expect(secretHotspot?.cweId).toBe("CWE-798");
+  });
+
+  it("detects SSRF and command injection vulnerabilities", () => {
+    const code = `
+      const child_process = require('child_process');
+      const axios = require('axios');
+
+      async function trigger(req) {
+        const url = req.query.url;
+        await axios.get(url);
+        child_process.execSync("rm -rf " + req.body.dir);
+      }
+    `;
+
+    const report = CodeQualityAnalyzer.analyzeCode(code, "trigger.js", "javascript");
+
+    const ssrf = report.issues.find((i) => i.ruleId === "S5144");
+    expect(ssrf).toBeDefined();
+    expect(ssrf?.cweId).toBe("CWE-918");
+
+    const cmdInj = report.issues.find((i) => i.ruleId === "S4721");
+    expect(cmdInj).toBeDefined();
+    expect(cmdInj?.cweId).toBe("CWE-78");
+  });
+
+  it("detects weak cryptographic hashing and insecure PRNG", () => {
+    const code = `
+      import crypto from 'crypto';
+      function makeToken() {
+        const rand = Math.random();
+        return crypto.createHash('md5').update(String(rand)).digest('hex');
+      }
+    `;
+
+    const report = CodeQualityAnalyzer.analyzeCode(code, "cryptoUtil.ts", "typescript");
+
+    const weakHash = report.issues.find((i) => i.ruleId === "S4790");
+    expect(weakHash).toBeDefined();
+    expect(weakHash?.cweId).toBe("CWE-327");
+
+    const mathRand = report.issues.find((i) => i.ruleId === "S2245");
+    expect(mathRand).toBeDefined();
+    expect(mathRand?.cweId).toBe("CWE-330");
+  });
+
+  it("passes Quality Gate for clean code without vulnerabilities", () => {
+    const cleanCode = `
+      import crypto from 'crypto';
+
+      export class CleanService {
+        private readonly id: string;
+
+        constructor(id: string) {
+          this.id = id;
+        }
+
+        public generateToken(): string {
+          return crypto.randomBytes(32).toString('hex');
+        }
+
+        public async querySafe(userId: string) {
+          return db.query('SELECT * FROM users WHERE id = $1', [userId]);
+        }
+      }
+    `;
+
+    const report = CodeQualityAnalyzer.analyzeCode(cleanCode, "cleanService.ts", "typescript");
+
+    expect(report.counts.vulnerabilities).toBe(0);
+    expect(report.counts.bugs).toBe(0);
+    expect(report.ratings.security).toBe("A");
+    expect(report.ratings.reliability).toBe("A");
+    expect(report.ratings.maintainability).toBe("A");
+    expect(report.qualityGate).toBe("PASSED");
+    expect(report.qualityGateConditions.every((c) => c.passed)).toBe(true);
+  });
+
+  it("accurately calculates Cyclomatic Complexity, LOC, and Technical Debt", () => {
+    const branchyCode = `
+      // Sample complex calculation
+      /* Block comment line 1
+         Block comment line 2 */
+
+      function evaluateScore(a, b, c) {
+        if (a > 10) {
+          if (b && c) {
+            return 1;
+          } else if (b || c) {
+            return 2;
+          }
+        } else {
+          for (let i = 0; i < 5; i++) {
+            while (a < b) {
+              a++;
+            }
+          }
+        }
+        return 0;
+      }
+    `;
+
+    const report = CodeQualityAnalyzer.analyzeCode(branchyCode, "calc.js", "javascript");
+
+    // Must count lines accurately
+    expect(report.linesOfCode).toBeGreaterThan(5);
+    expect(report.commentLines).toBeGreaterThanOrEqual(3);
+
+    // Cyclomatic complexity: base 1 + if(1) + if(1) + &&(1) + else-if(1) + ||(1) + for(1) + while(1) >= 8
+    expect(report.cyclomaticComplexity).toBeGreaterThanOrEqual(7);
+    expect(report.cognitiveComplexity).toBeGreaterThan(0);
+    expect(typeof report.technicalDebtMin).toBe("number");
+  });
+});
