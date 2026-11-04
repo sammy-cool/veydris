@@ -181,4 +181,39 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
     expect(res.success).toBe(false);
     expect(typeof res.error).toBe("string");
   });
+
+  it("promotes detected SAST vulnerability to main vulnerability backlog in SQLite", async () => {
+    const { POST: createVuln } = await import("@/app/api/vulnerabilities/route");
+    const { prisma } = await import("@/lib/db/prisma");
+
+    const target = await prisma.target.findFirst();
+    expect(target).toBeDefined();
+
+    const req = new Request("http://localhost:3000/api/vulnerabilities", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetId: target!.id,
+        title: "SAST Detected: SQL Injection in AuthService",
+        severity: "CRITICAL",
+        cweId: "CWE-89",
+        cvssScore: 9.8,
+        affectedUrl: "src/auth/service.ts",
+        description: "Unsanitized user variable detected inside raw SQL string. [Sonar Rule: S3649]",
+        proofOfConcept: "const q = 'SELECT * FROM users WHERE id = ' + req.body.id;",
+        remediation: "Use parameterized queries or ORM prepared statements.",
+      }),
+    });
+
+    const res = await createVuln(req);
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    expect(data.id).toBeDefined();
+    expect(data.title).toContain("SAST Detected: SQL Injection");
+    expect(data.status).toBe("OPEN");
+    expect(data.cweId).toBe("CWE-89");
+
+    // Clean up created test vuln
+    await prisma.vulnerability.delete({ where: { id: data.id } });
+  });
 });

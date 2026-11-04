@@ -73,6 +73,20 @@ export async function GET(req: Request) {
     const pciPassing = pciControls.filter((c) => c.status === "PASS").length;
     const pciScore = Math.round((pciPassing / pciControls.length) * 100);
 
+    // Code Quality & Sonar SAST Rollup
+    const codeAnalyses = await prisma.codeAnalysis.findMany({
+      where: targetId && targetId !== "ALL" ? { targetId } : {},
+      orderBy: { analyzedAt: "desc" },
+    });
+
+    const totalAudits = codeAnalyses.length;
+    const passedGates = codeAnalyses.filter((c) => c.qualityGate === "PASSED").length;
+    const failedGates = codeAnalyses.filter((c) => c.qualityGate === "FAILED").length;
+    const qualityGatePassRate = totalAudits > 0 ? Math.round((passedGates / totalAudits) * 100) : 100;
+    const totalLinesOfCode = codeAnalyses.reduce((sum, c) => sum + c.linesOfCode, 0);
+    const totalTechnicalDebtMin = codeAnalyses.reduce((sum, c) => sum + c.technicalDebtMin, 0);
+    const totalTechnicalDebtHours = Number((totalTechnicalDebtMin / 60).toFixed(1));
+
     const reportData = {
       generatedAt: new Date().toISOString(),
       platform: "Veydris Web Security & Vulnerability Platform",
@@ -81,6 +95,14 @@ export async function GET(req: Request) {
         totalVulnerabilities: allVulns.length,
         activeVulnerabilities: activeVulns.length,
         resolvedVulnerabilities: allVulns.filter((v) => v.status === "RESOLVED").length,
+      },
+      codeQuality: {
+        totalAudits,
+        passedGates,
+        failedGates,
+        qualityGatePassRate,
+        totalLinesOfCode,
+        totalTechnicalDebtHours,
       },
       frameworks: [
         {

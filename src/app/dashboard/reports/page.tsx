@@ -19,6 +19,7 @@ import {
   UserCheck,
   Shield,
   Lock,
+  Code2,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -50,6 +51,14 @@ interface ReportResponse {
     totalVulnerabilities: number;
     activeVulnerabilities: number;
     resolvedVulnerabilities: number;
+  };
+  codeQuality?: {
+    totalAudits: number;
+    passedGates: number;
+    failedGates: number;
+    qualityGatePassRate: number;
+    totalLinesOfCode: number;
+    totalTechnicalDebtHours: number;
   };
   frameworks: FrameworkItem[];
 }
@@ -415,6 +424,56 @@ export default function ReportsPage() {
                 </div>
               </CardContent>
             </Card>
+
+            {/* Clean as You Code & Sonar SAST Posture Card */}
+            {report?.codeQuality && report.codeQuality.totalAudits > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Code2 className="w-4 h-4 text-brand-400" />
+                    Sonar SAST &amp; Clean Code Quality Governance
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-6 space-y-4">
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Static Application Security Testing (SAST) and Clean as You Code audits were conducted across monitored codebases. Overall Quality Gate pass rate stands at <strong>{report.codeQuality.qualityGatePassRate}%</strong> across <strong>{report.codeQuality.totalAudits} audits</strong> covering <strong>{report.codeQuality.totalLinesOfCode} lines of code</strong>.
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                    <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
+                      <span className="text-slate-400 text-xs">Quality Gate Pass Rate</span>
+                      <div className={`text-lg font-bold font-mono ${report.codeQuality.qualityGatePassRate >= 80 ? "text-emerald-400" : "text-amber-400"}`}>
+                        {report.codeQuality.qualityGatePassRate}%
+                      </div>
+                      <span className="text-[10px] text-slate-500">{report.codeQuality.passedGates} Passed / {report.codeQuality.failedGates} Failed</span>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
+                      <span className="text-slate-400 text-xs">Audited LOC</span>
+                      <div className="text-lg font-bold text-white font-mono">
+                        {report.codeQuality.totalLinesOfCode}
+                      </div>
+                      <span className="text-[10px] text-slate-500">Across verified repositories</span>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
+                      <span className="text-slate-400 text-xs">Technical Debt</span>
+                      <div className="text-lg font-bold text-amber-400 font-mono">
+                        {report.codeQuality.totalTechnicalDebtHours} hrs
+                      </div>
+                      <span className="text-[10px] text-slate-500">Remediation work estimate</span>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
+                      <span className="text-slate-400 text-xs">Clean Code Standard</span>
+                      <div className="text-lg font-bold text-emerald-400 font-mono">
+                        Active
+                      </div>
+                      <span className="text-[10px] text-slate-500">SonarQube / SAST aligned</span>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             {/* Perimeter Attack Surface Breakdown Table */}
             <Card>

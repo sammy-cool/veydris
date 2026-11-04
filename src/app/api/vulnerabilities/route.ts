@@ -114,3 +114,77 @@ export async function PATCH(req: Request) {
     );
   }
 }
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const {
+      targetId,
+      title,
+      severity = "HIGH",
+      cveId,
+      cweId,
+      cvssScore = 7.0,
+      affectedUrl,
+      httpMethod = "GET",
+      parameter,
+      description,
+      proofOfConcept,
+      remediation,
+    } = body;
+
+    if (!targetId || !title || !description) {
+      return NextResponse.json(
+        { error: "targetId, title, and description are required" },
+        { status: 400 }
+      );
+    }
+
+    const target = await prisma.target.findUnique({ where: { id: targetId } });
+    if (!target) {
+      return NextResponse.json({ error: "Target not found" }, { status: 404 });
+    }
+
+    const created = await prisma.vulnerability.create({
+      data: {
+        targetId,
+        title,
+        severity: severity.toUpperCase(),
+        cveId: cveId || null,
+        cweId: cweId || null,
+        cvssScore: Number(cvssScore) || 7.0,
+        status: "OPEN",
+        affectedUrl: affectedUrl || target.url,
+        httpMethod: httpMethod || "GET",
+        parameter: parameter || null,
+        description,
+        proofOfConcept: proofOfConcept || null,
+        remediation: remediation || null,
+      },
+    });
+
+    // Recalculate target security score
+    const targetVulns = await prisma.vulnerability.findMany({
+      where: { targetId },
+    });
+
+    const newScore = calculateSecurityScore(
+      targetVulns.map((v) => ({
+        severity: v.severity as Severity,
+        status: v.status as VulnerabilityStatus,
+      }))
+    );
+
+    await prisma.target.update({
+      where: { id: targetId },
+      data: { securityScore: newScore },
+    });
+
+    return NextResponse.json(created, { status: 201 });
+  } catch (error: unknown) {
+    return NextResponse.json(
+      { error: "Failed to create vulnerability", details: (error as Error).message },
+      { status: 500 }
+    );
+  }
+}

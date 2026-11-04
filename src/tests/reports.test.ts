@@ -20,6 +20,8 @@ describe("Dynamic Report Generation Engine", () => {
     expect(data.frameworks.some((f: any) => f.id === "iso27001")).toBe(true);
     expect(data.frameworks.some((f: any) => f.id === "pci")).toBe(true);
     expect(data.targets.length).toBeGreaterThan(0);
+    expect(data.codeQuality).toBeDefined();
+    expect(typeof data.codeQuality.qualityGatePassRate).toBe("number");
   });
 
   it("generates real-time downloadable CSV stream from live database", async () => {

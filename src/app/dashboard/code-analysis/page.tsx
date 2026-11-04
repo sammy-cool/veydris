@@ -22,11 +22,16 @@ import {
   ChevronDown,
   ChevronRight,
   Filter,
+  FolderTree,
+  FilePlus,
+  Trash2,
+  Plus,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CodeQualityReport, CodeIssue } from "@/lib/sonar/types";
+import { BatchAnalysisReport, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
 
 const CODE_PRESETS = [
   {
@@ -132,6 +137,41 @@ export class SecureVault {
   },
 ];
 
+const BATCH_PRESET_FILES: SourceFilePayload[] = [
+  {
+    path: "services/auth-service/src/tokenManager.ts",
+    language: "typescript",
+    content: `import crypto from 'crypto';
+// Insecure secret key hardcoded
+const JWT_SECRET = "super_insecure_jwt_token_999";
+
+export function generateToken(user: any) {
+  // Insecure random
+  const salt = Math.random();
+  return crypto.createHash('md5').update(user.id + salt).digest('hex');
+}`,
+  },
+  {
+    path: "services/gateway-service/src/proxyHandler.ts",
+    language: "typescript",
+    content: `import axios from 'axios';
+export async function forwardTraffic(req: any) {
+  // SSRF risk: dynamic untrusted URL
+  const dest = req.query.destUrl;
+  return await axios.get(dest);
+}`,
+  },
+  {
+    path: "services/user-service/src/userRepository.ts",
+    language: "typescript",
+    content: `export async function findUser(rawId: string) {
+  // Critical SQL Injection
+  const q = "SELECT * FROM users WHERE id = '" + rawId + "'";
+  return db.query(q);
+}`,
+  },
+];
+
 export default function CodeAnalysisPage() {
   const [sourceCode, setSourceCode] = useState(CODE_PRESETS[0].code);
   const [fileName, setFileName] = useState(CODE_PRESETS[0].fileName);
@@ -146,8 +186,16 @@ export default function CodeAnalysisPage() {
   const [filterSeverity, setFilterSeverity] = useState<string>("ALL");
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
+  // Promotion and Batch State
+  const [promotingIssueId, setPromotingIssueId] = useState<string | null>(null);
+  const [promotedIssues, setPromotedIssues] = useState<Set<string>>(new Set());
+  const [batchProjectName, setBatchProjectName] = useState("Fintech Gateway Microservices");
+  const [batchFiles, setBatchFiles] = useState<SourceFilePayload[]>(BATCH_PRESET_FILES);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchReport, setBatchReport] = useState<BatchAnalysisReport | null>(null);
+
   const [history, setHistory] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState<"analysis" | "webhook" | "history">("analysis");
+  const [activeTab, setActiveTab] = useState<"analysis" | "batch" | "webhook" | "history">("analysis");
 
   // Load targets and recent history
   useEffect(() => {
@@ -159,11 +207,73 @@ export default function CodeAnalysisPage() {
     try {
       const res = await fetch("/api/targets");
       const data = await res.json();
-      if (Array.isArray(data.targets)) {
-        setTargets(data.targets);
-      }
+      const list = Array.isArray(data) ? data : Array.isArray(data.targets) ? data.targets : [];
+      setTargets(list);
     } catch (err) {
       console.error("Failed to load targets:", err);
+    }
+  };
+
+  const handlePromoteToVulnerability = async (issue: CodeIssue) => {
+    let targetId = selectedTargetId;
+    if (!targetId && targets.length > 0) {
+      targetId = targets[0].id;
+    }
+    if (!targetId) {
+      alert("Please attach a monitored target first to associate this vulnerability.");
+      return;
+    }
+
+    setPromotingIssueId(issue.id);
+    try {
+      const res = await fetch("/api/vulnerabilities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetId,
+          title: issue.title,
+          severity: issue.severity === "BLOCKER" ? "CRITICAL" : issue.severity,
+          cweId: issue.cweId,
+          cvssScore: issue.severity === "BLOCKER" ? 9.5 : issue.severity === "CRITICAL" ? 8.5 : 6.5,
+          affectedUrl: `${fileName} (line ${issue.line})`,
+          description: `${issue.message} [Sonar Rule: ${issue.ruleId}]`,
+          proofOfConcept: issue.snippet,
+          remediation: issue.remediation,
+        }),
+      });
+
+      if (res.ok) {
+        setPromotedIssues((prev) => new Set([...prev, issue.id]));
+      }
+    } catch (err) {
+      console.error("Failed to promote vulnerability", err);
+    } finally {
+      setPromotingIssueId(null);
+    }
+  };
+
+  const handleRunBatchAnalysis = async () => {
+    if (batchFiles.length === 0) return;
+    setBatchLoading(true);
+    try {
+      const res = await fetch("/api/code-analysis/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          files: batchFiles,
+          projectName: batchProjectName,
+          targetId: selectedTargetId || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (data.report) {
+        setBatchReport(data.report);
+        fetchHistory();
+      }
+    } catch (err) {
+      console.error("Batch analysis failed:", err);
+    } finally {
+      setBatchLoading(false);
     }
   };
 
@@ -290,6 +400,16 @@ export default function CodeAnalysisPage() {
             }`}
           >
             Code Analyzer
+          </button>
+          <button
+            onClick={() => setActiveTab("batch")}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+              activeTab === "batch"
+                ? "bg-brand-500 text-white shadow-sm"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Multi-File Project ({batchFiles.length})
           </button>
           <button
             onClick={() => setActiveTab("webhook")}
@@ -799,6 +919,43 @@ export default function CodeAnalysisPage() {
                                   {issue.remediation}
                                 </p>
                               </div>
+
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-navy-800">
+                                <span className="text-[11px] text-slate-400">
+                                  Rule Reference: <code className="text-brand-400">{issue.ruleId}</code> • Severity: <span className="font-semibold text-white">{issue.severity}</span>
+                                </span>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handlePromoteToVulnerability(issue);
+                                  }}
+                                  disabled={promotedIssues.has(issue.id) || promotingIssueId === issue.id}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+                                    promotedIssues.has(issue.id)
+                                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                      : "bg-brand-500 hover:bg-brand-600 text-white shadow-sm"
+                                  }`}
+                                >
+                                  {promotedIssues.has(issue.id) ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                      Promoted to Backlog
+                                    </>
+                                  ) : promotingIssueId === issue.id ? (
+                                    <>
+                                      <div className="w-3 h-3 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                                      Promoting...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Plus className="w-3.5 h-3.5" />
+                                      Promote to Vulnerability Backlog
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -812,7 +969,328 @@ export default function CodeAnalysisPage() {
         </>
       )}
 
-      {/* Tab 2: SonarQube & SonarCloud Webhook CI/CD */}
+      {/* Tab 2: Multi-File Batch Project Scanner */}
+      {activeTab === "batch" && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col md:flex-row md:items-center justify-between w-full gap-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <FolderTree className="w-5 h-5 text-brand-400" />
+                    Multi-File Project &amp; Microservices SAST Workspace
+                  </CardTitle>
+                  <CardDescription>
+                    Audit complete project trees, microservices, and multi-file codebases in a single unified analysis pass.
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setBatchFiles(BATCH_PRESET_FILES)}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-300 border border-navy-700 transition"
+                  >
+                    Reset Microservices Preset
+                  </button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setBatchFiles([
+                        ...batchFiles,
+                        {
+                          path: `src/module_${batchFiles.length + 1}.ts`,
+                          language: "typescript",
+                          content: "// New source file\nexport function example() {\n  return true;\n}",
+                        },
+                      ])
+                    }
+                    className="gap-1.5 text-xs"
+                  >
+                    <FilePlus className="w-3.5 h-3.5" /> Add File
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                    Project / Repository Name
+                  </label>
+                  <input
+                    type="text"
+                    value={batchProjectName}
+                    onChange={(e) => setBatchProjectName(e.target.value)}
+                    className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+                    placeholder="e.g. Fintech Microservices"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                    Attach Monitored Target (Optional)
+                  </label>
+                  <select
+                    value={selectedTargetId}
+                    onChange={(e) => setSelectedTargetId(e.target.value)}
+                    className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+                  >
+                    <option value="">No Target Attached (Standalone Project)</option>
+                    {targets.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Files Accordion List */}
+              <div className="space-y-3">
+                <div className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                  <span>Project Files ({batchFiles.length})</span>
+                  <span className="text-slate-500 text-[11px]">Capped at 50 files per batch</span>
+                </div>
+
+                {batchFiles.map((f, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-lg bg-navy-950/60 border border-navy-800 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-1">
+                        <span className="text-xs text-slate-500 font-mono">#{idx + 1}</span>
+                        <input
+                          type="text"
+                          value={f.path}
+                          onChange={(e) => {
+                            const updated = [...batchFiles];
+                            updated[idx].path = e.target.value;
+                            setBatchFiles(updated);
+                          }}
+                          placeholder="file/path.ts"
+                          className="flex-1 bg-navy-900 border border-navy-800 rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+
+                      <select
+                        value={f.language || "typescript"}
+                        onChange={(e) => {
+                          const updated = [...batchFiles];
+                          updated[idx].language = e.target.value;
+                          setBatchFiles(updated);
+                        }}
+                        className="bg-navy-900 border border-navy-800 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none"
+                      >
+                        <option value="typescript">TypeScript</option>
+                        <option value="javascript">JavaScript</option>
+                        <option value="python">Python</option>
+                        <option value="go">Go</option>
+                        <option value="java">Java</option>
+                        <option value="bash">Bash</option>
+                      </select>
+
+                      {batchFiles.length > 1 && (
+                        <button
+                          onClick={() => setBatchFiles(batchFiles.filter((_, i) => i !== idx))}
+                          className="text-slate-500 hover:text-red-400 p-1"
+                          title="Remove file"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <textarea
+                      rows={5}
+                      value={f.content}
+                      onChange={(e) => {
+                        const updated = [...batchFiles];
+                        updated[idx].content = e.target.value;
+                        setBatchFiles(updated);
+                      }}
+                      className="w-full font-mono text-xs bg-navy-950 border border-navy-800 rounded p-2.5 text-emerald-400 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <Button
+                  onClick={handleRunBatchAnalysis}
+                  disabled={batchLoading || batchFiles.length === 0}
+                  className="flex items-center gap-2 px-6"
+                >
+                  {batchLoading ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                      Analyzing {batchFiles.length} Project Files...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-4 h-4 fill-white" /> Run Batch Project SAST
+                    </>
+                  )}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Batch Report Results */}
+          {batchReport && (
+            <div className="space-y-6 animate-in fade-in duration-300">
+              {/* Batch Quality Gate Banner */}
+              <div
+                className={`p-5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                  batchReport.qualityGate === "PASSED"
+                    ? "bg-emerald-950/30 border-emerald-500/30"
+                    : "bg-rose-950/30 border-rose-500/30"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`p-3 rounded-lg ${
+                      batchReport.qualityGate === "PASSED"
+                        ? "bg-emerald-500/10 text-emerald-400"
+                        : "bg-rose-500/10 text-rose-400"
+                    }`}
+                  >
+                    {batchReport.qualityGate === "PASSED" ? (
+                      <CheckCircle2 className="w-8 h-8" />
+                    ) : (
+                      <XCircle className="w-8 h-8" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
+                        Project Quality Gate
+                      </span>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded font-bold uppercase ${
+                          batchReport.qualityGate === "PASSED"
+                            ? "bg-emerald-500 text-white"
+                            : "bg-rose-600 text-white"
+                        }`}
+                      >
+                        {batchReport.qualityGate}
+                      </span>
+                    </div>
+                    <h2 className="text-lg font-bold text-white mt-0.5">
+                      {batchReport.projectName} ({batchReport.totalFiles} files audited)
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {batchReport.qualityGateConditions.map((cond) => (
+                    <div
+                      key={cond.metric}
+                      className="px-3 py-1.5 rounded-lg bg-navy-900/80 border border-navy-800 text-xs flex items-center gap-2"
+                    >
+                      {cond.passed ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                      )}
+                      <div>
+                        <div className="text-[10px] text-slate-400">{cond.metric}</div>
+                        <div
+                          className={`font-mono font-bold ${
+                            cond.passed ? "text-emerald-400" : "text-rose-400"
+                          }`}
+                        >
+                          {cond.actual} / limit {cond.threshold}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Metrics Bar */}
+              <div className="bg-navy-900 border border-navy-800 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-center">
+                <div>
+                  <div className="text-xs text-slate-400">Total LOC</div>
+                  <div className="text-base font-bold text-white font-mono mt-0.5">
+                    {batchReport.totalLinesOfCode}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Avg Complexity</div>
+                  <div className="text-base font-bold text-emerald-400 font-mono mt-0.5">
+                    {batchReport.averageCyclomaticComplexity}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Max Complexity</div>
+                  <div className="text-base font-bold text-amber-400 font-mono mt-0.5">
+                    {batchReport.maxCyclomaticComplexity}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Total Technical Debt</div>
+                  <div className="text-base font-bold text-amber-400 font-mono mt-0.5">
+                    {batchReport.totalTechnicalDebtMin} min
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Debt Ratio</div>
+                  <div className="text-base font-bold text-white font-mono mt-0.5">
+                    {batchReport.projectTechnicalDebtRatio}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-400">Total Issues</div>
+                  <div className="text-base font-bold text-rose-400 font-mono mt-0.5">
+                    {batchReport.counts.totalIssues}
+                  </div>
+                </div>
+              </div>
+
+              {/* File Breakdown Grid */}
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-white">File Audit Breakdown</h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {batchReport.fileReports.map((fr) => (
+                    <Card key={fr.fileName} className="bg-navy-950/60 border-navy-800">
+                      <CardContent className="p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              fr.qualityGate === "PASSED"
+                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                            }`}
+                          >
+                            {fr.qualityGate}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono">{fr.linesOfCode} LOC</span>
+                        </div>
+
+                        <div className="font-mono text-xs text-white truncate" title={fr.fileName}>
+                          {fr.fileName}
+                        </div>
+
+                        <div className="text-xs text-slate-400 flex items-center justify-between pt-2 border-t border-navy-800">
+                          <span>
+                            Ratings: <strong className="text-emerald-400">{fr.ratings.security}</strong> /{" "}
+                            <strong className="text-rose-400">{fr.ratings.reliability}</strong> /{" "}
+                            <strong className="text-amber-400">{fr.ratings.maintainability}</strong>
+                          </span>
+                          <span className="text-rose-400 font-semibold">{fr.counts.totalIssues} issues</span>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 3: SonarQube & SonarCloud Webhook CI/CD */}
       {activeTab === "webhook" && (
         <div className="space-y-6">
           <Card>
