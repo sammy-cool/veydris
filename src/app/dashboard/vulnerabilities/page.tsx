@@ -159,6 +159,21 @@ function VulnerabilitiesContent() {
     }
   };
 
+  const handleDeleteVuln = async (vulnId: string) => {
+    if (!confirm("Are you sure you want to permanently delete this vulnerability record?")) return;
+    try {
+      const res = await fetch(`/api/vulnerabilities?id=${vulnId}`, { method: "DELETE" });
+      if (res.ok) {
+        setVulnerabilities((prev) => prev.filter((v) => v.id !== vulnId));
+        setIsDrawerOpen(false);
+        setSelectedVuln(null);
+        await fetchGlobalCounts();
+      }
+    } catch (err) {
+      console.error("Failed to delete vulnerability", err);
+    }
+  };
+
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
@@ -390,6 +405,7 @@ function VulnerabilitiesContent() {
         onClose={() => setIsDrawerOpen(false)}
         vulnerability={selectedVuln}
         onStatusChange={handleStatusChange}
+        onDelete={handleDeleteVuln}
       />
     </div>
   );

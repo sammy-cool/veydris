@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, ExternalLink, Download, Code2, RefreshCw, AlertTriangle, ShieldCheck, Zap } from "lucide-react";
+import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, ExternalLink, Download, Code2, RefreshCw, AlertTriangle, ShieldCheck, Zap, Trash2 } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
@@ -12,9 +12,10 @@ interface DrawerProps {
   onClose: () => void;
   vulnerability: VulnerabilityDto | null;
   onStatusChange?: (vulnId: string, newStatus: VulnerabilityStatus) => void;
+  onDelete?: (vulnId: string) => void;
 }
 
-export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange }: DrawerProps) {
+export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete }: DrawerProps) {
   const [copied, setCopied] = React.useState(false);
   const [selectedFramework, setSelectedFramework] = useState<"nextjs" | "nginx" | "apache" | "express">("nextjs");
   const [copiedPatch, setCopiedPatch] = useState(false);
@@ -395,6 +396,18 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                   onClick={() => onStatusChange?.(vulnerability.id, "FALSE_POSITIVE")}
                 >
                   False Positive
+                </Button>
+              )}
+              {onDelete && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onDelete(vulnerability.id)}
+                  className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                  title="Permanently remove vulnerability record"
+                >
+                  <Trash2 className="w-3.5 h-3.5 mr-1" />
+                  Delete
                 </Button>
               )}
             </div>

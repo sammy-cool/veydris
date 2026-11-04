@@ -188,3 +188,45 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export async function DELETE(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+
+    if (!id) {
+      return NextResponse.json({ error: "Vulnerability id is required" }, { status: 400 });
+    }
+
+    const existing = await prisma.vulnerability.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
+    }
+
+    await prisma.vulnerability.delete({ where: { id } });
+
+    // Recalculate target security score
+    const targetVulns = await prisma.vulnerability.findMany({
+      where: { targetId: existing.targetId },
+    });
+
+    const newScore = calculateSecurityScore(
+      targetVulns.map((v) => ({
+        severity: v.severity as Severity,
+        status: v.status as VulnerabilityStatus,
+      }))
+    );
+
+    await prisma.target.update({
+      where: { id: existing.targetId },
+      data: { securityScore: newScore },
+    });
+
+    return NextResponse.json({ success: true, message: "Vulnerability deleted successfully" });
+  } catch (error: unknown) {
+    return NextResponse.json(
+      { error: "Failed to delete vulnerability", details: (error as Error).message },
+      { status: 500 }
+    );
+  }
+}
