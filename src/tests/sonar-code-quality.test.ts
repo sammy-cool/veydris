@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { BatchCodeQualityAnalyzer } from "@/lib/sonar/batchAnalyzer";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
+import { SarifExporter } from "@/lib/sonar/sarifExporter";
 
 describe("SonarQube SAST & Code Quality Engine Suite", () => {
   it("detects SQL injection and hardcoded credentials in vulnerable code", () => {
@@ -215,5 +216,50 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
 
     // Clean up created test vuln
     await prisma.vulnerability.delete({ where: { id: data.id } });
+  });
+
+  it("exports analysis reports to OASIS SARIF v2.1.0 standard schema", () => {
+    const code = `
+      function test(req) {
+        const q = "SELECT * FROM t WHERE id = " + req.body.id;
+        return q;
+      }
+    `;
+    const report = CodeQualityAnalyzer.analyzeCode(code, "test.ts", "typescript");
+    const sarif = SarifExporter.exportToSarif(report);
+
+    expect(sarif.version).toBe("2.1.0");
+    expect(sarif.$schema).toContain("sarif-schema-2.1.0.json");
+    expect(sarif.runs.length).toBe(1);
+    expect(sarif.runs[0].tool.driver.name).toBe("Veydris SAST & Code Quality Engine");
+    expect(sarif.runs[0].results.length).toBeGreaterThan(0);
+
+    const firstResult = sarif.runs[0].results[0];
+    expect(firstResult.ruleId).toBe("S3649");
+    expect(firstResult.level).toBe("error");
+    expect(firstResult.locations[0].physicalLocation.artifactLocation.uri).toBe("test.ts");
+    expect(firstResult.locations[0].physicalLocation.region.startLine).toBe(3);
+  });
+
+  it("exports analysis reports to SonarQube Generic Issues Import JSON format", () => {
+    const code = `
+      function test(req) {
+        const q = "SELECT * FROM t WHERE id = " + req.body.id;
+        return q;
+      }
+    `;
+    const report = CodeQualityAnalyzer.analyzeCode(code, "test.ts", "typescript");
+    const genericIssues = SarifExporter.exportToSonarGenericIssues(report);
+
+    expect(Array.isArray(genericIssues.issues)).toBe(true);
+    expect(genericIssues.issues.length).toBeGreaterThan(0);
+
+    const issue = genericIssues.issues[0];
+    expect(issue.engineId).toBe("veydris-sast");
+    expect(issue.ruleId).toBe("S3649");
+    expect(issue.type).toBe("VULNERABILITY");
+    expect(issue.severity).toBe("BLOCKER");
+    expect(issue.primaryLocation.filePath).toBe("test.ts");
+    expect(issue.primaryLocation.textRange?.startLine).toBe(3);
   });
 });

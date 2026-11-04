@@ -16,6 +16,7 @@ export interface CodeIssue {
   line: number;
   column?: number;
   snippet: string;
+  filePath?: string;
   cweId?: string;
   effortMin: number;
   remediation: string;

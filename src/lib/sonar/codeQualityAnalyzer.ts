@@ -353,6 +353,7 @@ export class CodeQualityAnalyzer {
             line: lineNum,
             column: match.index + 1,
             snippet: lineText.trim().slice(0, 120),
+            filePath: fileName,
             cweId: rule.cweId,
             effortMin: rule.effortMin,
             remediation: rule.remediation,
@@ -372,6 +373,7 @@ export class CodeQualityAnalyzer {
         message: `File cyclomatic complexity is ${cyclomaticComplexity} (threshold: 15). High complexity leads to low maintainability and higher defect rate.`,
         line: 1,
         snippet: `Cyclomatic Complexity: ${cyclomaticComplexity}`,
+        filePath: fileName,
         effortMin: Math.min(120, (cyclomaticComplexity - 15) * 10),
         remediation: "Decompose complex logic into smaller single-responsibility helper functions.",
       });
