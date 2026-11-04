@@ -64,13 +64,62 @@ export async function POST(req: Request) {
       } catch (dnsErr: any) {
         verificationNote = `DNS verification note: ${dnsErr.message}`;
       }
-    } else {
-      // 2. HTTP / Endpoint Probes
+    } else if (
+      vuln.affectedUrl.includes("(line ") ||
+      /\.(?:ts|js|jsx|tsx|py|go|java|sh|sql)\b/i.test(vuln.affectedUrl) ||
+      vuln.description.includes("[Sonar Rule:") ||
+      !vuln.affectedUrl.startsWith("http")
+    ) {
+      // 2. SAST / Source Code Finding Verification
       try {
+        const latestAnalysis = await prisma.codeAnalysis.findFirst({
+          where: { targetId: vuln.targetId },
+          orderBy: { analyzedAt: "desc" },
+        });
+
+        if (latestAnalysis) {
+          let issues: any[] = [];
+          try {
+            issues = JSON.parse(latestAnalysis.issuesJson || "[]");
+          } catch {}
+
+          const ruleMatch = vuln.description.match(/\[Sonar Rule:\s*([^\]]+)\]/);
+          const ruleId = ruleMatch ? ruleMatch[1].trim() : null;
+
+          const stillPresent = issues.some(
+            (i: any) =>
+              (ruleId && i.ruleId === ruleId) ||
+              (vuln.cweId && i.cweId === vuln.cweId) ||
+              (i.title && i.title.toLowerCase() === titleLower)
+          );
+
+          if (!stillPresent || latestAnalysis.qualityGate === "PASSED") {
+            isResolved = true;
+            verificationNote = `SAST Code Remediation verified: ${ruleId || vuln.cweId || "Rule violation"} resolved in latest codebase audit (Quality Gate: ${latestAnalysis.qualityGate}).`;
+          } else {
+            isResolved = false;
+            verificationNote = `SAST violation still present in latest codebase audit (${latestAnalysis.fileName}, Quality Gate: ${latestAnalysis.qualityGate}).`;
+          }
+        } else {
+          isResolved = false;
+          verificationNote = `SAST finding in '${vuln.affectedUrl}' requires running a fresh codebase scan in the Code Quality workspace to verify resolution.`;
+        }
+        evidence = `SAST Code Verification on ${vuln.affectedUrl} against target ${vuln.target.name}`;
+      } catch (sastErr: any) {
+        verificationNote = `SAST verification note: ${sastErr.message}`;
+      }
+    } else {
+      // 3. HTTP / Endpoint Probes
+      try {
+        let effectiveUrl = vuln.affectedUrl;
+        if (effectiveUrl.startsWith("/")) {
+          effectiveUrl = new URL(effectiveUrl, vuln.target.url).toString();
+        }
+
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 4000);
 
-        const res = await fetch(vuln.affectedUrl, {
+        const res = await fetch(effectiveUrl, {
           method: vuln.httpMethod || "GET",
           signal: controller.signal,
           headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
@@ -82,7 +131,7 @@ export async function POST(req: Request) {
           return NextResponse.json({
             resolved: false,
             latencyMs: Date.now() - startTime,
-            message: `Endpoint ${vuln.affectedUrl} unreachable during live verification probe.`,
+            message: `Endpoint ${effectiveUrl} unreachable during live verification probe.`,
           });
         }
 
@@ -151,7 +200,7 @@ export async function POST(req: Request) {
         // Reflected XSS
         else if (titleLower.includes("xss") || cwe === "CWE-79") {
           const canary = `<vyd-test-${Math.random().toString(36).substring(2, 6)}>`;
-          const testUrl = new URL(vuln.affectedUrl);
+          const testUrl = new URL(effectiveUrl);
           testUrl.searchParams.set("q", canary);
           const xssRes = await fetch(testUrl.toString(), {
             headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
@@ -167,7 +216,7 @@ export async function POST(req: Request) {
         }
         // SQL Injection Probe
         else if (titleLower.includes("sql") || cwe === "CWE-89") {
-          const testUrl = new URL(vuln.affectedUrl);
+          const testUrl = new URL(effectiveUrl);
           testUrl.searchParams.set("q", "' OR '1'='1");
           const sqlRes = await fetch(testUrl.toString(), {
             headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
@@ -197,7 +246,7 @@ export async function POST(req: Request) {
         }
         // Insecure HTTP TRACE Method
         else if (titleLower.includes("trace")) {
-          const optRes = await fetch(vuln.affectedUrl, {
+          const optRes = await fetch(effectiveUrl, {
             method: "OPTIONS",
             headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
           });
@@ -216,7 +265,7 @@ export async function POST(req: Request) {
           verificationNote = `Endpoint is reachable (HTTP ${res.status}), but automated network probe cannot verify remediation for '${vuln.title}'. Code-level verification required.`;
         }
 
-        evidence = `Probed: ${vuln.httpMethod} ${vuln.affectedUrl} -> HTTP ${res.status} (${Date.now() - startTime}ms)`;
+        evidence = `Probed: ${vuln.httpMethod} ${effectiveUrl} -> HTTP ${res.status} (${Date.now() - startTime}ms)`;
       } catch (probeErr: any) {
         verificationNote = `Endpoint probe error: ${probeErr.message}`;
       }

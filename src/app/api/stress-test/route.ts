@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { loadGenerator } from "@/lib/stress/loadGenerator";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 
 export async function POST(req: Request) {
   try {
@@ -21,8 +22,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "targetUrl is required" }, { status: 400 });
     }
 
-    // SSRF validation for live stress traffic
+    // Authentication & SSRF validation for live stress traffic
     if (!mockMode) {
+      const auth = await validateRequestAuth(req);
+      if (!auth.authenticated) {
+        return NextResponse.json(
+          { error: "Unauthorized: Live traffic simulation requires internal session or valid API token." },
+          { status: 401 }
+        );
+      }
+
       const ssrfCheck = await validateSsrfTarget(targetUrl);
       if (!ssrfCheck.valid) {
         return NextResponse.json(

@@ -262,4 +262,85 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
     expect(issue.primaryLocation.filePath).toBe("test.ts");
     expect(issue.primaryLocation.textRange?.startLine).toBe(3);
   });
+
+  it("detects extended CWE Top 25 rules (Insecure Deserialization, XXE, Open Redirect, and Insecure JWT)", () => {
+    const code = `
+      import yaml from 'js-yaml';
+      import jwt from 'jsonwebtoken';
+
+      export function handleRequest(req, res) {
+        // Insecure deserialization (S5135)
+        const doc = yaml.load(req.body.yamlString);
+
+        // Open redirect (S5146)
+        res.redirect(req.query.dest);
+
+        // JWT none algorithm (S5659)
+        jwt.verify(req.headers.token, "secret", { algorithms: ["none"] });
+
+        // Information disclosure in error response (S4507)
+        try {
+          doWork();
+        } catch (err) {
+          res.status(500).json({ error: err.message, stack: err.stack });
+        }
+      }
+    `;
+
+    const report = CodeQualityAnalyzer.analyzeCode(code, "requestHandler.ts", "typescript");
+
+    const deserializationIssue = report.issues.find((i) => i.ruleId === "S5135");
+    expect(deserializationIssue).toBeDefined();
+    expect(deserializationIssue?.cweId).toBe("CWE-502");
+
+    const redirectIssue = report.issues.find((i) => i.ruleId === "S5146");
+    expect(redirectIssue).toBeDefined();
+    expect(redirectIssue?.cweId).toBe("CWE-601");
+
+    const jwtIssue = report.issues.find((i) => i.ruleId === "S5659");
+    expect(jwtIssue).toBeDefined();
+    expect(jwtIssue?.cweId).toBe("CWE-327");
+
+    const infoLeakIssue = report.issues.find((i) => i.ruleId === "S4507");
+    expect(infoLeakIssue).toBeDefined();
+    expect(infoLeakIssue?.cweId).toBe("CWE-209");
+  });
+
+  it("verifies SAST vulnerabilities without HTTP connection errors", async () => {
+    const { POST: verifyVuln } = await import("@/app/api/vulnerabilities/verify/route");
+    const { prisma } = await import("@/lib/db/prisma");
+
+    const target = await prisma.target.findFirst();
+    expect(target).toBeDefined();
+
+    // Create a temporary SAST finding in DB
+    const vuln = await prisma.vulnerability.create({
+      data: {
+        targetId: target!.id,
+        title: "SAST Code Finding: SQL Injection in authController",
+        severity: "CRITICAL",
+        cvssScore: 9.0,
+        status: "OPEN",
+        affectedUrl: "src/authController.ts (line 42)",
+        description: "Concatenated parameter detected. [Sonar Rule: S3649]",
+        httpMethod: "GET",
+      },
+    });
+
+    const verifyReq = new Request("http://localhost:3000/api/vulnerabilities/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: vuln.id }),
+    });
+
+    const verifyRes = await verifyVuln(verifyReq);
+    expect(verifyRes.status).toBe(200);
+    const data = await verifyRes.json();
+    expect(data.vulnerabilityId).toBe(vuln.id);
+    expect(typeof data.message).toBe("string");
+    expect(data.message).not.toContain("Failed to parse URL");
+
+    // Clean up
+    await prisma.vulnerability.delete({ where: { id: vuln.id } });
+  });
 });

@@ -1,8 +1,17 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
+    const auth = await validateRequestAuth(req);
+    if (!auth.authenticated && process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Unauthorized: Administrator authentication required to reseed database in production." },
+        { status: 401 }
+      );
+    }
+
     // 1. Clean existing records in sequence
     await prisma.apiKey.deleteMany();
     await prisma.vulnerability.deleteMany();

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db/prisma";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { ScanFindingInput } from "@/lib/domain/ports";
+import crypto from "node:crypto";
 
 export interface WebhookPayload {
   event: "scan.completed" | "vulnerability.critical" | "vulnerability.high";
@@ -74,6 +75,17 @@ export async function dispatchScanWebhookAlert(
       })),
     };
 
+    const bodyString = JSON.stringify({
+      text: `🚨 *[Veydris Security Alert]* ${criticalFindings.length} Critical & ${highFindings.length} High vulnerabilities detected on *${targetName}* (${targetUrl}). New Posture Score: ${newSecurityScore}/100.`,
+      content: `🚨 [Veydris Security Alert] Critical vulnerabilities detected on ${targetName} (${targetUrl})`,
+      ...payload,
+    });
+
+    // Compute standard HMAC-SHA256 signature for tamper-proof webhook verification
+    const signingSecret = process.env.WEBHOOK_SECRET || "veydris_webhook_default_signing_key";
+    const signature = crypto.createHmac("sha256", signingSecret).update(bodyString).digest("hex");
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);
 
@@ -83,12 +95,11 @@ export async function dispatchScanWebhookAlert(
       headers: {
         "Content-Type": "application/json",
         "User-Agent": "Veydris-Autonomous-Alerting/1.0",
+        "X-Veydris-Event": payload.event,
+        "X-Veydris-Timestamp": timestamp,
+        "X-Veydris-Signature": `sha256=${signature}`,
       },
-      body: JSON.stringify({
-        text: `🚨 *[Veydris Security Alert]* ${criticalFindings.length} Critical & ${highFindings.length} High vulnerabilities detected on *${targetName}* (${targetUrl}). New Posture Score: ${newSecurityScore}/100.`,
-        content: `🚨 [Veydris Security Alert] Critical vulnerabilities detected on ${targetName} (${targetUrl})`,
-        ...payload,
-      }),
+      body: bodyString,
     });
 
     clearTimeout(timeoutId);

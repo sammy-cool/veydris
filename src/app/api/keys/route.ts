@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import crypto from "node:crypto";
 
 export async function GET() {
@@ -29,6 +30,14 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const auth = await validateRequestAuth(req);
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { error: "Unauthorized: Generating API keys requires internal session or valid authorization token." },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json().catch(() => ({}));
     const name = body.name || "Headless CI/CD Runner Token";
 
@@ -64,6 +73,14 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    const auth = await validateRequestAuth(req);
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { error: "Unauthorized: Revoking API keys requires internal session or valid authorization token." },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
 

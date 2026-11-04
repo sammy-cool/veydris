@@ -203,6 +203,7 @@ export default function CodeAnalysisPage() {
   const [inspectingAudit, setInspectingAudit] = useState<any | null>(null);
   const [deletingAuditId, setDeletingAuditId] = useState<string | null>(null);
   const [clearingHistory, setClearingHistory] = useState(false);
+  const [historyTargetFilter, setHistoryTargetFilter] = useState<string>("");
 
   const downloadFile = (content: string, filename: string, mimeType: string = "application/json") => {
     const blob = new Blob([content], { type: mimeType });
@@ -283,6 +284,7 @@ export default function CodeAnalysisPage() {
   useEffect(() => {
     fetchTargets();
     fetchHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchTargets = async () => {
@@ -359,9 +361,12 @@ export default function CodeAnalysisPage() {
     }
   };
 
-  const fetchHistory = async () => {
+  const fetchHistory = async (targetIdFilter = historyTargetFilter) => {
     try {
-      const res = await fetch("/api/code-analysis");
+      const url = targetIdFilter
+        ? `/api/code-analysis?targetId=${encodeURIComponent(targetIdFilter)}`
+        : "/api/code-analysis";
+      const res = await fetch(url);
       const data = await res.json();
       if (Array.isArray(data.analyses)) {
         setHistory(data.analyses);
@@ -1508,18 +1513,37 @@ jobs:
                   Review past static analysis records, inspect issues, promote to backlog, and export artifacts.
                 </CardDescription>
               </div>
-              {history.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={clearingHistory}
-                  onClick={handleClearAllAudits}
-                  className="gap-1.5 text-xs text-rose-400 hover:text-rose-300 border-rose-500/30 hover:bg-rose-500/10 shrink-0"
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={historyTargetFilter}
+                  onChange={(e) => {
+                    const newFilter = e.target.value;
+                    setHistoryTargetFilter(newFilter);
+                    fetchHistory(newFilter);
+                  }}
+                  className="bg-navy-950 border border-navy-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  {clearingHistory ? "Clearing..." : "Clear All Audits"}
-                </Button>
-              )}
+                  <option value="">Scope: All Monitored Targets</option>
+                  {targets.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      Target: {t.name}
+                    </option>
+                  ))}
+                </select>
+
+                {history.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={clearingHistory}
+                    onClick={handleClearAllAudits}
+                    className="gap-1.5 text-xs text-rose-400 hover:text-rose-300 border-rose-500/30 hover:bg-rose-500/10 shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {clearingHistory ? "Clearing..." : "Clear All Audits"}
+                  </Button>
+                )}
+              </div>
             </div>
           </CardHeader>
           <CardContent>

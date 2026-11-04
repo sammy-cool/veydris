@@ -16,11 +16,23 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
   const authHeader = req.headers.get("authorization");
 
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    // Check if request is from same-origin internal Next.js dashboard UI
+    // Check if request is from authenticated browser session or genuine same-origin Next.js dashboard UI
+    const cookieHeader = req.headers.get("cookie");
+    if (cookieHeader && cookieHeader.includes("veydris_session=")) {
+      return { authenticated: true, source: "internal_session" };
+    }
+
     const referer = req.headers.get("referer");
     const host = req.headers.get("host");
-    if (referer && host && referer.includes(host)) {
-      return { authenticated: true, source: "internal_session" };
+    if (referer && host) {
+      try {
+        const refererUrl = new URL(referer);
+        if (refererUrl.host === host) {
+          return { authenticated: true, source: "internal_session" };
+        }
+      } catch {
+        // Invalid referer URL format
+      }
     }
     return { authenticated: false, source: "unauthenticated" };
   }
