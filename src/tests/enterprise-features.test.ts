@@ -67,15 +67,22 @@ describe("Advanced Enterprise Features Suite", () => {
       expect(isPrivateOrReservedIp("::1")).toBe(true);
       expect(isPrivateOrReservedIp("8.8.8.8")).toBe(false);
       expect(isPrivateOrReservedIp("1.1.1.1")).toBe(false);
+      // Domain names must never be classified as private IP literals
+      expect(isPrivateOrReservedIp("gitroast-latest.onrender.com")).toBe(false);
+      expect(isPrivateOrReservedIp("google.com")).toBe(false);
     });
 
-    it("rejects loopback and localhost URLs", async () => {
+    it("rejects loopback and localhost URLs, and permits valid public domains", async () => {
       const res = await validateSsrfTarget("http://localhost:3000/api");
       expect(res.valid).toBe(false);
       expect(res.error).toBeDefined();
 
       const ipRes = await validateSsrfTarget("http://127.0.0.1/test");
       expect(ipRes.valid).toBe(false);
+
+      const domainRes = await validateSsrfTarget("https://gitroast-latest.onrender.com/api/history/leaderboard/worst?page=1&limit=10");
+      expect(domainRes.valid).toBe(true);
+      expect(domainRes.resolvedIp).toBeDefined();
     });
   });
 

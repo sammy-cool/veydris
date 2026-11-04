@@ -447,9 +447,13 @@ export class LoadGenerator {
     const baseParsed = new URL(targetUrl);
 
     for (const p of rawProbes) {
-      const probeUrl = p.mutation.startsWith("?")
-        ? `${targetUrl}${p.mutation}`
-        : `${baseParsed.origin}${p.mutation}`;
+      let probeUrl: string;
+      if (p.mutation.startsWith("?")) {
+        const joinChar = targetUrl.includes("?") ? "&" : "?";
+        probeUrl = `${targetUrl}${joinChar}${p.mutation.slice(1)}`;
+      } else {
+        probeUrl = `${baseParsed.origin}${p.mutation}`;
+      }
 
       const probeStartTime = Date.now();
       const res = await executeProbe(probeUrl, "GET", p.headers);
