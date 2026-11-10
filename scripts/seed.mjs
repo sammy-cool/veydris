@@ -5,6 +5,12 @@ const prisma = new PrismaClient();
 async function main() {
   console.log("Seeding Veydris security database...");
 
+  const existingCount = await prisma.target.count();
+  if (existingCount > 0 && process.argv.includes("--if-empty")) {
+    console.log(`Database already populated with ${existingCount} targets. Skipping auto-seed.`);
+    return;
+  }
+
   // Clean existing records
   await prisma.apiKey.deleteMany();
   await prisma.vulnerability.deleteMany();
