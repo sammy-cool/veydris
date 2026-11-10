@@ -128,6 +128,16 @@ export default function ReportsPage() {
     setTimeout(() => setDownloadingFormat(null), 1000);
   };
 
+  const handleDownloadSarif = () => {
+    setDownloadingFormat("sarif");
+    const url =
+      selectedTargetId !== "ALL"
+        ? `/api/reports?format=sarif&targetId=${selectedTargetId}`
+        : "/api/reports?format=sarif";
+    window.location.href = url;
+    setTimeout(() => setDownloadingFormat(null), 1000);
+  };
+
   const handleDownloadJson = async () => {
     setDownloadingFormat("json");
     try {
@@ -319,6 +329,18 @@ export default function ReportsPage() {
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
                 <span>CSV</span>
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadSarif}
+                isLoading={downloadingFormat === "sarif"}
+                className="gap-1.5"
+                title="Download OASIS SARIF v2.1.0 for GitHub Code Scanning"
+              >
+                <ShieldCheck className="w-4 h-4 text-purple-400" />
+                <span>SARIF</span>
               </Button>
 
               <Button
