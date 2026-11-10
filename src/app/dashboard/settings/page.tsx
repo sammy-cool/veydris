@@ -14,6 +14,7 @@ import {
   Lock,
   RotateCcw,
   Database,
+  Download,
   AlertTriangle,
   GitBranch,
   Calendar,
@@ -1431,6 +1432,29 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
             <Badge variant="warning">Zero CC / Local Storage</Badge>
           </CardHeader>
           <CardContent className="p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-white flex items-center gap-2">
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  Disaster Recovery &amp; Database Backup Snapshot
+                </div>
+                <p className="text-xs text-slate-400 max-w-lg">
+                  Exports a non-blocking JSON disaster recovery snapshot of all targets, vulnerabilities, custom rules, audit trails, and configurations with cryptographic SHA-256 verification checksum.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  window.location.href = "/api/backup";
+                }}
+                className="whitespace-nowrap gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                Download Backup (.json)
+              </Button>
+            </div>
+
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
               <div className="space-y-1">
                 <div className="text-xs font-semibold text-white flex items-center gap-2">
