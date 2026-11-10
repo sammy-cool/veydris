@@ -16,7 +16,8 @@ export interface CustomSecurityRule {
     | "header_contains"
     | "header_not_contains"
     | "body_contains"
-    | "status_code_equals";
+    | "status_code_equals"
+    | "regex";
   targetHeader?: string;
   pattern: string;
   remediation: string;
@@ -68,6 +69,70 @@ export const DEFAULT_ENTERPRISE_RULES: CustomSecurityRule[] = [
     enabled: true,
   },
 ];
+
+/**
+ * Parses a Nuclei-style vulnerability template (JSON or key-value YAML format)
+ * into an internal CustomSecurityRule.
+ */
+export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
+  const trimmed = raw.trim();
+
+  // 1. JSON Template format
+  if (trimmed.startsWith("{")) {
+    const data = JSON.parse(trimmed);
+    const info = data.info || {};
+    const matcher = (data.matchers && data.matchers[0]) || {};
+
+    let matchType: CustomSecurityRule["matchType"] = "body_contains";
+    let pattern = "";
+
+    if (matcher.type === "status") {
+      matchType = "status_code_equals";
+      pattern = String((matcher.status && matcher.status[0]) || "200");
+    } else if (matcher.type === "regex") {
+      matchType = "regex";
+      pattern = (matcher.regex && matcher.regex[0]) || "";
+    } else if (matcher.part === "header") {
+      matchType = "header_contains";
+      pattern = (matcher.words && matcher.words[0]) || "";
+    } else {
+      matchType = "body_contains";
+      pattern = (matcher.words && matcher.words[0]) || "";
+    }
+
+    return {
+      id: data.id || `nuclei-${Date.now()}`,
+      name: info.name || data.id || "Nuclei Policy Rule",
+      description: info.description || "Community-defined vulnerability template rule",
+      severity: (info.severity?.toUpperCase() as any) || "HIGH",
+      matchType,
+      targetHeader: matcher.header,
+      pattern,
+      remediation: info.remediation || "Review server response and apply recommended security controls.",
+      enabled: true,
+    };
+  }
+
+  // 2. YAML-like key-value extractor
+  const idMatch = trimmed.match(/^id:\s*(.+)$/m);
+  const nameMatch = trimmed.match(/name:\s*(.+)$/m);
+  const severityMatch = trimmed.match(/severity:\s*(.+)$/m);
+  const descMatch = trimmed.match(/description:\s*(.+)$/m);
+  const wordMatch = trimmed.match(/words:\s*\[?["']?([^"'\]\n]+)/m);
+
+  return {
+    id: idMatch ? idMatch[1].trim() : `custom-${Date.now()}`,
+    name: nameMatch ? nameMatch[1].trim() : "Custom Imported Rule",
+    description: descMatch ? descMatch[1].trim() : "Imported vulnerability template rule",
+    severity: severityMatch
+      ? (severityMatch[1].trim().toUpperCase() as any)
+      : "HIGH",
+    matchType: "body_contains",
+    pattern: wordMatch ? wordMatch[1].trim() : "",
+    remediation: "Apply vendor patching and security headers.",
+    enabled: true,
+  };
+}
 
 export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
   public name = "Custom Enterprise Rules Scanner";
@@ -213,6 +278,25 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
             }
             break;
           }
+
+          case "regex": {
+            if (bodyText === null) {
+              try {
+                bodyText = await res.text();
+              } catch {
+                bodyText = "";
+              }
+            }
+            try {
+              const rx = new RegExp(rule.pattern, "i");
+              const rxMatch = rx.exec(bodyText);
+              if (rxMatch) {
+                triggered = true;
+                evidence = `Response body matched regular expression '${rule.pattern}': ${rxMatch[0]}`;
+              }
+            } catch {}
+            break;
+          }
         }
 
         if (triggered) {
@@ -231,7 +315,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
             severity: rule.severity,
             affectedUrl: ctx.targetUrl,
             httpMethod: "GET",
-            cweId: "CWE-16", // Configuration
+            cweId: "CWE-16",
             cvssScore: cvssMap[rule.severity] || 5.0,
             remediation: rule.remediation,
             proofOfConcept: evidence,

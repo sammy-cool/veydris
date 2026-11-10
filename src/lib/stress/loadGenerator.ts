@@ -210,6 +210,9 @@ export class LoadGenerator {
             } else {
               statusCodes.timeouts++;
             }
+
+            // Micro-task yield to prevent event-loop monopolization under high concurrency
+            await new Promise((resolve) => setImmediate(resolve));
           }
         })()
       );

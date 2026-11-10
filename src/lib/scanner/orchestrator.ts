@@ -4,6 +4,7 @@ import { ExposureScannerPlugin } from "./plugins/exposure";
 import { OwaspTop10Plugin } from "./plugins/owasp";
 import { DnsSecurityPlugin } from "./plugins/dns";
 import { CustomRulesScannerPlugin } from "./customRulesEngine";
+import { WebCrawlerSpider, DiscoveredEndpoint } from "./spider";
 import { ScanProfile } from "@/types";
 
 export interface OrchestrationResult {
@@ -12,6 +13,7 @@ export interface OrchestrationResult {
   totalDurationMs: number;
   findings: ScanFindingInput[];
   logs: string[];
+  discoveredEndpoints?: DiscoveredEndpoint[];
 }
 
 export class SecurityScanOrchestrator {
@@ -42,6 +44,14 @@ export class SecurityScanOrchestrator {
     const executionLogs: string[] = [];
 
     executionLogs.push(`[Orchestrator] Starting ${profile} security scan against ${targetUrl} at ${new Date().toISOString()}`);
+
+    // Dynamic Endpoint & Form Attack Surface Discovery (Spider)
+    executionLogs.push(`[Spider] Launching web crawler spider to discover internal routes & form vectors...`);
+    const crawlResult = await WebCrawlerSpider.crawl(targetUrl, {
+      mockMode,
+      maxPages: profile === "FULL_DAST" ? 20 : 8,
+    });
+    executionLogs.push(`[Spider] Crawl completed in ${crawlResult.durationMs}ms: Discovered ${crawlResult.totalDiscovered} endpoints and ${crawlResult.formsFound} forms.`);
 
     const ctx: SecurityPluginContext = {
       targetUrl,
@@ -81,6 +91,7 @@ export class SecurityScanOrchestrator {
       totalDurationMs,
       findings: allFindings,
       logs: executionLogs,
+      discoveredEndpoints: crawlResult.endpoints,
     };
   }
 }
