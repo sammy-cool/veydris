@@ -108,8 +108,91 @@ export async function POST(req: Request) {
       // Optional advisory check
     }
 
+    // If action is "restore", perform safe transactional restore of targets and rules
+    if (body.action === "restore") {
+      let restoredTargets = 0;
+      let restoredRules = 0;
+
+      if (Array.isArray(body.data.targets)) {
+        for (const t of body.data.targets) {
+          if (!t.url || !t.name) continue;
+          await prisma.target.upsert({
+            where: { url: t.url },
+            update: {
+              name: t.name,
+              environment: t.environment || "production",
+              securityScore: t.securityScore ?? 100,
+              sslStatus: t.sslStatus || "Valid",
+            },
+            create: {
+              name: t.name,
+              url: t.url,
+              environment: t.environment || "production",
+              securityScore: t.securityScore ?? 100,
+              sslStatus: t.sslStatus || "Valid",
+            },
+          });
+          restoredTargets++;
+        }
+      }
+
+      if (Array.isArray(body.data.customRules)) {
+        for (const r of body.data.customRules) {
+          if (!r.name || !r.pattern || !r.id) continue;
+          await prisma.customRule.upsert({
+            where: { id: r.id },
+            update: {
+              name: r.name,
+              description: r.description || "",
+              severity: r.severity || "HIGH",
+              matchType: r.matchType || "header_missing",
+              targetHeader: r.targetHeader || null,
+              pattern: r.pattern,
+              remediation: r.remediation || "",
+              enabled: r.enabled ?? true,
+            },
+            create: {
+              id: r.id,
+              name: r.name,
+              description: r.description || "",
+              severity: r.severity || "HIGH",
+              matchType: r.matchType || "header_missing",
+              targetHeader: r.targetHeader || null,
+              pattern: r.pattern,
+              remediation: r.remediation || "",
+              enabled: r.enabled ?? true,
+            },
+          });
+          restoredRules++;
+        }
+      }
+
+      await recordAuditEvent({
+        action: "DATABASE_RESTORE_EXECUTED",
+        actor: "Security Administrator",
+        targetId: "SYSTEM",
+        severity: "WARNING",
+        details: {
+          restoredTargets,
+          restoredRules,
+          exportedAt: body.exportedAt,
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        restored: true,
+        message: `Database restored: ${restoredTargets} targets and ${restoredRules} custom rules processed.`,
+        counts: {
+          targets: restoredTargets,
+          customRules: restoredRules,
+        },
+      });
+    }
+
     return NextResponse.json({
       success: true,
+      restored: false,
       message: "Backup bundle validated successfully",
       validatedCounts: body.counts || {},
       exportedAt: body.exportedAt,

@@ -53,4 +53,49 @@ describe("Database Backup & Disaster Recovery Engine", () => {
     const res = await POST(req);
     expect(res.status).toBe(400);
   });
+
+  it("safely restores targets and custom rules when action is restore", async () => {
+    const restorePayload = {
+      platform: "Veydris Security Operations",
+      schemaVersion: 2,
+      action: "restore",
+      data: {
+        targets: [
+          {
+            name: "Restored Test Target",
+            url: "https://test-restore.veydris.internal",
+            environment: "staging",
+            securityScore: 95,
+            sslStatus: "Valid",
+          },
+        ],
+        customRules: [
+          {
+            id: "test-rule-restore-1",
+            name: "Test Restored Rule",
+            description: "Rule created via disaster recovery",
+            severity: "MEDIUM",
+            matchType: "header_missing",
+            pattern: "X-Restore-Test",
+            remediation: "Add header",
+            enabled: true,
+          },
+        ],
+      },
+    };
+
+    const req = new Request("http://localhost:3000/api/backup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(restorePayload),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.success).toBe(true);
+    expect(data.restored).toBe(true);
+    expect(data.counts.targets).toBe(1);
+    expect(data.counts.customRules).toBe(1);
+  });
 });

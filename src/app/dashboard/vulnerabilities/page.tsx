@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Terminal,
   RefreshCw,
+  Download,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -299,6 +300,19 @@ function VulnerabilitiesContent() {
               <option value="RESOLVED">Resolved</option>
               <option value="FALSE_POSITIVE">False Positive</option>
             </select>
+
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const targetParam = selectedTargetId && selectedTargetId !== "ALL" ? `&targetId=${selectedTargetId}` : "";
+                window.location.href = `/api/reports?format=csv${targetParam}`;
+              }}
+              className="h-9 gap-1.5 text-slate-300 hover:text-white"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Export CSV</span>
+            </Button>
 
             <Button
               size="sm"
