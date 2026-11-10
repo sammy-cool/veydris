@@ -452,7 +452,12 @@ export class LoadGenerator {
         const joinChar = targetUrl.includes("?") ? "&" : "?";
         probeUrl = `${targetUrl}${joinChar}${p.mutation.slice(1)}`;
       } else {
-        probeUrl = `${baseParsed.origin}${p.mutation}`;
+        const cleanPath = p.mutation.startsWith("/") ? p.mutation : `/${p.mutation}`;
+        try {
+          probeUrl = new URL(cleanPath, targetUrl).toString();
+        } catch {
+          probeUrl = `${baseParsed.origin}${cleanPath}`;
+        }
       }
 
       const probeStartTime = Date.now();

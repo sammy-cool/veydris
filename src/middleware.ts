@@ -1,21 +1,32 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { verifySignedSessionToken } from "@/lib/auth/sessionToken";
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = request.cookies.get("veydris_session");
 
+  let isAuthenticated = false;
+  if (sessionCookie?.value) {
+    const verification = await verifySignedSessionToken(sessionCookie.value);
+    isAuthenticated = verification.valid;
+  }
+
   // Protect all /dashboard routes
   if (pathname.startsWith("/dashboard")) {
-    if (!sessionCookie || !sessionCookie.value) {
+    if (!isAuthenticated) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("from", pathname);
-      return NextResponse.redirect(loginUrl);
+      const response = NextResponse.redirect(loginUrl);
+      if (sessionCookie) {
+        response.cookies.delete("veydris_session");
+      }
+      return response;
     }
   }
 
   // Redirect authenticated users away from /login and /register
-  if ((pathname === "/login" || pathname === "/register") && sessionCookie?.value) {
+  if ((pathname === "/login" || pathname === "/register") && isAuthenticated) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { enforceRbac } from "@/lib/auth/rbac";
 
 const DEFAULT_TEAM = [
   { name: "Security Admin", email: "admin@veydris.local", role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
@@ -32,6 +33,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { name, email, role } = body;
 
@@ -70,6 +76,11 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
 

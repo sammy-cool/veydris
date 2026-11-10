@@ -12,25 +12,32 @@ export default function LoginPage() {
   const [password, setPassword] = useState("••••••••••••");
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    const sessionData = {
-      name: email.split("@")[0].toUpperCase() || "SecOps Admin",
-      email: email || "admin@veydris.local",
-      role: "Security Admin",
-      loggedAt: Date.now(),
-    };
+    const effectiveEmail = email.trim() || "admin@veydris.local";
+    const effectiveName = effectiveEmail.split("@")[0].toUpperCase() || "SecOps Admin";
+
     try {
-      localStorage.setItem("veydris_user", JSON.stringify(sessionData));
-      document.cookie = `veydris_session=${encodeURIComponent(
-        JSON.stringify(sessionData)
-      )}; path=/; max-age=604800; SameSite=Lax`;
-    } catch {}
-    // Instant zero-cost local auth redirect
-    setTimeout(() => {
+      const res = await fetch("/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: effectiveEmail,
+          name: effectiveName,
+          role: "ADMIN",
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.user) {
+        localStorage.setItem("veydris_user", JSON.stringify(data.user));
+      }
+    } catch (err) {
+      console.error("Session authentication error", err);
+    } finally {
       router.push("/dashboard");
-    }, 400);
+    }
   };
 
   return (

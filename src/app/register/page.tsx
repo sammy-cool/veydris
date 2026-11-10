@@ -13,24 +13,32 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("••••••••••••");
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    const sessionData = {
-      name: name || "SecOps Engineer",
-      email: email || "engineer@veydris.local",
-      role: "Security Auditor",
-      loggedAt: Date.now(),
-    };
+    const effectiveEmail = email.trim() || "engineer@veydris.local";
+    const effectiveName = name.trim() || "SecOps Engineer";
+
     try {
-      localStorage.setItem("veydris_user", JSON.stringify(sessionData));
-      document.cookie = `veydris_session=${encodeURIComponent(
-        JSON.stringify(sessionData)
-      )}; path=/; max-age=604800; SameSite=Lax`;
-    } catch {}
-    setTimeout(() => {
+      const res = await fetch("/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: effectiveEmail,
+          name: effectiveName,
+          role: "AUDITOR",
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.user) {
+        localStorage.setItem("veydris_user", JSON.stringify(data.user));
+      }
+    } catch (err) {
+      console.error("Registration session error", err);
+    } finally {
       router.push("/dashboard");
-    }, 400);
+    }
   };
 
   return (

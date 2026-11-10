@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { enforceRbac } from "@/lib/auth/rbac";
 import crypto from "node:crypto";
 
 export async function GET() {
@@ -30,12 +30,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const auth = await validateRequestAuth(req);
-    if (!auth.authenticated) {
-      return NextResponse.json(
-        { error: "Unauthorized: Generating API keys requires internal session or valid authorization token." },
-        { status: 401 }
-      );
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
     }
 
     const body = await req.json().catch(() => ({}));
@@ -73,12 +70,9 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    const auth = await validateRequestAuth(req);
-    if (!auth.authenticated) {
-      return NextResponse.json(
-        { error: "Unauthorized: Revoking API keys requires internal session or valid authorization token." },
-        { status: 401 }
-      );
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
     }
 
     const { searchParams } = new URL(req.url);

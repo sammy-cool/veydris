@@ -310,6 +310,73 @@ const SAST_RULES: RuleDefinition[] = [
 
 export class CodeQualityAnalyzer {
   /**
+   * Replaces comment contents with spaces while preserving line breaks and character positions,
+   * ensuring line and column coordinates for non-comment code remain completely intact.
+   */
+  public static stripCommentsPreservingLayout(source: string): string {
+    const chars = source.split("");
+    let inBlock = false;
+    let inString: string | null = null;
+
+    for (let i = 0; i < chars.length; i++) {
+      const c = chars[i];
+      const next = chars[i + 1];
+
+      // String literal boundary check
+      if (!inBlock && (c === '"' || c === "'" || c === "`")) {
+        const isEscaped = i > 0 && chars[i - 1] === "\\";
+        if (!isEscaped) {
+          if (!inString) {
+            inString = c;
+          } else if (c === inString) {
+            inString = null;
+          }
+        }
+        continue;
+      }
+
+      if (!inString) {
+        // Block comment start /*
+        if (!inBlock && c === "/" && next === "*") {
+          inBlock = true;
+          chars[i] = " ";
+          chars[i + 1] = " ";
+          i++;
+          continue;
+        }
+
+        // Block comment end */
+        if (inBlock && c === "*" && next === "/") {
+          inBlock = false;
+          chars[i] = " ";
+          chars[i + 1] = " ";
+          i++;
+          continue;
+        }
+
+        // Inside block comment
+        if (inBlock) {
+          if (c !== "\n" && c !== "\r") {
+            chars[i] = " ";
+          }
+          continue;
+        }
+
+        // Line comment // or #
+        if ((c === "/" && next === "/") || c === "#") {
+          while (i < chars.length && chars[i] !== "\n" && chars[i] !== "\r") {
+            chars[i] = " ";
+            i++;
+          }
+          continue;
+        }
+      }
+    }
+
+    return chars.join("");
+  }
+
+  /**
    * Analyzes source code for Code Smells, Bugs, Vulnerabilities, and Security Hotspots.
    * Calculates LOC, Cyclomatic Complexity, Cognitive Complexity, Technical Debt,
    * Sonar Ratings (A-E), and evaluates SonarQube Quality Gate conditions.
@@ -391,23 +458,29 @@ export class CodeQualityAnalyzer {
       currentNesting = Math.max(0, currentNesting + openBraces - closeBraces);
     }
 
-    // SAST Rules execution
+    // SAST Rules execution with comment-stripping defense
     const issues: CodeIssue[] = [];
     let issueCounter = 1;
 
-    rawLines.forEach((lineText, idx) => {
+    const strippedCode = this.stripCommentsPreservingLayout(sourceCode);
+    const strippedLines = strippedCode.split(/\r?\n/);
+
+    rawLines.forEach((rawLineText, idx) => {
       const lineNum = idx + 1;
-      const trimmed = lineText.trim();
-      if (!trimmed) return;
+      const strippedLineText = strippedLines[idx] || "";
+      const trimmedRaw = rawLineText.trim();
+      const trimmedStripped = strippedLineText.trim();
+      if (!trimmedRaw) return;
 
       for (const rule of SAST_RULES) {
-        // Skip comment lines for non-comment rules
-        const isCommentLine = trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("/*");
-        if (isCommentLine && rule.id !== "S1135" && rule.id !== "S125") {
-          continue;
+        const isCommentRule = rule.id === "S1135" || rule.id === "S125";
+        const targetText = isCommentRule ? rawLineText : strippedLineText;
+
+        if (!isCommentRule && !trimmedStripped) {
+          continue; // Entire line was comment or blank, skip code vulnerability rules
         }
 
-        const match = rule.pattern.exec(lineText);
+        const match = rule.pattern.exec(targetText);
         if (match) {
           issues.push({
             id: `ISSUE-${issueCounter++}`,
@@ -418,7 +491,7 @@ export class CodeQualityAnalyzer {
             message: rule.message(match, lineNum),
             line: lineNum,
             column: match.index + 1,
-            snippet: lineText.trim().slice(0, 120),
+            snippet: rawLineText.trim().slice(0, 120),
             filePath: fileName,
             cweId: rule.cweId,
             effortMin: rule.effortMin,

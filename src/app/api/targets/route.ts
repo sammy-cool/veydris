@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET() {
@@ -164,6 +165,11 @@ export async function PATCH(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const { searchParams } = new URL(req.url);
     let targetId = searchParams.get("id");
 

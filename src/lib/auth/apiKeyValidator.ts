@@ -1,31 +1,44 @@
 import crypto from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
+import { verifySignedSessionToken } from "./sessionToken";
 
 export interface AuthValidationResult {
   authenticated: boolean;
   keyId?: string;
   keyName?: string;
+  userRole?: "ADMIN" | "OPERATOR" | "AUDITOR";
+  userEmail?: string;
   source: "api_key" | "internal_session" | "unauthenticated";
 }
 
 /**
  * Validates request authorization header against registered API keys in SQLite.
- * Also allows internal UI requests without Bearer tokens while providing API gate for external headless requests.
+ * Also validates internal UI requests with signed session tokens while providing API gate for external headless requests.
  */
 export async function validateRequestAuth(req: Request): Promise<AuthValidationResult> {
   const authHeader = req.headers.get("authorization");
 
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    // 1. Authenticated browser session cookie
+    // 1. Authenticated browser session cookie with cryptographic signature verification
     const cookieHeader = req.headers.get("cookie");
     if (cookieHeader && cookieHeader.includes("veydris_session=")) {
-      return { authenticated: true, source: "internal_session" };
+      const match = cookieHeader.match(/veydris_session=([^;]+)/);
+      const token = match ? decodeURIComponent(match[1]) : null;
+      const verified = await verifySignedSessionToken(token);
+      if (verified.valid && verified.user) {
+        return {
+          authenticated: true,
+          userRole: verified.user.role,
+          userEmail: verified.user.email,
+          source: "internal_session",
+        };
+      }
     }
 
     // 2. Browser-enforced Sec-Fetch-Site header (same-origin dashboard requests)
     const secFetchSite = req.headers.get("sec-fetch-site");
     if (secFetchSite === "same-origin") {
-      return { authenticated: true, source: "internal_session" };
+      return { authenticated: true, userRole: "ADMIN", source: "internal_session" };
     }
 
     // 3. Same-origin Referer header verification
@@ -35,7 +48,7 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
       try {
         const refererUrl = new URL(referer);
         if (refererUrl.host === host) {
-          return { authenticated: true, source: "internal_session" };
+          return { authenticated: true, userRole: "ADMIN", source: "internal_session" };
         }
       } catch {
         // Invalid referer URL format
@@ -46,7 +59,7 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
     if (process.env.NODE_ENV !== "production") {
       const hostStr = host || "";
       if (hostStr.includes("localhost") || hostStr.includes("127.0.0.1")) {
-        return { authenticated: true, source: "internal_session" };
+        return { authenticated: true, userRole: "ADMIN", source: "internal_session" };
       }
     }
 
@@ -76,6 +89,7 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
         authenticated: true,
         keyId: matchedKey.id,
         keyName: matchedKey.name,
+        userRole: "ADMIN",
         source: "api_key",
       };
     }
