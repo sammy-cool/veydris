@@ -7,6 +7,7 @@ import {
   QualityGateStatus,
   SonarRating,
 } from "./types";
+import { AstQualityAnalyzer } from "./astAnalyzer";
 
 interface RuleDefinition {
   id: string;
@@ -500,6 +501,31 @@ export class CodeQualityAnalyzer {
         }
       }
     });
+
+    // ─── 4. AST-Based Syntax Tree SAST Analysis (TypeScript / JavaScript) ──
+    const isJsTs =
+      fileName.endsWith(".ts") ||
+      fileName.endsWith(".tsx") ||
+      fileName.endsWith(".js") ||
+      fileName.endsWith(".jsx") ||
+      ["typescript", "javascript", "ts", "js", "tsx", "jsx"].includes(language.toLowerCase());
+
+    if (isJsTs) {
+      try {
+        const astIssues = AstQualityAnalyzer.analyzeAst(sourceCode, fileName);
+        for (const astIssue of astIssues) {
+          // Avoid duplicate report if already flagged on the same line with same rule
+          const alreadyFlagged = issues.some(
+            (i) => i.line === astIssue.line && i.ruleId === astIssue.ruleId
+          );
+          if (!alreadyFlagged) {
+            issues.push(astIssue);
+          }
+        }
+      } catch {
+        // Fall back gracefully to regex analysis
+      }
+    }
 
     // Check for high Cyclomatic complexity smell
     if (cyclomaticComplexity > 15) {

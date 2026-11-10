@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import { Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET(req: Request) {
@@ -113,6 +114,13 @@ export async function PATCH(req: Request) {
       targetId: updated.targetId,
       severity: status === "RESOLVED" ? "INFO" : "WARNING",
       details: { vulnId: id, status, title: updated.title },
+    });
+
+    broadcastSystemEvent("VULN_STATUS_CHANGED", {
+      vulnId: updated.id,
+      status: updated.status,
+      targetId: updated.targetId,
+      title: updated.title,
     });
 
     return NextResponse.json(updated);

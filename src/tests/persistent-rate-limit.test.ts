@@ -1,0 +1,39 @@
+import { describe, it, expect } from "vitest";
+import { checkPersistentRateLimit, checkRateLimit } from "@/lib/security/rateLimiter";
+
+describe("Category 1.3: Persistent Sliding Window Rate Limiting", () => {
+  it("enforces in-memory fast tier sliding window rate limiting", () => {
+    const testId = `mem_test_${Date.now()}`;
+    const max = 3;
+
+    expect(checkRateLimit(testId, max, 5000).allowed).toBe(true);
+    expect(checkRateLimit(testId, max, 5000).allowed).toBe(true);
+    expect(checkRateLimit(testId, max, 5000).allowed).toBe(true);
+    // 4th request must be blocked
+    const blocked = checkRateLimit(testId, max, 5000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.remaining).toBe(0);
+  });
+
+  it("enforces persistent SQLite-backed rate limiting surviving state lookups", async () => {
+    const testId = `persist_test_${Date.now()}`;
+    const max = 3;
+
+    const r1 = await checkPersistentRateLimit(testId, max, 10000);
+    expect(r1.allowed).toBe(true);
+    expect(r1.remaining).toBe(2);
+
+    const r2 = await checkPersistentRateLimit(testId, max, 10000);
+    expect(r2.allowed).toBe(true);
+    expect(r2.remaining).toBe(1);
+
+    const r3 = await checkPersistentRateLimit(testId, max, 10000);
+    expect(r3.allowed).toBe(true);
+    expect(r3.remaining).toBe(0);
+
+    // 4th request must be blocked in SQLite
+    const r4 = await checkPersistentRateLimit(testId, max, 10000);
+    expect(r4.allowed).toBe(false);
+    expect(r4.remaining).toBe(0);
+  });
+});

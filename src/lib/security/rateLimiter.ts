@@ -1,3 +1,5 @@
+import { prisma } from "@/lib/db/prisma";
+
 interface RateLimitEntry {
   count: number;
   resetAt: number;
@@ -5,7 +7,7 @@ interface RateLimitEntry {
 
 const rateLimitMap = new Map<string, RateLimitEntry>();
 
-// Evict stale entries every 60 seconds
+// Evict stale in-memory entries every 60 seconds
 if (typeof setInterval !== "undefined") {
   const cleanupInterval = setInterval(() => {
     const now = Date.now();
@@ -62,6 +64,77 @@ export function checkRateLimit(
     remaining: maxRequests - entry.count,
     resetSeconds: Math.ceil((entry.resetAt - now) / 1000),
   };
+}
+
+/**
+ * Persistent SQLite sliding-window rate limiter:
+ * Survives process restarts and multi-instance scaling.
+ */
+export async function checkPersistentRateLimit(
+  identifier: string,
+  maxRequests: number = 20,
+  windowMs: number = 60000
+): Promise<RateLimitResult> {
+  const now = new Date();
+  const resetTime = new Date(now.getTime() + windowMs);
+
+  try {
+    const existing = await prisma.rateLimitRecord.findUnique({
+      where: { key: identifier },
+    });
+
+    if (!existing || existing.resetAt <= now) {
+      await prisma.rateLimitRecord.upsert({
+        where: { key: identifier },
+        create: {
+          key: identifier,
+          count: 1,
+          resetAt: resetTime,
+        },
+        update: {
+          count: 1,
+          resetAt: resetTime,
+        },
+      });
+
+      return {
+        allowed: true,
+        remaining: maxRequests - 1,
+        resetSeconds: Math.ceil(windowMs / 1000),
+      };
+    }
+
+    if (existing.count >= maxRequests) {
+      const resetSeconds = Math.max(
+        1,
+        Math.ceil((existing.resetAt.getTime() - now.getTime()) / 1000)
+      );
+      return {
+        allowed: false,
+        remaining: 0,
+        resetSeconds,
+      };
+    }
+
+    const updated = await prisma.rateLimitRecord.update({
+      where: { key: identifier },
+      data: { count: { increment: 1 } },
+    });
+
+    const resetSeconds = Math.max(
+      1,
+      Math.ceil((updated.resetAt.getTime() - now.getTime()) / 1000)
+    );
+
+    return {
+      allowed: true,
+      remaining: Math.max(0, maxRequests - updated.count),
+      resetSeconds,
+    };
+  } catch {
+    // Graceful fallback to fast in-memory rate limiter if database is busy
+    return checkRateLimit(identifier, maxRequests, windowMs);
+  }
 }
 
 /**

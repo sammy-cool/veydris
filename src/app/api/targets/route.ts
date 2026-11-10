@@ -4,6 +4,7 @@ import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import { Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET() {
@@ -86,6 +87,13 @@ export async function POST(req: Request) {
       targetName: target.name,
       severity: "INFO",
       details: { url: target.url, environment: target.environment, score: target.securityScore },
+    });
+
+    broadcastSystemEvent("TARGET_UPDATED", {
+      action: "CREATED",
+      targetId: target.id,
+      name: target.name,
+      score: target.securityScore,
     });
 
     return NextResponse.json({ ...target, probeDetails: probe }, { status: 201 });
