@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { generateHtmlComplianceDossier } from "@/lib/reports/htmlReportGenerator";
 
 export async function GET(req: Request) {
   try {
@@ -164,6 +165,16 @@ export async function GET(req: Request) {
         })),
       })),
     };
+
+    if (format === "html" || format === "print") {
+      const html = generateHtmlComplianceDossier(reportData);
+      return new Response(html, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Disposition": `inline; filename="veydris-compliance-dossier-${Date.now()}.html"`,
+        },
+      });
+    }
 
     if (format === "csv") {
       const escapeCsv = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;

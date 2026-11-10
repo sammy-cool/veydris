@@ -37,4 +37,19 @@ describe("Dynamic Report Generation Engine", () => {
     expect(csvText).toContain("Core Gateway API");
     expect(csvText).toContain("https://api.veydris.io");
   });
+
+  it("generates standalone executive HTML compliance dossier with printable media styling", async () => {
+    const req = new Request("http://localhost:3000/api/reports?format=html");
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+
+    const html = await res.text();
+    expect(html).toContain("<!DOCTYPE html>");
+    expect(html).toContain("Veydris Security & Compliance Audit");
+    expect(html).toContain("@media print");
+    expect(html).toContain("Compliance Framework Benchmarks");
+    expect(html).toContain("Target Perimeter Security Inventory");
+    expect(html).toContain("Audit Attestation");
+  });
 });

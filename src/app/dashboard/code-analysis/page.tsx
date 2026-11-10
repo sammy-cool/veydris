@@ -198,6 +198,19 @@ export default function CodeAnalysisPage() {
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchReport, setBatchReport] = useState<BatchAnalysisReport | null>(null);
 
+  // Map issues to source code line numbers for gutter markers & squigglies
+  const issuesByLine = React.useMemo(() => {
+    const map = new Map<number, CodeIssue[]>();
+    if (report?.issues) {
+      for (const issue of report.issues) {
+        const list = map.get(issue.line) || [];
+        list.push(issue);
+        map.set(issue.line, list);
+      }
+    }
+    return map;
+  }, [report?.issues]);
+
   const [history, setHistory] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState<"analysis" | "batch" | "webhook" | "history">("analysis");
   const [inspectingAudit, setInspectingAudit] = useState<any | null>(null);
@@ -602,15 +615,59 @@ export default function CodeAnalysisPage() {
                 </div>
               </div>
 
-              {/* Source Code Editor Area with Line Numbers */}
+              {/* Quick Issue Jump Bar */}
+              {report && report.issues.length > 0 && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+                  <span className="text-slate-400 font-semibold shrink-0">Issue Markers:</span>
+                  {report.issues.slice(0, 8).map((issue) => (
+                    <button
+                      key={issue.id}
+                      onClick={() => setExpandedIssue(issue.id)}
+                      className={`px-2 py-0.5 rounded text-[11px] font-mono border transition flex items-center gap-1.5 shrink-0 ${
+                        issue.severity === "BLOCKER" || issue.severity === "CRITICAL"
+                          ? "bg-rose-500/10 text-rose-400 border-rose-500/30 hover:bg-rose-500/20"
+                          : issue.severity === "MAJOR"
+                          ? "bg-amber-500/10 text-amber-400 border-amber-500/30 hover:bg-amber-500/20"
+                          : "bg-cyan-500/10 text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/20"
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      L{issue.line}: {issue.ruleId}
+                    </button>
+                  ))}
+                  {report.issues.length > 8 && (
+                    <span className="text-[11px] text-slate-500">+{report.issues.length - 8} more</span>
+                  )}
+                </div>
+              )}
+
+              {/* Source Code Editor Area with Line Numbers & Gutter Markers */}
               <div className="relative flex rounded-lg border border-navy-800 bg-navy-950 overflow-hidden font-mono text-xs">
                 <div
                   aria-hidden="true"
-                  className="select-none py-4 px-2.5 bg-navy-900/60 border-r border-navy-800 text-slate-500 text-right font-mono text-[11px] leading-relaxed max-h-[360px] overflow-hidden shrink-0"
+                  className="select-none py-4 px-2 bg-navy-900/60 border-r border-navy-800 text-slate-500 text-right font-mono text-[11px] leading-relaxed max-h-[360px] overflow-hidden shrink-0 min-w-[50px]"
                 >
-                  {sourceCode.split("\n").map((_, i) => (
-                    <div key={i}>{i + 1}</div>
-                  ))}
+                  {sourceCode.split("\n").map((_, i) => {
+                    const lineNum = i + 1;
+                    const lineIssues = issuesByLine.get(lineNum);
+                    const worstIssue = lineIssues?.[0];
+                    const hasBlocker = lineIssues?.some((it) => it.severity === "BLOCKER" || it.severity === "CRITICAL");
+                    return (
+                      <div key={i} className="flex items-center justify-end gap-1.5 h-[1.375rem]">
+                        {lineIssues ? (
+                          <span
+                            title={`Line ${lineNum}: ${lineIssues.length} issue(s) - ${worstIssue?.title}`}
+                            className={`w-2 h-2 rounded-full cursor-pointer animate-pulse ${
+                              hasBlocker ? "bg-rose-500 ring-2 ring-rose-500/30" : "bg-amber-400"
+                            }`}
+                          />
+                        ) : (
+                          <span className="w-2" />
+                        )}
+                        <span>{lineNum}</span>
+                      </div>
+                    );
+                  })}
                 </div>
                 <textarea
                   value={sourceCode}

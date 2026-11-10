@@ -149,6 +149,14 @@ export default function ReportsPage() {
     }
   };
 
+  const handleExportDossierHtml = () => {
+    const url =
+      selectedTargetId !== "ALL"
+        ? `/api/reports?format=html&targetId=${selectedTargetId}`
+        : "/api/reports?format=html";
+    window.open(url, "_blank");
+  };
+
   const handlePrintPdf = () => {
     window.print();
   };
@@ -322,6 +330,16 @@ export default function ReportsPage() {
               >
                 <FileCode className="w-4 h-4 text-blue-400" />
                 <span>JSON</span>
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportDossierHtml}
+                className="gap-1.5"
+              >
+                <FileText className="w-4 h-4 text-cyan-400" />
+                <span>Dossier View</span>
               </Button>
 
               <Button
