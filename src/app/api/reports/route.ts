@@ -197,6 +197,84 @@ export async function GET(req: Request) {
       });
     }
 
+    if (format === "sarif") {
+      const sarifResults: any[] = [];
+      const rulesMap = new Map<string, any>();
+
+      for (const t of reportData.targets) {
+        for (const v of t.vulnerabilities) {
+          const ruleId = v.cveId || `VEYDRIS-${v.title.replace(/[^a-zA-Z0-9]/g, "-").toUpperCase()}`;
+          const level = v.severity === "CRITICAL" || v.severity === "HIGH" ? "error" : v.severity === "MEDIUM" ? "warning" : "note";
+
+          if (!rulesMap.has(ruleId)) {
+            rulesMap.set(ruleId, {
+              id: ruleId,
+              name: v.title,
+              shortDescription: { text: v.title },
+              fullDescription: { text: `${v.title} on ${t.name} (CVSS: ${v.cvssScore})` },
+              defaultConfiguration: { level },
+              properties: {
+                cvssScore: v.cvssScore,
+                severity: v.severity,
+              },
+            });
+          }
+
+          sarifResults.push({
+            ruleId,
+            level,
+            message: {
+              text: `[${v.severity}] ${v.title} detected at ${v.affectedUrl} (CVSS: ${v.cvssScore})`,
+            },
+            locations: [
+              {
+                physicalLocation: {
+                  artifactLocation: {
+                    uri: v.affectedUrl || t.url,
+                  },
+                  region: {
+                    startLine: 1,
+                    startColumn: 1,
+                  },
+                },
+              },
+            ],
+            properties: {
+              targetName: t.name,
+              targetUrl: t.url,
+              status: v.status,
+              cvssScore: v.cvssScore,
+            },
+          });
+        }
+      }
+
+      const sarifDoc = {
+        $schema: "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+        version: "2.1.0",
+        runs: [
+          {
+            tool: {
+              driver: {
+                name: "Veydris Security Scanner",
+                version: "1.0.0",
+                informationUri: "https://github.com/sammy-cool/veydris",
+                rules: Array.from(rulesMap.values()),
+              },
+            },
+            results: sarifResults,
+          },
+        ],
+      };
+
+      return new Response(JSON.stringify(sarifDoc, null, 2), {
+        headers: {
+          "Content-Type": "application/sarif+json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="veydris-security-findings-${Date.now()}.sarif"`,
+        },
+      });
+    }
+
     return NextResponse.json(reportData);
   } catch (error: unknown) {
     return NextResponse.json(

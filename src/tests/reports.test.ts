@@ -52,4 +52,20 @@ describe("Dynamic Report Generation Engine", () => {
     expect(html).toContain("Target Perimeter Security Inventory");
     expect(html).toContain("Audit Attestation");
   });
+
+  it("generates standard OASIS SARIF v2.1.0 document for GitHub Code Scanning integration", async () => {
+    const req = new Request("http://localhost:3000/api/reports?format=sarif");
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("application/sarif+json");
+
+    const sarif = await res.json();
+    expect(sarif.version).toBe("2.1.0");
+    expect(sarif.$schema).toContain("sarif-schema-2.1.0.json");
+    expect(sarif.runs.length).toBe(1);
+    expect(sarif.runs[0].tool.driver.name).toBe("Veydris Security Scanner");
+    expect(sarif.runs[0].results.length).toBeGreaterThan(0);
+    expect(sarif.runs[0].results[0].ruleId).toBeDefined();
+    expect(sarif.runs[0].results[0].level).toMatch(/error|warning|note/);
+  });
 });
