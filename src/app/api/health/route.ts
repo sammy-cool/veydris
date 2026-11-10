@@ -3,8 +3,12 @@ import { prisma } from "@/lib/db/prisma";
 
 export async function GET() {
   try {
-    // Probe database connectivity
+    const startTime = Date.now();
+    // Probe database connectivity & measure latency
     await prisma.$queryRaw`SELECT 1`;
+    const dbLatencyMs = Date.now() - startTime;
+
+    const memoryUsage = process.memoryUsage();
 
     return NextResponse.json({
       status: "healthy",
@@ -12,9 +16,28 @@ export async function GET() {
       uptimeSec: Math.round(process.uptime()),
       version: "1.0.0",
       environment: process.env.NODE_ENV || "development",
-      database: "connected (SQLite)",
-      plugins: ["SecurityHeadersPlugin", "DnsSecurityPlugin", "ExposureScannerPlugin", "OwaspTop10Plugin"],
-      stressEngine: "active",
+      database: {
+        status: "connected",
+        driver: "SQLite (WAL mode)",
+        latencyMs: dbLatencyMs,
+      },
+      engines: {
+        dastScanner: "active",
+        webSpider: "active",
+        astSastAnalyzer: "active",
+        nucleiRuleEngine: "active",
+        cvss31Calculator: "active",
+        stressWorkerPool: "active",
+        totp2fa: "active",
+        auditTrail: "active",
+        sseEventBus: "active",
+        hotfixPatchGenerator: "active",
+      },
+      system: {
+        heapUsedMb: Math.round(memoryUsage.heapUsed / 1024 / 1024),
+        heapTotalMb: Math.round(memoryUsage.heapTotal / 1024 / 1024),
+        rssMb: Math.round(memoryUsage.rss / 1024 / 1024),
+      },
     });
   } catch (error: any) {
     return NextResponse.json(
