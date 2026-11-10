@@ -1,0 +1,283 @@
+import { NextResponse } from "next/server";
+
+export async function GET() {
+  const openApiSpec = {
+    openapi: "3.0.3",
+    info: {
+      title: "Veydris Security & ASM API",
+      version: "1.0.0",
+      description:
+        "Autonomous DevSecOps intelligence, continuous dynamic security testing (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat orchestration REST API.",
+      contact: {
+        name: "Veydris Security Engineering",
+        url: "https://github.com/sammy-cool/veydris",
+      },
+      license: {
+        name: "MIT",
+        url: "https://opensource.org/licenses/MIT",
+      },
+    },
+    servers: [
+      {
+        url: "/",
+        description: "Local / Live Veydris Instance",
+      },
+    ],
+    paths: {
+      "/api/health": {
+        get: {
+          summary: "System Health & Engine Telemetry",
+          description: "Returns health status, database latency, active engines, and process memory stats.",
+          tags: ["System"],
+          responses: {
+            "200": {
+              description: "System is healthy",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/HealthStatus" },
+                },
+              },
+            },
+            "503": { description: "Database or engine failure" },
+          },
+        },
+      },
+      "/api/targets": {
+        get: {
+          summary: "List Monitored Targets",
+          description: "Retrieves all attack surface targets with security scores and vulnerability counts.",
+          tags: ["Attack Surface Management"],
+          responses: {
+            "200": {
+              description: "List of monitored targets",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "array",
+                    items: { $ref: "#/components/schemas/Target" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        post: {
+          summary: "Register New Target",
+          description: "Adds a new host or web application to the continuous scanning perimeter.",
+          tags: ["Attack Surface Management"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["name", "url"],
+                  properties: {
+                    name: { type: "string", example: "Production Payment API" },
+                    url: { type: "string", example: "https://api.payments.example.com" },
+                    environment: { type: "string", example: "PRODUCTION" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Target successfully registered" },
+            "400": { description: "Invalid URL or missing fields" },
+          },
+        },
+      },
+      "/api/scans": {
+        get: {
+          summary: "List Recent Scan Jobs",
+          description: "Retrieves historical and active DAST scanning jobs.",
+          tags: ["DAST Scanner"],
+          responses: {
+            "200": { description: "Array of scan jobs" },
+          },
+        },
+        post: {
+          summary: "Trigger DAST Scan",
+          description: "Dispatches the dynamic crawler, Nuclei YAML engine, OWASP probes, and TLS inspectors against a target.",
+          tags: ["DAST Scanner"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["targetId"],
+                  properties: {
+                    targetId: { type: "string" },
+                    profile: { type: "string", example: "OWASP_TOP_10" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Scan job initialized and findings stored in SQLite" },
+          },
+        },
+      },
+      "/api/code-analysis": {
+        post: {
+          summary: "AST-Based SAST Analysis",
+          description: "Traverses real TypeScript / JavaScript syntax tree (ts.createSourceFile) to detect security vulnerabilities and code smells with zero regex false positives.",
+          tags: ["SAST & Code Quality"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["code"],
+                  properties: {
+                    code: { type: "string", example: "element.innerHTML = userInput;" },
+                    fileName: { type: "string", example: "src/render.ts" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Quality gate status, AST findings, and remediation advice" },
+          },
+        },
+      },
+      "/api/stress-test": {
+        post: {
+          summary: "Launch Multi-Threaded Stress Test",
+          description: "Executes concurrent HTTP sockets across Node worker threads and computes accurate P50/P90/P95 latencies.",
+          tags: ["Traffic & Reliability"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["targetUrl"],
+                  properties: {
+                    targetUrl: { type: "string", example: "https://api.example.com/health" },
+                    concurrency: { type: "integer", example: 50 },
+                    durationSec: { type: "integer", example: 10 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Latency percentiles, error rates, and throughput metrics" },
+          },
+        },
+      },
+      "/api/reports": {
+        get: {
+          summary: "Export Executive & Compliance Reports",
+          description: "Generates real-time compliance dossiers in JSON, CSV, print-ready HTML, or standard OASIS SARIF v2.1.0.",
+          tags: ["Compliance & Reports"],
+          parameters: [
+            {
+              name: "format",
+              in: "query",
+              required: false,
+              schema: { type: "string", enum: ["json", "csv", "html", "sarif"], default: "json" },
+              description: "Report export format",
+            },
+            {
+              name: "targetId",
+              in: "query",
+              required: false,
+              schema: { type: "string", default: "ALL" },
+              description: "Scope report to a specific target ID",
+            },
+          ],
+          responses: {
+            "200": { description: "Compliance report stream in requested format" },
+          },
+        },
+      },
+      "/api/github/pr-check": {
+        post: {
+          summary: "GitHub PR SAST Review Webhook",
+          description: "Inspects pull request changed files, checks quality gates, and outputs formatted Markdown review tables.",
+          tags: ["DevSecOps CI/CD"],
+          responses: {
+            "200": { description: "PR review status, blocker counts, and markdown table" },
+          },
+        },
+      },
+      "/api/remediation/hotfix": {
+        post: {
+          summary: "Generate Git Hotfix Patch",
+          description: "Creates unified .patch diffs and hotfix branch metadata for discovered vulnerabilities.",
+          tags: ["Remediation"],
+          responses: {
+            "200": { description: "Unified git diff and branch remediation instructions" },
+          },
+        },
+      },
+      "/api/events": {
+        get: {
+          summary: "Real-Time System Event Bus (SSE)",
+          description: "Subscribes to live Server-Sent Events stream for instant scan logs, alerts, and audit notifications.",
+          tags: ["System"],
+          responses: {
+            "200": {
+              description: "SSE stream (text/event-stream)",
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        HealthStatus: {
+          type: "object",
+          properties: {
+            status: { type: "string", example: "healthy" },
+            uptimeSec: { type: "integer", example: 124 },
+            version: { type: "string", example: "1.0.0" },
+            database: {
+              type: "object",
+              properties: {
+                status: { type: "string", example: "connected" },
+                driver: { type: "string", example: "SQLite (WAL mode)" },
+                latencyMs: { type: "integer", example: 1 },
+              },
+            },
+            engines: {
+              type: "object",
+              properties: {
+                dastScanner: { type: "string", example: "active" },
+                webSpider: { type: "string", example: "active" },
+                astSastAnalyzer: { type: "string", example: "active" },
+                nucleiRuleEngine: { type: "string", example: "active" },
+                cvss31Calculator: { type: "string", example: "active" },
+                stressWorkerPool: { type: "string", example: "active" },
+              },
+            },
+          },
+        },
+        Target: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            name: { type: "string" },
+            url: { type: "string" },
+            environment: { type: "string" },
+            securityScore: { type: "integer", example: 88 },
+            sslStatus: { type: "string", example: "Valid" },
+          },
+        },
+      },
+    },
+  };
+
+  return NextResponse.json(openApiSpec, {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+}

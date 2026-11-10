@@ -1,0 +1,31 @@
+import { describe, it, expect } from "vitest";
+import { GET } from "@/app/api/docs/route";
+
+describe("OpenAPI 3.0 Specification Engine", () => {
+  it("serves valid OpenAPI 3.0.3 specification with registered paths and schemas", async () => {
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("application/json");
+
+    const spec = await res.json();
+    expect(spec.openapi).toBe("3.0.3");
+    expect(spec.info.title).toContain("Veydris");
+    expect(spec.info.version).toBe("1.0.0");
+    expect(spec.paths).toBeDefined();
+
+    // Verify key security & ASM endpoints are documented
+    expect(spec.paths["/api/health"]).toBeDefined();
+    expect(spec.paths["/api/targets"]).toBeDefined();
+    expect(spec.paths["/api/scans"]).toBeDefined();
+    expect(spec.paths["/api/code-analysis"]).toBeDefined();
+    expect(spec.paths["/api/stress-test"]).toBeDefined();
+    expect(spec.paths["/api/reports"]).toBeDefined();
+    expect(spec.paths["/api/events"]).toBeDefined();
+    expect(spec.paths["/api/github/pr-check"]).toBeDefined();
+    expect(spec.paths["/api/remediation/hotfix"]).toBeDefined();
+
+    // Verify component schemas
+    expect(spec.components.schemas.HealthStatus).toBeDefined();
+    expect(spec.components.schemas.Target).toBeDefined();
+  });
+});

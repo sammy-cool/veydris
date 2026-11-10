@@ -13,6 +13,7 @@ import {
   LogOut,
   Zap,
   Code2,
+  Terminal,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ const navigationItems = [
   { name: "Code Quality & SAST", href: "/dashboard/code-analysis", icon: Code2 },
   { name: "Traffic Simulation", href: "/dashboard/stress-test", icon: Zap },
   { name: "Reports", href: "/dashboard/reports", icon: FileText },
+  { name: "API Reference", href: "/dashboard/api-docs", icon: Terminal },
   { name: "Settings", href: "/dashboard/settings", icon: Settings },
 ];
 
