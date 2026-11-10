@@ -1,12 +1,41 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+export const viewport: Viewport = {
+  themeColor: "#0b0f19",
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+};
+
 export const metadata: Metadata = {
-  title: "Veydris | Continuous Web Security & Vulnerability Management",
+  title: "Veydris | Autonomous DevSecOps & Attack Surface Management",
   description:
-    "Automated attack surface management, continuous DAST scanning, and enterprise vulnerability triage with zero external cost.",
-  icons: {
-    icon: "/favicon.ico",
+    "Open-source continuous dynamic security scanning (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat intelligence with zero external cost.",
+  keywords: [
+    "security scanner",
+    "DAST",
+    "SAST",
+    "attack surface management",
+    "CVSS calculator",
+    "DevSecOps",
+    "vulnerability management",
+    "AST code analyzer",
+  ],
+  authors: [{ name: "Veydris Security Team" }],
+  openGraph: {
+    title: "Veydris — Autonomous DevSecOps & Attack Surface Management",
+    description:
+      "Enterprise vulnerability triage, AST-based SAST analysis, automated crawler spidering, and FIRST CVSS v3.1 risk computation.",
+    type: "website",
+    locale: "en_US",
+    siteName: "Veydris Security",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Veydris | DevSecOps & Attack Surface Intelligence",
+    description:
+      "Zero-cost continuous DAST scanning, AST SAST analysis, and CVSS v3.1 risk computation.",
   },
 };
 
