@@ -1,0 +1,30 @@
+name: Render Free Tier Keep-Alive
+
+on:
+  schedule:
+    # Run every 14 minutes (Render free tier sleeps after 15 minutes of inactivity)
+    - cron: '*/14 * * * *'
+  workflow_dispatch: # Allows manual trigger from GitHub Actions UI
+
+jobs:
+  ping:
+    name: Ping Veydris Health Endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Health Endpoint
+        env:
+          TARGET_URL: ${{ vars.RENDER_APP_URL || secrets.RENDER_APP_URL }}
+        run: |
+          if [ -z "$TARGET_URL" ]; then
+            echo "RENDER_APP_URL not configured. Add it in GitHub Repo Settings -> Secrets/Variables -> Actions."
+            echo "Skipping ping."
+            exit 0
+          fi
+          echo "Pinging ${TARGET_URL}/api/health ..."
+          RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" "${TARGET_URL}/api/health")
+          echo "HTTP Status Code: ${RESPONSE}"
+          if [ "$RESPONSE" -ge 200 ] && [ "$RESPONSE" -lt 400 ]; then
+            echo "Veydris is alive and healthy!"
+          else
+            echo "Warning: Received unexpected status code: ${RESPONSE}"
+          fi
