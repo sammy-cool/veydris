@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 
+export async function HEAD() {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return new Response(null, { status: 200 });
+  } catch {
+    return new Response(null, { status: 503 });
+  }
+}
+
 export async function GET() {
   try {
     const startTime = Date.now();
