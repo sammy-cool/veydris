@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET(req: Request) {
@@ -104,6 +105,14 @@ export async function PATCH(req: Request) {
     await prisma.target.update({
       where: { id: updated.targetId },
       data: { securityScore: newScore },
+    });
+
+    await recordAuditEvent({
+      actor: "Security Auditor",
+      action: "VULNERABILITY_STATUS_CHANGED",
+      targetId: updated.targetId,
+      severity: status === "RESOLVED" ? "INFO" : "WARNING",
+      details: { vulnId: id, status, title: updated.title },
     });
 
     return NextResponse.json(updated);

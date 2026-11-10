@@ -23,6 +23,8 @@ dist/
 # Database files
 prisma/*.db
 prisma/*.db-journal
+prisma/*.db-shm
+prisma/*.db-wal
 
 # Operating System Files
 .DS_Store

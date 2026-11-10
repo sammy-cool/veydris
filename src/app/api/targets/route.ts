@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET() {
@@ -76,6 +77,15 @@ export async function POST(req: Request) {
         securityScore: probe.securityScore,
         sslStatus: probe.sslStatus,
       },
+    });
+
+    await recordAuditEvent({
+      actor: "Operator",
+      action: "TARGET_CREATED",
+      targetId: target.id,
+      targetName: target.name,
+      severity: "INFO",
+      details: { url: target.url, environment: target.environment, score: target.securityScore },
     });
 
     return NextResponse.json({ ...target, probeDetails: probe }, { status: 201 });
@@ -189,6 +199,14 @@ export async function DELETE(req: Request) {
     // Delete target (cascades to scanJobs and vulnerabilities)
     await prisma.target.delete({
       where: { id: targetId },
+    });
+
+    await recordAuditEvent({
+      actor: rbac.auth.userEmail || "Admin",
+      action: "TARGET_DELETED",
+      targetId,
+      severity: "WARNING",
+      details: { targetId, deletedAt: new Date().toISOString() },
     });
 
     return NextResponse.json({ success: true, message: "Target deleted successfully" });

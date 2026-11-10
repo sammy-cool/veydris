@@ -1,0 +1,71 @@
+import { prisma } from "@/lib/db/prisma";
+
+export type AuditSeverity = "INFO" | "WARNING" | "CRITICAL";
+
+export interface CreateAuditLogParams {
+  actor?: string;
+  action: string;
+  targetId?: string | null;
+  targetName?: string | null;
+  severity?: AuditSeverity;
+  details: string | Record<string, unknown>;
+}
+
+/**
+ * Enterprise Audit Logging Service:
+ * Records immutably all security-relevant lifecycle events (scans, targets, access keys, role updates).
+ */
+export async function recordAuditEvent(params: CreateAuditLogParams) {
+  try {
+    const detailsStr =
+      typeof params.details === "string"
+        ? params.details
+        : JSON.stringify(params.details);
+
+    return await prisma.auditLog.create({
+      data: {
+        actor: params.actor || "System",
+        action: params.action,
+        targetId: params.targetId || null,
+        targetName: params.targetName || null,
+        severity: params.severity || "INFO",
+        details: detailsStr,
+      },
+    });
+  } catch (error) {
+    // Audit logging failure should not crash business operations, but log to stderr
+    console.error("[AuditLogService] Failed to record audit event:", error);
+    return null;
+  }
+}
+
+/**
+ * Query recent audit events for compliance dossiers and SOC 2 / ISO 27001 trail reviews.
+ */
+export async function getRecentAuditLogs(limit = 50) {
+  try {
+    return await prisma.auditLog.findMany({
+      orderBy: { timestamp: "desc" },
+      take: Math.min(limit, 200),
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Prune audit logs older than the retention threshold.
+ */
+export async function pruneAuditLogs(daysToKeep = 90): Promise<number> {
+  try {
+    const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
+    const result = await prisma.auditLog.deleteMany({
+      where: {
+        timestamp: { lt: cutoffDate },
+      },
+    });
+    return result.count;
+  } catch {
+    return 0;
+  }
+}

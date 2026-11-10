@@ -156,6 +156,17 @@ model CodeAnalysis {
   analyzedAt            DateTime  @default(now())
 }
 
+model AuditLog {
+  id         String   @id @default(cuid())
+  actor      String   @default("System")
+  action     String
+  targetId   String?
+  targetName String?
+  severity   String   @default("INFO") // INFO, WARNING, CRITICAL
+  details    String
+  timestamp  DateTime @default(now())
+}
+
 model SonarConfig {
   id            String    @id @default(cuid())
   serverUrl     String    @default("https://sonarcloud.io")

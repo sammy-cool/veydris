@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import crypto from "node:crypto";
 
 export async function GET() {
@@ -52,6 +53,13 @@ export async function POST(req: Request) {
       },
     });
 
+    await recordAuditEvent({
+      actor: rbac.auth.userEmail || "Admin",
+      action: "API_KEY_CREATED",
+      severity: "WARNING",
+      details: { keyId: created.id, name: created.name, prefix: created.prefix },
+    });
+
     return NextResponse.json({
       id: created.id,
       name: created.name,
@@ -84,6 +92,13 @@ export async function DELETE(req: Request) {
 
     await prisma.apiKey.delete({
       where: { id },
+    });
+
+    await recordAuditEvent({
+      actor: rbac.auth.userEmail || "Admin",
+      action: "API_KEY_REVOKED",
+      severity: "WARNING",
+      details: { keyId: id },
     });
 
     return NextResponse.json({ success: true, message: "API token revoked" });
