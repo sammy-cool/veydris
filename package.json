@@ -9,6 +9,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "verify": "vitest run && tsc --noEmit && next lint && npm run build",
     "db:push": "prisma db push",
     "db:seed": "node scripts/seed.mjs"
   },
