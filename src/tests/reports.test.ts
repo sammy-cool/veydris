@@ -80,6 +80,45 @@ describe("Dynamic Report Generation Engine", () => {
     expect(html).toContain("Audit Attestation");
   });
 
+  it("strictly HTML-escapes all dynamic fields to eliminate stored XSS vulnerabilities in generated dossiers", async () => {
+    const { generateHtmlComplianceDossier } = await import("@/lib/reports/htmlReportGenerator");
+    const maliciousPayload = {
+      generatedAt: new Date().toISOString(),
+      platform: "<script>alert('xss-platform')</script>",
+      summary: { totalTargets: 1, totalVulnerabilities: 1, activeVulnerabilities: 1, resolvedVulnerabilities: 0 },
+      frameworks: [],
+      targets: [
+        {
+          id: "xss-t1",
+          name: "<img src=x onerror=alert('xss-target')>",
+          url: "https://evil.test/<script>alert(1)</script>",
+          environment: "production",
+          securityScore: 50,
+          sslStatus: "Valid",
+          lastScannedAt: null,
+          vulnerabilities: [
+            {
+              title: "<svg/onload=alert('xss-vuln')>",
+              severity: "CRITICAL",
+              cveId: "CVE-2026-XSS",
+              cvssScore: 9.9,
+              status: "OPEN",
+              affectedUrl: "https://evil.test/search?q=<script>alert('xss-url')</script>",
+            },
+          ],
+        },
+      ],
+    };
+
+    const rendered = generateHtmlComplianceDossier(maliciousPayload as any);
+    expect(rendered).not.toContain("<script>alert('xss-platform')</script>");
+    expect(rendered).toContain("&lt;script&gt;alert(&#039;xss-platform&#039;)&lt;/script&gt;");
+    expect(rendered).not.toContain("<img src=x onerror=alert('xss-target')>");
+    expect(rendered).toContain("&lt;img src=x onerror=alert(&#039;xss-target&#039;)&gt;");
+    expect(rendered).not.toContain("<svg/onload=alert('xss-vuln')>");
+    expect(rendered).toContain("&lt;svg/onload=alert(&#039;xss-vuln&#039;)&gt;");
+  });
+
   it("generates standard OASIS SARIF v2.1.0 document for GitHub Code Scanning integration", async () => {
     const req = new Request("http://localhost:3000/api/reports?format=sarif");
     const res = await GET(req);

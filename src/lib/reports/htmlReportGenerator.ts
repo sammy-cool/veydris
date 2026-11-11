@@ -49,6 +49,16 @@ export interface ReportDataPayload {
   }>;
 }
 
+export function escapeHtml(str: unknown): string {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
 /**
  * Generates an executive, printable, self-contained HTML compliance dossier.
  * Includes embedded print stylesheet (@media print) optimized for clean PDF generation.
@@ -210,7 +220,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
       <div>
         <span class="badge-dossier">CONFIDENTIAL AUDIT DOSSIER</span>
         <h1 class="title">Veydris Security & Compliance Audit</h1>
-        <p class="subtitle">Platform: ${data.platform} • Generated: ${dateStr}</p>
+        <p class="subtitle">Platform: ${escapeHtml(data.platform)} • Generated: ${escapeHtml(dateStr)}</p>
       </div>
       <div class="meta-box">
         <div><strong>Status:</strong> Formal Compliance Dossier</div>
@@ -258,7 +268,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
           .map(
             (f) => `
           <tr>
-            <td><strong>${f.name}</strong></td>
+            <td><strong>${escapeHtml(f.name)}</strong></td>
             <td>
               <span style="font-size:16px;font-weight:700;">${f.complianceScore}%</span>
               <div class="progress-bar-bg">
@@ -267,7 +277,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
             </td>
             <td>${f.passingControls} / ${f.totalControls}</td>
             <td>${getStatusBadge(f.status === "Action Required" ? "WARN" : "PASS")}</td>
-            <td><span style="font-size:12px;color:var(--text-muted);">${f.description}</span></td>
+            <td><span style="font-size:12px;color:var(--text-muted);">${escapeHtml(f.description)}</span></td>
           </tr>
         `
           )
@@ -292,11 +302,11 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
           .map(
             (t) => `
           <tr>
-            <td><strong>${t.name}</strong></td>
-            <td><code style="font-size:11px;">${t.url}</code></td>
-            <td><span style="text-transform:capitalize;">${t.environment}</span></td>
+            <td><strong>${escapeHtml(t.name)}</strong></td>
+            <td><code style="font-size:11px;">${escapeHtml(t.url)}</code></td>
+            <td><span style="text-transform:capitalize;">${escapeHtml(t.environment)}</span></td>
             <td><strong style="color:${t.securityScore >= 80 ? '#10b981' : t.securityScore >= 60 ? '#f59e0b' : '#ef4444'};">${t.securityScore}/100</strong></td>
-            <td>${t.sslStatus}</td>
+            <td>${escapeHtml(t.sslStatus)}</td>
             <td>${t.vulnerabilities.length} findings</td>
           </tr>
         `
@@ -329,12 +339,12 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
           .map(
             (v) => `
           <tr>
-            <td>${v.targetName}</td>
-            <td><strong>${v.title}</strong>${v.cveId ? ` <span style="font-size:10px;color:var(--text-muted);">(${v.cveId})</span>` : ""}</td>
+            <td>${escapeHtml(v.targetName)}</td>
+            <td><strong>${escapeHtml(v.title)}</strong>${v.cveId ? ` <span style="font-size:10px;color:var(--text-muted);">(${escapeHtml(v.cveId)})</span>` : ""}</td>
             <td>${getSeverityBadge(v.severity)}</td>
             <td><strong>${v.cvssScore.toFixed(1)}</strong></td>
-            <td>${v.status}</td>
-            <td><code style="font-size:10px;">${v.affectedUrl}</code></td>
+            <td>${escapeHtml(v.status)}</td>
+            <td><code style="font-size:10px;">${escapeHtml(v.affectedUrl)}</code></td>
           </tr>
         `
           )
