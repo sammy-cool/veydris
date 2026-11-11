@@ -47,7 +47,9 @@ export default function LoginPage() {
 
         if (data.user) {
           localStorage.setItem("veydris_user", JSON.stringify(data.user));
-          router.push("/dashboard");
+          const fromParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("from") : null;
+          const dest = fromParam && fromParam.startsWith("/") && !fromParam.startsWith("//") ? fromParam : "/dashboard";
+          router.push(dest);
           return;
         }
       } else {

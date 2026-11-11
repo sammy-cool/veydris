@@ -147,16 +147,18 @@ export async function PATCH(req: Request) {
       },
     });
 
-    // Recalculate target security score
-    const targetVulns = await prisma.vulnerability.findMany({
-      where: { targetId: updated.targetId },
-    });
+    // Recalculate target security score with TLS posture
+    const [targetVulns, target] = await Promise.all([
+      prisma.vulnerability.findMany({ where: { targetId: updated.targetId } }),
+      prisma.target.findUnique({ where: { id: updated.targetId }, select: { sslStatus: true } }),
+    ]);
 
     const newScore = calculateSecurityScore(
       targetVulns.map((v) => ({
         severity: v.severity as Severity,
         status: v.status as VulnerabilityStatus,
-      }))
+      })),
+      target?.sslStatus
     );
 
     await prisma.target.update({
@@ -245,7 +247,8 @@ export async function POST(req: Request) {
       targetVulns.map((v) => ({
         severity: v.severity as Severity,
         status: v.status as VulnerabilityStatus,
-      }))
+      })),
+      target.sslStatus
     );
 
     await prisma.target.update({
@@ -271,7 +274,10 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Vulnerability id is required" }, { status: 400 });
     }
 
-    const existing = await prisma.vulnerability.findUnique({ where: { id } });
+    const existing = await prisma.vulnerability.findUnique({
+      where: { id },
+      include: { target: { select: { sslStatus: true } } },
+    });
     if (!existing) {
       return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
     }
@@ -287,7 +293,8 @@ export async function DELETE(req: Request) {
       targetVulns.map((v) => ({
         severity: v.severity as Severity,
         status: v.status as VulnerabilityStatus,
-      }))
+      })),
+      existing.target?.sslStatus
     );
 
     await prisma.target.update({

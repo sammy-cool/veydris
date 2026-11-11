@@ -15,7 +15,7 @@ export interface VulnSummary {
  * - Info: 0 points
  * Only OPEN or IN_REVIEW vulnerabilities are counted against the score.
  */
-export function calculateSecurityScore(vulnerabilities: VulnSummary[]): number {
+export function calculateSecurityScore(vulnerabilities: VulnSummary[], sslStatus?: string): number {
   let penalty = 0;
 
   for (const v of vulnerabilities) {
@@ -40,6 +40,15 @@ export function calculateSecurityScore(vulnerabilities: VulnSummary[]): number {
       default:
         break;
     }
+  }
+
+  // Apply proportional TLS posture deduction
+  if (sslStatus === "Invalid") {
+    penalty += 20;
+  } else if (sslStatus === "None") {
+    penalty += 35;
+  } else if (sslStatus === "Expiring") {
+    penalty += 10;
   }
 
   const score = Math.max(0, 100 - penalty);

@@ -46,7 +46,7 @@ export async function POST(req: Request) {
 
     // Generate random secure token
     const randomBytes = crypto.randomBytes(16).toString("hex");
-    const prefix = `vyd_live_${randomBytes.slice(0, 6)}...`;
+    const prefix = `vyd_${randomBytes.slice(0, 8)}...`;
     const fullToken = `vyd_${randomBytes}`;
     const keyHash = crypto.createHash("sha256").update(fullToken).digest("hex");
 

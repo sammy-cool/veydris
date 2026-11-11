@@ -21,6 +21,8 @@ import {
   Code2,
   Sliders,
   CheckSquare,
+  ShieldCheck,
+  Upload,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -45,6 +47,21 @@ const defaultTeam: TeamMember[] = [
 ];
 
 export default function SettingsPage() {
+  // 2FA / MFA Enrollment State
+  const [currentUserEmail, setCurrentUserEmail] = useState("admin@veydris.local");
+  const [totpSecret, setTotpSecret] = useState<string | null>(null);
+  const [totpUri, setTotpUri] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
+  const [mfaStatus, setMfaStatus] = useState<"ACTIVE" | "INACTIVE">("INACTIVE");
+  const [mfaMessage, setMfaMessage] = useState<string | null>(null);
+  const [enrolling2fa, setEnrolling2fa] = useState(false);
+  const [verifying2fa, setVerifying2fa] = useState(false);
+  const [copiedTotpSecret, setCopiedTotpSecret] = useState(false);
+
+  // Backup Restore State
+  const [restoring, setRestoring] = useState(false);
+  const [restoreResult, setRestoreResult] = useState<string | null>(null);
+
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [webhookResult, setWebhookResult] = useState<{ success: boolean; message: string } | null>(null);
@@ -303,6 +320,13 @@ export default function SettingsPage() {
     fetchSchedule();
     fetchWebhook();
     fetchSonarConfig();
+    try {
+      const stored = localStorage.getItem("veydris_user");
+      if (stored) {
+        const u = JSON.parse(stored);
+        if (u.email) setCurrentUserEmail(u.email);
+      }
+    } catch {}
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
     if (savedOrg) setOrgName(savedOrg);
@@ -510,6 +534,82 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
     }
   };
 
+  const handleGenerate2fa = async () => {
+    setEnrolling2fa(true);
+    setMfaMessage(null);
+    try {
+      const email = currentUserEmail || "admin@veydris.local";
+      const res = await fetch(`/api/auth/2fa?email=${encodeURIComponent(email)}`);
+      const data = await res.json();
+      if (res.ok && data.secret) {
+        setTotpSecret(data.secret);
+        setTotpUri(data.otpauthUri);
+      } else {
+        setMfaMessage(data.error || "Failed to generate 2FA credentials");
+      }
+    } catch (err: any) {
+      setMfaMessage(err.message || "Network error generating 2FA credentials");
+    } finally {
+      setEnrolling2fa(false);
+    }
+  };
+
+  const handleVerify2fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!totpSecret || !totpCode.trim()) return;
+    setVerifying2fa(true);
+    setMfaMessage(null);
+    try {
+      const email = currentUserEmail || "admin@veydris.local";
+      const res = await fetch("/api/auth/2fa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, secret: totpSecret, token: totpCode.trim() }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setMfaStatus("ACTIVE");
+        setMfaMessage("Two-Factor Authentication successfully activated!");
+        setTotpCode("");
+      } else {
+        setMfaMessage(data.error || "Invalid 2FA verification code.");
+      }
+    } catch (err: any) {
+      setMfaMessage(err.message || "Failed to verify 2FA code.");
+    } finally {
+      setVerifying2fa(false);
+    }
+  };
+
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setRestoring(true);
+    setRestoreResult(null);
+    try {
+      const text = await file.text();
+      const backupJson = JSON.parse(text);
+      const res = await fetch("/api/backup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore", ...backupJson }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setRestoreResult(data.message || "Database successfully restored from backup snapshot.");
+        await fetchKeys();
+        await fetchRules();
+      } else {
+        setRestoreResult(`Error: ${data.error || "Failed to restore backup."}`);
+      }
+    } catch (err: any) {
+      setRestoreResult(`Error: ${err.message || "Failed to parse backup JSON file."}`);
+    } finally {
+      setRestoring(false);
+      e.target.value = "";
+    }
+  };
+
   const handleTestWebhook = async () => {
     setTestingWebhook(true);
     setWebhookResult(null);
@@ -614,6 +714,117 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
                 )}
               </div>
             </form>
+          </CardContent>
+        </Card>
+
+        {/* Two-Factor Authentication (2FA / TOTP) & Credentials */}
+        <Card className="border-brand-500/20">
+          <CardHeader>
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-brand-400" />
+                Two-Factor Authentication (2FA / RFC 6238 TOTP)
+              </CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Strengthen console access with hardware or software-based time-based one-time passwords (Google Authenticator, Authy, 1Password).
+              </p>
+            </div>
+            <Badge variant={mfaStatus === "ACTIVE" ? "success" : "default"}>
+              {mfaStatus === "ACTIVE" ? "2FA Enforced" : "Not Enrolled"}
+            </Badge>
+          </CardHeader>
+          <CardContent className="p-5 space-y-4">
+            {!totpSecret ? (
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-white flex items-center gap-2">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    Protect Operator Account ({currentUserEmail})
+                  </div>
+                  <p className="text-xs text-slate-400 max-w-lg">
+                    Generate an RFC 6238 compliant cryptographic seed to pair your authenticator app with this SecOps profile.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={handleGenerate2fa}
+                  disabled={enrolling2fa}
+                  className="whitespace-nowrap gap-1.5"
+                >
+                  <Key className="w-3.5 h-3.5" />
+                  <span>{enrolling2fa ? "Generating..." : "Enroll 2FA Authenticator"}</span>
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-4 p-4 rounded-lg bg-navy-950 border border-brand-500/30">
+                <div className="space-y-1">
+                  <span className="text-xs font-semibold text-white uppercase tracking-wider">Step 1: Save Seed Key in Authenticator</span>
+                  <div className="flex items-center gap-2 bg-navy-900 p-2.5 rounded border border-navy-800 font-mono text-xs text-amber-300">
+                    <span className="flex-1 break-all select-all">{totpSecret}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(totpSecret);
+                        setCopiedTotpSecret(true);
+                        setTimeout(() => setCopiedTotpSecret(false), 2000);
+                      }}
+                      className="px-2 py-1 rounded bg-navy-800 hover:bg-navy-700 text-slate-300 hover:text-white flex items-center gap-1 text-[11px]"
+                    >
+                      {copiedTotpSecret ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedTotpSecret ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                  {totpUri && (
+                    <div className="text-[11px] font-mono text-slate-400 truncate pt-1">
+                      URI: <span className="text-slate-300">{totpUri}</span>
+                    </div>
+                  )}
+                </div>
+
+                <form onSubmit={handleVerify2fa} className="space-y-2 pt-2 border-t border-navy-800">
+                  <span className="text-xs font-semibold text-white uppercase tracking-wider">Step 2: Enter 6-Digit Code from App</span>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      pattern="[0-9]{6}"
+                      required
+                      placeholder="123456"
+                      value={totpCode}
+                      onChange={(e) => setTotpCode(e.target.value)}
+                      className="w-36 h-9 px-3 rounded-lg bg-navy-900 border border-navy-800 text-center font-mono text-sm tracking-widest text-white focus:outline-none focus:border-brand-500"
+                    />
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      type="submit"
+                      disabled={verifying2fa || totpCode.trim().length !== 6}
+                      className="whitespace-nowrap"
+                    >
+                      {verifying2fa ? "Verifying..." : "Verify & Activate 2FA"}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {mfaMessage && (
+              <div
+                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+                  mfaMessage.includes("activated") || mfaMessage.includes("success")
+                    ? "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
+                    : "bg-red-950/40 text-red-300 border border-red-500/30"
+                }`}
+              >
+                {mfaMessage.includes("activated") || mfaMessage.includes("success") ? (
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
+                )}
+                <span>{mfaMessage}</span>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -1454,6 +1665,47 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
                 Download Backup (.json)
               </Button>
             </div>
+
+            {/* Restore Database Backup Snapshot */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-white flex items-center gap-2">
+                  <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                  Restore Disaster Recovery Backup (.json)
+                </div>
+                <p className="text-xs text-slate-400 max-w-lg">
+                  Upload a previously exported Veydris JSON backup snapshot to restore targets and custom rules with cryptographic verification.
+                </p>
+              </div>
+              <label className="inline-flex items-center justify-center h-8 px-3 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 cursor-pointer transition-colors whitespace-nowrap gap-1.5">
+                <Upload className={`w-3.5 h-3.5 text-cyan-400 ${restoring ? "animate-spin" : ""}`} />
+                <span>{restoring ? "Restoring..." : "Upload & Restore"}</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  disabled={restoring}
+                  onChange={handleRestoreFile}
+                />
+              </label>
+            </div>
+
+            {restoreResult && (
+              <div
+                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+                  restoreResult.startsWith("Error")
+                    ? "bg-red-950/40 text-red-300 border border-red-500/30"
+                    : "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
+                }`}
+              >
+                {restoreResult.startsWith("Error") ? (
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+                )}
+                <span>{restoreResult}</span>
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
               <div className="space-y-1">

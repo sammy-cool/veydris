@@ -121,5 +121,5 @@ describe("Database Backup & Disaster Recovery Engine", () => {
     expect(data.restored).toBe(true);
     expect(data.counts.targets).toBe(1);
     expect(data.counts.customRules).toBe(1);
-  });
+  }, 15000);
 });

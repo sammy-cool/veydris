@@ -75,7 +75,7 @@ export async function POST(req: Request) {
     for (const f of files as FilePayload[]) {
       if (!f.filename || typeof f.content !== "string") continue;
       const lang = f.language || detectLanguage(f.filename);
-      const report = CodeQualityAnalyzer.analyzeCode(f.content, lang, f.filename);
+      const report = CodeQualityAnalyzer.analyzeCode(f.content, f.filename, lang);
 
       for (const issue of report.issues) {
         if (issue.severity === "BLOCKER") totalBlockers++;

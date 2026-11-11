@@ -64,10 +64,10 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     } catch {}
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     try {
       localStorage.removeItem("veydris_user");
-      document.cookie = "veydris_session=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+      await fetch("/api/auth/session", { method: "DELETE" }).catch(() => null);
     } catch {}
     window.location.href = "/login";
   };

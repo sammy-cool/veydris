@@ -127,25 +127,17 @@ export async function PATCH(req: Request) {
     // Run dynamic live SSL & perimeter probe
     const probe = await inspectTargetTlsAndHealth(existing.url);
 
-    // Calculate score taking into account all active target vulnerabilities
+    // Calculate score taking into account all active target vulnerabilities and TLS posture
     const targetVulns = await prisma.vulnerability.findMany({
       where: { targetId: id },
     });
-    let recalculatedScore = calculateSecurityScore(
+    const recalculatedScore = calculateSecurityScore(
       targetVulns.map((v) => ({
         severity: v.severity as Severity,
         status: v.status as VulnerabilityStatus,
-      }))
+      })),
+      probe.sslStatus
     );
-
-    // Apply proportional TLS deduction without wiping out vulnerability penalties
-    if (probe.sslStatus === "Invalid") {
-      recalculatedScore = Math.max(0, recalculatedScore - 20);
-    } else if (probe.sslStatus === "None") {
-      recalculatedScore = Math.max(0, recalculatedScore - 35);
-    } else if (probe.sslStatus === "Expiring") {
-      recalculatedScore = Math.max(0, recalculatedScore - 10);
-    }
 
     const updated = await prisma.target.update({
       where: { id },

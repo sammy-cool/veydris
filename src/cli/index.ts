@@ -112,10 +112,11 @@ export function formatSarifOutput(sastIssues: CodeIssue[], toolName = "Veydris S
       locations: [
         {
           physicalLocation: {
-            artifactLocation: { uri: issue.snippet || "source.ts" },
+            artifactLocation: { uri: issue.filePath || "source.ts" },
             region: {
               startLine: issue.line,
               startColumn: issue.column,
+              snippet: issue.snippet ? { text: issue.snippet } : undefined,
             },
           },
         },

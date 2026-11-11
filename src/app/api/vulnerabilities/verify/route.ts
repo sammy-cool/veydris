@@ -292,7 +292,8 @@ export async function POST(req: Request) {
         allTargetVulns.map((v) => ({
           severity: v.severity as Severity,
           status: (v.id === vuln.id ? "RESOLVED" : v.status) as VulnerabilityStatus,
-        }))
+        })),
+        vuln.target.sslStatus
       );
 
       await prisma.target.update({

@@ -158,14 +158,14 @@ async function executeScanJob(
       const targetVulns = await tx.vulnerability.findMany({
         where: { targetId },
       });
+      const sslProbe = await inspectTargetTlsAndHealth(targetUrl);
       const score = calculateSecurityScore(
         targetVulns.map((v) => ({
           severity: v.severity as Severity,
           status: v.status as VulnerabilityStatus,
-        }))
+        })),
+        sslProbe.sslStatus
       );
-
-      const sslProbe = await inspectTargetTlsAndHealth(targetUrl);
 
       await tx.target.update({
         where: { id: targetId },

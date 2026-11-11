@@ -88,6 +88,14 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Member id is required" }, { status: 400 });
     }
 
+    const targetMember = await prisma.teamMember.findUnique({ where: { id } });
+    if (targetMember && (targetMember.role === "Owner / SecOps" || targetMember.email === "admin@veydris.local")) {
+      return NextResponse.json(
+        { error: "Cannot remove the primary workspace owner." },
+        { status: 403 }
+      );
+    }
+
     await prisma.teamMember.delete({ where: { id } }).catch(() => null);
     const allMembers = await prisma.teamMember.findMany({ orderBy: { createdAt: "asc" } });
     return NextResponse.json({ success: true, members: allMembers });

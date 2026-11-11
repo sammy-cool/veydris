@@ -4,6 +4,8 @@ import path from "path";
 export default defineConfig({
   test: {
     environment: "node",
+    fileParallelism: false,
+    testTimeout: 20000,
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov", "json"],

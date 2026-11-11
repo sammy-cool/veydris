@@ -270,14 +270,14 @@ export async function POST(req: Request) {
             const targetVulns = await tx.vulnerability.findMany({
               where: { targetId: resolvedTarget.id },
             });
+            const sslProbe = await inspectTargetTlsAndHealth(resolvedTarget.url);
             const score = calculateSecurityScore(
               targetVulns.map((v) => ({
                 severity: v.severity as Severity,
                 status: v.status as VulnerabilityStatus,
-              }))
+              })),
+              sslProbe.sslStatus
             );
-
-            const sslProbe = await inspectTargetTlsAndHealth(resolvedTarget.url);
 
             await tx.target.update({
               where: { id: resolvedTarget.id },
