@@ -46,6 +46,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { name, url, environment } = body;
 

@@ -2,9 +2,15 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { enforceRbac } from "@/lib/auth/rbac";
 
 export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const [
       targets,
       vulnerabilities,
@@ -89,6 +95,11 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
 
     if (!body || !body.data || !body.schemaVersion) {

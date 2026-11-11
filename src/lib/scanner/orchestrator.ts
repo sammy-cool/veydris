@@ -57,6 +57,13 @@ export class SecurityScanOrchestrator {
       targetUrl,
       timeoutMs: 6000,
       mockMode,
+      endpoints: crawlResult.endpoints.map((e) => e.url),
+      discoveredEndpoints: crawlResult.endpoints.map((e) => ({
+        url: e.url,
+        method: e.method,
+        parameterNames: e.parameterNames,
+        source: e.source,
+      })),
     };
 
     // Filter plugins by scan profile

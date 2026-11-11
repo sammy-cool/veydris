@@ -1,4 +1,5 @@
 import { resolve4, resolve6, resolveCname } from "node:dns/promises";
+import { isPrivateOrReservedIp } from "@/lib/security/ssrfValidator";
 
 export interface DiscoveredSubdomain {
   subdomain: string;
@@ -147,6 +148,18 @@ export async function enumerateSubdomains(
     // If neither A/AAAA nor CNAME resolved, it's not active
     if (ipAddresses.length === 0 && cnames.length === 0) {
       return null;
+    }
+
+    // SSRF Prevention: Do not probe private/internal networks via HTTP
+    if (ipAddresses.some((ip) => isPrivateOrReservedIp(ip))) {
+      return {
+        subdomain: sub,
+        fqdn,
+        ipAddresses,
+        cnames,
+        isAlive: false,
+        responseTimeMs: Date.now() - startTime,
+      };
     }
 
     // Active HTTP probe to check responsiveness & server header

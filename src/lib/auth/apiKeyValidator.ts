@@ -35,34 +35,6 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
       }
     }
 
-    // 2. Browser-enforced Sec-Fetch-Site header (same-origin dashboard requests)
-    const secFetchSite = req.headers.get("sec-fetch-site");
-    if (secFetchSite === "same-origin") {
-      return { authenticated: true, userRole: "ADMIN", source: "internal_session" };
-    }
-
-    // 3. Same-origin Referer header verification
-    const referer = req.headers.get("referer");
-    const host = req.headers.get("host");
-    if (referer && host) {
-      try {
-        const refererUrl = new URL(referer);
-        if (refererUrl.host === host) {
-          return { authenticated: true, userRole: "ADMIN", source: "internal_session" };
-        }
-      } catch {
-        // Invalid referer URL format
-      }
-    }
-
-    // 4. In local development environment, permit same-host requests
-    if (process.env.NODE_ENV !== "production") {
-      const hostStr = host || "";
-      if (hostStr.includes("localhost") || hostStr.includes("127.0.0.1")) {
-        return { authenticated: true, userRole: "ADMIN", source: "internal_session" };
-      }
-    }
-
     return { authenticated: false, source: "unauthenticated" };
   }
 

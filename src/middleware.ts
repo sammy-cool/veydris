@@ -12,6 +12,26 @@ export async function middleware(request: NextRequest) {
     isAuthenticated = verification.valid;
   }
 
+  // Check authorization header for API requests
+  const authHeader = request.headers.get("authorization");
+  const hasBearerToken = authHeader && authHeader.startsWith("Bearer ");
+
+  // Protect sensitive API routes
+  const isProtectedApi =
+    pathname.startsWith("/api/backup") ||
+    pathname.startsWith("/api/keys") ||
+    pathname.startsWith("/api/settings") ||
+    pathname.startsWith("/api/audit-logs");
+
+  if (isProtectedApi) {
+    if (!isAuthenticated && !hasBearerToken) {
+      return NextResponse.json(
+        { error: "Unauthorized: Valid session or API bearer token required." },
+        { status: 401 }
+      );
+    }
+  }
+
   // Protect all /dashboard routes
   if (pathname.startsWith("/dashboard")) {
     if (!isAuthenticated) {
@@ -45,5 +65,12 @@ export const config = {
     "/dashboard/:path*",
     "/login",
     "/register",
+    "/api/backup",
+    "/api/backup/:path*",
+    "/api/keys",
+    "/api/keys/:path*",
+    "/api/settings/:path*",
+    "/api/audit-logs",
+    "/api/audit-logs/:path*",
   ],
 };

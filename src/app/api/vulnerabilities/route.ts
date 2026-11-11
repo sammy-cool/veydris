@@ -33,15 +33,24 @@ export async function GET(req: Request) {
       ];
     }
 
-    const vulnerabilities = await prisma.vulnerability.findMany({
-      where: whereClause,
-      orderBy: [{ cvssScore: "desc" }, { detectedAt: "desc" }],
-      include: {
-        target: {
-          select: { name: true, url: true },
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(250, Math.max(1, parseInt(searchParams.get("limit") || "100", 10) || 100));
+    const skip = (page - 1) * limit;
+
+    const [total, vulnerabilities] = await Promise.all([
+      prisma.vulnerability.count({ where: whereClause }),
+      prisma.vulnerability.findMany({
+        where: whereClause,
+        skip,
+        take: limit,
+        orderBy: [{ cvssScore: "desc" }, { detectedAt: "desc" }],
+        include: {
+          target: {
+            select: { name: true, url: true },
+          },
         },
-      },
-    });
+      }),
+    ]);
 
     const mapped = vulnerabilities.map((v) => ({
       id: v.id,
@@ -65,7 +74,23 @@ export async function GET(req: Request) {
       resolvedAt: v.resolvedAt?.toISOString() || null,
     }));
 
-    return NextResponse.json(mapped);
+    if (searchParams.get("format") === "paginated") {
+      return NextResponse.json({
+        items: mapped,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      });
+    }
+
+    return NextResponse.json(mapped, {
+      headers: {
+        "X-Total-Count": String(total),
+        "X-Page": String(page),
+        "X-Limit": String(limit),
+      },
+    });
   } catch (error: unknown) {
     return NextResponse.json(
       { error: "Failed to fetch vulnerabilities", details: (error as Error).message },

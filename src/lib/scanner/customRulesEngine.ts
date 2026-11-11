@@ -22,6 +22,10 @@ export interface CustomSecurityRule {
   pattern: string;
   remediation: string;
   enabled: boolean;
+  path?: string;
+  method?: "GET" | "POST" | "PUT" | "DELETE" | "HEAD";
+  headers?: Record<string, string>;
+  body?: string;
 }
 
 export const DEFAULT_ENTERPRISE_RULES: CustomSecurityRule[] = [
@@ -221,13 +225,45 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
       for (const rule of this.rules) {
         if (!rule.enabled) continue;
 
+        let ruleRes = res;
+        let ruleHeaders = headers;
+        let ruleStatus = status;
+        let ruleBodyText: string | null = bodyText;
+        const ruleTargetUrl = rule.path ? new URL(rule.path, ctx.targetUrl).toString() : ctx.targetUrl;
+        const ruleMethod = rule.method || "GET";
+
+        if (rule.path || rule.method || rule.headers || rule.body) {
+          try {
+            const ruleCtrl = new AbortController();
+            const ruleTid = setTimeout(() => ruleCtrl.abort(), ctx.timeoutMs || 3500);
+            const customRes = await fetch(ruleTargetUrl, {
+              method: ruleMethod,
+              signal: ruleCtrl.signal,
+              headers: {
+                "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0",
+                ...(rule.headers || {}),
+              },
+              body: rule.body && ["POST", "PUT", "PATCH"].includes(ruleMethod) ? rule.body : undefined,
+            });
+            clearTimeout(ruleTid);
+            if (customRes) {
+              ruleRes = customRes;
+              ruleHeaders = customRes.headers;
+              ruleStatus = customRes.status;
+              ruleBodyText = await customRes.text();
+            }
+          } catch {
+            continue;
+          }
+        }
+
         let triggered = false;
         let evidence = "";
 
         switch (rule.matchType) {
           case "header_missing": {
             const h = rule.targetHeader?.toLowerCase() || "";
-            if (!headers.get(h)) {
+            if (!ruleHeaders.get(h)) {
               triggered = true;
               evidence = `Missing required enterprise security header: '${rule.targetHeader}'`;
             }
@@ -236,7 +272,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
 
           case "header_contains": {
             const h = rule.targetHeader?.toLowerCase() || "";
-            const val = headers.get(h) || "";
+            const val = ruleHeaders.get(h) || "";
             if (val.toLowerCase().includes(rule.pattern.toLowerCase())) {
               triggered = true;
               evidence = `Header '${rule.targetHeader}' contains disallowed pattern '${rule.pattern}': ${val}`;
@@ -246,7 +282,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
 
           case "header_not_contains": {
             const h = rule.targetHeader?.toLowerCase() || "";
-            const val = headers.get(h) || "";
+            const val = ruleHeaders.get(h) || "";
             if (!val.toLowerCase().includes(rule.pattern.toLowerCase())) {
               triggered = true;
               evidence = `Header '${rule.targetHeader}' is missing required pattern '${rule.pattern}' (actual: '${val}')`;
@@ -255,41 +291,41 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
           }
 
           case "status_code_equals": {
-            if (status.toString() === rule.pattern.trim()) {
+            if (ruleStatus.toString() === rule.pattern.trim()) {
               triggered = true;
-              evidence = `Endpoint responded with status ${status}, matching alert condition ${rule.pattern}`;
+              evidence = `Endpoint responded with status ${ruleStatus}, matching alert condition ${rule.pattern}`;
             }
             break;
           }
 
           case "body_contains": {
-            if (bodyText === null) {
+            if (ruleBodyText === null) {
               try {
-                bodyText = await res.text();
+                ruleBodyText = await ruleRes.text();
               } catch {
-                bodyText = "";
+                ruleBodyText = "";
               }
             }
-            if (bodyText.toLowerCase().includes(rule.pattern.toLowerCase())) {
+            if (ruleBodyText.toLowerCase().includes(rule.pattern.toLowerCase())) {
               triggered = true;
-              const idx = bodyText.toLowerCase().indexOf(rule.pattern.toLowerCase());
-              const snippet = bodyText.substring(Math.max(0, idx - 40), Math.min(bodyText.length, idx + 80));
+              const idx = ruleBodyText.toLowerCase().indexOf(rule.pattern.toLowerCase());
+              const snippet = ruleBodyText.substring(Math.max(0, idx - 40), Math.min(ruleBodyText.length, idx + 80));
               evidence = `Body matched pattern '${rule.pattern}': ...${snippet.trim()}...`;
             }
             break;
           }
 
           case "regex": {
-            if (bodyText === null) {
+            if (ruleBodyText === null) {
               try {
-                bodyText = await res.text();
+                ruleBodyText = await ruleRes.text();
               } catch {
-                bodyText = "";
+                ruleBodyText = "";
               }
             }
             try {
               const rx = new RegExp(rule.pattern, "i");
-              const rxMatch = rx.exec(bodyText);
+              const rxMatch = rx.exec(ruleBodyText);
               if (rxMatch) {
                 triggered = true;
                 evidence = `Response body matched regular expression '${rule.pattern}': ${rxMatch[0]}`;
@@ -313,8 +349,8 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
             title: `[Policy] ${rule.name}`,
             description: `${rule.description}\n\nCondition triggered: ${evidence}`,
             severity: rule.severity,
-            affectedUrl: ctx.targetUrl,
-            httpMethod: "GET",
+            affectedUrl: ruleTargetUrl,
+            httpMethod: ruleMethod,
             cweId: "CWE-16",
             cvssScore: cvssMap[rule.severity] || 5.0,
             remediation: rule.remediation,

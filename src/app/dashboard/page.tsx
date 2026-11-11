@@ -77,6 +77,23 @@ export default function DashboardOverviewPage() {
 
   useEffect(() => {
     fetchDashboardData();
+
+    let eventSource: EventSource | null = null;
+    try {
+      eventSource = new EventSource("/api/events");
+      eventSource.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(event.data);
+          if (["SCAN_PROGRESS", "TARGET_UPDATED", "VULN_STATUS_CHANGED"].includes(parsed.type)) {
+            fetchDashboardData();
+          }
+        } catch {}
+      };
+    } catch {}
+
+    return () => {
+      if (eventSource) eventSource.close();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

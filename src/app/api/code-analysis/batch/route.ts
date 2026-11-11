@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
         vulnsCount: report.counts.vulnerabilities,
         smellsCount: report.counts.codeSmells,
         hotspotsCount: report.counts.securityHotspots,
-        issuesJson: JSON.stringify(report.qualityGateConditions),
+        issuesJson: JSON.stringify(report.fileReports.flatMap((r) => r.issues)),
       },
     });
 

@@ -67,10 +67,16 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
         logs.push(`[ExposurePlugin] Probed ${item.path} (HTTP ${res.status})`);
 
         if (res.status === 200) {
+          const contentType = (res.headers.get("content-type") || "").toLowerCase();
           const text = await res.text();
-          const isGit = item.path.includes(".git") && text.includes("ref: refs/");
-          const isEnv = item.path.includes(".env") && (text.includes("KEY") || text.includes("SECRET") || text.includes("DATABASE_URL") || text.includes("="));
-          const isBak = item.path.includes(".bak") && (text.includes("<?php") || text.includes("define(") || text.includes("DB_"));
+          const isHtml = contentType.includes("text/html") || /^\s*<(!doctype|html|head|body)/i.test(text);
+
+          const isGit = !isHtml && item.path.includes(".git") && text.includes("ref: refs/");
+          const isEnv = !isHtml && item.path.includes(".env") && (
+            /(?:DATABASE_URL|SECRET|TOKEN|API_KEY|APP_KEY|PORT|PASSWORD|JWT|AWS_)\s*=/i.test(text) ||
+            /^\s*[A-Z0-9_]{3,}\s*=\s*['"]?[^\s'"]+/m.test(text)
+          );
+          const isBak = !isHtml && item.path.includes(".bak") && (text.includes("<?php") || text.includes("define(") || text.includes("DB_"));
           const isServerStatus = item.path.includes("server-status") && (text.includes("Apache Server Status") || text.includes("Server Version"));
 
           if (isGit || isEnv || isBak || isServerStatus) {

@@ -14,10 +14,19 @@ export interface ScanFindingInput {
   remediation?: string;
 }
 
+export interface DiscoveredEndpointContext {
+  url: string;
+  method?: string;
+  parameterNames?: string[];
+  source?: "anchor" | "form" | "script" | "meta";
+}
+
 export interface SecurityPluginContext {
   targetUrl: string;
   timeoutMs?: number;
   mockMode?: boolean;
+  endpoints?: string[];
+  discoveredEndpoints?: DiscoveredEndpointContext[];
 }
 
 export interface SecurityPluginExecutionResult {

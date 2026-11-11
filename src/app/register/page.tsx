@@ -3,28 +3,39 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Lock, Mail, ArrowRight, User } from "lucide-react";
+import { Shield, Lock, Mail, ArrowRight, User, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 export default function RegisterPage() {
   const router = useRouter();
   const [name, setName] = useState("SecOps Engineer");
   const [email, setEmail] = useState("engineer@veydris.local");
-  const [password, setPassword] = useState("••••••••••••");
+  const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    const effectiveEmail = email.trim() || "engineer@veydris.local";
+    setError(null);
+
+    const effectiveEmail = email.trim();
     const effectiveName = name.trim() || "SecOps Engineer";
+
+    if (!password || password.length < 6) {
+      setError("Password must be at least 6 characters long.");
+      setIsLoading(false);
+      return;
+    }
 
     try {
       const res = await fetch("/api/auth/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          action: "register",
           email: effectiveEmail,
+          password,
           name: effectiveName,
           role: "AUDITOR",
         }),
@@ -33,11 +44,14 @@ export default function RegisterPage() {
       const data = await res.json();
       if (res.ok && data.user) {
         localStorage.setItem("veydris_user", JSON.stringify(data.user));
+        router.push("/dashboard");
+      } else {
+        setError(data.error || "Registration failed. Please try a different email.");
       }
-    } catch (err) {
-      console.error("Registration session error", err);
+    } catch (err: any) {
+      setError(err.message || "Failed to connect to registration service.");
     } finally {
-      router.push("/dashboard");
+      setIsLoading(false);
     }
   };
 
@@ -59,36 +73,34 @@ export default function RegisterPage() {
                 Create Free Security Workspace
               </h2>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                Zero credit card required. Instantly deploy automated vulnerability monitoring and continuous DAST testing for all your web services.
+                Join our open-source DevSecOps platform with automated attack surface monitoring, CVSS v3.1 threat intelligence, and zero external cloud costs.
               </p>
             </div>
           </div>
 
-          <div className="my-8 flex items-center justify-center">
-            <div className="relative w-32 h-32 flex items-center justify-center">
-              <div className="absolute inset-0 bg-brand-500/20 blur-2xl rounded-full" />
-              <div className="relative text-7xl font-black text-transparent bg-clip-text bg-gradient-to-b from-brand-400 via-brand-600 to-indigo-600 select-none drop-shadow-[0_10px_25px_rgba(37,99,235,0.4)]">
-                V
-              </div>
-            </div>
-          </div>
-
-          <div className="text-[11px] text-slate-500 flex items-center justify-between">
-            <span>Community Open Source</span>
-            <span>Zero Subscription Forever</span>
+          <div className="pt-8 text-xs text-slate-500 flex items-center gap-2">
+            <Shield className="w-4 h-4 text-brand-400" />
+            <span>Enterprise Security • 100% Free / Zero CC Required</span>
           </div>
         </div>
 
-        {/* Right Registration Form */}
+        {/* Right Register Form */}
         <div className="p-8 sm:p-10 flex flex-col justify-center space-y-6">
-          <div className="space-y-1">
-            <h3 className="text-xl font-bold text-white">Get Started with Veydris</h3>
-            <p className="text-xs text-slate-400">Initialize your local security scanning environment.</p>
+          <div>
+            <h3 className="text-lg font-bold text-white tracking-tight">Create Workspace Account</h3>
+            <p className="text-xs text-slate-400 mt-1">Get started with automated vulnerability intelligence.</p>
           </div>
+
+          {error && (
+            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-400">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Full Name</label>
+              <label className="text-xs font-medium text-slate-300">Your Full Name</label>
               <div className="relative">
                 <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -103,7 +115,7 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Work Email</label>
+              <label className="text-xs font-medium text-slate-300">Work Email Address</label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -118,7 +130,7 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Set Password</label>
+              <label className="text-xs font-medium text-slate-300">Choose Master Password</label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -126,20 +138,20 @@ export default function RegisterPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
+                  placeholder="At least 6 characters"
                   className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                 />
               </div>
             </div>
 
             <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>
-              Initialize Console
+              Initialize SecOps Workspace
               <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </form>
 
           <p className="text-center text-xs text-slate-400 pt-2">
-            Already have a workspace?{" "}
+            Already have an account?{" "}
             <Link href="/login" className="text-brand-400 hover:text-brand-300 font-medium">
               Sign in to console
             </Link>

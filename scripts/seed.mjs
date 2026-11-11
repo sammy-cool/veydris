@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import crypto from "node:crypto";
 
 const prisma = new PrismaClient();
 
@@ -238,7 +239,34 @@ async function main() {
     ],
   });
 
-  console.log("Database seeded successfully with targets, scans, and vulnerabilities!");
+  // Seed Default Admin Users
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derivedKey = crypto.scryptSync("admin123", salt, 64);
+  const passwordHash = `${salt}:${derivedKey.toString("hex")}`;
+
+  await prisma.user.upsert({
+    where: { email: "admin@veydris.io" },
+    update: {},
+    create: {
+      email: "admin@veydris.io",
+      name: "SecOps Admin",
+      passwordHash,
+      role: "ADMIN",
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: "admin@veydris.local" },
+    update: {},
+    create: {
+      email: "admin@veydris.local",
+      name: "SecOps Admin",
+      passwordHash,
+      role: "ADMIN",
+    },
+  });
+
+  console.log("Database seeded successfully with targets, users, scans, and vulnerabilities!");
 }
 
 main()

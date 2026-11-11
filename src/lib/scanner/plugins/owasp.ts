@@ -61,62 +61,80 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
     }
 
     // --- REAL LIVE NETWORK OWASP PROBES ---
-    // 1. Reflected XSS Canary Check
-    try {
-      const canaryToken = `<veydris-xss-${Math.random().toString(36).substring(2, 7)}>`;
-      const testXssUrl = new URL(ctx.targetUrl);
-      testXssUrl.searchParams.set("veydris_canary", canaryToken);
+    // Gather candidate target URLs: root plus discovered spider endpoints
+    const probeTargets: { url: string; param: string }[] = [
+      { url: ctx.targetUrl, param: "q" },
+    ];
 
-      logs.push(`[OwaspPlugin] Probing reflected input sanitization at ${testXssUrl.pathname}...`);
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
-
-      const resXss = await fetch(testXssUrl.toString(), {
-        method: "GET",
-        signal: controller.signal,
-        headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-      });
-      clearTimeout(timeoutId);
-
-      const bodyText = await resXss.text();
-      if (bodyText.includes(canaryToken)) {
-        findings.push({
-          title: "Reflected Cross-Site Scripting (XSS) Input Reflection",
-          severity: "HIGH",
-          cweId: "CWE-79",
-          cvssScore: 8.1,
-          affectedUrl: testXssUrl.toString(),
-          httpMethod: "GET",
-          parameter: "veydris_canary",
-          description: "Raw unencoded HTML canary tags were reflected directly in the HTTP response body without contextual encoding or sanitization.",
-          proofOfConcept: `Request: GET ${testXssUrl.pathname}?veydris_canary=${encodeURIComponent(canaryToken)}\nResponse reflected raw token: ${canaryToken}`,
-          remediation: "Enforce HTML context escaping before rendering untrusted request query parameters into the DOM.",
-        });
-        logs.push(`[OwaspPlugin] [CRITICAL] Reflected XSS canary echoed in response!`);
-      } else {
-        logs.push(`[OwaspPlugin] [PASS] Reflected canary was safely sanitized or not reflected.`);
+    if (ctx.discoveredEndpoints && ctx.discoveredEndpoints.length > 0) {
+      for (const ep of ctx.discoveredEndpoints) {
+        if (ep.url !== ctx.targetUrl && probeTargets.length < 5) {
+          const firstParam = (ep.parameterNames && ep.parameterNames.length > 0) ? ep.parameterNames[0] : "q";
+          probeTargets.push({ url: ep.url, param: firstParam });
+        }
       }
-    } catch (err: any) {
-      logs.push(`[OwaspPlugin] XSS canary probe note: ${err.message}`);
+    }
+
+    // 1. Reflected XSS Canary Check across endpoints
+    for (const targetItem of probeTargets) {
+      try {
+        const canaryToken = `<veydris-xss-${Math.random().toString(36).substring(2, 7)}>`;
+        const testXssUrl = new URL(targetItem.url);
+        testXssUrl.searchParams.set(targetItem.param, canaryToken);
+
+        logs.push(`[OwaspPlugin] Probing reflected input sanitization at ${testXssUrl.pathname} (param: ${targetItem.param})...`);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+        const resXss = await fetch(testXssUrl.toString(), {
+          method: "GET",
+          signal: controller.signal,
+          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+        });
+        clearTimeout(timeoutId);
+
+        const bodyText = await resXss.text();
+        if (bodyText.includes(canaryToken)) {
+          findings.push({
+            title: `Reflected Cross-Site Scripting (XSS) in ${targetItem.param}`,
+            severity: "HIGH",
+            cweId: "CWE-79",
+            cvssScore: 8.1,
+            affectedUrl: testXssUrl.toString(),
+            httpMethod: "GET",
+            parameter: targetItem.param,
+            description: `Raw unencoded HTML canary tags were reflected directly in the HTTP response body for parameter '${targetItem.param}' without contextual encoding or sanitization.`,
+            proofOfConcept: `Request: GET ${testXssUrl.pathname}?${targetItem.param}=${encodeURIComponent(canaryToken)}\nResponse reflected raw token: ${canaryToken}`,
+            remediation: "Enforce HTML context escaping before rendering untrusted request query parameters into the DOM.",
+          });
+          logs.push(`[OwaspPlugin] [CRITICAL] Reflected XSS canary echoed at ${targetItem.url}!`);
+          break; // Avoid spamming duplicate findings
+        } else {
+          logs.push(`[OwaspPlugin] [PASS] Reflected canary was safely sanitized on ${targetItem.param}.`);
+        }
+      } catch (err: any) {
+        logs.push(`[OwaspPlugin] XSS canary probe note: ${err.message}`);
+      }
     }
 
     // 2. SQL Syntax Error Disclosure Probe
-    try {
-      const sqlUrl = new URL(ctx.targetUrl);
-      sqlUrl.searchParams.set("q", "' OR '1'='1");
-      logs.push(`[OwaspPlugin] Probing database error leakage via injection canaries...`);
+    for (const targetItem of probeTargets) {
+      try {
+        const sqlUrl = new URL(targetItem.url);
+        sqlUrl.searchParams.set(targetItem.param, "' OR '1'='1");
+        logs.push(`[OwaspPlugin] Probing database error leakage via injection canaries at ${sqlUrl.pathname}...`);
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3500);
 
-      const resSql = await fetch(sqlUrl.toString(), {
-        method: "GET",
-        signal: controller.signal,
-        headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-      });
-      clearTimeout(timeoutId);
+        const resSql = await fetch(sqlUrl.toString(), {
+          method: "GET",
+          signal: controller.signal,
+          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+        });
+        clearTimeout(timeoutId);
 
-      const sqlText = await resSql.text();
+        const sqlText = await resSql.text();
       const dbErrorPatterns = [
         /SQL syntax.*?MySQL/i,
         /Warning.*?\Wmysqli?_/i,
@@ -129,26 +147,28 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
         /ORA-01756/i,
       ];
 
-      const matchedPattern = dbErrorPatterns.find((pattern) => pattern.test(sqlText));
-      if (matchedPattern) {
-        findings.push({
-          title: "SQL Database Error Signature Disclosure (A03: Injection)",
-          severity: "CRITICAL",
-          cweId: "CWE-89",
-          cvssScore: 9.2,
-          affectedUrl: sqlUrl.toString(),
-          httpMethod: "GET",
-          parameter: "q",
-          description: "Database error messages or syntax stack traces were exposed in the HTTP response body, facilitating automated SQL injection mapping.",
-          proofOfConcept: `Trigger: GET ${sqlUrl.pathname}?q=' OR '1'='1\nMatched DB Error: ${matchedPattern.toString()}`,
-          remediation: "Disable verbose error display in production and use parameterized prepared statements.",
-        });
-        logs.push(`[OwaspPlugin] [CRITICAL] Database error pattern disclosed!`);
-      } else {
-        logs.push(`[OwaspPlugin] [PASS] No database syntax errors disclosed.`);
+        const matchedPattern = dbErrorPatterns.find((pattern) => pattern.test(sqlText));
+        if (matchedPattern) {
+          findings.push({
+            title: "SQL Database Error Signature Disclosure (A03: Injection)",
+            severity: "CRITICAL",
+            cweId: "CWE-89",
+            cvssScore: 9.2,
+            affectedUrl: sqlUrl.toString(),
+            httpMethod: "GET",
+            parameter: targetItem.param,
+            description: "Database error messages or syntax stack traces were exposed in the HTTP response body, facilitating automated SQL injection mapping.",
+            proofOfConcept: `Trigger: GET ${sqlUrl.pathname}?${targetItem.param}=' OR '1'='1\nMatched DB Error: ${matchedPattern.toString()}`,
+            remediation: "Disable verbose error display in production and use parameterized prepared statements.",
+          });
+          logs.push(`[OwaspPlugin] [CRITICAL] Database error pattern disclosed!`);
+          break;
+        } else {
+          logs.push(`[OwaspPlugin] [PASS] No database syntax errors disclosed.`);
+        }
+      } catch (err: any) {
+        logs.push(`[OwaspPlugin] SQL error canary probe note: ${err.message}`);
       }
-    } catch (err: any) {
-      logs.push(`[OwaspPlugin] SQL error canary probe note: ${err.message}`);
     }
 
     // 3. Insecure HTTP Method & Server Version Fingerprinting

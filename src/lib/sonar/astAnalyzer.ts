@@ -62,17 +62,21 @@ export class AstQualityAnalyzer {
           });
         }
 
-        // 2. Dangerous SQL concatenation inside db query calls
+        // 2. Dangerous SQL concatenation or template literals inside db query calls
         if (
           ts.isPropertyAccessExpression(expression) &&
           ["query", "raw", "execute"].includes(expression.name.text) &&
           node.arguments.length > 0
         ) {
           const firstArg = node.arguments[0];
-          if (
+          const isPlusConcat =
             ts.isBinaryExpression(firstArg) &&
-            firstArg.operatorToken.kind === ts.SyntaxKind.PlusToken
-          ) {
+            firstArg.operatorToken.kind === ts.SyntaxKind.PlusToken;
+          const isTemplateLiteral =
+            ts.isTemplateExpression(firstArg) &&
+            firstArg.templateSpans.length > 0;
+
+          if (isPlusConcat || isTemplateLiteral) {
             const loc = getLineAndColumn(firstArg.getStart(sourceFile));
             issues.push({
               id: `AST-S3649-${loc.line}-${loc.column}`,
@@ -85,7 +89,7 @@ export class AstQualityAnalyzer {
               line: loc.line,
               column: loc.column,
               snippet: getNodeSnippet(firstArg),
-              message: `Line ${loc.line}: Database query method '${expression.name.text}()' receives concatenated string expression in AST.`,
+              message: `Line ${loc.line}: Database query method '${expression.name.text}()' receives dynamically concatenated or interpolated query in AST.`,
               remediation: "Use parameterized queries or ORM binding (e.g. db.query('SELECT * WHERE id = $1', [id])).",
             });
           }

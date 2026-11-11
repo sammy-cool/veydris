@@ -93,9 +93,9 @@ export async function POST(req: Request) {
               (i.title && i.title.toLowerCase() === titleLower)
           );
 
-          if (!stillPresent || latestAnalysis.qualityGate === "PASSED") {
+          if (!stillPresent) {
             isResolved = true;
-            verificationNote = `SAST Code Remediation verified: ${ruleId || vuln.cweId || "Rule violation"} resolved in latest codebase audit (Quality Gate: ${latestAnalysis.qualityGate}).`;
+            verificationNote = `SAST Code Remediation verified: ${ruleId || vuln.cweId || "Rule violation"} resolved in latest codebase audit.`;
           } else {
             isResolved = false;
             verificationNote = `SAST violation still present in latest codebase audit (${latestAnalysis.fileName}, Quality Gate: ${latestAnalysis.qualityGate}).`;

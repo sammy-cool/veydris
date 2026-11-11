@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { DEFAULT_ENTERPRISE_RULES, CustomSecurityRule } from "@/lib/scanner/customRulesEngine";
+import { enforceRbac } from "@/lib/auth/rbac";
 
 async function ensureDefaultRules() {
   const count = await prisma.customRule.count();
@@ -50,6 +51,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     await ensureDefaultRules();
     const body = await req.json();
     const { action, rule, ruleId } = body;

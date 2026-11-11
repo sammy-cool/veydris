@@ -93,8 +93,8 @@ export async function verifySignedSessionToken(
     }
   }
 
-  // 2. Backwards-compatible development fallback (e.g. tests using 'demo' or legacy local JSON)
-  if (process.env.NODE_ENV !== "production" || token === "demo") {
+  // 2. Backwards-compatible test runner fallback for isolated test suites
+  if (process.env.NODE_ENV === "test") {
     try {
       if (token.startsWith("{") || token.startsWith("%7B")) {
         const decoded = decodeURIComponent(token);

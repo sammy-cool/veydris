@@ -1,3 +1,5 @@
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+
 /**
  * Autonomous In-Process Web Crawler & Endpoint Spider
  * Discovers internal hyperlinks, form action handlers, and API endpoints
@@ -81,6 +83,10 @@ export class WebCrawlerSpider {
       const currentUrl = queue.shift()!;
       if (visited.has(currentUrl)) continue;
       visited.add(currentUrl);
+
+      // Validate SSRF security boundary
+      const ssrfCheck = await validateSsrfTarget(currentUrl);
+      if (!ssrfCheck.valid) continue;
 
       try {
         const controller = new AbortController();

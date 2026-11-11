@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db/prisma";
 import { generateTotpSecret, generateTotpUri, verifyTotpToken } from "@/lib/auth/totp";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 
@@ -51,6 +52,15 @@ export async function POST(req: Request) {
       action: "MFA_VERIFIED",
       severity: "INFO",
       details: { email, method: "TOTP_RFC6238", verifiedAt: new Date().toISOString() },
+    });
+
+    // Persist TOTP secret and activation to user record
+    await prisma.user.updateMany({
+      where: { email: email.toLowerCase().trim() },
+      data: {
+        totpSecret: secret,
+        totpEnabled: true,
+      },
     });
 
     return NextResponse.json({

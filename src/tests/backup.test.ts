@@ -1,9 +1,24 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { GET, POST } from "@/app/api/backup/route";
+import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 
 describe("Database Backup & Disaster Recovery Engine", () => {
-  it("exports complete disaster recovery JSON bundle with SHA-256 checksum", async () => {
+  let adminToken: string;
+
+  beforeAll(async () => {
+    adminToken = await createSignedSessionToken({ email: "admin@veydris.io", role: "ADMIN" });
+  });
+
+  it("rejects unauthenticated requests with HTTP 401", async () => {
     const req = new Request("http://localhost:3000/api/backup");
+    const res = await GET(req);
+    expect(res.status).toBe(401);
+  });
+
+  it("exports complete disaster recovery JSON bundle with SHA-256 checksum", async () => {
+    const req = new Request("http://localhost:3000/api/backup", {
+      headers: { cookie: `veydris_session=${adminToken}` },
+    });
     const res = await GET(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("application/json");
@@ -30,7 +45,10 @@ describe("Database Backup & Disaster Recovery Engine", () => {
 
     const req = new Request("http://localhost:3000/api/backup", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `veydris_session=${adminToken}`,
+      },
       body: JSON.stringify(validPayload),
     });
 
@@ -46,7 +64,10 @@ describe("Database Backup & Disaster Recovery Engine", () => {
 
     const req = new Request("http://localhost:3000/api/backup", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `veydris_session=${adminToken}`,
+      },
       body: JSON.stringify(invalidPayload),
     });
 
@@ -86,7 +107,10 @@ describe("Database Backup & Disaster Recovery Engine", () => {
 
     const req = new Request("http://localhost:3000/api/backup", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `veydris_session=${adminToken}`,
+      },
       body: JSON.stringify(restorePayload),
     });
 

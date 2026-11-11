@@ -4,8 +4,13 @@ import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import crypto from "node:crypto";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const keys = await prisma.apiKey.findMany({
       orderBy: { createdAt: "desc" },
     });

@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
+import { enforceRbac } from "@/lib/auth/rbac";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     let config = await prisma.sonarConfig.findFirst();
     if (!config) {
       config = await prisma.sonarConfig.create({
@@ -36,6 +42,11 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { serverUrl, token, organization, defaultGate, autoSync } = body;
 

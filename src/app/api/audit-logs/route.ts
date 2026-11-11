@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { getRecentAuditLogs } from "@/lib/audit/auditLogger";
+import { enforceRbac } from "@/lib/auth/rbac";
 
 export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const { searchParams } = new URL(req.url);
     const limit = parseInt(searchParams.get("limit") || "50", 10);
 
