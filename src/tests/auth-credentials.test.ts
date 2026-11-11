@@ -64,6 +64,17 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     const dupRes = await sessionPost(dupReq);
     expect(dupRes.status).toBe(409);
 
+    // Missing password rejected
+    const noPasswordReq = new Request("http://localhost:3000/api/auth/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: testEmail,
+      }),
+    });
+    const noPasswordRes = await sessionPost(noPasswordReq);
+    expect(noPasswordRes.status).toBe(400);
+
     // Wrong password rejected
     const failLoginReq = new Request("http://localhost:3000/api/auth/session", {
       method: "POST",

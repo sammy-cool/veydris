@@ -139,6 +139,14 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "id and status are required" }, { status: 400 });
     }
 
+    const VALID_STATUSES = ["OPEN", "IN_REVIEW", "RESOLVED", "FALSE_POSITIVE"];
+    if (!VALID_STATUSES.includes(status)) {
+      return NextResponse.json(
+        { error: `Invalid status '${status}'. Must be one of: ${VALID_STATUSES.join(", ")}` },
+        { status: 400 }
+      );
+    }
+
     const updated = await prisma.vulnerability.update({
       where: { id },
       data: {
@@ -211,6 +219,15 @@ export async function POST(req: Request) {
     if (!targetId || !title || !description) {
       return NextResponse.json(
         { error: "targetId, title, and description are required" },
+        { status: 400 }
+      );
+    }
+
+    const VALID_SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
+    const normalizedSeverity = (severity || "HIGH").toUpperCase();
+    if (!VALID_SEVERITIES.includes(normalizedSeverity)) {
+      return NextResponse.json(
+        { error: `Invalid severity '${severity}'. Must be one of: ${VALID_SEVERITIES.join(", ")}` },
         { status: 400 }
       );
     }

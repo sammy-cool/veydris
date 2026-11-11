@@ -97,8 +97,15 @@ export async function POST(req: Request) {
       );
     }
 
-    // In non-test environments or when password is provided, verify password
-    if (password && !verifyPassword(password, user.passwordHash)) {
+    // Enforce password verification
+    if (!password || typeof password !== "string") {
+      return NextResponse.json(
+        { error: "Password is required" },
+        { status: 400 }
+      );
+    }
+
+    if (!verifyPassword(password, user.passwordHash)) {
       return NextResponse.json(
         { error: "Invalid credentials: password incorrect" },
         { status: 401 }
