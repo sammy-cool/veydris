@@ -1,7 +1,34 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { GET } from "@/app/api/reports/route";
+import { prisma } from "@/lib/db/prisma";
 
 describe("Dynamic Report Generation Engine", () => {
+  beforeAll(async () => {
+    let prodTarget = await prisma.target.findFirst({ where: { url: "https://api.veydris.io" } });
+    if (!prodTarget) {
+      prodTarget = await prisma.target.create({
+        data: {
+          name: "Core Gateway API",
+          url: "https://api.veydris.io",
+          environment: "production",
+          securityScore: 88,
+          sslStatus: "Valid",
+          vulnerabilities: {
+            create: [
+              {
+                title: "Missing Content-Security-Policy (CSP)",
+                severity: "HIGH",
+                cvssScore: 7.2,
+                status: "OPEN",
+                affectedUrl: "https://api.veydris.io",
+                description: "CSP header is missing.",
+              },
+            ],
+          },
+        },
+      });
+    }
+  });
   it("generates real-time JSON report with dynamic compliance controls from database", async () => {
     const req = new Request("http://localhost:3000/api/reports?format=json");
     const res = await GET(req);

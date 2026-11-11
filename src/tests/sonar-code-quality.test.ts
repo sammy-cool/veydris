@@ -187,7 +187,17 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
     const { POST: createVuln } = await import("@/app/api/vulnerabilities/route");
     const { prisma } = await import("@/lib/db/prisma");
 
-    const target = await prisma.target.findFirst();
+    let target = await prisma.target.findFirst();
+    if (!target) {
+      target = await prisma.target.create({
+        data: {
+          name: "Core Gateway API",
+          url: "https://api.veydris.io",
+          environment: "production",
+          securityScore: 85,
+        },
+      });
+    }
     expect(target).toBeDefined();
 
     const req = new Request("http://localhost:3000/api/vulnerabilities", {
@@ -310,7 +320,17 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
     const { POST: verifyVuln } = await import("@/app/api/vulnerabilities/verify/route");
     const { prisma } = await import("@/lib/db/prisma");
 
-    const target = await prisma.target.findFirst();
+    let target = await prisma.target.findFirst();
+    if (!target) {
+      target = await prisma.target.create({
+        data: {
+          name: "Core Gateway API",
+          url: "https://api.veydris.io",
+          environment: "production",
+          securityScore: 85,
+        },
+      });
+    }
     expect(target).toBeDefined();
 
     // Create a temporary SAST finding in DB

@@ -1,10 +1,47 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { calculateSecurityScore, getScoreGrade, formatDuration } from "@/lib/domain/calculator";
 import { SecurityScanOrchestrator } from "@/lib/scanner/orchestrator";
 import { LoadGenerator, computeLatencyMetrics, calculatePercentile } from "@/lib/stress/loadGenerator";
 import { prisma } from "@/lib/db/prisma";
 
 describe("Live Logic Verification Suite", () => {
+  beforeAll(async () => {
+    let prodTarget = await prisma.target.findFirst({ where: { url: "https://api.veydris.io" } });
+    if (!prodTarget) {
+      prodTarget = await prisma.target.create({
+        data: {
+          name: "Core Gateway API",
+          url: "https://api.veydris.io",
+          environment: "production",
+          securityScore: 88,
+          sslStatus: "Valid",
+          vulnerabilities: {
+            create: [
+              {
+                title: "Missing Strict-Transport-Security (HSTS)",
+                severity: "MEDIUM",
+                cvssScore: 5.4,
+                status: "OPEN",
+                affectedUrl: "https://api.veydris.io",
+                description: "HSTS header is missing.",
+              },
+            ],
+          },
+        },
+      });
+    }
+
+    const keyCount = await prisma.apiKey.count();
+    if (keyCount === 0) {
+      await prisma.apiKey.create({
+        data: {
+          name: "Default CLI Key",
+          prefix: "vey_live",
+          keyHash: "d41d8cd98f00b204e9800998ecf8427e",
+        },
+      });
+    }
+  });
   it("1. Pure Domain Logic: Calculates accurate security penalty & letter grades", () => {
     // 100 - (Critical: 25 + High: 15 + Medium: 5 + Low: 1) = 54
     const vulns = [

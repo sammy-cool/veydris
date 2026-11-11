@@ -28,6 +28,7 @@ jobs:
         run: |
           npx prisma generate
           npx prisma db push
+          node scripts/seed.mjs --if-empty
 
       - name: Pillar 1 - Unit Tests (Vitest)
         run: npx vitest run
