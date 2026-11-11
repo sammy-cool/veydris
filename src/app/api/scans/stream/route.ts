@@ -7,6 +7,7 @@ import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
 import { ExposureScannerPlugin } from "@/lib/scanner/plugins/exposure";
 import { OwaspTop10Plugin } from "@/lib/scanner/plugins/owasp";
 import { CustomRulesScannerPlugin } from "@/lib/scanner/customRulesEngine";
+import { WebCrawlerSpider } from "@/lib/scanner/spider";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
@@ -93,10 +94,33 @@ export async function POST(req: Request) {
             },
           });
 
+          // Dynamic Spider Crawl
+          emit({
+            type: "LOG",
+            message: `[Spider] Crawling internal attack surface and form handlers...`,
+            progress: 10,
+          });
+          const crawlResult = await WebCrawlerSpider.crawl(resolvedTarget.url, {
+            mockMode: Boolean(mockMode),
+            maxPages: profile === "FULL_DAST" ? 20 : 8,
+          });
+          emit({
+            type: "LOG",
+            message: `[Spider] Discovered ${crawlResult.totalDiscovered} endpoints and ${crawlResult.formsFound} forms in ${crawlResult.durationMs}ms`,
+            progress: 15,
+          });
+
           const ctx: SecurityPluginContext = {
             targetUrl: resolvedTarget.url,
             timeoutMs: 6000,
             mockMode: Boolean(mockMode),
+            endpoints: crawlResult.endpoints.map((e) => e.url),
+            discoveredEndpoints: crawlResult.endpoints.map((e) => ({
+              url: e.url,
+              method: e.method,
+              parameterNames: e.parameterNames,
+              source: e.source,
+            })),
           };
 
           // Step 1: Security Headers & CORS
@@ -241,26 +265,30 @@ export async function POST(req: Request) {
             },
           });
 
-          // Recalculate target score and re-verify SSL
-          const targetVulns = await prisma.vulnerability.findMany({
-            where: { targetId: resolvedTarget.id },
-          });
-          const newScore = calculateSecurityScore(
-            targetVulns.map((v) => ({
-              severity: v.severity as Severity,
-              status: v.status as VulnerabilityStatus,
-            }))
-          );
+          // Recalculate target score and re-verify SSL atomically
+          const { newScore } = await prisma.$transaction(async (tx) => {
+            const targetVulns = await tx.vulnerability.findMany({
+              where: { targetId: resolvedTarget.id },
+            });
+            const score = calculateSecurityScore(
+              targetVulns.map((v) => ({
+                severity: v.severity as Severity,
+                status: v.status as VulnerabilityStatus,
+              }))
+            );
 
-          const sslProbe = await inspectTargetTlsAndHealth(resolvedTarget.url);
+            const sslProbe = await inspectTargetTlsAndHealth(resolvedTarget.url);
 
-          await prisma.target.update({
-            where: { id: resolvedTarget.id },
-            data: {
-              securityScore: newScore,
-              sslStatus: sslProbe.sslStatus,
-              lastScannedAt: new Date(),
-            },
+            await tx.target.update({
+              where: { id: resolvedTarget.id },
+              data: {
+                securityScore: score,
+                sslStatus: sslProbe.sslStatus,
+                lastScannedAt: new Date(),
+              },
+            });
+
+            return { newScore: score };
           });
 
           // Dispatch real-time webhook alert if critical/high vulnerabilities discovered

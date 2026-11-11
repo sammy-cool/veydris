@@ -126,11 +126,12 @@ export class LoadGenerator {
    */
   public async execute(config: StressTestConfig): Promise<StressTestResult> {
     const startTime = Date.now();
-    const durationMs = Math.max(1000, config.durationSec * 1000);
-    const concurrency = Math.min(100, Math.max(1, config.concurrency));
+    const safeDurationSec = Math.min(60, Math.max(1, config.durationSec || 5));
+    const durationMs = safeDurationSec * 1000;
+    const concurrency = Math.min(100, Math.max(1, config.concurrency || 20));
 
     if (config.mockMode !== false) {
-      return this.simulateCalibratedStress(config, durationMs, concurrency);
+      return this.simulateCalibratedStress({ ...config, durationSec: safeDurationSec, concurrency }, durationMs, concurrency);
     }
 
     // Live HTTP Concurrency Execution
@@ -148,7 +149,7 @@ export class LoadGenerator {
     let observedServer: string | null = null;
 
     const secondBuckets = new Map<number, { count: number; latencies: number[] }>();
-    for (let s = 1; s <= config.durationSec; s++) {
+    for (let s = 1; s <= safeDurationSec; s++) {
       secondBuckets.set(s, { count: 0, latencies: [] });
     }
 

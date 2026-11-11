@@ -1,9 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await validateRequestAuth(req);
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { error: "Unauthorized: Sonar synchronization requires an active session or API token." },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const { targetId, projectKey, serverUrl, token } = body;
 

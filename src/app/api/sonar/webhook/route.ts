@@ -1,9 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import crypto from "node:crypto";
 
 export async function POST(req: NextRequest) {
   try {
-    const payload = await req.json();
+    const rawBody = await req.text();
+    const config = await prisma.sonarConfig.findFirst();
+
+    if (config?.token && config.token.trim()) {
+      const hmacHeader = req.headers.get("x-sonar-webhook-hmac-sha256") || "";
+      const authHeader = req.headers.get("authorization") || "";
+      const url = new URL(req.url);
+      const secretParam = url.searchParams.get("secret") || "";
+
+      let verified = false;
+      if (hmacHeader) {
+        const expected = crypto.createHmac("sha256", config.token.trim()).update(rawBody).digest("hex");
+        const expBuf = Buffer.from(expected);
+        const rcvBuf = Buffer.from(hmacHeader);
+        if (expBuf.length === rcvBuf.length && crypto.timingSafeEqual(rcvBuf, expBuf)) {
+          verified = true;
+        }
+      } else if (authHeader.includes(config.token.trim()) || secretParam === config.token.trim()) {
+        verified = true;
+      }
+
+      if (!verified) {
+        return NextResponse.json(
+          { error: "Unauthorized: Invalid Sonar webhook secret or HMAC signature." },
+          { status: 401 }
+        );
+      }
+    }
+
+    let payload: any;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: "Malformed JSON payload" }, { status: 400 });
+    }
 
     if (!payload || !payload.project || !payload.qualityGate) {
       return NextResponse.json(

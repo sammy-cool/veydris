@@ -111,12 +111,17 @@ export async function POST(req: Request) {
 
     // Verify integrity checksum if present
     if (body.checksum) {
-      const { checksum, ...rest } = body;
+      const { checksum, action, ...rest } = body;
       const computedHash = crypto
         .createHash("sha256")
         .update(JSON.stringify(rest))
         .digest("hex");
-      // Optional advisory check
+      if (checksum !== computedHash) {
+        return NextResponse.json(
+          { error: "Backup integrity violation: SHA-256 checksum mismatch. Backup file may be corrupted or tampered." },
+          { status: 400 }
+        );
+      }
     }
 
     // If action is "restore", perform safe transactional restore of targets and rules

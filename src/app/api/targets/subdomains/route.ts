@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
 import { enumerateSubdomains, extractDomain } from "@/lib/scanner/subdomainEnumerator";
 import { prisma } from "@/lib/db/prisma";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 
 export async function GET(req: Request) {
   try {
+    const auth = await validateRequestAuth(req);
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { error: "Unauthorized: Subdomain enumeration requires an active session or API token." },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const domain = searchParams.get("domain");
 
@@ -29,6 +38,14 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const auth = await validateRequestAuth(req);
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { error: "Unauthorized: Subdomain enumeration requires an active session or API token." },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const { domain, targetId } = body;
 

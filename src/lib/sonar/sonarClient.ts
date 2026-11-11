@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 export interface SonarMeasure {
   metric: string;
@@ -40,6 +41,11 @@ export class SonarQubeClient {
     error?: string;
   }> {
     try {
+      const ssrf = await validateSsrfTarget(serverUrl);
+      if (!ssrf.valid) {
+        return { success: false, error: `SSRF Security Violation: ${ssrf.error}` };
+      }
+
       const cleanUrl = serverUrl.replace(/\/+$/, "");
       const headers: Record<string, string> = {};
 
@@ -98,6 +104,11 @@ export class SonarQubeClient {
     token: string,
     projectKey: string
   ): Promise<Map<string, string>> {
+    const ssrf = await validateSsrfTarget(serverUrl);
+    if (!ssrf.valid) {
+      throw new Error(`SSRF Security Violation: ${ssrf.error}`);
+    }
+
     const cleanUrl = serverUrl.replace(/\/+$/, "");
     const metricKeys = [
       "alert_status",

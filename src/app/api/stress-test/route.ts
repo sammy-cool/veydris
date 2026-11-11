@@ -46,10 +46,13 @@ export async function POST(req: Request) {
       }
     }
 
+    const safeConcurrency = Math.min(100, Math.max(1, parseInt(String(concurrency), 10) || 20));
+    const safeDurationSec = Math.min(60, Math.max(1, parseInt(String(durationSec), 10) || 5));
+
     const result = await loadGenerator.execute({
       targetUrl: normalizedTarget,
-      concurrency: Number(concurrency),
-      durationSec: Number(durationSec),
+      concurrency: safeConcurrency,
+      durationSec: safeDurationSec,
       mockMode: Boolean(mockMode),
       wafEvasion: Boolean(wafEvasion),
     });
