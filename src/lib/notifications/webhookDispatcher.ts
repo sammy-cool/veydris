@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { ScanFindingInput } from "@/lib/domain/ports";
 import crypto from "node:crypto";
 
@@ -110,13 +111,24 @@ export async function dispatchScanWebhookAlert(
       data: { lastDispatchedAt: new Date() },
     });
 
+    if (!res.ok) {
+      WebhookDlqManager.enqueue(config.url, JSON.parse(bodyString), `HTTP ${res.status}`);
+    }
+
     return {
       dispatched: res.ok,
       message: res.ok
         ? `Alert dispatched to ${config.url} (HTTP ${res.status})`
-        : `Webhook server responded with HTTP ${res.status}`,
+        : `Webhook server responded with HTTP ${res.status} (enqueued to DLQ for exponential retry)`,
     };
   } catch (err: any) {
-    return { dispatched: false, message: `Webhook dispatch failed: ${err.message}` };
+    try {
+      const config = await prisma.webhookConfig.findFirst({ where: { enabled: true } });
+      if (config?.url) {
+        WebhookDlqManager.enqueue(config.url, { targetName, targetUrl, findingsCount: findings.length }, err.message);
+      }
+    } catch {}
+
+    return { dispatched: false, message: `Webhook dispatch failed: ${err.message} (enqueued to DLQ)` };
   }
 }

@@ -2,6 +2,9 @@
   "name": "veydris",
   "version": "1.0.0",
   "private": true,
+  "bin": {
+    "veydris": "./bin/veydris.mjs"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && prisma db push && node scripts/seed.mjs --if-empty && next build",

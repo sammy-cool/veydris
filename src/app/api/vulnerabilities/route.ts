@@ -74,6 +74,37 @@ export async function GET(req: Request) {
       resolvedAt: v.resolvedAt?.toISOString() || null,
     }));
 
+    if (searchParams.get("format") === "csv") {
+      const csvHeader = ["ID", "Target", "Title", "Severity", "CVSS", "Status", "Affected URL", "CVE", "CWE", "Detected At"];
+      const escapeCsv = (str: string | number | null | undefined) => {
+        if (str === null || str === undefined) return '""';
+        const s = String(str).replace(/"/g, '""');
+        return `"${s}"`;
+      };
+
+      const rows = mapped.map((v) => [
+        escapeCsv(v.id),
+        escapeCsv(v.targetName),
+        escapeCsv(v.title),
+        escapeCsv(v.severity),
+        escapeCsv(v.cvssScore),
+        escapeCsv(v.status),
+        escapeCsv(v.affectedUrl),
+        escapeCsv(v.cveId || ""),
+        escapeCsv(v.cweId || ""),
+        escapeCsv(v.detectedAt),
+      ].join(","));
+
+      const csvContent = [csvHeader.join(","), ...rows].join("\r\n");
+
+      return new Response(csvContent, {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="veydris-vulnerabilities-${Date.now()}.csv"`,
+        },
+      });
+    }
+
     if (searchParams.get("format") === "paginated") {
       return NextResponse.json({
         items: mapped,

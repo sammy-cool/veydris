@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { AstQualityAnalyzer } from "../lib/sonar/astAnalyzer";
+import { scanOrchestrator } from "../lib/scanner/orchestrator";
+import { CodeIssue, IssueSeverity } from "../lib/sonar/types";
+import { ScanFindingInput } from "../lib/domain/ports";
+
+export interface CliOptions {
+  command: "sast" | "dast" | "help" | "version";
+  dir?: string;
+  target?: string;
+  profile?: "FAST_RECON" | "OWASP_TOP_10" | "FULL_DAST" | "SSL_AUDIT";
+  format?: "table" | "json" | "sarif";
+  failOn?: IssueSeverity;
+  output?: string;
+}
+
+const SEVERITY_WEIGHTS: Record<IssueSeverity, number> = {
+  INFO: 0,
+  MINOR: 1,
+  MAJOR: 2,
+  CRITICAL: 3,
+  BLOCKER: 4,
+};
+
+export function parseCliArgs(args: string[]): CliOptions {
+  const options: CliOptions = {
+    command: "help",
+    format: "table",
+    failOn: "BLOCKER",
+  };
+
+  if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
+    options.command = "help";
+    return options;
+  }
+
+  if (args.includes("--version") || args.includes("-v")) {
+    options.command = "version";
+    return options;
+  }
+
+  const subCommand = args[0];
+  if (subCommand === "sast" || subCommand === "dast") {
+    options.command = subCommand;
+  }
+
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--dir" && args[i + 1]) {
+      options.dir = args[++i];
+    } else if (arg === "--target" && args[i + 1]) {
+      options.target = args[++i];
+    } else if (arg === "--profile" && args[i + 1]) {
+      options.profile = args[++i] as any;
+    } else if (arg === "--format" && args[i + 1]) {
+      options.format = args[++i] as any;
+    } else if (arg === "--fail-on" && args[i + 1]) {
+      options.failOn = args[++i].toUpperCase() as any;
+    } else if (arg === "--output" && args[i + 1]) {
+      options.output = args[++i];
+    }
+  }
+
+  return options;
+}
+
+export function findSourceFiles(dir: string, baseDir = dir): string[] {
+  const results: string[] = [];
+  if (!fs.existsSync(dir)) return results;
+
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (["node_modules", ".next", ".git", "dist", "build", "coverage"].includes(entry.name)) {
+        continue;
+      }
+      results.push(...findSourceFiles(fullPath, baseDir));
+    } else if (entry.isFile()) {
+      if (/\.(?:ts|tsx|js|jsx)$/i.test(entry.name) && !entry.name.endsWith(".d.ts")) {
+        results.push(fullPath);
+      }
+    }
+  }
+  return results;
+}
+
+export function formatSarifOutput(sastIssues: CodeIssue[], toolName = "Veydris SAST Engine"): any {
+  const rulesMap = new Map<string, any>();
+  const results: any[] = [];
+
+  for (const issue of sastIssues) {
+    if (!rulesMap.has(issue.ruleId)) {
+      rulesMap.set(issue.ruleId, {
+        id: issue.ruleId,
+        name: issue.title,
+        shortDescription: { text: issue.title },
+        help: { text: issue.remediation },
+        properties: {
+          tags: ["security", issue.cweId || "CWE-General"].filter(Boolean),
+          precision: "high",
+        },
+      });
+    }
+
+    results.push({
+      ruleId: issue.ruleId,
+      level: issue.severity === "BLOCKER" || issue.severity === "CRITICAL" ? "error" : "warning",
+      message: { text: issue.message },
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: issue.snippet || "source.ts" },
+            region: {
+              startLine: issue.line,
+              startColumn: issue.column,
+            },
+          },
+        },
+      ],
+    });
+  }
+
+  return {
+    $schema: "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: toolName,
+            version: "1.0.0",
+            informationUri: "https://github.com/sammy-cool/veydris",
+            rules: Array.from(rulesMap.values()),
+          },
+        },
+        results,
+      },
+    ],
+  };
+}
+
+export async function runCli(argv = process.argv.slice(2)): Promise<{ exitCode: number; output: string }> {
+  const opts = parseCliArgs(argv);
+
+  if (opts.command === "version") {
+    return { exitCode: 0, output: "Veydris CLI v1.0.0 (Enterprise SecOps Edition)" };
+  }
+
+  if (opts.command === "help") {
+    const helpText = `
+Veydris Headless Security CLI (CI/CD Scanner)
+
+USAGE:
+  veydris <command> [options]
+
+COMMANDS:
+  sast               Execute AST-based Static Application Security Testing on codebase
+  dast               Execute Dynamic Application Security Testing against live HTTP target
+
+OPTIONS:
+  --dir <path>       Directory to audit for SAST (default: current working directory)
+  --target <url>     Target URL for DAST scan (e.g. https://api.yourdomain.com)
+  --profile <mode>   DAST Profile: FAST_RECON | OWASP_TOP_10 | FULL_DAST (default: OWASP_TOP_10)
+  --format <fmt>     Output format: table | json | sarif (default: table)
+  --fail-on <sev>    Exit with code 1 if findings reach: BLOCKER | CRITICAL | MAJOR (default: BLOCKER)
+  --output <file>    Optional path to write report output
+  --help, -h         Show this help manual
+  --version, -v      Show Veydris CLI version
+`;
+    return { exitCode: 0, output: helpText.trim() };
+  }
+
+  if (opts.command === "sast") {
+    const scanDir = path.resolve(opts.dir || process.cwd());
+    const files = findSourceFiles(scanDir);
+    const allIssues: CodeIssue[] = [];
+
+    for (const file of files) {
+      try {
+        const code = fs.readFileSync(file, "utf8");
+        const relPath = path.relative(process.cwd(), file);
+        const issues = AstQualityAnalyzer.analyzeAst(code, relPath);
+        allIssues.push(...issues);
+      } catch {}
+    }
+
+    const minWeight = SEVERITY_WEIGHTS[opts.failOn || "BLOCKER"] || 4;
+    const failingIssues = allIssues.filter((i) => (SEVERITY_WEIGHTS[i.severity] || 0) >= minWeight);
+    const exitCode = failingIssues.length > 0 ? 1 : 0;
+
+    let output = "";
+    if (opts.format === "json") {
+      output = JSON.stringify({ totalFiles: files.length, totalIssues: allIssues.length, issues: allIssues }, null, 2);
+    } else if (opts.format === "sarif") {
+      output = JSON.stringify(formatSarifOutput(allIssues), null, 2);
+    } else {
+      const summaryLines = [
+        `\n[Veydris SAST] Audited ${files.length} source files across ${scanDir}`,
+        `[Veydris SAST] Total Findings: ${allIssues.length} (Failing threshold [${opts.failOn}]: ${failingIssues.length})`,
+        "--------------------------------------------------------------------------------",
+      ];
+      for (const issue of allIssues.slice(0, 30)) {
+        summaryLines.push(`[${issue.severity}] [${issue.ruleId}] Line ${issue.line}: ${issue.title}`);
+        summaryLines.push(`  Message: ${issue.message}`);
+        summaryLines.push(`  Fix: ${issue.remediation}\n`);
+      }
+      if (allIssues.length > 30) {
+        summaryLines.push(`... and ${allIssues.length - 30} additional findings.`);
+      }
+      output = summaryLines.join("\n");
+    }
+
+    if (opts.output) {
+      fs.writeFileSync(opts.output, output, "utf8");
+    }
+
+    return { exitCode, output };
+  }
+
+  if (opts.command === "dast") {
+    if (!opts.target) {
+      return { exitCode: 1, output: "Error: --target <url> is required for DAST scanning." };
+    }
+
+    const result = await scanOrchestrator.runScan(opts.target, opts.profile || "OWASP_TOP_10", false);
+    const criticalOrHigh = result.findings.filter((f) => f.severity === "CRITICAL" || f.severity === "HIGH");
+    const exitCode = criticalOrHigh.length > 0 ? 1 : 0;
+
+    let output = "";
+    if (opts.format === "json") {
+      output = JSON.stringify(result, null, 2);
+    } else {
+      output = `\n[Veydris DAST] Target: ${opts.target} | Findings: ${result.findings.length} | Duration: ${result.totalDurationMs}ms\n` +
+        result.findings.map((f) => ` - [${f.severity}] ${f.title} (${f.affectedUrl})`).join("\n");
+    }
+
+    if (opts.output) {
+      fs.writeFileSync(opts.output, output, "utf8");
+    }
+
+    return { exitCode, output };
+  }
+
+  return { exitCode: 0, output: "" };
+}
+
+// Direct invocation handler
+if (process.argv[1] && process.argv[1].endsWith("index.ts") || process.argv[1]?.endsWith("veydris.mjs")) {
+  runCli().then(({ exitCode, output }) => {
+    if (output) console.log(output);
+    process.exit(exitCode);
+  });
+}

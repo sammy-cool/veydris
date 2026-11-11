@@ -3,6 +3,7 @@ import { scanOrchestrator } from "@/lib/scanner/orchestrator";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
+import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { Severity, VulnerabilityStatus } from "@/types";
 
 export interface ScheduleStatus {
@@ -176,6 +177,7 @@ export function startSchedulerDaemon(intervalMs = 60000): { started: boolean; in
     try {
       schedulerGlobal.__veydris_scheduler_busy = true;
       await triggerScheduledAuditsIfDue();
+      await WebhookDlqManager.processRetries();
     } catch (err) {
       console.error("[SchedulerDaemon] Error during scheduled cycle:", err);
     } finally {

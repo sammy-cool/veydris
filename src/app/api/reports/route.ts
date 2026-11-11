@@ -176,8 +176,36 @@ export async function GET(req: Request) {
       });
     }
 
+    const reportType = searchParams.get("type");
+
     if (format === "csv") {
-      const escapeCsv = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;
+      const escapeCsv = (val: string | number | null | undefined) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+
+      if (reportType === "compliance" || reportType === "matrix") {
+        const rows: string[] = [
+          ["Framework", "Control ID", "Control Name", "Status", "Audit Notes"].join(","),
+        ];
+
+        for (const fw of reportData.frameworks) {
+          for (const ctrl of fw.controls) {
+            rows.push([
+              escapeCsv(fw.name),
+              escapeCsv(ctrl.id),
+              escapeCsv(ctrl.name),
+              escapeCsv(ctrl.status),
+              escapeCsv(ctrl.note),
+            ].join(","));
+          }
+        }
+
+        return new Response(rows.join("\r\n"), {
+          headers: {
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": `attachment; filename="veydris-compliance-matrix-${Date.now()}.csv"`,
+          },
+        });
+      }
+
       let csv = "Target Name,Target URL,Vulnerability Title,Severity,CVSS Score,Status,Affected Endpoint,Report Generated\n";
       const timestamp = new Date().toISOString();
       for (const t of reportData.targets) {
