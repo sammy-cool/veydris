@@ -6,10 +6,13 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cliEntry = path.resolve(__dirname, "../src/cli/index.ts");
 
-// Execute with npx tsx to ensure seamless zero-compile TypeScript resolution in CI/CD
-const child = spawn("npx", ["--yes", "tsx", cliEntry, ...process.argv.slice(2)], {
+const isWindows = process.platform === "win32";
+const npxCmd = isWindows ? "npx.cmd" : "npx";
+
+// Execute with tsx without shell injection hazard
+const child = spawn(npxCmd, ["--yes", "tsx", cliEntry, ...process.argv.slice(2)], {
   stdio: "inherit",
-  shell: true,
+  shell: false,
 });
 
 child.on("exit", (code) => {

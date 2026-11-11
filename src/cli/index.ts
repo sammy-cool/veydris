@@ -249,7 +249,7 @@ OPTIONS:
 }
 
 // Direct invocation handler
-if (process.argv[1] && process.argv[1].endsWith("index.ts") || process.argv[1]?.endsWith("veydris.mjs")) {
+if (process.argv[1] && (process.argv[1].endsWith("index.ts") || process.argv[1].endsWith("veydris.mjs"))) {
   runCli().then(({ exitCode, output }) => {
     if (output) console.log(output);
     process.exit(exitCode);
