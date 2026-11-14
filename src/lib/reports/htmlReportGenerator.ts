@@ -59,6 +59,12 @@ export function escapeHtml(str: unknown): string {
     .replace(/'/g, "&#039;");
 }
 
+function getScoreColor(score: number): string {
+  if (score >= 80) return "#10b981";
+  if (score >= 60) return "#f59e0b";
+  return "#ef4444";
+}
+
 /**
  * Generates an executive, printable, self-contained HTML compliance dossier.
  * Includes embedded print stylesheet (@media print) optimized for clean PDF generation.
@@ -305,7 +311,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
             <td><strong>${escapeHtml(t.name)}</strong></td>
             <td><code style="font-size:11px;">${escapeHtml(t.url)}</code></td>
             <td><span style="text-transform:capitalize;">${escapeHtml(t.environment)}</span></td>
-            <td><strong style="color:${t.securityScore >= 80 ? '#10b981' : t.securityScore >= 60 ? '#f59e0b' : '#ef4444'};">${t.securityScore}/100</strong></td>
+            <td><strong style="color:${getScoreColor(t.securityScore)};">${t.securityScore}/100</strong></td>
             <td>${escapeHtml(t.sslStatus)}</td>
             <td>${t.vulnerabilities.length} findings</td>
           </tr>

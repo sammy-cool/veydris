@@ -138,6 +138,109 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
   };
 }
 
+async function evaluateRuleCondition(
+  rule: CustomSecurityRule,
+  ruleHeaders: Headers,
+  ruleStatus: number,
+  ruleRes: Response,
+  cachedBody: { text: string | null }
+): Promise<{ triggered: boolean; evidence: string }> {
+  async function getBody(): Promise<string> {
+    if (cachedBody.text === null) {
+      try {
+        cachedBody.text = await ruleRes.text();
+      } catch {
+        cachedBody.text = "";
+      }
+    }
+    return cachedBody.text;
+  }
+
+  const h = rule.targetHeader?.toLowerCase() || "";
+  const headerVal = ruleHeaders.get(h) || "";
+
+  switch (rule.matchType) {
+    case "header_missing":
+      if (!ruleHeaders.get(h)) {
+        return { triggered: true, evidence: `Missing required enterprise security header: '${rule.targetHeader}'` };
+      }
+      break;
+
+    case "header_contains":
+      if (headerVal.toLowerCase().includes(rule.pattern.toLowerCase())) {
+        return { triggered: true, evidence: `Header '${rule.targetHeader}' contains disallowed pattern '${rule.pattern}': ${headerVal}` };
+      }
+      break;
+
+    case "header_not_contains":
+      if (!headerVal.toLowerCase().includes(rule.pattern.toLowerCase())) {
+        return { triggered: true, evidence: `Header '${rule.targetHeader}' is missing required pattern '${rule.pattern}' (actual: '${headerVal}')` };
+      }
+      break;
+
+    case "status_code_equals":
+      if (ruleStatus.toString() === rule.pattern.trim()) {
+        return { triggered: true, evidence: `Endpoint responded with status ${ruleStatus}, matching alert condition ${rule.pattern}` };
+      }
+      break;
+
+    case "body_contains": {
+      const body = await getBody();
+      if (body.toLowerCase().includes(rule.pattern.toLowerCase())) {
+        const idx = body.toLowerCase().indexOf(rule.pattern.toLowerCase());
+        const snippet = body.substring(Math.max(0, idx - 40), Math.min(body.length, idx + 80));
+        return { triggered: true, evidence: `Body matched pattern '${rule.pattern}': ...${snippet.trim()}...` };
+      }
+      break;
+    }
+
+    case "regex": {
+      const body = await getBody();
+      try {
+        const rx = new RegExp(rule.pattern, "i");
+        const rxMatch = rx.exec(body);
+        if (rxMatch) {
+          return { triggered: true, evidence: `Response body matched regular expression '${rule.pattern}': ${rxMatch[0]}` };
+        }
+      } catch {}
+      break;
+    }
+  }
+
+  return { triggered: false, evidence: "" };
+}
+
+async function fetchCustomRuleTarget(
+  rule: CustomSecurityRule,
+  ctx: SecurityPluginContext
+): Promise<{ res: Response; headers: Headers; status: number; bodyText: string | null } | null> {
+  const ruleTargetUrl = rule.path ? new URL(rule.path, ctx.targetUrl).toString() : ctx.targetUrl;
+  const ruleMethod = rule.method || "GET";
+  try {
+    const ruleCtrl = new AbortController();
+    const ruleTid = setTimeout(() => ruleCtrl.abort(), ctx.timeoutMs || 3500);
+    const customRes = await fetch(ruleTargetUrl, {
+      method: ruleMethod,
+      signal: ruleCtrl.signal,
+      headers: {
+        "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0",
+        ...(rule.headers || {}),
+      },
+      body: rule.body && ["POST", "PUT", "PATCH"].includes(ruleMethod) ? rule.body : undefined,
+    });
+    clearTimeout(ruleTid);
+    if (customRes) {
+      return {
+        res: customRes,
+        headers: customRes.headers,
+        status: customRes.status,
+        bodyText: await customRes.text(),
+      };
+    }
+  } catch {}
+  return null;
+}
+
 export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
   public name = "Custom Enterprise Rules Scanner";
   public id = "custom-enterprise-rules";
@@ -220,7 +323,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
 
       const headers = res.headers;
       const status = res.status;
-      let bodyText: string | null = null;
+      const cachedDefaultBody = { text: null as string | null };
 
       for (const rule of this.rules) {
         if (!rule.enabled) continue;
@@ -228,116 +331,24 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
         let ruleRes = res;
         let ruleHeaders = headers;
         let ruleStatus = status;
-        let ruleBodyText: string | null = bodyText;
+        let cachedBody = cachedDefaultBody;
         const ruleTargetUrl = rule.path ? new URL(rule.path, ctx.targetUrl).toString() : ctx.targetUrl;
         const ruleMethod = rule.method || "GET";
 
         if (rule.path || rule.method || rule.headers || rule.body) {
-          try {
-            const ruleCtrl = new AbortController();
-            const ruleTid = setTimeout(() => ruleCtrl.abort(), ctx.timeoutMs || 3500);
-            const customRes = await fetch(ruleTargetUrl, {
-              method: ruleMethod,
-              signal: ruleCtrl.signal,
-              headers: {
-                "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0",
-                ...(rule.headers || {}),
-              },
-              body: rule.body && ["POST", "PUT", "PATCH"].includes(ruleMethod) ? rule.body : undefined,
-            });
-            clearTimeout(ruleTid);
-            if (customRes) {
-              ruleRes = customRes;
-              ruleHeaders = customRes.headers;
-              ruleStatus = customRes.status;
-              ruleBodyText = await customRes.text();
-            }
-          } catch {
-            continue;
-          }
+          const customFetch = await fetchCustomRuleTarget(rule, ctx);
+          if (!customFetch) continue;
+          ruleRes = customFetch.res;
+          ruleHeaders = customFetch.headers;
+          ruleStatus = customFetch.status;
+          cachedBody = { text: customFetch.bodyText };
         }
 
-        let triggered = false;
-        let evidence = "";
-
-        switch (rule.matchType) {
-          case "header_missing": {
-            const h = rule.targetHeader?.toLowerCase() || "";
-            if (!ruleHeaders.get(h)) {
-              triggered = true;
-              evidence = `Missing required enterprise security header: '${rule.targetHeader}'`;
-            }
-            break;
-          }
-
-          case "header_contains": {
-            const h = rule.targetHeader?.toLowerCase() || "";
-            const val = ruleHeaders.get(h) || "";
-            if (val.toLowerCase().includes(rule.pattern.toLowerCase())) {
-              triggered = true;
-              evidence = `Header '${rule.targetHeader}' contains disallowed pattern '${rule.pattern}': ${val}`;
-            }
-            break;
-          }
-
-          case "header_not_contains": {
-            const h = rule.targetHeader?.toLowerCase() || "";
-            const val = ruleHeaders.get(h) || "";
-            if (!val.toLowerCase().includes(rule.pattern.toLowerCase())) {
-              triggered = true;
-              evidence = `Header '${rule.targetHeader}' is missing required pattern '${rule.pattern}' (actual: '${val}')`;
-            }
-            break;
-          }
-
-          case "status_code_equals": {
-            if (ruleStatus.toString() === rule.pattern.trim()) {
-              triggered = true;
-              evidence = `Endpoint responded with status ${ruleStatus}, matching alert condition ${rule.pattern}`;
-            }
-            break;
-          }
-
-          case "body_contains": {
-            if (ruleBodyText === null) {
-              try {
-                ruleBodyText = await ruleRes.text();
-              } catch {
-                ruleBodyText = "";
-              }
-            }
-            if (ruleBodyText.toLowerCase().includes(rule.pattern.toLowerCase())) {
-              triggered = true;
-              const idx = ruleBodyText.toLowerCase().indexOf(rule.pattern.toLowerCase());
-              const snippet = ruleBodyText.substring(Math.max(0, idx - 40), Math.min(ruleBodyText.length, idx + 80));
-              evidence = `Body matched pattern '${rule.pattern}': ...${snippet.trim()}...`;
-            }
-            break;
-          }
-
-          case "regex": {
-            if (ruleBodyText === null) {
-              try {
-                ruleBodyText = await ruleRes.text();
-              } catch {
-                ruleBodyText = "";
-              }
-            }
-            try {
-              const rx = new RegExp(rule.pattern, "i");
-              const rxMatch = rx.exec(ruleBodyText);
-              if (rxMatch) {
-                triggered = true;
-                evidence = `Response body matched regular expression '${rule.pattern}': ${rxMatch[0]}`;
-              }
-            } catch {}
-            break;
-          }
-        }
+        const { triggered, evidence } = await evaluateRuleCondition(rule, ruleHeaders, ruleStatus, ruleRes, cachedBody);
 
         if (triggered) {
           logs.push(`[CustomRules] Rule triggered: ${rule.name}`);
-          const cvssMap = {
+          const cvssMap: Record<string, number> = {
             CRITICAL: 9.2,
             HIGH: 7.5,
             MEDIUM: 5.4,

@@ -25,6 +25,13 @@ function extractCertString(val: string | string[] | undefined): string | undefin
   return String(val);
 }
 
+function resolvePort(portStr: string, isHttps: boolean): number {
+  if (portStr) {
+    return parseInt(portStr, 10);
+  }
+  return isHttps ? 443 : 80;
+}
+
 /**
  * Automatically inspects live SSL/TLS certificate validity and HTTP endpoint reachability.
  */
@@ -48,7 +55,7 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
 
   const isHttps = parsed.protocol === "https:";
   const host = parsed.hostname;
-  const port = parsed.port ? parseInt(parsed.port, 10) : isHttps ? 443 : 80;
+  const port = resolvePort(parsed.port, isHttps);
 
   if (!isHttps) {
     const httpProbe = await probeHttpStatus(parsed, false);

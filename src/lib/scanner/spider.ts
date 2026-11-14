@@ -24,6 +24,113 @@ export interface CrawlResult {
   formsFound: number;
 }
 
+function extractFormInputs(formBody: string): string[] {
+  const paramNames: string[] = [];
+  const inputRegex = /<input\b[^>]*name=["']([^"']+)["'][^>]*>/gi;
+  let inputMatch: RegExpExecArray | null;
+  while ((inputMatch = inputRegex.exec(formBody)) !== null) {
+    paramNames.push(inputMatch[1]);
+  }
+  return paramNames;
+}
+
+function extractForms(html: string, currentUrl: string, baseOrigin: string, discovered: Map<string, DiscoveredEndpoint>): number {
+  let count = 0;
+  const formRegex = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+  let formMatch: RegExpExecArray | null;
+
+  while ((formMatch = formRegex.exec(html)) !== null) {
+    count++;
+    const formAttributes = formMatch[1] || "";
+    const formBody = formMatch[2] || "";
+
+    const actionMatch = formAttributes.match(/action=["']([^"']*)["']/i);
+    const methodMatch = formAttributes.match(/method=["']([^"']*)["']/i);
+
+    const rawAction = actionMatch ? actionMatch[1] : currentUrl;
+    const method = (methodMatch ? methodMatch[1].toUpperCase() : "GET") as "GET" | "POST";
+    const paramNames = extractFormInputs(formBody);
+
+    try {
+      const resolvedAction = new URL(rawAction, currentUrl).toString();
+      if (resolvedAction.startsWith(baseOrigin)) {
+        discovered.set(`${method}:${resolvedAction}`, {
+          url: resolvedAction,
+          method,
+          source: "form",
+          parameterNames: paramNames,
+        });
+      }
+    } catch {}
+  }
+  return count;
+}
+
+function extractAnchors(
+  html: string,
+  currentUrl: string,
+  baseOrigin: string,
+  visited: Set<string>,
+  queue: string[],
+  maxPages: number
+): void {
+  const anchorRegex = /<a\b[^>]*href=["']([^"'#\s]+)["'][^>]*>/gi;
+  let anchorMatch: RegExpExecArray | null;
+
+  while ((anchorMatch = anchorRegex.exec(html)) !== null) {
+    const rawHref = anchorMatch[1];
+    if (rawHref.startsWith("mailto:") || rawHref.startsWith("tel:") || rawHref.startsWith("javascript:")) {
+      continue;
+    }
+    try {
+      const resolved = new URL(rawHref, currentUrl);
+      resolved.hash = ""; // Strip URL fragments
+      const cleanUrl = resolved.toString();
+
+      if (resolved.origin === baseOrigin && !visited.has(cleanUrl) && queue.length < maxPages * 2) {
+        queue.push(cleanUrl);
+      }
+    } catch {}
+  }
+}
+
+function extractScripts(html: string, currentUrl: string, baseOrigin: string, discovered: Map<string, DiscoveredEndpoint>): void {
+  const scriptRegex = /<script\b[^>]*src=["']([^"']+)["'][^>]*>/gi;
+  let scriptMatch: RegExpExecArray | null;
+
+  while ((scriptMatch = scriptRegex.exec(html)) !== null) {
+    try {
+      const resolved = new URL(scriptMatch[1], currentUrl).toString();
+      if (resolved.startsWith(baseOrigin) && !discovered.has(resolved)) {
+        discovered.set(resolved, {
+          url: resolved,
+          method: "GET",
+          source: "script",
+          parameterNames: [],
+        });
+      }
+    } catch {}
+  }
+}
+
+function getMockCrawlResult(targetUrl: string, baseOrigin: string): CrawlResult {
+  const mockEndpoints: DiscoveredEndpoint[] = [
+    { url: `${baseOrigin}/`, method: "GET", source: "anchor", statusCode: 200, parameterNames: [] },
+    { url: `${baseOrigin}/api/v1/search`, method: "GET", source: "form", statusCode: 200, parameterNames: ["q", "page"] },
+    { url: `${baseOrigin}/auth/login`, method: "POST", source: "form", statusCode: 200, parameterNames: ["username", "password"] },
+    { url: `${baseOrigin}/dashboard/overview`, method: "GET", source: "anchor", statusCode: 200, parameterNames: [] },
+    { url: `${baseOrigin}/api/health`, method: "GET", source: "script", statusCode: 200, parameterNames: [] },
+  ];
+  return {
+    targetUrl,
+    baseOrigin,
+    durationMs: 45,
+    totalDiscovered: mockEndpoints.length,
+    endpoints: mockEndpoints,
+    formsFound: 2,
+  };
+}
+
 export class WebCrawlerSpider {
   /**
    * Crawls target web application up to maxPages and depth.
@@ -57,21 +164,7 @@ export class WebCrawlerSpider {
     const baseOrigin = parsedBase.origin;
 
     if (options.mockMode) {
-      const mockEndpoints: DiscoveredEndpoint[] = [
-        { url: `${baseOrigin}/`, method: "GET", source: "anchor", statusCode: 200, parameterNames: [] },
-        { url: `${baseOrigin}/api/v1/search`, method: "GET", source: "form", statusCode: 200, parameterNames: ["q", "page"] },
-        { url: `${baseOrigin}/auth/login`, method: "POST", source: "form", statusCode: 200, parameterNames: ["username", "password"] },
-        { url: `${baseOrigin}/dashboard/overview`, method: "GET", source: "anchor", statusCode: 200, parameterNames: [] },
-        { url: `${baseOrigin}/api/health`, method: "GET", source: "script", statusCode: 200, parameterNames: [] },
-      ];
-      return {
-        targetUrl,
-        baseOrigin,
-        durationMs: 45,
-        totalDiscovered: mockEndpoints.length,
-        endpoints: mockEndpoints,
-        formsFound: 2,
-      };
+      return getMockCrawlResult(targetUrl, baseOrigin);
     }
 
     const visited = new Set<string>();
@@ -115,77 +208,9 @@ export class WebCrawlerSpider {
         // Only parse HTML responses for links and forms
         if (contentType.includes("text/html") || contentType.includes("application/xhtml")) {
           const html = await res.text();
-
-          // 1. Extract Form Endpoints & Inputs
-          const formRegex = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
-          let formMatch: RegExpExecArray | null;
-          while ((formMatch = formRegex.exec(html)) !== null) {
-            formsCount++;
-            const formAttributes = formMatch[1] || "";
-            const formBody = formMatch[2] || "";
-
-            const actionMatch = formAttributes.match(/action=["']([^"']*)["']/i);
-            const methodMatch = formAttributes.match(/method=["']([^"']*)["']/i);
-
-            const rawAction = actionMatch ? actionMatch[1] : currentUrl;
-            const method = (methodMatch ? methodMatch[1].toUpperCase() : "GET") as "GET" | "POST";
-
-            // Extract input parameter names
-            const paramNames: string[] = [];
-            const inputRegex = /<input\b[^>]*name=["']([^"']+)["'][^>]*>/gi;
-            let inputMatch: RegExpExecArray | null;
-            while ((inputMatch = inputRegex.exec(formBody)) !== null) {
-              paramNames.push(inputMatch[1]);
-            }
-
-            try {
-              const resolvedAction = new URL(rawAction, currentUrl).toString();
-              if (resolvedAction.startsWith(baseOrigin)) {
-                discovered.set(`${method}:${resolvedAction}`, {
-                  url: resolvedAction,
-                  method,
-                  source: "form",
-                  parameterNames: paramNames,
-                });
-              }
-            } catch {}
-          }
-
-          // 2. Extract Anchor Hyperlinks <a href="...">
-          const anchorRegex = /<a\b[^>]*href=["']([^"'#\s]+)["'][^>]*>/gi;
-          let anchorMatch: RegExpExecArray | null;
-          while ((anchorMatch = anchorRegex.exec(html)) !== null) {
-            const rawHref = anchorMatch[1];
-            if (rawHref.startsWith("mailto:") || rawHref.startsWith("tel:") || rawHref.startsWith("javascript:")) {
-              continue;
-            }
-            try {
-              const resolved = new URL(rawHref, currentUrl);
-              resolved.hash = ""; // Strip URL fragments
-              const cleanUrl = resolved.toString();
-
-              if (resolved.origin === baseOrigin && !visited.has(cleanUrl) && queue.length < maxPages * 2) {
-                queue.push(cleanUrl);
-              }
-            } catch {}
-          }
-
-          // 3. Extract Script sources <script src="...">
-          const scriptRegex = /<script\b[^>]*src=["']([^"']+)["'][^>]*>/gi;
-          let scriptMatch: RegExpExecArray | null;
-          while ((scriptMatch = scriptRegex.exec(html)) !== null) {
-            try {
-              const resolved = new URL(scriptMatch[1], currentUrl).toString();
-              if (resolved.startsWith(baseOrigin) && !discovered.has(resolved)) {
-                discovered.set(resolved, {
-                  url: resolved,
-                  method: "GET",
-                  source: "script",
-                  parameterNames: [],
-                });
-              }
-            } catch {}
-          }
+          formsCount += extractForms(html, currentUrl, baseOrigin, discovered);
+          extractAnchors(html, currentUrl, baseOrigin, visited, queue, maxPages);
+          extractScripts(html, currentUrl, baseOrigin, discovered);
         }
       } catch {
         // Individual link fetch failure does not halt crawl loop

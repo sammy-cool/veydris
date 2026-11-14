@@ -313,227 +313,252 @@ const SAST_RULES: RuleDefinition[] = [
   },
 ];
 
-export class CodeQualityAnalyzer {
-  /**
-   * Replaces comment contents with spaces while preserving line breaks and character positions,
-   * ensuring line and column coordinates for non-comment code remain completely intact.
-   */
-  public static stripCommentsPreservingLayout(source: string): string {
-    const chars = source.split("");
-    let inBlock = false;
-    let inString: string | null = null;
+function cleanCommentsPreservingLayout(source: string): string {
+  const chars = source.split("");
+  let inBlock = false;
+  let inString: string | null = null;
 
-    for (let i = 0; i < chars.length; i++) {
-      const c = chars[i];
-      const next = chars[i + 1];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    const next = chars[i + 1];
 
-      // String literal boundary check
-      if (!inBlock && (c === '"' || c === "'" || c === "`")) {
-        const isEscaped = i > 0 && chars[i - 1] === "\\";
-        if (!isEscaped) {
-          if (!inString) {
-            inString = c;
-          } else if (c === inString) {
-            inString = null;
-          }
+    if (!inBlock && (c === '"' || c === "'" || c === "`")) {
+      const isEscaped = i > 0 && chars[i - 1] === "\\";
+      if (!isEscaped) {
+        if (!inString) {
+          inString = c;
+        } else if (c === inString) {
+          inString = null;
         }
-        continue;
       }
+      continue;
+    }
 
-      if (!inString) {
-        // Block comment start /*
-        if (!inBlock && c === "/" && next === "*") {
-          inBlock = true;
-          chars[i] = " ";
-          chars[i + 1] = " ";
-          i++;
-          continue;
-        }
+    if (inString) {
+      continue;
+    }
 
-        // Block comment end */
-        if (inBlock && c === "*" && next === "/") {
-          inBlock = false;
-          chars[i] = " ";
-          chars[i + 1] = " ";
-          i++;
-          continue;
-        }
+    if (!inBlock && c === "/" && next === "*") {
+      inBlock = true;
+      chars[i] = " ";
+      chars[i + 1] = " ";
+      i++;
+      continue;
+    }
 
-        // Inside block comment
-        if (inBlock) {
-          if (c !== "\n" && c !== "\r") {
-            chars[i] = " ";
-          }
-          continue;
-        }
+    if (inBlock && c === "*" && next === "/") {
+      inBlock = false;
+      chars[i] = " ";
+      chars[i + 1] = " ";
+      i++;
+      continue;
+    }
 
-        // Line comment // or #
-        if ((c === "/" && next === "/") || c === "#") {
-          while (i < chars.length && chars[i] !== "\n" && chars[i] !== "\r") {
-            chars[i] = " ";
-            i++;
-          }
-          continue;
-        }
+    if (inBlock) {
+      if (c !== "\n" && c !== "\r") {
+        chars[i] = " ";
+      }
+      continue;
+    }
+
+    if ((c === "/" && next === "/") || c === "#") {
+      while (i < chars.length && chars[i] !== "\n" && chars[i] !== "\r") {
+        chars[i] = " ";
+        i++;
+      }
+    }
+  }
+
+  return chars.join("");
+}
+
+function computeLineCounts(rawLines: string[]): { linesOfCode: number; commentLines: number; blankLines: number } {
+  let commentLines = 0;
+  let blankLines = 0;
+  let inBlockComment = false;
+
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      blankLines++;
+      continue;
+    }
+
+    if (inBlockComment) {
+      commentLines++;
+      if (trimmed.includes("*/")) {
+        inBlockComment = false;
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith("/*")) {
+      commentLines++;
+      if (!trimmed.includes("*/")) {
+        inBlockComment = true;
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith("//") || trimmed.startsWith("#")) {
+      commentLines++;
+    }
+  }
+
+  const linesOfCode = Math.max(1, rawLines.length - commentLines - blankLines);
+  return { linesOfCode, commentLines, blankLines };
+}
+
+function computeComplexity(rawLines: string[]): { cyclomaticComplexity: number; cognitiveComplexity: number } {
+  let cyclomaticComplexity = 1;
+  let cognitiveComplexity = 0;
+  let currentNesting = 0;
+
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("/*")) {
+      continue;
+    }
+
+    const openBraces = (trimmed.match(/\{/g) || []).length;
+    const closeBraces = (trimmed.match(/\}/g) || []).length;
+
+    const branchMatches = trimmed.match(/\b(if|else\s+if|for|while|case|catch)\b|\?\s*[^:]+\s*:|&&|\|\|/g);
+    if (branchMatches) {
+      cyclomaticComplexity += branchMatches.length;
+      for (const match of branchMatches) {
+        cognitiveComplexity += (match !== "&&" && match !== "||") ? 1 + currentNesting : 1;
       }
     }
 
-    return chars.join("");
+    currentNesting = Math.max(0, currentNesting + openBraces - closeBraces);
   }
 
-  /**
-   * Analyzes source code for Code Smells, Bugs, Vulnerabilities, and Security Hotspots.
-   * Calculates LOC, Cyclomatic Complexity, Cognitive Complexity, Technical Debt,
-   * Sonar Ratings (A-E), and evaluates SonarQube Quality Gate conditions.
-   */
+  return { cyclomaticComplexity, cognitiveComplexity };
+}
+
+function runSastRules(rawLines: string[], strippedLines: string[], fileName: string): CodeIssue[] {
+  const issues: CodeIssue[] = [];
+  let issueCounter = 1;
+
+  rawLines.forEach((rawLineText, idx) => {
+    const lineNum = idx + 1;
+    const strippedLineText = strippedLines[idx] || "";
+    const trimmedRaw = rawLineText.trim();
+    const trimmedStripped = strippedLineText.trim();
+    if (!trimmedRaw) return;
+
+    for (const rule of SAST_RULES) {
+      const isCommentRule = rule.id === "S1135" || rule.id === "S125";
+      const targetText = isCommentRule ? rawLineText : strippedLineText;
+
+      if (!isCommentRule && !trimmedStripped) {
+        continue;
+      }
+
+      const match = rule.pattern.exec(targetText);
+      if (match) {
+        issues.push({
+          id: `ISSUE-${issueCounter++}`,
+          category: rule.category,
+          severity: rule.severity,
+          ruleId: rule.id,
+          title: rule.title,
+          message: rule.message(match, lineNum),
+          line: lineNum,
+          column: match.index + 1,
+          snippet: rawLineText.trim().slice(0, 120),
+          filePath: fileName,
+          cweId: rule.cweId,
+          effortMin: rule.effortMin,
+          remediation: rule.remediation,
+        });
+      }
+    }
+  });
+
+  return issues;
+}
+
+function runAstRules(sourceCode: string, fileName: string, language: string, issues: CodeIssue[]): void {
+  const isJsTs =
+    fileName.endsWith(".ts") ||
+    fileName.endsWith(".tsx") ||
+    fileName.endsWith(".js") ||
+    fileName.endsWith(".jsx") ||
+    ["typescript", "javascript", "ts", "js", "tsx", "jsx"].includes(language.toLowerCase());
+
+  if (!isJsTs) return;
+
+  try {
+    const astIssues = AstQualityAnalyzer.analyzeAst(sourceCode, fileName);
+    for (const astIssue of astIssues) {
+      const alreadyFlagged = issues.some(
+        (i) => i.line === astIssue.line && i.ruleId === astIssue.ruleId
+      );
+      if (!alreadyFlagged) {
+        issues.push(astIssue);
+      }
+    }
+  } catch {}
+}
+
+interface IssueSummary {
+  bugsCount: number;
+  vulnsCount: number;
+  smellsCount: number;
+  hotspotsCount: number;
+  blockerCount: number;
+  criticalCount: number;
+  totalEffortMin: number;
+}
+
+function summarizeIssueCounts(issues: CodeIssue[]): IssueSummary {
+  let bugsCount = 0;
+  let vulnsCount = 0;
+  let smellsCount = 0;
+  let hotspotsCount = 0;
+  let blockerCount = 0;
+  let criticalCount = 0;
+  let totalEffortMin = 0;
+
+  for (const issue of issues) {
+    totalEffortMin += issue.effortMin;
+    if (issue.severity === "BLOCKER") blockerCount++;
+    if (issue.severity === "CRITICAL") criticalCount++;
+
+    if (issue.category === "BUG") bugsCount++;
+    else if (issue.category === "VULNERABILITY") vulnsCount++;
+    else if (issue.category === "CODE_SMELL") smellsCount++;
+    else if (issue.category === "SECURITY_HOTSPOT") hotspotsCount++;
+  }
+
+  return { bugsCount, vulnsCount, smellsCount, hotspotsCount, blockerCount, criticalCount, totalEffortMin };
+}
+
+export class CodeQualityAnalyzer {
+  public static stripCommentsPreservingLayout(source: string): string {
+    return cleanCommentsPreservingLayout(source);
+  }
+
   public static analyzeCode(
     sourceCode: string,
     fileName: string = "source.ts",
     language: string = "typescript"
   ): CodeQualityReport {
     const rawLines = sourceCode.split(/\r?\n/);
-    const totalLines = rawLines.length;
+    const { linesOfCode, commentLines, blankLines } = computeLineCounts(rawLines);
+    const { cyclomaticComplexity, cognitiveComplexity } = computeComplexity(rawLines);
 
-    let commentLines = 0;
-    let blankLines = 0;
-    let inBlockComment = false;
-
-    // Line metrics calculation
-    for (const line of rawLines) {
-      const trimmed = line.trim();
-      if (!trimmed) {
-        blankLines++;
-        continue;
-      }
-
-      if (inBlockComment) {
-        commentLines++;
-        if (trimmed.includes("*/")) {
-          inBlockComment = false;
-        }
-        continue;
-      }
-
-      if (trimmed.startsWith("/*")) {
-        commentLines++;
-        if (!trimmed.includes("*/")) {
-          inBlockComment = true;
-        }
-        continue;
-      }
-
-      if (trimmed.startsWith("//") || trimmed.startsWith("#")) {
-        commentLines++;
-      }
-    }
-
-    const linesOfCode = Math.max(1, totalLines - commentLines - blankLines);
-
-    // Cyclomatic & Cognitive Complexity calculation
-    let cyclomaticComplexity = 1; // Base complexity for file/entrypoint
-    let cognitiveComplexity = 0;
-    let currentNesting = 0;
-
-    for (const line of rawLines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("/*")) {
-        continue;
-      }
-
-      // Track nesting depth via brace counts
-      const openBraces = (trimmed.match(/\{/g) || []).length;
-      const closeBraces = (trimmed.match(/\}/g) || []).length;
-
-      // Decision point keywords for Cyclomatic complexity
-      const branchMatches = trimmed.match(/\b(if|else\s+if|for|while|case|catch)\b|\?\s*[^:]+\s*:|&&|\|\|/g);
-      if (branchMatches) {
-        cyclomaticComplexity += branchMatches.length;
-
-        // Cognitive complexity penalizes deeper nesting
-        for (const match of branchMatches) {
-          if (match !== "&&" && match !== "||") {
-            cognitiveComplexity += 1 + currentNesting;
-          } else {
-            cognitiveComplexity += 1;
-          }
-        }
-      }
-
-      currentNesting = Math.max(0, currentNesting + openBraces - closeBraces);
-    }
-
-    // SAST Rules execution with comment-stripping defense
-    const issues: CodeIssue[] = [];
-    let issueCounter = 1;
-
-    const strippedCode = this.stripCommentsPreservingLayout(sourceCode);
+    const strippedCode = cleanCommentsPreservingLayout(sourceCode);
     const strippedLines = strippedCode.split(/\r?\n/);
 
-    rawLines.forEach((rawLineText, idx) => {
-      const lineNum = idx + 1;
-      const strippedLineText = strippedLines[idx] || "";
-      const trimmedRaw = rawLineText.trim();
-      const trimmedStripped = strippedLineText.trim();
-      if (!trimmedRaw) return;
+    const issues = runSastRules(rawLines, strippedLines, fileName);
+    runAstRules(sourceCode, fileName, language, issues);
 
-      for (const rule of SAST_RULES) {
-        const isCommentRule = rule.id === "S1135" || rule.id === "S125";
-        const targetText = isCommentRule ? rawLineText : strippedLineText;
-
-        if (!isCommentRule && !trimmedStripped) {
-          continue; // Entire line was comment or blank, skip code vulnerability rules
-        }
-
-        const match = rule.pattern.exec(targetText);
-        if (match) {
-          issues.push({
-            id: `ISSUE-${issueCounter++}`,
-            category: rule.category,
-            severity: rule.severity,
-            ruleId: rule.id,
-            title: rule.title,
-            message: rule.message(match, lineNum),
-            line: lineNum,
-            column: match.index + 1,
-            snippet: rawLineText.trim().slice(0, 120),
-            filePath: fileName,
-            cweId: rule.cweId,
-            effortMin: rule.effortMin,
-            remediation: rule.remediation,
-          });
-        }
-      }
-    });
-
-    // ─── 4. AST-Based Syntax Tree SAST Analysis (TypeScript / JavaScript) ──
-    const isJsTs =
-      fileName.endsWith(".ts") ||
-      fileName.endsWith(".tsx") ||
-      fileName.endsWith(".js") ||
-      fileName.endsWith(".jsx") ||
-      ["typescript", "javascript", "ts", "js", "tsx", "jsx"].includes(language.toLowerCase());
-
-    if (isJsTs) {
-      try {
-        const astIssues = AstQualityAnalyzer.analyzeAst(sourceCode, fileName);
-        for (const astIssue of astIssues) {
-          // Avoid duplicate report if already flagged on the same line with same rule
-          const alreadyFlagged = issues.some(
-            (i) => i.line === astIssue.line && i.ruleId === astIssue.ruleId
-          );
-          if (!alreadyFlagged) {
-            issues.push(astIssue);
-          }
-        }
-      } catch {
-        // Fall back gracefully to regex analysis
-      }
-    }
-
-    // Check for high Cyclomatic complexity smell
     if (cyclomaticComplexity > 15) {
       issues.push({
-        id: `ISSUE-${issueCounter++}`,
+        id: `ISSUE-COMPLEXITY`,
         category: "CODE_SMELL",
         severity: cyclomaticComplexity > 25 ? "CRITICAL" : "MAJOR",
         ruleId: "S3776",
@@ -547,47 +572,24 @@ export class CodeQualityAnalyzer {
       });
     }
 
-    // Counts breakdown
-    let bugsCount = 0;
-    let vulnsCount = 0;
-    let smellsCount = 0;
-    let hotspotsCount = 0;
-    let blockerCount = 0;
-    let criticalCount = 0;
-    let totalEffortMin = 0;
+    const {
+      bugsCount,
+      vulnsCount,
+      smellsCount,
+      hotspotsCount,
+      blockerCount,
+      criticalCount,
+      totalEffortMin,
+    } = summarizeIssueCounts(issues);
 
-    for (const issue of issues) {
-      totalEffortMin += issue.effortMin;
-      if (issue.severity === "BLOCKER") blockerCount++;
-      if (issue.severity === "CRITICAL") criticalCount++;
-
-      switch (issue.category) {
-        case "BUG":
-          bugsCount++;
-          break;
-        case "VULNERABILITY":
-          vulnsCount++;
-          break;
-        case "CODE_SMELL":
-          smellsCount++;
-          break;
-        case "SECURITY_HOTSPOT":
-          hotspotsCount++;
-          break;
-      }
-    }
-
-    // Technical debt ratio (%): effort required to fix debt vs estimated effort to rewrite (30 min per LOC)
     const estimatedDevEffortMin = Math.max(60, linesOfCode * 30);
     const technicalDebtRatio = Number(((totalEffortMin / estimatedDevEffortMin) * 100).toFixed(1));
 
-    // Sonar Ratings Calculation (A = best, E = worst)
     const securityRating: SonarRating = computeSecurityRating(vulnsCount, blockerCount, criticalCount);
     const reliabilityRating: SonarRating = computeReliabilityRating(bugsCount);
     const maintainabilityRating: SonarRating = computeMaintainabilityRating(technicalDebtRatio);
     const hotspotsRating: SonarRating = computeHotspotsRating(hotspotsCount);
 
-    // Quality Gate Evaluation
     const qualityGateConditions: QualityGateCondition[] = [
       {
         metric: "New Blocker Vulnerabilities",
