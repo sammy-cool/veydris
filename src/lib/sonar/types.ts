@@ -58,3 +58,31 @@ export interface CodeQualityReport {
   };
   issues: CodeIssue[];
 }
+
+export function computeSecurityRating(totalVulns: number, totalBlockers: number, totalCriticals: number): SonarRating {
+  if (totalVulns === 0) return "A";
+  if (totalBlockers > 0) return "E";
+  if (totalCriticals > 0) return "D";
+  return "C";
+}
+
+export function computeReliabilityRating(totalBugs: number): SonarRating {
+  if (totalBugs === 0) return "A";
+  if (totalBugs > 5) return "E";
+  if (totalBugs > 2) return "D";
+  return "C";
+}
+
+export function computeMaintainabilityRating(debtRatio: number): SonarRating {
+  if (debtRatio <= 5) return "A";
+  if (debtRatio <= 10) return "B";
+  if (debtRatio <= 20) return "C";
+  if (debtRatio <= 50) return "D";
+  return "E";
+}
+
+export function computeHotspotsRating(totalHotspots: number): SonarRating {
+  if (totalHotspots === 0) return "A";
+  if (totalHotspots > 3) return "D";
+  return "C";
+}

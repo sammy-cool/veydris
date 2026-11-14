@@ -1,65 +1,48 @@
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 
+function isPrivateIPv4(parts: number[]): boolean {
+  if (parts.length !== 4 || parts.some(isNaN)) return true; // Malformed IPv4 treated as reserved
+  const [p0, p1, p2] = parts;
+  if (p0 === 0 || p0 === 10 || p0 === 127 || p0 >= 224) return true;
+  if (p0 === 169 && p1 === 254) return true;
+  if (p0 === 172 && p1 >= 16 && p1 <= 31) return true;
+  if (p0 === 192 && p1 === 168) return true;
+  if (p0 === 100 && p1 >= 64 && p1 <= 127) return true;
+  if (p0 === 192 && p1 === 0 && p2 === 2) return true;
+  if (p0 === 198 && p1 === 51 && p2 === 100) return true;
+  if (p0 === 203 && p1 === 0 && p2 === 113) return true;
+  return false;
+}
+
+function isPrivateIPv6(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  const prefixes = ["::1", "::", "fe80:", "fc00:", "fd00:", "ff"];
+  if (prefixes.some((prefix) => lower === prefix || lower.startsWith(prefix))) {
+    return true;
+  }
+  // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1)
+  if (lower.startsWith("::ffff:")) {
+    const v4Part = lower.replace("::ffff:", "");
+    if (net.isIP(v4Part) === 4) {
+      return isPrivateOrReservedIp(v4Part);
+    }
+  }
+  return false;
+}
+
 /**
  * Checks if an IP address belongs to private, loopback, link-local, or reserved ranges.
  * If the input is NOT an IP address (e.g. a domain name), returns false.
  */
 export function isPrivateOrReservedIp(ip: string): boolean {
   const ipVersion = net.isIP(ip);
-  if (ipVersion === 0) {
-    return false;
-  }
-
-  // IPv4 check
   if (ipVersion === 4) {
-    const parts = ip.split(".").map(Number);
-    if (parts.length !== 4 || parts.some(isNaN)) return true; // Malformed IPv4 treated as reserved
-
-    // 0.0.0.0/8 (Current network)
-    if (parts[0] === 0) return true;
-    // 10.0.0.0/8 (Private)
-    if (parts[0] === 10) return true;
-    // 127.0.0.0/8 (Loopback)
-    if (parts[0] === 127) return true;
-    // 169.254.0.0/16 (Link-local, AWS/GCP metadata)
-    if (parts[0] === 169 && parts[1] === 254) return true;
-    // 172.16.0.0/12 (Private: 172.16.0.0 – 172.31.255.255)
-    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
-    // 192.168.0.0/16 (Private)
-    if (parts[0] === 192 && parts[1] === 168) return true;
-    // 100.64.0.0/10 (Shared Address Space / CGNAT)
-    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
-    // 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24 (Documentation / TEST-NET)
-    if (parts[0] === 192 && parts[1] === 0 && parts[2] === 2) return true;
-    if (parts[0] === 198 && parts[1] === 51 && parts[2] === 100) return true;
-    if (parts[0] === 203 && parts[1] === 0 && parts[2] === 113) return true;
-    // 224.0.0.0/4 (Multicast) and 240.0.0.0/4 (Reserved)
-    if (parts[0] >= 224) return true;
+    return isPrivateIPv4(ip.split(".").map(Number));
   }
-
-  // IPv6 check
   if (ipVersion === 6) {
-    const lower = ip.toLowerCase();
-    if (
-      lower === "::1" ||
-      lower === "::" ||
-      lower.startsWith("fe80:") || // Link-local
-      lower.startsWith("fc00:") || // Unique local
-      lower.startsWith("fd00:") || // Unique local
-      lower.startsWith("ff")       // Multicast
-    ) {
-      return true;
-    }
-    // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1)
-    if (lower.startsWith("::ffff:")) {
-      const v4Part = lower.replace("::ffff:", "");
-      if (net.isIP(v4Part) === 4) {
-        return isPrivateOrReservedIp(v4Part);
-      }
-    }
+    return isPrivateIPv6(ip);
   }
-
   return false;
 }
 

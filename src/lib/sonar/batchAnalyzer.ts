@@ -1,5 +1,14 @@
 import { CodeQualityAnalyzer } from "./codeQualityAnalyzer";
-import { CodeQualityReport, QualityGateCondition, QualityGateStatus, SonarRating } from "./types";
+import {
+  CodeQualityReport,
+  QualityGateCondition,
+  QualityGateStatus,
+  SonarRating,
+  computeSecurityRating,
+  computeReliabilityRating,
+  computeMaintainabilityRating,
+  computeHotspotsRating,
+} from "./types";
 
 export interface SourceFilePayload {
   path: string;
@@ -98,17 +107,10 @@ export class BatchCodeQualityAnalyzer {
     const projectDebtRatio = Number(((totalDebtMin / estimatedDevEffortMin) * 100).toFixed(1));
 
     // Ratings
-    const securityRating: SonarRating =
-      totalVulns === 0 ? "A" : totalBlockers > 0 ? "E" : totalCriticals > 0 ? "D" : "C";
-
-    const reliabilityRating: SonarRating =
-      totalBugs === 0 ? "A" : totalBugs > 5 ? "E" : totalBugs > 2 ? "D" : "C";
-
-    const maintainabilityRating: SonarRating =
-      projectDebtRatio <= 5 ? "A" : projectDebtRatio <= 10 ? "B" : projectDebtRatio <= 20 ? "C" : projectDebtRatio <= 50 ? "D" : "E";
-
-    const hotspotsRating: SonarRating =
-      totalHotspots === 0 ? "A" : totalHotspots > 3 ? "D" : "C";
+    const securityRating: SonarRating = computeSecurityRating(totalVulns, totalBlockers, totalCriticals);
+    const reliabilityRating: SonarRating = computeReliabilityRating(totalBugs);
+    const maintainabilityRating: SonarRating = computeMaintainabilityRating(projectDebtRatio);
+    const hotspotsRating: SonarRating = computeHotspotsRating(totalHotspots);
 
     const qualityGateConditions: QualityGateCondition[] = [
       {

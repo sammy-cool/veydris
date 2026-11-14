@@ -30,6 +30,16 @@ export interface SonarProjectStatus {
   }[];
 }
 
+function parseSonarRatingScore(val?: string): "A" | "B" | "C" | "D" | "E" {
+  switch (val) {
+    case "1.0": return "A";
+    case "2.0": return "B";
+    case "3.0": return "C";
+    case "4.0": return "D";
+    default: return "E";
+  }
+}
+
 export class SonarQubeClient {
   /**
    * Tests connectivity and authentication to a remote SonarQube or SonarCloud server.
@@ -179,14 +189,9 @@ export class SonarQubeClient {
     const technicalDebtMin = parseInt(measures.get("sqale_index") || "0", 10);
     const linesOfCode = parseInt(measures.get("ncloc") || "0", 10);
 
-    const secRatingNum = measures.get("security_rating");
-    const securityRating = secRatingNum === "1.0" ? "A" : secRatingNum === "2.0" ? "B" : secRatingNum === "3.0" ? "C" : secRatingNum === "4.0" ? "D" : "E";
-
-    const relRatingNum = measures.get("reliability_rating");
-    const reliabilityRating = relRatingNum === "1.0" ? "A" : relRatingNum === "2.0" ? "B" : relRatingNum === "3.0" ? "C" : relRatingNum === "4.0" ? "D" : "E";
-
-    const sqaleRatingNum = measures.get("sqale_rating");
-    const maintainabilityRating = sqaleRatingNum === "1.0" ? "A" : sqaleRatingNum === "2.0" ? "B" : sqaleRatingNum === "3.0" ? "C" : sqaleRatingNum === "4.0" ? "D" : "E";
+    const securityRating = parseSonarRatingScore(measures.get("security_rating"));
+    const reliabilityRating = parseSonarRatingScore(measures.get("reliability_rating"));
+    const maintainabilityRating = parseSonarRatingScore(measures.get("sqale_rating"));
 
     // Persist to CodeAnalysis table in SQLite
     const record = await prisma.codeAnalysis.create({

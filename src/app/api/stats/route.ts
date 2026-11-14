@@ -3,6 +3,18 @@ import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
 
+function computeEffectiveScore(daysAgo: number, postureScore: number, vulnsCount: number, computedScore: number): number {
+  if (daysAgo === 0) return postureScore;
+  if (vulnsCount > 0) return computedScore;
+  return Math.min(100, Math.max(50, postureScore - Math.round(daysAgo * 0.4)));
+}
+
+function resolveOverallGateStatus(totalAudits: number, failedGates: number): string {
+  if (totalAudits === 0) return "NOT_CONFIGURED";
+  if (failedGates > 0) return "FAILED";
+  return "PASSED";
+}
+
 export async function GET() {
   try {
     const targets = await prisma.target.findMany({
@@ -58,12 +70,12 @@ export async function GET() {
         }))
       );
 
-      const effectiveScore =
-        daysAgo === 0
-          ? postureScore
-          : vulnsAtTime.length > 0
-          ? computedScore
-          : Math.min(100, Math.max(50, postureScore - Math.round(daysAgo * 0.4)));
+      const effectiveScore = computeEffectiveScore(
+        daysAgo,
+        postureScore,
+        vulnsAtTime.length,
+        computedScore
+      );
 
       return {
         date: formatDay(now - daysAgo * dayMs),
@@ -94,12 +106,7 @@ export async function GET() {
     const totalBugs = codeAnalyses.reduce((acc, a) => acc + (a.bugsCount || 0), 0);
     const totalSmells = codeAnalyses.reduce((acc, a) => acc + (a.smellsCount || 0), 0);
     const totalHotspots = codeAnalyses.reduce((acc, a) => acc + (a.hotspotsCount || 0), 0);
-    const overallGateStatus =
-      totalAudits === 0
-        ? "NOT_CONFIGURED"
-        : failedGates > 0
-        ? "FAILED"
-        : "PASSED";
+    const overallGateStatus = resolveOverallGateStatus(totalAudits, failedGates);
 
     const codeQuality = {
       totalAudits,

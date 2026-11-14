@@ -30,6 +30,69 @@ function detectLanguage(filename: string): string {
   }
 }
 
+function formatSeverityBadge(severity: string): string {
+  if (severity === "BLOCKER") return "🔴 BLOCKER";
+  if (severity === "CRITICAL") return "🟠 CRITICAL";
+  return severity;
+}
+
+interface PrMarkdownParams {
+  overallGatePassed: boolean;
+  commitSha: string;
+  pullRequest: number;
+  repo: string;
+  totalBlockers: number;
+  totalCriticals: number;
+  totalBugs: number;
+  totalSmells: number;
+  totalDebtMin: number;
+  allIssues: Array<{
+    filename: string;
+    line: number;
+    ruleId: string;
+    severity: string;
+    title: string;
+    message: string;
+    remediation: string;
+  }>;
+}
+
+function generatePrMarkdown(params: PrMarkdownParams): string {
+  const gateIcon = params.overallGatePassed ? "✅" : "❌";
+  const gateBadge = params.overallGatePassed
+    ? "**`Sonar Quality Gate: PASSED`**"
+    : "**`Sonar Quality Gate: FAILED (Action Required)`**";
+
+  let md = `## ${gateIcon} Veydris SAST Security Review\n\n`;
+  md += `${gateBadge} for commit \`${params.commitSha.slice(0, 7)}\` on PR #${params.pullRequest} in \`${params.repo}\`.\n\n`;
+
+  md += `### 📊 Summary Metrics\n\n`;
+  md += `| Metric | Count | Quality Gate Threshold |\n`;
+  md += `| :--- | :--- | :--- |\n`;
+  md += `| **Blocker Vulnerabilities** | **${params.totalBlockers}** | 0 allowed |\n`;
+  md += `| **Critical Security Issues** | **${params.totalCriticals}** | 0 allowed |\n`;
+  md += `| **Bugs** | **${params.totalBugs}** | Warning if > 0 |\n`;
+  md += `| **Code Smells** | **${params.totalSmells}** | Informational |\n`;
+  md += `| **Technical Debt** | **${Math.round(params.totalDebtMin)} mins** | Keep under 60 mins |\n\n`;
+
+  if (params.allIssues.length > 0) {
+    md += `### ⚠️ Detected Findings & Remediation\n\n`;
+    md += `| File | Line | Rule | Severity | Issue & Fix |\n`;
+    md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+    for (const i of params.allIssues) {
+      const sevBadge = formatSeverityBadge(i.severity);
+      md += `| \`${i.filename}\` | L${i.line} | \`${i.ruleId}\` | ${sevBadge} | **${i.title}**<br/>${i.message}<br/>*Fix:* \`${i.remediation}\` |\n`;
+    }
+    md += `\n> [!WARNING]\n`;
+    md += `> Blocker or Critical security vulnerabilities must be resolved before this PR can be merged.\n`;
+  } else {
+    md += `### 🎉 Zero Security Defects Detected\n\n`;
+    md += `All automated SAST patterns and OWASP Top 10 rules passed cleanly on modified files.\n`;
+  }
+
+  return md;
+}
+
 /**
  * CI/CD & GitHub PR SAST Review Gate API:
  * Ingests Pull Request file changes, executes in-process SAST rules,
@@ -108,42 +171,22 @@ export async function POST(req: Request) {
     const overallGatePassed = totalBlockers === 0 && totalCriticals === 0 && totalVulns === 0;
     const gateStatus = overallGatePassed ? "PASSED" : "FAILED";
 
-    // Build GitHub PR Markdown Comment
-    const gateIcon = overallGatePassed ? "✅" : "❌";
-    const gateBadge = overallGatePassed
-      ? "**`Sonar Quality Gate: PASSED`**"
-      : "**`Sonar Quality Gate: FAILED (Action Required)`**";
-
-    let md = `## ${gateIcon} Veydris SAST Security Review\n\n`;
-    md += `${gateBadge} for commit \`${commitSha.slice(0, 7)}\` on PR #${pullRequest} in \`${repo}\`.\n\n`;
-
-    md += `### 📊 Summary Metrics\n\n`;
-    md += `| Metric | Count | Quality Gate Threshold |\n`;
-    md += `| :--- | :--- | :--- |\n`;
-    md += `| **Blocker Vulnerabilities** | **${totalBlockers}** | 0 allowed |\n`;
-    md += `| **Critical Security Issues** | **${totalCriticals}** | 0 allowed |\n`;
-    md += `| **Bugs** | **${totalBugs}** | Warning if > 0 |\n`;
-    md += `| **Code Smells** | **${totalSmells}** | Informational |\n`;
-    md += `| **Technical Debt** | **${Math.round(totalDebtMin)} mins** | Keep under 60 mins |\n\n`;
-
     const allIssues = fileResults.flatMap((f) =>
       f.issues.map((issue) => ({ filename: f.filename, ...issue }))
     );
 
-    if (allIssues.length > 0) {
-      md += `### ⚠️ Detected Findings & Remediation\n\n`;
-      md += `| File | Line | Rule | Severity | Issue & Fix |\n`;
-      md += `| :--- | :--- | :--- | :--- | :--- |\n`;
-      for (const i of allIssues) {
-        const sevBadge = i.severity === "BLOCKER" ? "🔴 BLOCKER" : i.severity === "CRITICAL" ? "🟠 CRITICAL" : i.severity;
-        md += `| \`${i.filename}\` | L${i.line} | \`${i.ruleId}\` | ${sevBadge} | **${i.title}**<br/>${i.message}<br/>*Fix:* \`${i.remediation}\` |\n`;
-      }
-      md += `\n> [!WARNING]\n`;
-      md += `> Blocker or Critical security vulnerabilities must be resolved before this PR can be merged.\n`;
-    } else {
-      md += `### 🎉 Zero Security Defects Detected\n\n`;
-      md += `All automated SAST patterns and OWASP Top 10 rules passed cleanly on modified files.\n`;
-    }
+    const md = generatePrMarkdown({
+      overallGatePassed,
+      commitSha,
+      pullRequest,
+      repo,
+      totalBlockers,
+      totalCriticals,
+      totalBugs,
+      totalSmells,
+      totalDebtMin,
+      allIssues,
+    });
 
     // Record Audit Event
     await recordAuditEvent({

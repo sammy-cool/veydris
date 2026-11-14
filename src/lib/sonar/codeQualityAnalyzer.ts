@@ -6,6 +6,10 @@ import {
   QualityGateCondition,
   QualityGateStatus,
   SonarRating,
+  computeSecurityRating,
+  computeReliabilityRating,
+  computeMaintainabilityRating,
+  computeHotspotsRating,
 } from "./types";
 import { AstQualityAnalyzer } from "./astAnalyzer";
 
@@ -578,17 +582,10 @@ export class CodeQualityAnalyzer {
     const technicalDebtRatio = Number(((totalEffortMin / estimatedDevEffortMin) * 100).toFixed(1));
 
     // Sonar Ratings Calculation (A = best, E = worst)
-    const securityRating: SonarRating =
-      vulnsCount === 0 ? "A" : blockerCount > 0 ? "E" : criticalCount > 0 ? "D" : "C";
-
-    const reliabilityRating: SonarRating =
-      bugsCount === 0 ? "A" : bugsCount > 5 ? "E" : bugsCount > 2 ? "D" : "C";
-
-    const maintainabilityRating: SonarRating =
-      technicalDebtRatio <= 5 ? "A" : technicalDebtRatio <= 10 ? "B" : technicalDebtRatio <= 20 ? "C" : technicalDebtRatio <= 50 ? "D" : "E";
-
-    const hotspotsRating: SonarRating =
-      hotspotsCount === 0 ? "A" : hotspotsCount > 3 ? "D" : "C";
+    const securityRating: SonarRating = computeSecurityRating(vulnsCount, blockerCount, criticalCount);
+    const reliabilityRating: SonarRating = computeReliabilityRating(bugsCount);
+    const maintainabilityRating: SonarRating = computeMaintainabilityRating(technicalDebtRatio);
+    const hotspotsRating: SonarRating = computeHotspotsRating(hotspotsCount);
 
     // Quality Gate Evaluation
     const qualityGateConditions: QualityGateCondition[] = [

@@ -73,6 +73,19 @@ export interface SonarGenericIssuesDocument {
   issues: SonarGenericIssue[];
 }
 
+function mapSeverityToSarifLevel(severity: string): SarifRuleLevel {
+  if (severity === "BLOCKER" || severity === "CRITICAL") return "error";
+  if (severity === "MAJOR") return "warning";
+  return "note";
+}
+
+function mapCategoryToExternalType(category: string): "SECURITY_HOTSPOT" | "VULNERABILITY" | "BUG" | "CODE_SMELL" {
+  if (category === "SECURITY_HOTSPOT") return "SECURITY_HOTSPOT";
+  if (category === "VULNERABILITY") return "VULNERABILITY";
+  if (category === "BUG") return "BUG";
+  return "CODE_SMELL";
+}
+
 export class SarifExporter {
   /**
    * Helper to collect all issues from either a single CodeQualityReport or a BatchAnalysisReport.
@@ -127,12 +140,7 @@ export class SarifExporter {
 
     for (const issue of issues) {
       if (!ruleMap.has(issue.ruleId)) {
-        const level: SarifRuleLevel =
-          issue.severity === "BLOCKER" || issue.severity === "CRITICAL"
-            ? "error"
-            : issue.severity === "MAJOR"
-            ? "warning"
-            : "note";
+        const level: SarifRuleLevel = mapSeverityToSarifLevel(issue.severity);
 
         const tags: string[] = ["sast", "veydris"];
         if (issue.category === "VULNERABILITY") tags.push("security", "vulnerability");
@@ -162,12 +170,7 @@ export class SarifExporter {
 
     // Build SARIF results
     const results = issues.map((issue) => {
-      const level: "error" | "warning" | "note" =
-        issue.severity === "BLOCKER" || issue.severity === "CRITICAL"
-          ? "error"
-          : issue.severity === "MAJOR"
-          ? "warning"
-          : "note";
+      const level = mapSeverityToSarifLevel(issue.severity);
 
       const uri = issue.filePath || defaultFileName;
 
@@ -237,14 +240,7 @@ export class SarifExporter {
         engineId: "veydris-sast",
         ruleId: issue.ruleId,
         severity: issue.severity,
-        type:
-          issue.category === "SECURITY_HOTSPOT"
-            ? "SECURITY_HOTSPOT"
-            : issue.category === "VULNERABILITY"
-            ? "VULNERABILITY"
-            : issue.category === "BUG"
-            ? "BUG"
-            : "CODE_SMELL",
+        type: mapCategoryToExternalType(issue.category),
         primaryLocation: {
           message: `${issue.title}: ${issue.message}`,
           filePath,
