@@ -1,0 +1,208 @@
+# Veydris Enterprise Architecture & Infrastructure Specification
+
+This document defines the comprehensive system architecture, C4 architectural models, enterprise wireframes, data access strategies, and threat modeling for **Veydris** — the Autonomous DevSecOps & Attack Surface Management (ASM) platform.
+
+---
+
+## 1. Executive Summary & Design Principles
+
+Veydris is engineered from the ground up to provide world-class, top-tier security intelligence with:
+- **100% Free Open-Source Software (Zero CC / Zero Paid APIs)**: Completely self-contained with no external cloud API dependencies.
+- **Clean Architecture & Domain-Driven Design (DDD)**: Strict decoupling between the pure domain core (`Target`, `ScanJob`, `Vulnerability`, `ComplianceAudit`, `CVSSCalculator`), application use-case orchestrators, infrastructure adapters, and presentation layer.
+- **Centralized Single Source of Truth**: All configurations, schemas, system constants, stores, and rate-limiting sliding windows reside in centralized packages.
+- **Fail-Safe & Defensive Engineering**: Zero unhandled exceptions. All external network I/O, regex operations, and file parses are wrapped with timeout bounds, defensive null checks, and circuit-breaker patterns.
+
+---
+
+## 2. C4 Architectural Model
+
+### 2.1 System Context Diagram (Level 1)
+```mermaid
+flowchart TD
+    User["Security Engineer / AppSec Lead"]
+    Dev["Software Developer / CI/CD"]
+    Veydris["Veydris Security Platform\n(Autonomous ASM & DevSecOps)"]
+    Targets["External & Internal Target Services\n(Web Apps, APIs, Microservices)"]
+    GitHub["GitHub Repository\n(PR Webhooks & Automated Remediation)"]
+
+    User -->|"Manage Targets, Review Findings, Export Reports"| Veydris
+    Dev -->|"Push Code / Open PR"| GitHub
+    GitHub -->|"Trigger SAST Inspection"| Veydris
+    Veydris -->|"Dispatch DAST Probes & Crawlers"| Targets
+    Veydris -->|"Create Remediation Pull Requests"| GitHub
+```
+
+### 2.2 Container Diagram (Level 2)
+```mermaid
+flowchart TD
+    subgraph ClientLayer ["Client Browser Layer"]
+        UI["Next.js 15 Responsive UI\n(App Router + Tailwind CSS)"]
+        SSEListener["EventSource SSE Receiver\n(Realtime Telemetry)"]
+    end
+
+    subgraph ServerLayer ["Veydris Server Runtime (Node.js 20+)"]
+        NextServer["Next.js HTTP API & Server Engine"]
+        EventBus["In-Process EventBus\n(Realtime Scan & Alert Broadcasts)"]
+        ScannerOrch["Scan Orchestrator\n(DAST & Spider Engine)"]
+        AstAnalyzer["SAST Engine\n(TypeScript Compiler AST Traversal)"]
+        StressEngine["Multi-Threaded Stress Engine\n(Node worker_threads Pool)"]
+        RateLimiter["Persistent Rate Limiter\n(SQLite Sliding Window)"]
+        OastManager["OAST Canary Token Engine\n(Out-of-Band Callback Verifier)"]
+        PRBot["Automated GitHub PR Bot\n(Unified Git Patch Synthesizer)"]
+    end
+
+    subgraph PersistenceLayer ["Embedded Persistence"]
+        SQLite["SQLite 3 (WAL Mode)\n(Prisma ORM, Zero Cloud DB)"]
+    end
+
+    UI -->|"REST API Requests"| NextServer
+    SSEListener -->|"SSE Stream (/api/events)"| NextServer
+    NextServer --> RateLimiter
+    NextServer --> EventBus
+    NextServer --> ScannerOrch
+    NextServer --> AstAnalyzer
+    NextServer --> StressEngine
+    NextServer --> PRBot
+    ScannerOrch --> OastManager
+    ScannerOrch --> SQLite
+    AstAnalyzer --> SQLite
+    RateLimiter --> SQLite
+    StressEngine --> SQLite
+```
+
+### 2.3 Component Diagram: Security Engines (Level 3)
+```mermaid
+flowchart LR
+    subgraph DASTSuite ["Dynamic Application Security Testing (DAST)"]
+        Spider["Web Spider & DOM Extractor"]
+        Nuclei["Nuclei YAML Engine"]
+        Owasp["OWASP Top 10 Prober"]
+        Tls["TLS Inspector & Certificate Health"]
+        SsrfOast["SSRF Out-of-Band Canary"]
+        CorsPoc["CORS Reflection & PoC Generator"]
+    end
+
+    subgraph SASTSuite ["Static Application Security Testing (SAST)"]
+        TsAST["TS Compiler AST Parser"]
+        PrototypePollution["S6105 / CWE-1321\nPrototype Pollution"]
+        PathTraversal["S2083 / CWE-22\nPath Traversal"]
+        ZipSlip["S6096 / CWE-29\nZip Slip"]
+        SqlInj["SQL Concatenation Check"]
+        UnsafeCode["eval / Function Execution"]
+    end
+
+    subgraph ComplianceSuite ["Compliance Engine"]
+        OWASP10["OWASP Top 10"]
+        SOC2["SOC 2 Trust Services"]
+        ISO27001["ISO/IEC 27001:2022"]
+        PCIDSS["PCI-DSS v4.0"]
+        HIPAA["HIPAA 45 CFR §164.312"]
+    end
+
+    Spider --> DASTSuite
+    Nuclei --> DASTSuite
+    Owasp --> DASTSuite
+    Tls --> DASTSuite
+    SsrfOast --> DASTSuite
+    CorsPoc --> DASTSuite
+
+    TsAST --> PrototypePollution
+    TsAST --> PathTraversal
+    TsAST --> ZipSlip
+    TsAST --> SqlInj
+    TsAST --> UnsafeCode
+```
+
+---
+
+## 3. Enterprise User Interface Wireframes
+
+### 3.1 Primary Navigation & Attack Surface Command Center
+```text
++----------------------------------------------------------------------------------------------------+
+| [V] VEYDRIS  |  Targets  |  Scans  |  Vulnerabilities  |  Code Analysis  |  Compliance  |  [Admin v]   |
++----------------------------------------------------------------------------------------------------+
+|  SYSTEM TELEMETRY: 4 Monitored Targets  |  Avg Risk Score: 68.4  |  Active Workers: 4  |  DB: WAL OK |
++----------------------------------------------------------------------------------------------------+
+|  TARGET METRICS MATRIX                                                                             |
+|  +-------------------------+  +-------------------------+  +-------------------------------------+ |
+|  | Target: api.internal.org|  | Target: checkout.web.app|  | Target: auth.sso.net                | |
+|  | Risk Score: 88 (CRITICAL|  | Risk Score: 42 (MEDIUM) |  | Risk Score: 12 (LOW)                | |
+|  | Vulns: 1 Critical, 2 Med|  | Vulns: 0 Crit, 1 Medium |  | Vulns: 0 Crit, 0 Med, 1 Info        | |
+|  | [Trigger DAST Scan]     |  | [Trigger DAST Scan]     |  | [Trigger DAST Scan]                 | |
+|  +-------------------------+  +-------------------------+  +-------------------------------------+ |
++----------------------------------------------------------------------------------------------------+
+|  REALTIME DAST / SAST EXECUTION LOGS (SSE Channel: /api/events)                                     |
+|  [19:07:22] [DAST] Initiating recursive crawler against api.internal.org (depth: 3)               |
+|  [19:07:23] [DAST] SSRF OAST canary token generated: 9c8b417e-f4a2. Probe dispatched.             |
+|  [19:07:24] [SAST] AST traversal discovered CWE-1321 (Prototype Pollution) in lib/configMerge.ts  |
+|  [19:07:25] [AUTO-REMEDIATION] Hotfix patch synthesized. Ready for PR dispatch.                    |
++----------------------------------------------------------------------------------------------------+
+```
+
+### 3.2 SAST Code Analysis & Interactive Gutter Triage
+```text
++----------------------------------------------------------------------------------------------------+
+|  SOURCE CODE SAST TRIAGE  |  Target File: src/api/upload.ts  |  AST Severity: HIGH (CWE-22)        |
++----------------------------------------------------------------------------------------------------+
+| Line | Code View                                                    | SAST AST Annotation Marker   |
+|------|--------------------------------------------------------------|------------------------------|
+| 14   | const extractZip = async (fileBuffer: Buffer) => {           |                              |
+| 15   |   const zip = new AdmZip(fileBuffer);                        |                              |
+| 16   |   zip.getEntries().forEach((entry) => {                      |                              |
+| 17 ! |     const outPath = path.join(destDir, entry.entryName);     | [*] Zip Slip S6096 / CWE-29  |
+| 18 ! |     fs.writeFileSync(outPath, entry.getData());              |     Missing path.normalize & |
+| 19   |   });                                                        |     destDir prefix boundary  |
+| 20   | };                                                           |                              |
++----------------------------------------------------------------------------------------------------+
+|  ACTION BAR: [ Generate Unified Diff (.patch) ]   [ Dispatch GitHub Remediation PR ]               |
++----------------------------------------------------------------------------------------------------+
+```
+
+---
+
+## 4. Multi-Framework Compliance Engine Architecture
+
+The compliance engine evaluates vulnerability findings across 5 major regulatory and enterprise frameworks:
+
+1. **OWASP Top 10 (2021)**:
+   - `A01:2021-Broken Access Control`
+   - `A02:2021-Cryptographic Failures`
+   - `A03:2021-Injection`
+   - `A05:2021-Security Misconfiguration`
+   - `A07:2021-Identification and Authentication Failures`
+2. **SOC 2 Type II Trust Services Criteria**:
+   - `CC6.1` (Logical Boundary Defense)
+   - `CC6.6` (Network & Boundary Protections)
+   - `CC6.8` (Malicious Code & Injection Prevention)
+   - `CC7.1` (Vulnerability Infrastructure Monitoring)
+3. **ISO/IEC 27001:2022**:
+   - `A.8.8` (Management of Technical Vulnerabilities)
+   - `A.8.20` (Network Security Management)
+   - `A.8.24` (Use of Cryptography)
+   - `A.8.26` (Application Security Requirements)
+4. **PCI-DSS v4.0**:
+   - `Requirement 6.2.4` (Software Engineering & Injection Prevention)
+   - `Requirement 6.3.1` (Identification of Security Vulnerabilities)
+   - `Requirement 6.4.1` (Public Web Application Protection)
+   - `Requirement 8.3.1` (Multi-Factor Authentication & Cryptographic Keys)
+5. **HIPAA Security Rule (45 CFR §164.312)**:
+   - `§164.312(a)(1)` (Access Control & Unique User Identification)
+   - `§164.312(a)(2)(iv)` (Encryption and Decryption Mechanisms)
+   - `§164.312(b)` (Audit Controls & Persistent Activity Logs)
+   - `§164.312(c)(1)` (Integrity Controls & Unauthorized Alteration Protection)
+   - `§164.312(e)(1)` (Transmission Security & End-to-End Encryption)
+
+---
+
+## 5. High Concurrency Persistence & Infrastructure
+
+- **Database Engine**: Embedded SQLite 3 with Write-Ahead Logging (`PRAGMA journal_mode = WAL`).
+- **Pragmas**:
+  - `busy_timeout = 5000` (Prevents database lock contention under high write volume).
+  - `synchronous = NORMAL` (Maximizes write throughput while guaranteeing ACID durability in WAL mode).
+  - `foreign_keys = ON` (Guarantees relational integrity between Targets, ScanJobs, and Vulnerabilities).
+- **Concurrency & Resource Isolation**:
+  - Web Crawler respects domain boundary isolation and per-target request throttling.
+  - Stress testing engine delegates execution to `node:worker_threads` to avoid event-loop blocking.
+  - OAST canary tokens utilize cryptographically strong random UUIDs and in-memory expiring maps.

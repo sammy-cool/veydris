@@ -174,7 +174,7 @@ export async function GET() {
       "/api/reports": {
         get: {
           summary: "Export Executive & Compliance Reports",
-          description: "Generates real-time compliance dossiers in JSON, CSV, print-ready HTML, or standard OASIS SARIF v2.1.0.",
+          description: "Generates real-time compliance dossiers in JSON, CSV, print-ready HTML, or standard OASIS SARIF v2.1.0 across OWASP Top 10, SOC 2, ISO 27001, PCI-DSS v4.0, and HIPAA Security Rule (45 CFR §164.312).",
           tags: ["Compliance & Reports"],
           parameters: [
             {
@@ -214,6 +214,37 @@ export async function GET() {
           tags: ["Remediation"],
           responses: {
             "200": { description: "Unified git diff and branch remediation instructions" },
+          },
+        },
+      },
+      "/api/remediation/github-pr": {
+        post: {
+          summary: "Dispatch Automated GitHub Remediation Pull Request",
+          description: "Synthesizes code fix diffs and creates an automated remediation PR against the target GitHub repository (or executes dry-run simulation).",
+          tags: ["Remediation"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["vulnerabilityId", "owner", "repo"],
+                  properties: {
+                    vulnerabilityId: { type: "string", description: "ID of the vulnerability to remediate" },
+                    owner: { type: "string", description: "GitHub repository owner/organization" },
+                    repo: { type: "string", description: "GitHub repository name" },
+                    baseBranch: { type: "string", default: "main", description: "Target base branch" },
+                    githubToken: { type: "string", description: "Optional GitHub personal access token with repo scope" },
+                    dryRun: { type: "boolean", default: true, description: "Whether to simulate branch and PR creation without writing to GitHub" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Pull request dispatch result with branch, PR URL or simulation metadata" },
+            "400": { description: "Missing required parameters" },
+            "404": { description: "Vulnerability not found" },
           },
         },
       },
