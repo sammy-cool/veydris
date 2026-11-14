@@ -43,9 +43,10 @@ describe("Dynamic Report Generation Engine", () => {
 
     expect(data.platform).toContain("Veydris");
     expect(data.summary.totalTargets).toBeGreaterThan(0);
-    expect(data.frameworks.length).toBe(4);
+    expect(data.frameworks.length).toBe(5);
     expect(data.frameworks.some((f: any) => f.id === "iso27001")).toBe(true);
     expect(data.frameworks.some((f: any) => f.id === "pci")).toBe(true);
+    expect(data.frameworks.some((f: any) => f.id === "hipaa")).toBe(true);
     expect(data.targets.length).toBeGreaterThan(0);
     expect(data.codeQuality).toBeDefined();
     expect(typeof data.codeQuality.qualityGatePassRate).toBe("number");

@@ -90,7 +90,8 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         {onCloseMobile && (
           <button
             onClick={onCloseMobile}
-            className="md:hidden text-slate-400 hover:text-white p-1 rounded-lg hover:bg-navy-800"
+            aria-label="Close mobile navigation menu"
+            className="md:hidden text-slate-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-800"
           >
             <X className="w-5 h-5" />
           </button>
@@ -161,7 +162,8 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         <button
           onClick={handleLogout}
           title="Sign out of console"
-          className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-850 transition-colors flex-shrink-0"
+          aria-label="Sign out of console"
+          className="text-slate-400 hover:text-red-400 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-850 transition-colors flex-shrink-0"
         >
           <LogOut className="w-4 h-4" />
         </button>

@@ -59,8 +59,9 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
       <div className="flex items-center gap-3">
         <button
           onClick={toggleMobileMenu}
-          className="md:hidden text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-navy-800 transition-colors"
+          className="md:hidden text-slate-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-800 transition-colors"
           title="Toggle Navigation Menu"
+          aria-label="Toggle Navigation Menu"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -90,7 +91,8 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
           <button
             onClick={() => setShowNotifications(!showNotifications)}
             title="Security Notifications"
-            className="relative w-9 h-9 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
+            aria-label="Security Notifications"
+            className="relative min-h-[44px] min-w-[44px] sm:w-9 sm:h-9 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
           >
             <Bell className="w-4 h-4" />
             <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-brand-500 rounded-full animate-ping"></span>

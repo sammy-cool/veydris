@@ -145,6 +145,119 @@ export class AstQualityAnalyzer {
         }
       }
 
+      // 5. Prototype Pollution (CWE-1321, Sonar Rule S6105)
+      if (
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      ) {
+        const left = node.left;
+        let isProtoPollution = false;
+        let targetDescriptor = "";
+
+        if (ts.isElementAccessExpression(left)) {
+          const arg = left.argumentExpression;
+          if (ts.isStringLiteral(arg) && arg.text === "__proto__") {
+            isProtoPollution = true;
+            targetDescriptor = "__proto__";
+          }
+        } else if (ts.isPropertyAccessExpression(left)) {
+          if (left.name.text === "__proto__") {
+            isProtoPollution = true;
+            targetDescriptor = "__proto__";
+          } else if (
+            left.name.text === "prototype" &&
+            ts.isPropertyAccessExpression(left.expression) &&
+            left.expression.name.text === "constructor"
+          ) {
+            isProtoPollution = true;
+            targetDescriptor = "constructor.prototype";
+          }
+        }
+
+        if (isProtoPollution) {
+          const loc = getLineAndColumn(node.getStart(sourceFile));
+          issues.push({
+            id: `AST-S6105-${loc.line}-${loc.column}`,
+            ruleId: "S6105",
+            category: "VULNERABILITY",
+            severity: "BLOCKER",
+            title: "Prototype Pollution: Direct Modification of Object Prototype",
+            cweId: "CWE-1321",
+            effortMin: 40,
+            line: loc.line,
+            column: loc.column,
+            snippet: getNodeSnippet(node),
+            message: `Line ${loc.line}: Direct property assignment to '${targetDescriptor}' modifies global Object prototype.`,
+            remediation: "Prevent modification of Object.prototype by validating property keys against '__proto__' and 'constructor', or use Object.create(null).",
+          });
+        }
+      }
+
+      // 6. Path Traversal in File System API (CWE-22, Sonar Rule S2083)
+      if (ts.isCallExpression(node)) {
+        const expression = node.expression;
+        if (
+          ts.isPropertyAccessExpression(expression) &&
+          ["readFile", "readFileSync", "createReadStream", "writeFile", "writeFileSync", "unlink", "unlinkSync"].includes(expression.name.text) &&
+          node.arguments.length > 0
+        ) {
+          const firstArg = node.arguments[0];
+          const hasDynamicConcat =
+            (ts.isBinaryExpression(firstArg) && firstArg.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
+            (ts.isTemplateExpression(firstArg) && firstArg.templateSpans.length > 0);
+
+          if (hasDynamicConcat) {
+            const loc = getLineAndColumn(firstArg.getStart(sourceFile));
+            issues.push({
+              id: `AST-S2083-${loc.line}-${loc.column}`,
+              ruleId: "S2083",
+              category: "VULNERABILITY",
+              severity: "CRITICAL",
+              title: "Path Traversal: Unsanitized Dynamic File System Access",
+              cweId: "CWE-22",
+              effortMin: 35,
+              line: loc.line,
+              column: loc.column,
+              snippet: getNodeSnippet(firstArg),
+              message: `Line ${loc.line}: File system operation 'fs.${expression.name.text}()' receives dynamically concatenated path string without path resolution boundary checks.`,
+              remediation: "Sanitize user path inputs using path.basename(), and verify resolved paths reside within the intended root directory via path.resolve().startsWith(baseDir).",
+            });
+          }
+        }
+      }
+
+      // 7. Insecure Archive Extraction / Zip Slip (CWE-29, Sonar Rule S6096)
+      if (ts.isCallExpression(node)) {
+        const expression = node.expression;
+        if (
+          ts.isPropertyAccessExpression(expression) &&
+          ["extract", "pipe", "createWriteStream"].includes(expression.name.text) &&
+          node.arguments.length > 0
+        ) {
+          const snippet = getNodeSnippet(node).toLowerCase();
+          if (
+            (snippet.includes("entry.path") || snippet.includes("entry.name") || snippet.includes("header.name")) &&
+            !snippet.includes("startswith")
+          ) {
+            const loc = getLineAndColumn(node.getStart(sourceFile));
+            issues.push({
+              id: `AST-S6096-${loc.line}-${loc.column}`,
+              ruleId: "S6096",
+              category: "VULNERABILITY",
+              severity: "CRITICAL",
+              title: "Zip Slip: Insecure Archive Extraction Path Traversal",
+              cweId: "CWE-29",
+              effortMin: 45,
+              line: loc.line,
+              column: loc.column,
+              snippet: getNodeSnippet(node),
+              message: `Line ${loc.line}: Archive extraction to destination directory does not verify that destination path is bounded within target directory.`,
+              remediation: "Before writing extracted archive files, verify path.resolve(destDir, entry.path).startsWith(path.resolve(destDir) + path.sep).",
+            });
+          }
+        }
+      }
+
       ts.forEachChild(node, visit);
     }
 

@@ -44,6 +44,47 @@ describe("Category 1.2: AST-Based SAST Analysis (TypeScript Compiler API)", () =
     expect(sqlIssue?.title).toContain("SQL Injection");
   });
 
+  it("detects prototype pollution attempts via AST property and element assignment", () => {
+    const protoCode = `
+      function mergePayload(target: any, key: string, value: any) {
+        target.__proto__ = value;
+        target["__proto__"] = value;
+      }
+    `;
+
+    const issues = AstQualityAnalyzer.analyzeAst(protoCode, "sanitizer.ts");
+    const protoIssues = issues.filter((i) => i.ruleId === "S6105");
+    expect(protoIssues.length).toBeGreaterThanOrEqual(1);
+    expect(protoIssues[0].title).toContain("Prototype Pollution");
+  });
+
+  it("detects unsanitized dynamic path traversal in file system operations", () => {
+    const pathCode = `
+      import fs from "node:fs";
+      function readUserFile(userId: string) {
+        return fs.readFileSync("/data/users/" + userId);
+      }
+    `;
+
+    const issues = AstQualityAnalyzer.analyzeAst(pathCode, "fileService.ts");
+    const pathIssue = issues.find((i) => i.ruleId === "S2083");
+    expect(pathIssue).toBeDefined();
+    expect(pathIssue?.title).toContain("Path Traversal");
+  });
+
+  it("detects insecure archive extraction (Zip Slip) without boundary checks", () => {
+    const zipCode = `
+      function unpack(entry: any, outDir: string) {
+        fs.createWriteStream(path.join(outDir, entry.path));
+      }
+    `;
+
+    const issues = AstQualityAnalyzer.analyzeAst(zipCode, "extractor.ts");
+    const zipIssue = issues.find((i) => i.ruleId === "S6096");
+    expect(zipIssue).toBeDefined();
+    expect(zipIssue?.title).toContain("Zip Slip");
+  });
+
   it("integrates seamlessly into CodeQualityAnalyzer without regressions", () => {
     const tsCode = `
       export function executeCode(str: string) {
