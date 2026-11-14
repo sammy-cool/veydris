@@ -21,7 +21,7 @@ import Link from "next/link";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { Card, CardHeader, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { TargetDto } from "@/types";
 import { formatDate } from "@/lib/utils";

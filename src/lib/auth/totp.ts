@@ -31,7 +31,10 @@ export function encodeBase32(buffer: Buffer): string {
  * Base32 decoder for RFC 6238 TOTP secrets.
  */
 export function decodeBase32(str: string): Buffer {
-  const clean = str.toUpperCase().replace(/=+$/, "").replace(/\s+/g, "");
+  let clean = str.toUpperCase().replace(/\s+/g, "");
+  while (clean.endsWith("=")) {
+    clean = clean.slice(0, -1);
+  }
   let bits = 0;
   let value = 0;
   const bytes: number[] = [];

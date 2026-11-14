@@ -74,7 +74,7 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
           const isGit = !isHtml && item.path.includes(".git") && text.includes("ref: refs/");
           const isEnv = !isHtml && item.path.includes(".env") && (
             /(?:DATABASE_URL|SECRET|TOKEN|API_KEY|APP_KEY|PORT|PASSWORD|JWT|AWS_)\s*=/i.test(text) ||
-            /^\s*[A-Z0-9_]{3,}\s*=\s*['"]?[^\s'"]+/m.test(text)
+            /^[ \t]*[A-Z0-9_]{3,}[ \t]*=[ \t]*['"]?[^\s'"]+/m.test(text)
           );
           const isBak = !isHtml && item.path.includes(".bak") && (text.includes("<?php") || text.includes("define(") || text.includes("DB_"));
           const isServerStatus = item.path.includes("server-status") && (text.includes("Apache Server Status") || text.includes("Server Version"));

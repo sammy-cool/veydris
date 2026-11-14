@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, ExternalLink, Download, Code2, RefreshCw, AlertTriangle, ShieldCheck, Zap, Trash2 } from "lucide-react";
+import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, Download, Code2, AlertTriangle, ShieldCheck, Zap, Trash2 } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";

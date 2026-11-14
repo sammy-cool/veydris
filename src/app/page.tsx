@@ -3,19 +3,14 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
-  Shield,
-  ShieldCheck,
   Zap,
   Lock,
   Terminal,
-  Activity,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
-  Globe,
   Radio,
   FileCheck,
-  AlertTriangle,
   Copy,
   Check,
 } from "lucide-react";

@@ -8,11 +8,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   TrendingUp,
-  Activity,
-  Radio,
   ArrowUpRight,
-  RefreshCw,
-  Plus,
   Code2,
 } from "lucide-react";
 import {
@@ -39,7 +35,6 @@ export default function DashboardOverviewPage() {
   const [stats, setStats] = useState<DashboardStatsDto | null>(null);
   const [recentScans, setRecentScans] = useState<ScanJobDto[]>([]);
   const [targets, setTargets] = useState<TargetDto[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
 
   // New Scan Modal State
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
@@ -51,7 +46,6 @@ export default function DashboardOverviewPage() {
 
   const fetchDashboardData = async () => {
     try {
-      setIsLoading(true);
       const [statsRes, targetsRes] = await Promise.all([
         fetch("/api/stats"),
         fetch("/api/targets"),
@@ -70,8 +64,6 @@ export default function DashboardOverviewPage() {
       }
     } catch (err) {
       console.error("Failed to load dashboard data", err);
-    } finally {
-      setIsLoading(false);
     }
   };
 

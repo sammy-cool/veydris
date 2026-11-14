@@ -1,6 +1,8 @@
 import { CodeQualityReport, CodeIssue } from "./types";
 import { BatchAnalysisReport } from "./batchAnalyzer";
 
+export type SarifRuleLevel = "error" | "warning" | "note";
+
 export interface SarifDocument {
   $schema: string;
   version: string;
@@ -15,7 +17,7 @@ export interface SarifDocument {
           name: string;
           shortDescription: { text: string };
           fullDescription: { text: string };
-          defaultConfiguration: { level: "error" | "warning" | "note" };
+          defaultConfiguration: { level: SarifRuleLevel };
           helpUri?: string;
           properties?: {
             tags: string[];
@@ -26,7 +28,7 @@ export interface SarifDocument {
     };
     results: {
       ruleId: string;
-      level: "error" | "warning" | "note";
+      level: SarifRuleLevel;
       message: { text: string };
       locations: {
         physicalLocation: {
@@ -117,7 +119,7 @@ export class SarifExporter {
         name: string;
         shortDescription: { text: string };
         fullDescription: { text: string };
-        defaultConfiguration: { level: "error" | "warning" | "note" };
+        defaultConfiguration: { level: SarifRuleLevel };
         helpUri?: string;
         properties?: { tags: string[]; cwe?: string };
       }
@@ -125,7 +127,7 @@ export class SarifExporter {
 
     for (const issue of issues) {
       if (!ruleMap.has(issue.ruleId)) {
-        const level: "error" | "warning" | "note" =
+        const level: SarifRuleLevel =
           issue.severity === "BLOCKER" || issue.severity === "CRITICAL"
             ? "error"
             : issue.severity === "MAJOR"

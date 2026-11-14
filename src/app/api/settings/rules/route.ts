@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { DEFAULT_ENTERPRISE_RULES, CustomSecurityRule } from "@/lib/scanner/customRulesEngine";
+import { DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesEngine";
 import { enforceRbac } from "@/lib/auth/rbac";
 
 async function ensureDefaultRules() {

@@ -1,4 +1,5 @@
 import { resolve4, resolve6, resolveCname } from "node:dns/promises";
+import { randomBytes } from "node:crypto";
 import { isPrivateOrReservedIp } from "@/lib/security/ssrfValidator";
 
 export interface DiscoveredSubdomain {
@@ -96,7 +97,7 @@ export async function enumerateSubdomains(
   // Baseline Wildcard DNS resolution probe
   const wildcardIps = new Set<string>();
   try {
-    const canaryHost = `vyd-wildcard-${Math.random().toString(36).substring(2, 8)}.${domain}`;
+    const canaryHost = `vyd-wildcard-${randomBytes(3).toString("hex")}.${domain}`;
     const [canaryA, canaryAAAA] = await Promise.allSettled([
       resolve4(canaryHost),
       resolve6(canaryHost),

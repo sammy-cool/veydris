@@ -7,7 +7,6 @@ import {
   Play,
   Gauge,
   ShieldCheck,
-  ShieldAlert,
   Clock,
   Activity,
   Layers,

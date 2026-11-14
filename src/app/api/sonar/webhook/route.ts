@@ -88,10 +88,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Persist into CodeAnalysis table
+    const branchSuffix = branch?.name ? ` [${branch.name}]` : "";
     const record = await prisma.codeAnalysis.create({
       data: {
         targetId: matchedTarget ? matchedTarget.id : null,
-        fileName: `${projectKey}${branch ? ` [${branch.name}]` : ""}`,
+        fileName: `${projectKey}${branchSuffix}`,
         language: "sonar-project",
         linesOfCode: 0,
         cyclomaticComplexity: 0,

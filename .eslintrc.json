@@ -1,3 +1,36 @@
 {
-  "extends": "next/core-web-vitals"
+  "extends": [
+    "next/core-web-vitals",
+    "plugin:sonarjs/recommended-legacy"
+  ],
+  "rules": {
+    "sonarjs/no-duplicate-string": "off",
+    "sonarjs/cognitive-complexity": ["warn", 35],
+    "sonarjs/no-nested-conditional": "warn"
+  },
+  "overrides": [
+    {
+      "files": ["src/tests/**/*.ts", "src/tests/**/*.tsx"],
+      "rules": {
+        "sonarjs/no-hardcoded-ip": "off",
+        "sonarjs/prefer-specific-assertions": "off",
+        "sonarjs/no-floating-point-equality": "off",
+        "sonarjs/no-dead-store": "off"
+      }
+    },
+    {
+      "files": ["src/lib/stress/**/*.ts"],
+      "rules": {
+        "sonarjs/pseudo-random": "off",
+        "sonarjs/no-hardcoded-ip": "off"
+      }
+    },
+    {
+      "files": ["src/lib/sonar/**/*.ts"],
+      "rules": {
+        "sonarjs/regex-complexity": "off",
+        "sonarjs/super-linear-regex": "off"
+      }
+    }
+  ]
 }

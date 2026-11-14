@@ -5,7 +5,6 @@ import {
   Key,
   Webhook,
   Users,
-  Shield,
   Copy,
   Check,
   Plus,
@@ -20,7 +19,6 @@ import {
   Calendar,
   Code2,
   Sliders,
-  CheckSquare,
   ShieldCheck,
   Upload,
 } from "lucide-react";

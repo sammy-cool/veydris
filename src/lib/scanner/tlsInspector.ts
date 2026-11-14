@@ -69,6 +69,8 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
     securityScore: number;
   }>((resolve) => {
     let resolved = false;
+    // Intentionally inspect raw peer certificate to audit certificate validity, expiration, and cipher suites
+    // eslint-disable-next-line sonarjs/unverified-certificate, sonarjs/unverified-hostname
     const socket = tls.connect(
       port,
       host,

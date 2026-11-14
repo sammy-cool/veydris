@@ -92,6 +92,9 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
       }
 
       if (!headers.get("content-security-policy")) {
+        const headersDump = Array.from(headers.entries())
+          .map(([k, v]) => `${k}: ${v}`)
+          .join("\n");
         findings.push({
           title: "Missing Content-Security-Policy (CSP)",
           severity: "HIGH",
@@ -100,7 +103,7 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
           affectedUrl: ctx.targetUrl,
           httpMethod: "GET",
           description: "No Content-Security-Policy header detected in server response.",
-          proofOfConcept: `Server response headers:\n${Array.from(headers.entries()).map(([k, v]) => `${k}: ${v}`).join("\n")}`,
+          proofOfConcept: `Server response headers:\n${headersDump}`,
           remediation: "Configure `Content-Security-Policy: default-src 'self';`",
         });
       }

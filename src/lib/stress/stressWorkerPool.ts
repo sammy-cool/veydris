@@ -1,4 +1,4 @@
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { computeLatencyMetrics } from "./loadGenerator";
 import { StressTestResult } from "./types";
 

@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     });
 
     // Target 3: Auth Gateway
-    const authGw = await prisma.target.create({
+    await prisma.target.create({
       data: {
         name: "Auth & Identity Provider",
         url: "https://auth.veydris.io",

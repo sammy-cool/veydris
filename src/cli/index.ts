@@ -4,7 +4,6 @@ import path from "node:path";
 import { AstQualityAnalyzer } from "../lib/sonar/astAnalyzer";
 import { scanOrchestrator } from "../lib/scanner/orchestrator";
 import { CodeIssue, IssueSeverity } from "../lib/sonar/types";
-import { ScanFindingInput } from "../lib/domain/ports";
 
 export interface CliOptions {
   command: "sast" | "dast" | "help" | "version";

@@ -1,4 +1,5 @@
 import { ISecurityScannerPlugin, SecurityPluginContext, SecurityPluginExecutionResult, ScanFindingInput } from "@/lib/domain/ports";
+import { randomBytes } from "node:crypto";
 
 export class OwaspTop10Plugin implements ISecurityScannerPlugin {
   name = "OWASP Top 10 Core Vulnerability Auditor";
@@ -78,7 +79,7 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
     // 1. Reflected XSS Canary Check across endpoints
     for (const targetItem of probeTargets) {
       try {
-        const canaryToken = `<veydris-xss-${Math.random().toString(36).substring(2, 7)}>`;
+        const canaryToken = `<veydris-xss-${randomBytes(3).toString("hex")}>`;
         const testXssUrl = new URL(targetItem.url);
         testXssUrl.searchParams.set(targetItem.param, canaryToken);
 
@@ -202,7 +203,7 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
         logs.push(`[OwaspPlugin] [WARN] HTTP TRACE enabled on host!`);
       }
 
-      if (serverHeader && /[0-9]+\.[0-9]+/.test(serverHeader)) {
+      if (serverHeader && /\d\.\d/.test(serverHeader)) {
         findings.push({
           title: "Verbose Web Server Banner Disclosure",
           severity: "LOW",

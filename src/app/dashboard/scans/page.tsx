@@ -1,17 +1,13 @@
 "use client";
 
-import React, { useEffect, useState, Suspense } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import {
   Radio,
-  Play,
   Terminal,
   Clock,
   CheckCircle2,
-  AlertTriangle,
   RefreshCw,
-  Plus,
   Copy,
   Check,
 } from "lucide-react";
@@ -138,10 +134,7 @@ export default function ScansPage() {
             if (trimmed.startsWith("data: ")) {
               try {
                 const evt = JSON.parse(trimmed.slice(6));
-                if (evt.type === "START") {
-                  setLiveLogs((prev) => [...prev, evt.message]);
-                  if (evt.progress) setLiveProgress(evt.progress);
-                } else if (evt.type === "LOG") {
+                if (evt.type === "START" || evt.type === "LOG") {
                   setLiveLogs((prev) => [...prev, evt.message]);
                   if (evt.progress) setLiveProgress(evt.progress);
                 } else if (evt.type === "FINDING") {

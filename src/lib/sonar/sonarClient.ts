@@ -126,7 +126,8 @@ export class SonarQubeClient {
 
     const headers: Record<string, string> = {};
     if (token && token.trim()) {
-      headers["Authorization"] = `Basic ${Buffer.from(`${token.trim()}:`).toString("base64")}`;
+      const basicAuthToken = Buffer.from(`${token.trim()}:`).toString("base64");
+      headers["Authorization"] = `Basic ${basicAuthToken}`;
     }
 
     const res = await fetch(

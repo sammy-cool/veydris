@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { recordAuditEvent, getRecentAuditLogs, pruneAuditLogs } from "@/lib/audit/auditLogger";
 import {
   startSchedulerDaemon,
@@ -6,7 +6,7 @@ import {
   isSchedulerDaemonRunning,
   pruneHistoricalLogs,
 } from "@/lib/scheduler/cronEngine";
-import { ensureSqlitePragmas, prisma } from "@/lib/db/prisma";
+import { ensureSqlitePragmas } from "@/lib/db/prisma";
 
 describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
   afterEach(() => {

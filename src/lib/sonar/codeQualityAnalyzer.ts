@@ -154,7 +154,7 @@ const SAST_RULES: RuleDefinition[] = [
     title: "Hardcoded Credential or API Secret",
     cweId: "CWE-798",
     effortMin: 20,
-    pattern: /(?:(?:password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)\s*[:=]\s*["'][A-Za-z0-9_\-./+=]{8,}["']|AKIA[0-9A-Z]{16}|ghp_[0-9a-zA-Z]{36}|-----BEGIN (?:RSA )?PRIVATE KEY-----)/i,
+    pattern: /(?:(?:password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)\s*[:=]\s*["'][a-z0-9_./+=-]{8,}["']|AKIA[0-9a-z]{16}|ghp_[0-9a-z]{36}|-----BEGIN (?:RSA )?PRIVATE KEY-----)/i,
     message: (_, line) => `Line ${line}: Hardcoded secret or credential token detected. Secrets must never be stored in plain text.`,
     remediation: "Store credentials in environment variables or an enterprise secret manager (e.g. HashiCorp Vault, AWS Secrets Manager).",
   },
@@ -420,7 +420,6 @@ export class CodeQualityAnalyzer {
 
       if (trimmed.startsWith("//") || trimmed.startsWith("#")) {
         commentLines++;
-        continue;
       }
     }
 

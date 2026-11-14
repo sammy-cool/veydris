@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
 import { resolveTxt } from "node:dns/promises";
+import { randomBytes } from "node:crypto";
 
 export async function POST(req: Request) {
   const startTime = Date.now();
@@ -45,7 +46,6 @@ export async function POST(req: Request) {
             isResolved = true;
             verificationNote = `DMARC policy verified active on ${dmarcHost}: ${dmarc}`;
           } else {
-            isResolved = false;
             verificationNote = dmarc ? `DMARC policy still in monitoring mode (${dmarc})` : `No DMARC record returned for ${dmarcHost}`;
           }
         } else {
@@ -57,7 +57,6 @@ export async function POST(req: Request) {
             isResolved = true;
             verificationNote = `SPF TXT record verified on ${domain}: ${spf}`;
           } else {
-            isResolved = false;
             verificationNote = `No valid SPF record found on apex domain ${domain}`;
           }
         }
@@ -83,7 +82,7 @@ export async function POST(req: Request) {
             issues = JSON.parse(latestAnalysis.issuesJson || "[]");
           } catch {}
 
-          const ruleMatch = vuln.description.match(/\[Sonar Rule:\s*([^\]]+)\]/);
+          const ruleMatch = vuln.description.match(/\[Sonar Rule:\s*([A-Za-z0-9_:-]+)\]/);
           const ruleId = ruleMatch ? ruleMatch[1].trim() : null;
 
           const stillPresent = issues.some(
@@ -97,11 +96,9 @@ export async function POST(req: Request) {
             isResolved = true;
             verificationNote = `SAST Code Remediation verified: ${ruleId || vuln.cweId || "Rule violation"} resolved in latest codebase audit.`;
           } else {
-            isResolved = false;
             verificationNote = `SAST violation still present in latest codebase audit (${latestAnalysis.fileName}, Quality Gate: ${latestAnalysis.qualityGate}).`;
           }
         } else {
-          isResolved = false;
           verificationNote = `SAST finding in '${vuln.affectedUrl}' requires running a fresh codebase scan in the Code Quality workspace to verify resolution.`;
         }
         evidence = `SAST Code Verification on ${vuln.affectedUrl} against target ${vuln.target.name}`;
@@ -144,7 +141,6 @@ export async function POST(req: Request) {
             isResolved = true;
             verificationNote = `Content-Security-Policy header verified active (${csp.slice(0, 45)}...)`;
           } else {
-            isResolved = false;
             verificationNote = "HTTP response is still missing Content-Security-Policy header.";
           }
         }
@@ -155,7 +151,6 @@ export async function POST(req: Request) {
             isResolved = true;
             verificationNote = `Strict-Transport-Security header verified active (${hsts})`;
           } else {
-            isResolved = false;
             verificationNote = "HTTP response is still missing Strict-Transport-Security header.";
           }
         }
@@ -166,7 +161,6 @@ export async function POST(req: Request) {
             isResolved = true;
             verificationNote = `X-Frame-Options header verified: ${xfo}`;
           } else {
-            isResolved = false;
             verificationNote = "Missing X-Frame-Options header in server response.";
           }
         }
@@ -177,7 +171,6 @@ export async function POST(req: Request) {
             isResolved = true;
             verificationNote = "X-Content-Type-Options: nosniff verified active.";
           } else {
-            isResolved = false;
             verificationNote = "Missing X-Content-Type-Options: nosniff header.";
           }
         }
@@ -189,7 +182,6 @@ export async function POST(req: Request) {
           } else if (res.status === 200) {
             const body = await res.text();
             if (body.includes("ref: refs/") || body.includes("DATABASE_URL") || body.includes("SECRET")) {
-              isResolved = false;
               verificationNote = `Sensitive credentials still exposed at path (HTTP 200 with matching secret patterns).`;
             } else {
               isResolved = true;
@@ -199,7 +191,7 @@ export async function POST(req: Request) {
         }
         // Reflected XSS
         else if (titleLower.includes("xss") || cwe === "CWE-79") {
-          const canary = `<vyd-test-${Math.random().toString(36).substring(2, 6)}>`;
+          const canary = `<vyd-test-${randomBytes(3).toString("hex")}>`;
           const testUrl = new URL(effectiveUrl);
           testUrl.searchParams.set("q", canary);
           const xssRes = await fetch(testUrl.toString(), {
@@ -207,7 +199,6 @@ export async function POST(req: Request) {
           });
           const xssBody = await xssRes.text();
           if (xssBody.includes(canary)) {
-            isResolved = false;
             verificationNote = "Unsanitized HTML canary tag still reflected directly in response body.";
           } else {
             isResolved = true;
@@ -224,7 +215,6 @@ export async function POST(req: Request) {
           const sqlBody = await sqlRes.text();
           const hasDbError = /SQL syntax|PostgreSQL|ORA-|sqlite3|SQLSTATE|mysqli/i.test(sqlBody);
           if (hasDbError) {
-            isResolved = false;
             verificationNote = "Database syntax error pattern still triggered on injection canary payload.";
           } else {
             isResolved = true;
@@ -240,7 +230,6 @@ export async function POST(req: Request) {
               ? `CORS policy restricted to origin: ${acao}`
               : "Access-Control-Allow-Origin header is no longer wildcard '*'.";
           } else {
-            isResolved = false;
             verificationNote = "Access-Control-Allow-Origin is still set to wildcard '*'.";
           }
         }
@@ -252,7 +241,6 @@ export async function POST(req: Request) {
           });
           const allow = optRes.headers.get("allow") || "";
           if (allow.toUpperCase().includes("TRACE")) {
-            isResolved = false;
             verificationNote = `HTTP TRACE method is still enabled in Allow header: ${allow}`;
           } else {
             isResolved = true;
@@ -261,7 +249,6 @@ export async function POST(req: Request) {
         }
         // Strict Fallback: Never falsely report resolved on unknown findings
         else {
-          isResolved = false;
           verificationNote = `Endpoint is reachable (HTTP ${res.status}), but automated network probe cannot verify remediation for '${vuln.title}'. Code-level verification required.`;
         }
 

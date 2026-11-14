@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseCliArgs, findSourceFiles, formatSarifOutput, runCli } from "@/cli/index";
+import { parseCliArgs, formatSarifOutput, runCli } from "@/cli/index";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { WebSocketSecurityPlugin } from "@/lib/scanner/plugins/websocket";
 import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";

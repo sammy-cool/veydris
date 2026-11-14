@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { randomBytes } from "node:crypto";
 
 export interface SystemEvent {
   id: string;
@@ -29,7 +30,7 @@ export function broadcastSystemEvent(
   data: Record<string, unknown>
 ) {
   const event: SystemEvent = {
-    id: `EVT-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    id: `EVT-${Date.now()}-${randomBytes(3).toString("hex")}`,
     type,
     timestamp: new Date().toISOString(),
     data,

@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { CodeIssue, IssueSeverity } from "./types";
+import { CodeIssue } from "./types";
 
 /**
  * Enterprise AST-Based Static Application Security Testing (SAST) Engine:

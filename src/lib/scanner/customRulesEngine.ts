@@ -87,7 +87,7 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
     const info = data.info || {};
     const matcher = (data.matchers && data.matchers[0]) || {};
 
-    let matchType: CustomSecurityRule["matchType"] = "body_contains";
+    let matchType: CustomSecurityRule["matchType"];
     let pattern = "";
 
     if (matcher.type === "status") {
@@ -118,10 +118,10 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
   }
 
   // 2. YAML-like key-value extractor
-  const idMatch = trimmed.match(/^id:\s*(.+)$/m);
-  const nameMatch = trimmed.match(/name:\s*(.+)$/m);
-  const severityMatch = trimmed.match(/severity:\s*(.+)$/m);
-  const descMatch = trimmed.match(/description:\s*(.+)$/m);
+  const idMatch = trimmed.match(/^id:\s*(\S[^\r\n]*)$/m);
+  const nameMatch = trimmed.match(/name:\s*(\S[^\r\n]*)$/m);
+  const severityMatch = trimmed.match(/severity:\s*(\S[^\r\n]*)$/m);
+  const descMatch = trimmed.match(/description:\s*(\S[^\r\n]*)$/m);
   const wordMatch = trimmed.match(/words:\s*\[?["']?([^"'\]\n]+)/m);
 
   return {

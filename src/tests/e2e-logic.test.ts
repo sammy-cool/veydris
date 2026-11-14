@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { calculateSecurityScore, getScoreGrade, formatDuration } from "@/lib/domain/calculator";
 import { SecurityScanOrchestrator } from "@/lib/scanner/orchestrator";
-import { LoadGenerator, computeLatencyMetrics, calculatePercentile } from "@/lib/stress/loadGenerator";
+import { LoadGenerator } from "@/lib/stress/loadGenerator";
 import { prisma } from "@/lib/db/prisma";
 
 describe("Live Logic Verification Suite", () => {

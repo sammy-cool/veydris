@@ -3,13 +3,8 @@
 import React, { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  ShieldAlert,
   Search,
-  Filter,
-  CheckCircle2,
-  ExternalLink,
   ChevronRight,
-  Terminal,
   RefreshCw,
   Download,
 } from "lucide-react";
@@ -18,7 +13,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { VulnerabilityDrawer } from "@/components/ui/Drawer";
-import { VulnerabilityDto, Severity, VulnerabilityStatus } from "@/types";
+import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
 import { formatDate } from "@/lib/utils";
 
 function VulnerabilitiesContent() {
