@@ -5,6 +5,8 @@ import { OwaspTop10Plugin } from "./plugins/owasp";
 import { DnsSecurityPlugin } from "./plugins/dns";
 import { CustomRulesScannerPlugin } from "./customRulesEngine";
 import { WebSocketSecurityPlugin } from "./plugins/websocket";
+import { SsrfOastCanaryPlugin } from "./plugins/ssrfOast";
+import { CorsExploitPocPlugin } from "./plugins/corsPoc";
 import { WebCrawlerSpider, DiscoveredEndpoint } from "./spider";
 import { ScanProfile } from "@/types";
 
@@ -28,6 +30,8 @@ export class SecurityScanOrchestrator {
     this.plugins.push(new DnsSecurityPlugin());
     this.plugins.push(new CustomRulesScannerPlugin());
     this.plugins.push(new WebSocketSecurityPlugin());
+    this.plugins.push(new SsrfOastCanaryPlugin());
+    this.plugins.push(new CorsExploitPocPlugin());
   }
 
   /**
