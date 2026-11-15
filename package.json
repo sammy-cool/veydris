@@ -15,7 +15,9 @@
     "verify": "vitest run && tsc --noEmit && next lint && npm run build",
     "db:push": "prisma db push",
     "db:seed": "node scripts/seed.mjs",
-    "db:seed:demo": "node scripts/seed.mjs --force-demo"
+    "db:seed:demo": "node scripts/seed.mjs --force-demo",
+    "keepalive:local": "bash scripts/keepalive-local.sh",
+    "keepalive:local:daemon": "bash scripts/keepalive-local.sh --loop"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

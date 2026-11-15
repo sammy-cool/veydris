@@ -15,5 +15,15 @@ export async function register() {
     } catch (err) {
       console.error("[Instrumentation] Failed to start scheduler daemon:", err);
     }
+
+    try {
+      const { startAutonomousHeartbeat } = await import("@/lib/services/autonomousHeartbeat");
+      const heartbeatStatus = startAutonomousHeartbeat();
+      if (heartbeatStatus.started) {
+        console.log("[Instrumentation] Veydris Autonomous Heartbeat Daemon initialized.");
+      }
+    } catch (err) {
+      console.error("[Instrumentation] Failed to start autonomous heartbeat daemon:", err);
+    }
   }
 }

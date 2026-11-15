@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma, isTursoActive } from "@/lib/db/prisma";
+import { getHeartbeatStatus } from "@/lib/services/autonomousHeartbeat";
 
 export async function HEAD() {
   try {
@@ -47,6 +48,7 @@ export async function GET() {
         heapTotalMb: Math.round(memoryUsage.heapTotal / 1024 / 1024),
         rssMb: Math.round(memoryUsage.rss / 1024 / 1024),
       },
+      heartbeat: getHeartbeatStatus(),
     });
   } catch (error: any) {
     return NextResponse.json(
