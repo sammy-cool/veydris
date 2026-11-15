@@ -23,6 +23,7 @@ describe("OpenAPI 3.0 Specification Engine", () => {
     expect(spec.paths["/api/events"]).toBeDefined();
     expect(spec.paths["/api/github/pr-check"]).toBeDefined();
     expect(spec.paths["/api/remediation/hotfix"]).toBeDefined();
+    expect(spec.paths["/api/remediation/github-pr"]).toBeDefined();
 
     // Verify component schemas
     expect(spec.components.schemas.HealthStatus).toBeDefined();
