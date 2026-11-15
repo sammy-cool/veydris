@@ -96,7 +96,17 @@ flowchart LR
         UnsafeCode["eval / Function Execution"]
     end
 
-    subgraph ComplianceSuite ["Compliance Engine"]
+    subgraph StressSuite ["SRE Chaos & Traffic Engine"]
+        L7Vectors["Advanced L7 Vectors\n(Cache-Bust / Slowloris / HTTP/2)"]
+        BurnRate["Google SRE Error Budget\n(Burn Rate & Financial Risk)"]
+        CanaryAB["Canary A/B Regression\n(Run A vs Run B Benchmark)"]
+        GeoMesh["Multi-Region Geo Latency\n(US / EU / AP / Global)"]
+        Telemetry["High-Frequency Telemetry\n(Second-by-Second NDJSON Stream)"]
+    end
+
+    subgraph ComplianceSuite ["Compliance & Topology Engine"]
+        AttackGraph["4-Tier Attack Path Topology\n(Subdomain to Blast Radius)"]
+        RemediationStudio["Interactive Remediation Studio\n(Side-by-Side Git Diff Viewer)"]
         OWASP10["OWASP Top 10"]
         SOC2["SOC 2 Trust Services"]
         ISO27001["ISO/IEC 27001:2022"]
@@ -116,6 +126,12 @@ flowchart LR
     TsAST --> ZipSlip
     TsAST --> SqlInj
     TsAST --> UnsafeCode
+
+    L7Vectors --> StressSuite
+    BurnRate --> StressSuite
+    CanaryAB --> StressSuite
+    GeoMesh --> StressSuite
+    Telemetry --> StressSuite
 ```
 
 ---

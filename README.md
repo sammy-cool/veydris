@@ -1,7 +1,7 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Management
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 198/198 Passing](https://img.shields.io/badge/tests-198%2F198%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 226/226 Passing](https://img.shields.io/badge/tests-226%2F226%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)
@@ -27,18 +27,35 @@
 - **Interactive Code Editor with Gutter Markers**: Visual dot indicators on code lines with hover tooltips and an issue jumper bar for rapid triage.
 - **GitHub Pull Request SAST Review Webhook**: Automatically inspects modified pull request files and outputs formatted Markdown security review tables with severity breakdowns.
 
-### 3. Risk Calculation & Traffic Simulation
-- **FIRST.org CVSS v3.1 Engine**: Computes exact CVSS vector scores (Impact Sub-Score, Exploitability Sub-Score, Scope Change evaluation, and official ceiling rounding).
-- **Multi-Threaded Stress Engine**: High-concurrency traffic simulation powered by `node:worker_threads` and cooperative event-loop micro-batching for accurate P50, P90, P95, and P99 latency percentiles.
+### 3. Interactive Remediation Studio & 1-Click Auto-Fix
+- **Side-by-Side Git Diff Viewer**: Interactive split-screen visual code diff with Red/Green syntax highlighting comparing vulnerable lines against verified patches.
+- **1-Click GitHub Pull Request Bot**: Directly synthesizes unified `.patch` diffs and dispatches secure pull requests (`veydris/security-fix-...`) to linked GitHub repositories.
+- **Automated Patch Sandbox Verification**: Validates AST safety and ensures the generated patch completely remediates the flaw before PR dispatch.
 
-### 4. Hardened Security, Governance & Scalability
+### 4. Visual Attack Surface & Exploit Topology Graph
+- **Interactive Blast Radius Topology**: Visualizes the complete 4-tier threat graph (`Subdomain` → `Exposed Port` → `Detected CVE / CWE` → `Data Asset Impact`).
+- **Critical Pivot Point Highlighting**: Visual indicators pinpointing lateral movement pathways, unshielded ingress nodes, and high-risk network blast radiuses.
+
+### 5. Multi-Framework Compliance Matrix Dashboard
+- **Real-Time Readiness Meters**: Live compliance percentages across SOC 2 Type II, ISO/IEC 27001:2022, PCI-DSS v4.0, and HIPAA Security Rule (45 CFR §164.312).
+- **Control Gap Isolation**: Pinpoints exact failing regulatory controls (`CC6.6`, `CC6.8`, `A.8.8`, `Req 6.2.4`, `§164.312(a)(1)`) directly mapped to active vulnerabilities.
+- **Exportable Audit Dossiers**: Exportable in SARIF v2.1.0, JSON, CSV, print-ready HTML (`/api/reports?format=html`), and Executive Markdown.
+
+### 6. World-Class SRE Traffic Simulator & Chaos Engine
+- **Layer 7 DDoS Attack Vectors**: Evaluates perimeter defenses using `CACHE_BUST_ORIGIN` (bypasses CDN cache via high-entropy query/headers to penetrate origin servers), `SLOWLORIS_CONNECTION_DRAIN` (TCP socket exhaustion), and `HTTP2_RAPID_RESET_EMULATION` (CVE-2023-44487 stream reset storms).
+- **Google SRE Error Budget Burn Rate**: Evaluates real-time consumption velocity against 99.0%, 99.9%, and 99.99% SLAs, warning on 14.4x critical tiers with time-to-budget-exhaustion forecasting.
+- **Canary A/B Regression Benchmarking**: Mark any run as Baseline Run A and benchmark subsequent Canary code versions with side-by-side RPS, P95, and error-rate delta analytics.
+- **Multi-Region Geo-Latency Pulse**: Injects calibrated RTT offsets for US East (22ms), EU West (82ms), AP South (152ms), and Global Mesh.
+- **Autoscaling Cooldown & MTTR Stress**: Measures post-burst recovery time (MTTR in seconds) and detects lingering connection/thread leaks.
+- **Live Telemetry Stream**: High-frequency second-by-second structured NDJSON/CSV exportable telemetry stream with geo tags and burn rate indicators.
+
+### 7. Hardened Security, Governance & Production Infrastructure
 - **Cryptographic HMAC-SHA256 Session Auth**: Tamper-proof session tokens with secret signing, expiry validation, and route-level Role-Based Access Control (`ADMIN` vs `VIEWER`).
 - **RFC 6238 TOTP Two-Factor Authentication**: Authenticator app compatible (Google Authenticator, Bitwarden) with QR code URI generation and clock-drift tolerance.
 - **Persistent Rate Limiting**: SQLite-backed sliding window rate limiter that persists across restarts and multi-process workers.
 - **SQLite High Concurrency**: Configured with Write-Ahead Logging (`PRAGMA journal_mode = WAL`), `busy_timeout = 5000ms`, and `synchronous = NORMAL`.
+- **Production Nginx & Docker Compose Stack**: Production reverse proxy configuration (`deploy/nginx/nginx.conf`) with modern TLS ciphers, rate-limiting zones, and multi-service orchestration (`deploy/docker-compose.yml`).
 - **Server-Sent Events (SSE)**: Real-time broadcast channel (`/api/events`) for instant client-side scan logs and system alerts.
-- **Automated GitHub Remediation PR Bot**: Automatically synthesizes unified `.patch` diffs and dispatches GitHub pull requests directly to target repositories (`/api/remediation/github-pr`).
-- **Multi-Framework Executive Compliance Dossier**: Audits compliance across OWASP Top 10, SOC 2, ISO 27001, PCI-DSS v4.0, and HIPAA Security Rule (45 CFR §164.312), exportable as JSON, CSV, SARIF v2.1.0, or print-ready HTML (`GET /api/reports?format=html`).
 - **Enterprise Architecture**: Complete C4 architectural models, component flowcharts, and UI wireframes available in [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md).
 
 ---
@@ -118,7 +135,7 @@ The included workflow [`.github/workflows/keepalive.yml`](.github/workflows/keep
 Run the project's verification pipeline:
 
 ```bash
-# 1. Automated Vitest Suite (32 test suites, 198 passing tests)
+# 1. Automated Vitest Suite (35 test suites, 226 passing tests)
 npx vitest run
 
 # 2. Strict TypeScript Compiler Check (0 errors)
@@ -127,7 +144,7 @@ npx tsc --noEmit
 # 3. Code Linting & SonarJS Clean Code (0 warnings, 0 errors)
 npm run lint
 
-# 4. Production Build Gate (All 50 routes compiled)
+# 4. Production Build Gate (All 52 routes compiled)
 npm run build
 ```
 
@@ -138,23 +155,29 @@ npm run build
 ```
 src/
 ├── app/                  # Next.js 15 App Router (Pages, UI, REST APIs)
-│   ├── api/              # Endpoints: auth, scans, reports, events, remediation, PR check
-│   ├── dashboard/        # ASM targets, vulnerabilities, code-analysis, stress-testing
+│   ├── api/              # Endpoints: auth, scans, reports, events, remediation, compliance, stress
+│   ├── dashboard/        # ASM targets, vulnerabilities, code-analysis, compliance, stress-testing
 │   └── globals.css       # Fluid responsive styling with Tailwind CSS
+├── components/           # Reusable UI & specialized DevSecOps modules
+│   ├── attack-surface/   # Attack Path Topology Graph & Blast Radius visualizer
+│   ├── remediation/      # Remediation Studio modal & side-by-side Git diff viewer
+│   ├── stress/           # Error Budget Burn, Autoscaling Cooldown, Canary A/B, Telemetry
+│   └── ui/               # Accessible design system primitives (Cards, Badges, Drawers, Modals)
 ├── lib/
 │   ├── audit/            # Persistent immutable audit logging engine
 │   ├── auth/             # HMAC-SHA256 session token generator & RBAC enforcer
-│   ├── db/               # Prisma SQLite client with automated WAL pragma configuration
-│   ├── domain/           # FIRST.org CVSS v3.1 calculator & core entities
+│   ├── compliance/       # SOC 2, ISO 27001, PCI-DSS v4, HIPAA regulatory engine
+│   ├── db/               # Prisma SQLite / Turso libSQL dual-mode client
+│   ├── domain/           # FIRST.org CVSS v3.1 calculator & core business models
 │   ├── events/           # Real-time Server-Sent Events (SSE) system event bus
 │   ├── remediation/      # Automated GitHub PR Bot & git diff synthesis
-│   ├── reports/          # Multi-framework compliance dossiers (OWASP, SOC2, ISO, PCI, HIPAA)
+│   ├── reports/          # Multi-framework compliance dossiers (SARIF, HTML, Markdown)
 │   ├── scanner/          # DAST crawler, Nuclei YAML, OWASP, TLS, SSRF OAST, CORS PoC
 │   ├── scheduler/        # Continuous scheduled scan daemon & log retention pruner
-│   ├── security/         # SQLite persistent sliding-window rate limiter
+│   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer (TypeScript Compiler API)
-│   └── stress/           # Worker-thread concurrent traffic & latency analyzer
-└── tests/                # 25 Vitest test suites (153 passing tests)
+│   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
+└── tests/                # 35 Vitest test suites (226 passing tests across 12 testing types)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.
