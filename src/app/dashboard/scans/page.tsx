@@ -19,6 +19,121 @@ import { Modal } from "@/components/ui/Modal";
 import { ScanJobDto, TargetDto, ScanProfile } from "@/types";
 import { formatDuration, formatDate } from "@/lib/utils";
 
+function getLogLineClasses(line: string): string {
+  if (line.includes("CRITICAL") || line.includes("ERROR")) return "text-red-400 font-semibold";
+  if (line.includes("HIGH")) return "text-amber-400";
+  if (line.includes("Finding Discovered")) return "text-brand-300 font-semibold";
+  if (line.includes("complete") || line.includes("Audit complete")) return "text-emerald-400 font-bold";
+  return "text-slate-300";
+}
+
+function getConsoleLogClasses(line: string): string {
+  if (line.includes("error") || line.includes("critical")) return "text-red-400";
+  if (line.includes("completed")) return "text-emerald-400 font-semibold";
+  return "text-slate-300";
+}
+
+function processScanStreamEvent(
+  evt: any,
+  setLiveLogs: React.Dispatch<React.SetStateAction<string[]>>,
+  setLiveProgress: React.Dispatch<React.SetStateAction<number>>,
+  setSelectedScan: (scan: ScanJobDto) => void,
+  fetchScans: () => Promise<void>
+) {
+  if (evt.type === "START" || evt.type === "LOG") {
+    setLiveLogs((prev) => [...prev, evt.message]);
+    if (evt.progress) setLiveProgress(evt.progress);
+  } else if (evt.type === "FINDING") {
+    setLiveLogs((prev) => [
+      ...prev,
+      `[Finding Discovered] [${evt.finding.severity}] ${evt.finding.title} (${evt.finding.affectedUrl})`,
+    ]);
+  } else if (evt.type === "COMPLETE") {
+    setLiveProgress(100);
+    setLiveLogs((prev) => [...prev, evt.message]);
+    setSelectedScan(evt.scanJob);
+    fetchScans();
+  } else if (evt.type === "ERROR") {
+    setLiveLogs((prev) => [...prev, `[ERROR] ${evt.message}`]);
+  }
+}
+
+function renderScanTableRows(
+  isLoading: boolean,
+  scans: ScanJobDto[],
+  selectedScan: ScanJobDto | null,
+  setSelectedScan: (scan: ScanJobDto) => void
+) {
+  if (isLoading) {
+    return (
+      <tr>
+        <td colSpan={7} className="py-8 text-center text-slate-500">
+          Loading scan jobs...
+        </td>
+      </tr>
+    );
+  }
+
+  if (scans.length === 0) {
+    return (
+      <tr>
+        <td colSpan={7} className="py-8 text-center text-slate-500">
+          No scans executed. Launch a new scan to begin.
+        </td>
+      </tr>
+    );
+  }
+
+  return scans.map((scan) => (
+    <tr
+      key={scan.id}
+      onClick={() => setSelectedScan(scan)}
+      className={`hover:bg-navy-850/60 transition-colors cursor-pointer ${
+        selectedScan?.id === scan.id ? "bg-navy-850/80" : ""
+      }`}
+    >
+      <td className="py-3.5 px-5 font-semibold text-white">
+        {scan.targetName}
+      </td>
+      <td className="py-3.5 px-5 font-mono text-slate-300">
+        {scan.profile}
+      </td>
+      <td className="py-3.5 px-5">
+        <Badge variant={scan.status === "COMPLETED" ? "success" : "warning"}>
+          {scan.status}
+        </Badge>
+      </td>
+      <td className="py-3.5 px-5 font-bold text-white">
+        {scan.findingsCount} findings
+      </td>
+      <td className="py-3.5 px-5 font-mono text-slate-400">
+        {formatDuration(scan.durationSec)}
+      </td>
+      <td className="py-3.5 px-5 text-slate-400">
+        {formatDate(scan.completedAt || scan.createdAt)}
+      </td>
+      <td className="py-3.5 px-5 text-right">
+        <div className="flex items-center justify-end gap-2.5" onClick={(e) => e.stopPropagation()}>
+          <button
+            onClick={() => setSelectedScan(scan)}
+            className="text-brand-400 hover:text-brand-300 text-[11px] font-medium"
+          >
+            View Logs
+          </button>
+          {scan.findingsCount > 0 && (
+            <Link
+              href={`/dashboard/vulnerabilities?targetId=${scan.targetId}`}
+              className="text-slate-400 hover:text-brand-300 text-[11px] underline"
+            >
+              Findings ({scan.findingsCount})
+            </Link>
+          )}
+        </div>
+      </td>
+    </tr>
+  ));
+}
+
 export default function ScansPage() {
   const [scans, setScans] = useState<ScanJobDto[]>([]);
   const [targets, setTargets] = useState<TargetDto[]>([]);
@@ -134,22 +249,13 @@ export default function ScansPage() {
             if (trimmed.startsWith("data: ")) {
               try {
                 const evt = JSON.parse(trimmed.slice(6));
-                if (evt.type === "START" || evt.type === "LOG") {
-                  setLiveLogs((prev) => [...prev, evt.message]);
-                  if (evt.progress) setLiveProgress(evt.progress);
-                } else if (evt.type === "FINDING") {
-                  setLiveLogs((prev) => [
-                    ...prev,
-                    `[Finding Discovered] [${evt.finding.severity}] ${evt.finding.title} (${evt.finding.affectedUrl})`,
-                  ]);
-                } else if (evt.type === "COMPLETE") {
-                  setLiveProgress(100);
-                  setLiveLogs((prev) => [...prev, evt.message]);
-                  setSelectedScan(evt.scanJob);
-                  await fetchScansAndTargets();
-                } else if (evt.type === "ERROR") {
-                  setLiveLogs((prev) => [...prev, `[ERROR] ${evt.message}`]);
-                }
+                processScanStreamEvent(
+                  evt,
+                  setLiveLogs,
+                  setLiveProgress,
+                  setSelectedScan,
+                  fetchScansAndTargets
+                );
               } catch (parseErr) {
                 console.error("SSE parse error", parseErr);
               }
@@ -261,19 +367,7 @@ export default function ScansPage() {
                 {liveLogs.map((line, idx) => (
                   <div key={idx} className="flex items-start gap-2">
                     <span className="text-brand-500/60 select-none">{String(idx + 1).padStart(2, "0")}</span>
-                    <span
-                      className={
-                        line.includes("CRITICAL") || line.includes("ERROR")
-                          ? "text-red-400 font-semibold"
-                          : line.includes("HIGH")
-                          ? "text-amber-400"
-                          : line.includes("Finding Discovered")
-                          ? "text-brand-300 font-semibold"
-                          : line.includes("complete") || line.includes("Audit complete")
-                          ? "text-emerald-400 font-bold"
-                          : "text-slate-300"
-                      }
-                    >
+                    <span className={getLogLineClasses(line)}>
                       {line}
                     </span>
                   </div>
@@ -328,15 +422,7 @@ export default function ScansPage() {
                   selectedScan.logs.map((line, idx) => (
                     <div key={idx} className="flex items-start gap-2">
                       <span className="text-slate-600 select-none">{String(idx + 1).padStart(2, "0")}</span>
-                      <span
-                        className={
-                          line.includes("error") || line.includes("critical")
-                            ? "text-red-400"
-                            : line.includes("completed")
-                            ? "text-emerald-400 font-semibold"
-                            : "text-slate-300"
-                        }
-                      >
+                      <span className={getConsoleLogClasses(line)}>
                         {line}
                       </span>
                     </div>
@@ -375,68 +461,7 @@ export default function ScansPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
-                      Loading scan jobs...
-                    </td>
-                  </tr>
-                ) : scans.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
-                      No scans executed. Launch a new scan to begin.
-                    </td>
-                  </tr>
-                ) : (
-                  scans.map((scan) => (
-                    <tr
-                      key={scan.id}
-                      onClick={() => setSelectedScan(scan)}
-                      className={`hover:bg-navy-850/60 transition-colors cursor-pointer ${
-                        selectedScan?.id === scan.id ? "bg-navy-850/80" : ""
-                      }`}
-                    >
-                      <td className="py-3.5 px-5 font-semibold text-white">
-                        {scan.targetName}
-                      </td>
-                      <td className="py-3.5 px-5 font-mono text-slate-300">
-                        {scan.profile}
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <Badge variant={scan.status === "COMPLETED" ? "success" : "warning"}>
-                          {scan.status}
-                        </Badge>
-                      </td>
-                      <td className="py-3.5 px-5 font-bold text-white">
-                        {scan.findingsCount} findings
-                      </td>
-                      <td className="py-3.5 px-5 font-mono text-slate-400">
-                        {formatDuration(scan.durationSec)}
-                      </td>
-                      <td className="py-3.5 px-5 text-slate-400">
-                        {formatDate(scan.completedAt || scan.createdAt)}
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <div className="flex items-center justify-end gap-2.5" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={() => setSelectedScan(scan)}
-                            className="text-brand-400 hover:text-brand-300 text-[11px] font-medium"
-                          >
-                            View Logs
-                          </button>
-                          {scan.findingsCount > 0 && (
-                            <Link
-                              href={`/dashboard/vulnerabilities?targetId=${scan.targetId}`}
-                              className="text-slate-400 hover:text-brand-300 text-[11px] underline"
-                            >
-                              Findings ({scan.findingsCount})
-                            </Link>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
+                {renderScanTableRows(isLoading, scans, selectedScan, setSelectedScan)}
               </tbody>
             </table>
           </CardContent>

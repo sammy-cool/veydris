@@ -44,6 +44,374 @@ const defaultTeam: TeamMember[] = [
   { id: "3", name: "Lead Security Researcher", email: "research@veydris.local", role: "Security Auditor", roleBadge: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20", status: "Active" },
 ];
 
+function getCronScheduleString(scanSchedule: string): string {
+  if (scanSchedule === "6h") return "0 */6 * * *";
+  if (scanSchedule === "weekly") return "0 0 * * 0";
+  return "0 0 * * *"; // daily
+}
+
+function getCiPlatformFileName(platform: string): string {
+  if (platform === "github") return ".github/workflows/veydris-dast-gate.yml";
+  if (platform === "gitlab") return ".gitlab-ci.yml";
+  return "Autonomous Bash / Terminal cURL";
+}
+
+function buildCiSnippet(
+  selectedCiPlatform: "github" | "gitlab" | "curl",
+  ciProfile: string,
+  ciFailOn: "CRITICAL" | "HIGH"
+): string {
+  if (selectedCiPlatform === "github") {
+    const errorCheck =
+      ciFailOn === "HIGH"
+        ? 'if [ "${CRITICALS}" -gt 0 ] || [ "${HIGHS}" -gt 0 ]; then\n            echo "::error::Veydris Security Gate Failed! Discovered ${CRITICALS} critical and ${HIGHS} high vulnerabilities."\n            exit 1\n          fi'
+        : 'if [ "${CRITICALS}" -gt 0 ]; then\n            echo "::error::Veydris Security Gate Failed! Discovered ${CRITICALS} critical vulnerabilities."\n            exit 1\n          fi';
+
+    return `# .github/workflows/veydris-dast-gate.yml
+name: Veydris Continuous DAST Security Gate
+
+on:
+  pull_request:
+    branches: [main, master, staging]
+  workflow_dispatch:
+
+jobs:
+  dast-security-audit:
+    name: Autonomous DAST Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Execute Veydris Security Audit
+        env:
+          VEYDRIS_ENDPOINT: "https://your-veydris-instance.internal"
+          VEYDRIS_TOKEN: "\${{ secrets.VEYDRIS_API_KEY }}"
+          TARGET_URL: "https://staging.yourdomain.com"
+        run: |
+          echo "Initiating autonomous Veydris security audit against \${TARGET_URL}..."
+          SCAN_RES=$(curl -s -X POST "\${VEYDRIS_ENDPOINT}/api/scans" \\
+            -H "Content-Type: application/json" \\
+            -H "Authorization: Bearer \${VEYDRIS_TOKEN}" \\
+            -d "{\\"targetUrl\\": \\"\${TARGET_URL}\\", \\"profile\\": \\"${ciProfile}\\"}")
+
+          echo "Audit result: \${SCAN_RES}"
+          SCORE=$(echo "\${SCAN_RES}" | jq -r '.newSecurityScore // 100')
+          CRITICALS=$(echo "\${SCAN_RES}" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
+          HIGHS=$(echo "\${SCAN_RES}" | jq '[.findings[] | select(.severity == "HIGH")] | length')
+
+          echo "Calculated Posture Score: \${SCORE}/100 (Criticals: \${CRITICALS}, Highs: \${HIGHS})"
+
+          ${errorCheck}
+          echo "Security Gate Passed: Target meets required posture standards."
+`;
+  }
+  if (selectedCiPlatform === "gitlab") {
+    return `# .gitlab-ci.yml
+stages:
+  - security-audit
+
+veydris-dast-gate:
+  stage: security-audit
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - |
+      SCAN_RES=$(curl -s -X POST "$VEYDRIS_ENDPOINT/api/scans" \\
+        -H "Content-Type: application/json" \\
+        -H "Authorization: Bearer $VEYDRIS_TOKEN" \\
+        -d "{\\"targetUrl\\": \\"$TARGET_URL\\", \\"profile\\": \\"${ciProfile}\\"}")
+      CRITICALS=$(echo "$SCAN_RES" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
+      if [ "$CRITICALS" -gt 0 ]; then
+        echo "Veydris Gate: Failing pipeline due to $CRITICALS critical vulnerability findings."
+        exit 1
+      fi
+  only:
+    - merge_requests
+`;
+  }
+  return `# Headless cURL CLI One-Liner (Local / CI Runner)
+curl -s -X POST "http://localhost:3000/api/scans" \\
+  -H "Content-Type: application/json" \\
+  -d '{"targetUrl": "https://api.yourdomain.com", "profile": "${ciProfile}", "mockMode": false}' \\
+  | jq '{status: .status, score: .newSecurityScore, findings: .findingsCount}'
+`;
+}
+
+function buildCronSnippet(scanSchedule: string): string {
+  const cronTime = getCronScheduleString(scanSchedule);
+
+  return `# Crontab Configuration (Run via crontab -e on Linux / Docker Host)
+# Autonomous Veydris Security Audit (${scanSchedule} schedule)
+${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: application/json" -d '{"targetUrl":"https://api.veydris.io","profile":"FULL_DAST"}' > /dev/null 2>&1
+`;
+}
+
+interface TwoFactorCardProps {
+  currentUserEmail: string;
+  mfaStatus: "ACTIVE" | "INACTIVE";
+  totpSecret: string | null;
+  totpUri: string | null;
+  totpCode: string;
+  setTotpCode: (code: string) => void;
+  enrolling2fa: boolean;
+  verifying2fa: boolean;
+  copiedTotpSecret: boolean;
+  setCopiedTotpSecret: (copied: boolean) => void;
+  handleGenerate2fa: () => void;
+  handleVerify2fa: (e: React.FormEvent) => void;
+  mfaMessage: string | null;
+}
+
+function TwoFactorAuthCard({
+  currentUserEmail,
+  mfaStatus,
+  totpSecret,
+  totpUri,
+  totpCode,
+  setTotpCode,
+  enrolling2fa,
+  verifying2fa,
+  copiedTotpSecret,
+  setCopiedTotpSecret,
+  handleGenerate2fa,
+  handleVerify2fa,
+  mfaMessage,
+}: TwoFactorCardProps) {
+  const isSuccessMessage = mfaMessage?.includes("activated") || mfaMessage?.includes("success");
+
+  return (
+    <Card className="border-brand-500/20">
+      <CardHeader>
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <Lock className="w-4 h-4 text-brand-400" />
+            Two-Factor Authentication (2FA / RFC 6238 TOTP)
+          </CardTitle>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Strengthen console access with hardware or software-based time-based one-time passwords (Google Authenticator, Authy, 1Password).
+          </p>
+        </div>
+        <Badge variant={mfaStatus === "ACTIVE" ? "success" : "default"}>
+          {mfaStatus === "ACTIVE" ? "2FA Enforced" : "Not Enrolled"}
+        </Badge>
+      </CardHeader>
+      <CardContent className="p-5 space-y-4">
+        {!totpSecret ? (
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-white flex items-center gap-2">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                Protect Operator Account ({currentUserEmail})
+              </div>
+              <p className="text-xs text-slate-400 max-w-lg">
+                Generate an RFC 6238 compliant cryptographic seed to pair your authenticator app with this SecOps profile.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={handleGenerate2fa}
+              disabled={enrolling2fa}
+              className="whitespace-nowrap gap-1.5"
+            >
+              <Key className="w-3.5 h-3.5" />
+              <span>{enrolling2fa ? "Generating..." : "Enroll 2FA Authenticator"}</span>
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-4 p-4 rounded-lg bg-navy-950 border border-brand-500/30">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-white uppercase tracking-wider">Step 1: Save Seed Key in Authenticator</span>
+              <div className="flex items-center gap-2 bg-navy-900 p-2.5 rounded border border-navy-800 font-mono text-xs text-amber-300">
+                <span className="flex-1 break-all select-all">{totpSecret}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(totpSecret);
+                    setCopiedTotpSecret(true);
+                    setTimeout(() => setCopiedTotpSecret(false), 2000);
+                  }}
+                  className="px-2 py-1 rounded bg-navy-800 hover:bg-navy-700 text-slate-300 hover:text-white flex items-center gap-1 text-[11px]"
+                >
+                  {copiedTotpSecret ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedTotpSecret ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+              {totpUri && (
+                <div className="text-[11px] font-mono text-slate-400 truncate pt-1">
+                  URI: <span className="text-slate-300">{totpUri}</span>
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={handleVerify2fa} className="space-y-2 pt-2 border-t border-navy-800">
+              <span className="text-xs font-semibold text-white uppercase tracking-wider">Step 2: Enter 6-Digit Code from App</span>
+              <div className="flex items-center gap-3">
+                <input
+                  type="text"
+                  maxLength={6}
+                  pattern="[0-9]{6}"
+                  required
+                  placeholder="123456"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  className="w-36 h-9 px-3 rounded-lg bg-navy-900 border border-navy-800 text-center font-mono text-sm tracking-widest text-white focus:outline-none focus:border-brand-500"
+                />
+                <Button
+                  size="sm"
+                  variant="primary"
+                  type="submit"
+                  disabled={verifying2fa || totpCode.trim().length !== 6}
+                  className="whitespace-nowrap"
+                >
+                  {verifying2fa ? "Verifying..." : "Verify & Activate 2FA"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {mfaMessage && (
+          <div
+            className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+              isSuccessMessage
+                ? "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
+                : "bg-red-950/40 text-red-300 border border-red-500/30"
+            }`}
+          >
+            {isSuccessMessage ? (
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
+            )}
+            <span>{mfaMessage}</span>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function renderApiKeyRows(
+  isKeysLoading: boolean,
+  apiKeys: any[],
+  handleDeleteKey: (id: string) => void,
+  handleCopy: (id: string, text: string) => void,
+  copiedKey: string | null
+) {
+  if (isKeysLoading) {
+    return (
+      <tr>
+        <td colSpan={5} className="py-6 text-center text-slate-500">
+          Loading API tokens from database...
+        </td>
+      </tr>
+    );
+  }
+  if (apiKeys.length === 0) {
+    return (
+      <tr>
+        <td colSpan={5} className="py-6 text-center text-slate-500">
+          No active API keys found. Click &quot;Generate API Key&quot; to issue a token.
+        </td>
+      </tr>
+    );
+  }
+  return apiKeys.map((key) => (
+    <tr key={key.id} className="hover:bg-navy-850/50 transition-colors">
+      <td className="py-3.5 px-5 font-semibold text-white">{key.name}</td>
+      <td className="py-3.5 px-5 font-mono text-slate-400">{key.prefix}</td>
+      <td className="py-3.5 px-5 text-slate-400">{key.createdAt}</td>
+      <td className="py-3.5 px-5 text-slate-400">{key.lastUsed}</td>
+      <td className="py-3.5 px-5 text-right flex items-center justify-end gap-2">
+        <button
+          onClick={() => handleCopy(key.id, key.prefix)}
+          className="text-slate-400 hover:text-white p-1.5 rounded hover:bg-navy-800 transition-colors"
+          title="Copy Prefix"
+        >
+          {copiedKey === key.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+        </button>
+        <button
+          onClick={() => handleDeleteKey(key.id)}
+          className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+          title="Revoke Token"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </td>
+    </tr>
+  ));
+}
+
+function renderCustomRuleRows(
+  isRulesLoading: boolean,
+  customRules: CustomSecurityRule[],
+  handleToggleRule: (id: string) => void,
+  handleDeleteRule: (id: string) => void
+) {
+  if (isRulesLoading) {
+    return (
+      <tr>
+        <td colSpan={5} className="py-6 text-center text-slate-500">
+          Loading enterprise rules...
+        </td>
+      </tr>
+    );
+  }
+  if (customRules.length === 0) {
+    return (
+      <tr>
+        <td colSpan={5} className="py-6 text-center text-slate-500">
+          No custom rules configured. Click &quot;Create Rule&quot; to define an audit check.
+        </td>
+      </tr>
+    );
+  }
+  return customRules.map((rule) => (
+    <tr key={rule.id} className="hover:bg-navy-850/50 transition-colors">
+      <td className="py-3.5 px-5">
+        <button
+          type="button"
+          onClick={() => handleToggleRule(rule.id)}
+          className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+            rule.enabled
+              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
+              : "bg-navy-950 text-slate-500 border border-navy-800"
+          }`}
+        >
+          {rule.enabled ? "Active" : "Disabled"}
+        </button>
+      </td>
+      <td className="py-3.5 px-5 max-w-xs">
+        <div className="font-semibold text-white">{rule.name}</div>
+        <div className="text-[11px] text-slate-400 truncate mt-0.5">{rule.description}</div>
+      </td>
+      <td className="py-3.5 px-5">
+        <Badge variant={rule.severity}>{rule.severity}</Badge>
+      </td>
+      <td className="py-3.5 px-5 font-mono text-[11px] text-slate-300">
+        <span className="px-1.5 py-0.5 rounded bg-navy-950 border border-navy-800 text-brand-300 mr-1.5">
+          {rule.matchType}
+        </span>
+        {rule.targetHeader && <span className="text-amber-300">{rule.targetHeader}: </span>}
+        {rule.pattern && <span className="text-slate-400">&quot;{rule.pattern}&quot;</span>}
+      </td>
+      <td className="py-3.5 px-5 text-right">
+        <button
+          type="button"
+          onClick={() => handleDeleteRule(rule.id)}
+          className="text-slate-500 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+          title="Delete Rule"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </td>
+    </tr>
+  ));
+}
+
 export default function SettingsPage() {
   // 2FA / MFA Enrollment State
   const [currentUserEmail, setCurrentUserEmail] = useState("admin@veydris.local");
@@ -346,97 +714,8 @@ export default function SettingsPage() {
     }
   };
 
-  const getCiSnippet = () => {
-    if (selectedCiPlatform === "github") {
-      return `# .github/workflows/veydris-dast-gate.yml
-name: Veydris Continuous DAST Security Gate
-
-on:
-  pull_request:
-    branches: [main, master, staging]
-  workflow_dispatch:
-
-jobs:
-  dast-security-audit:
-    name: Autonomous DAST Gate
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Execute Veydris Security Audit
-        env:
-          VEYDRIS_ENDPOINT: "https://your-veydris-instance.internal"
-          VEYDRIS_TOKEN: "\${{ secrets.VEYDRIS_API_KEY }}"
-          TARGET_URL: "https://staging.yourdomain.com"
-        run: |
-          echo "Initiating autonomous Veydris security audit against \${TARGET_URL}..."
-          SCAN_RES=$(curl -s -X POST "\${VEYDRIS_ENDPOINT}/api/scans" \\
-            -H "Content-Type: application/json" \\
-            -H "Authorization: Bearer \${VEYDRIS_TOKEN}" \\
-            -d "{\\"targetUrl\\": \\"\${TARGET_URL}\\", \\"profile\\": \\"${ciProfile}\\"}")
-
-          echo "Audit result: \${SCAN_RES}"
-          SCORE=$(echo "\${SCAN_RES}" | jq -r '.newSecurityScore // 100')
-          CRITICALS=$(echo "\${SCAN_RES}" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
-          HIGHS=$(echo "\${SCAN_RES}" | jq '[.findings[] | select(.severity == "HIGH")] | length')
-
-          echo "Calculated Posture Score: \${SCORE}/100 (Criticals: \${CRITICALS}, Highs: \${HIGHS})"
-
-          ${
-            ciFailOn === "HIGH"
-              ? 'if [ "\${CRITICALS}" -gt 0 ] || [ "\${HIGHS}" -gt 0 ]; then\n            echo "::error::Veydris Security Gate Failed! Discovered \${CRITICALS} critical and \${HIGHS} high vulnerabilities."\n            exit 1\n          fi'
-              : 'if [ "\${CRITICALS}" -gt 0 ]; then\n            echo "::error::Veydris Security Gate Failed! Discovered \${CRITICALS} critical vulnerabilities."\n            exit 1\n          fi'
-          }
-          echo "Security Gate Passed: Target meets required posture standards."
-`;
-    }
-    if (selectedCiPlatform === "gitlab") {
-      return `# .gitlab-ci.yml
-stages:
-  - security-audit
-
-veydris-dast-gate:
-  stage: security-audit
-  image: alpine:latest
-  before_script:
-    - apk add --no-cache curl jq
-  script:
-    - |
-      SCAN_RES=$(curl -s -X POST "$VEYDRIS_ENDPOINT/api/scans" \\
-        -H "Content-Type: application/json" \\
-        -H "Authorization: Bearer $VEYDRIS_TOKEN" \\
-        -d "{\\"targetUrl\\": \\"$TARGET_URL\\", \\"profile\\": \\"${ciProfile}\\"}")
-      CRITICALS=$(echo "$SCAN_RES" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
-      if [ "$CRITICALS" -gt 0 ]; then
-        echo "Veydris Gate: Failing pipeline due to $CRITICALS critical vulnerability findings."
-        exit 1
-      fi
-  only:
-    - merge_requests
-`;
-    }
-    return `# Headless cURL CLI One-Liner (Local / CI Runner)
-curl -s -X POST "http://localhost:3000/api/scans" \\
-  -H "Content-Type: application/json" \\
-  -d '{"targetUrl": "https://api.yourdomain.com", "profile": "${ciProfile}", "mockMode": false}' \\
-  | jq '{status: .status, score: .newSecurityScore, findings: .findingsCount}'
-`;
-  };
-
-  const getCronSnippet = () => {
-    const cronTime =
-      scanSchedule === "6h"
-        ? "0 */6 * * *"
-        : scanSchedule === "weekly"
-        ? "0 0 * * 0"
-        : "0 0 * * *"; // daily
-
-    return `# Crontab Configuration (Run via crontab -e on Linux / Docker Host)
-# Autonomous Veydris Security Audit (${scanSchedule} schedule)
-${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: application/json" -d '{"targetUrl":"https://api.veydris.io","profile":"FULL_DAST"}' > /dev/null 2>&1
-`;
-  };
+  const getCiSnippet = () => buildCiSnippet(selectedCiPlatform, ciProfile, ciFailOn);
+  const getCronSnippet = () => buildCronSnippet(scanSchedule);
 
   const handleAddTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -716,115 +995,21 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
         </Card>
 
         {/* Two-Factor Authentication (2FA / TOTP) & Credentials */}
-        <Card className="border-brand-500/20">
-          <CardHeader>
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <Lock className="w-4 h-4 text-brand-400" />
-                Two-Factor Authentication (2FA / RFC 6238 TOTP)
-              </CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Strengthen console access with hardware or software-based time-based one-time passwords (Google Authenticator, Authy, 1Password).
-              </p>
-            </div>
-            <Badge variant={mfaStatus === "ACTIVE" ? "success" : "default"}>
-              {mfaStatus === "ACTIVE" ? "2FA Enforced" : "Not Enrolled"}
-            </Badge>
-          </CardHeader>
-          <CardContent className="p-5 space-y-4">
-            {!totpSecret ? (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold text-white flex items-center gap-2">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                    Protect Operator Account ({currentUserEmail})
-                  </div>
-                  <p className="text-xs text-slate-400 max-w-lg">
-                    Generate an RFC 6238 compliant cryptographic seed to pair your authenticator app with this SecOps profile.
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={handleGenerate2fa}
-                  disabled={enrolling2fa}
-                  className="whitespace-nowrap gap-1.5"
-                >
-                  <Key className="w-3.5 h-3.5" />
-                  <span>{enrolling2fa ? "Generating..." : "Enroll 2FA Authenticator"}</span>
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-4 p-4 rounded-lg bg-navy-950 border border-brand-500/30">
-                <div className="space-y-1">
-                  <span className="text-xs font-semibold text-white uppercase tracking-wider">Step 1: Save Seed Key in Authenticator</span>
-                  <div className="flex items-center gap-2 bg-navy-900 p-2.5 rounded border border-navy-800 font-mono text-xs text-amber-300">
-                    <span className="flex-1 break-all select-all">{totpSecret}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(totpSecret);
-                        setCopiedTotpSecret(true);
-                        setTimeout(() => setCopiedTotpSecret(false), 2000);
-                      }}
-                      className="px-2 py-1 rounded bg-navy-800 hover:bg-navy-700 text-slate-300 hover:text-white flex items-center gap-1 text-[11px]"
-                    >
-                      {copiedTotpSecret ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedTotpSecret ? "Copied" : "Copy"}</span>
-                    </button>
-                  </div>
-                  {totpUri && (
-                    <div className="text-[11px] font-mono text-slate-400 truncate pt-1">
-                      URI: <span className="text-slate-300">{totpUri}</span>
-                    </div>
-                  )}
-                </div>
-
-                <form onSubmit={handleVerify2fa} className="space-y-2 pt-2 border-t border-navy-800">
-                  <span className="text-xs font-semibold text-white uppercase tracking-wider">Step 2: Enter 6-Digit Code from App</span>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="text"
-                      maxLength={6}
-                      pattern="[0-9]{6}"
-                      required
-                      placeholder="123456"
-                      value={totpCode}
-                      onChange={(e) => setTotpCode(e.target.value)}
-                      className="w-36 h-9 px-3 rounded-lg bg-navy-900 border border-navy-800 text-center font-mono text-sm tracking-widest text-white focus:outline-none focus:border-brand-500"
-                    />
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      type="submit"
-                      disabled={verifying2fa || totpCode.trim().length !== 6}
-                      className="whitespace-nowrap"
-                    >
-                      {verifying2fa ? "Verifying..." : "Verify & Activate 2FA"}
-                    </Button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {mfaMessage && (
-              <div
-                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
-                  mfaMessage.includes("activated") || mfaMessage.includes("success")
-                    ? "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
-                    : "bg-red-950/40 text-red-300 border border-red-500/30"
-                }`}
-              >
-                {mfaMessage.includes("activated") || mfaMessage.includes("success") ? (
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-                ) : (
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
-                )}
-                <span>{mfaMessage}</span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <TwoFactorAuthCard
+          currentUserEmail={currentUserEmail}
+          mfaStatus={mfaStatus}
+          totpSecret={totpSecret}
+          totpUri={totpUri}
+          totpCode={totpCode}
+          setTotpCode={setTotpCode}
+          enrolling2fa={enrolling2fa}
+          verifying2fa={verifying2fa}
+          copiedTotpSecret={copiedTotpSecret}
+          setCopiedTotpSecret={setCopiedTotpSecret}
+          handleGenerate2fa={handleGenerate2fa}
+          handleVerify2fa={handleVerify2fa}
+          mfaMessage={mfaMessage}
+        />
 
         {/* API Tokens */}
         <Card>
@@ -897,48 +1082,7 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {isKeysLoading ? (
-                  <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
-                      Loading API tokens from database...
-                    </td>
-                  </tr>
-                ) : apiKeys.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
-                      No active API keys found. Click &quot;Generate API Key&quot; to issue a token.
-                    </td>
-                  </tr>
-                ) : (
-                  apiKeys.map((key) => (
-                    <tr key={key.id} className="hover:bg-navy-850/50 transition-colors">
-                      <td className="py-3.5 px-5 font-semibold text-white">{key.name}</td>
-                      <td className="py-3.5 px-5 font-mono text-slate-400">{key.prefix}</td>
-                      <td className="py-3.5 px-5 text-slate-400">{key.createdAt}</td>
-                      <td className="py-3.5 px-5 text-slate-400">{key.lastUsed}</td>
-                      <td className="py-3.5 px-5 text-right flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => handleCopy(key.id, key.prefix)}
-                          className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors"
-                          title="Copy Key Prefix"
-                        >
-                          {copiedKey === key.id ? (
-                            <Check className="w-4 h-4 text-emerald-400" />
-                          ) : (
-                            <Copy className="w-4 h-4" />
-                          )}
-                        </button>
-                        <button
-                          onClick={() => handleDeleteKey(key.id)}
-                          className="text-red-400 hover:text-red-300 p-1 rounded hover:bg-navy-800 transition-colors"
-                          title="Revoke Token"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
+                {renderApiKeyRows(isKeysLoading, apiKeys, handleDeleteKey, handleCopy, copiedKey)}
               </tbody>
             </table>
           </CardContent>
@@ -1024,7 +1168,7 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-300 font-mono">
-                  {selectedCiPlatform === "github" ? ".github/workflows/veydris-dast-gate.yml" : selectedCiPlatform === "gitlab" ? ".gitlab-ci.yml" : "Autonomous Bash / Terminal cURL"}
+                  {getCiPlatformFileName(selectedCiPlatform)}
                 </span>
                 <Button
                   size="sm"
@@ -1332,61 +1476,7 @@ ${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: 
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {isRulesLoading ? (
-                  <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
-                      Loading enterprise rules...
-                    </td>
-                  </tr>
-                ) : customRules.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
-                      No custom rules configured. Click &quot;Create Rule&quot; to define an audit check.
-                    </td>
-                  </tr>
-                ) : (
-                  customRules.map((rule) => (
-                    <tr key={rule.id} className="hover:bg-navy-850/50 transition-colors">
-                      <td className="py-3.5 px-5">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleRule(rule.id)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
-                            rule.enabled
-                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                              : "bg-navy-950 text-slate-500 border border-navy-800"
-                          }`}
-                        >
-                          {rule.enabled ? "Active" : "Disabled"}
-                        </button>
-                      </td>
-                      <td className="py-3.5 px-5 max-w-xs">
-                        <div className="font-semibold text-white">{rule.name}</div>
-                        <div className="text-[11px] text-slate-400 truncate mt-0.5">{rule.description}</div>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <Badge variant={rule.severity}>{rule.severity}</Badge>
-                      </td>
-                      <td className="py-3.5 px-5 font-mono text-[11px] text-slate-300">
-                        <span className="px-1.5 py-0.5 rounded bg-navy-950 border border-navy-800 text-brand-300 mr-1.5">
-                          {rule.matchType}
-                        </span>
-                        {rule.targetHeader && <span className="text-amber-300">{rule.targetHeader}: </span>}
-                        {rule.pattern && <span className="text-slate-400">&quot;{rule.pattern}&quot;</span>}
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRule(rule.id)}
-                          className="text-slate-500 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
-                          title="Delete Rule"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
+                {renderCustomRuleRows(isRulesLoading, customRules, handleToggleRule, handleDeleteRule)}
               </tbody>
             </table>
           </CardContent>

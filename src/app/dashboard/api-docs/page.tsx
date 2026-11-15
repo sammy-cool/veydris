@@ -123,6 +123,16 @@ const endpoints: ApiEndpoint[] = [
   },
 ];
 
+function getHttpMethodBadgeClasses(method: string): string {
+  if (method === "GET") {
+    return "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
+  }
+  if (method === "POST") {
+    return "bg-blue-500/10 text-blue-400 border border-blue-500/20";
+  }
+  return "bg-amber-500/10 text-amber-400 border border-amber-500/20";
+}
+
 export default function ApiDocsPage() {
   const [search, setSearch] = useState("");
   const [selectedTag, setSelectedTag] = useState<string>("All");
@@ -232,8 +242,6 @@ export default function ApiDocsPage() {
           ) : (
             filtered.map((ep, idx) => {
               const isExpanded = expandedIndex === idx;
-              const isPost = ep.method === "POST";
-              const isGet = ep.method === "GET";
 
               return (
                 <Card
@@ -246,13 +254,7 @@ export default function ApiDocsPage() {
                   >
                     <div className="flex items-center gap-3 flex-wrap">
                       <span
-                        className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold tracking-wide ${
-                          isGet
-                            ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                            : isPost
-                            ? "bg-blue-500/10 text-blue-400 border border-blue-500/20"
-                            : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                        }`}
+                        className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold tracking-wide ${getHttpMethodBadgeClasses(ep.method)}`}
                       >
                         {ep.method}
                       </span>

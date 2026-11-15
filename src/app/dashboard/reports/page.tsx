@@ -56,6 +56,37 @@ interface ReportResponse {
   frameworks: FrameworkItem[];
 }
 
+function getDefconLevel(avgScore: number) {
+  if (avgScore >= 90) {
+    return { level: "DEFCON 5", status: "Optimal Normal Operations", color: "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" };
+  }
+  if (avgScore >= 75) {
+    return { level: "DEFCON 4", status: "Elevated Security Watch", color: "text-blue-400 border-blue-500/30 bg-blue-500/10" };
+  }
+  if (avgScore >= 60) {
+    return { level: "DEFCON 3", status: "Substantial Threat Vector Alert", color: "text-amber-400 border-amber-500/30 bg-amber-500/10" };
+  }
+  return { level: "DEFCON 2", status: "Severe Risk / Imminent Incident", color: "text-red-400 border-red-500/30 bg-red-500/10" };
+}
+
+function getScoreColorClass(score: number): string {
+  if (score >= 90) return "text-emerald-400";
+  if (score >= 70) return "text-amber-400";
+  return "text-red-400";
+}
+
+function getSslBadgeVariant(sslStatus: string): "success" | "warning" | "danger" {
+  if (sslStatus === "Valid") return "success";
+  if (sslStatus === "Expiring") return "warning";
+  return "danger";
+}
+
+function getControlBadgeVariant(status: string): "success" | "warning" | "CRITICAL" {
+  if (status === "PASS") return "success";
+  if (status === "WARN") return "warning";
+  return "CRITICAL";
+}
+
 export default function ReportsPage() {
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -169,14 +200,7 @@ export default function ReportsPage() {
       ? Math.round(allTargets.reduce((acc, t) => acc + (t.securityScore || 0), 0) / allTargets.length)
       : 95;
   const grade = getScoreGrade(avgScore);
-  const defconLevel =
-    avgScore >= 90
-      ? { level: "DEFCON 5", status: "Optimal Normal Operations", color: "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" }
-      : avgScore >= 75
-      ? { level: "DEFCON 4", status: "Elevated Security Watch", color: "text-blue-400 border-blue-500/30 bg-blue-500/10" }
-      : avgScore >= 60
-      ? { level: "DEFCON 3", status: "Substantial Threat Vector Alert", color: "text-amber-400 border-amber-500/30 bg-amber-500/10" }
-      : { level: "DEFCON 2", status: "Severe Risk / Imminent Incident", color: "text-red-400 border-red-500/30 bg-red-500/10" };
+  const defconLevel = getDefconLevel(avgScore);
 
   const remediationRate = report?.summary
     ? Math.round(
@@ -371,11 +395,13 @@ export default function ReportsPage() {
         </Card>
 
         {/* Loading State */}
-        {isLoading ? (
+        {isLoading && (
           <div className="text-center py-12 text-slate-500 text-sm">
             Evaluating compliance controls against live SQLite database...
           </div>
-        ) : activeReportTab === "dossier" ? (
+        )}
+
+        {!isLoading && activeReportTab === "dossier" && (
           /* CISO Executive Audit Dossier Mode */
           <div className="space-y-6">
             {/* Executive Posture Assessment Banner */}
@@ -551,28 +577,12 @@ export default function ReportsPage() {
                           </span>
                         </td>
                         <td className="py-3.5 px-5 font-bold">
-                          <span
-                            className={
-                              target.securityScore >= 90
-                                ? "text-emerald-400"
-                                : target.securityScore >= 70
-                                ? "text-amber-400"
-                                : "text-red-400"
-                            }
-                          >
+                          <span className={getScoreColorClass(target.securityScore)}>
                             {target.securityScore} / 100 ({getScoreGrade(target.securityScore)})
                           </span>
                         </td>
                         <td className="py-3.5 px-5">
-                          <Badge
-                            variant={
-                              target.sslStatus === "Valid"
-                                ? "success"
-                                : target.sslStatus === "Expiring"
-                                ? "warning"
-                                : "danger"
-                            }
-                          >
+                          <Badge variant={getSslBadgeVariant(target.sslStatus)}>
                             {target.sslStatus}
                           </Badge>
                         </td>
@@ -685,7 +695,9 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
           </div>
-        ) : (
+        )}
+
+        {!isLoading && activeReportTab !== "dossier" && (
           /* Regulatory Frameworks Detailed Tables View */
           <div className="space-y-6">
             {report?.frameworks.map((framework) => (
@@ -730,15 +742,7 @@ export default function ReportsPage() {
                             {ctrl.name}
                           </td>
                           <td className="py-3.5 px-5">
-                            <Badge
-                              variant={
-                                ctrl.status === "PASS"
-                                  ? "success"
-                                  : ctrl.status === "WARN"
-                                  ? "warning"
-                                  : "CRITICAL"
-                              }
-                            >
+                            <Badge variant={getControlBadgeVariant(ctrl.status)}>
                               {ctrl.status}
                             </Badge>
                           </td>

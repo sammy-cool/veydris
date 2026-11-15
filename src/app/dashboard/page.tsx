@@ -31,6 +31,260 @@ import { DashboardStatsDto, ScanJobDto, TargetDto, ScanProfile } from "@/types";
 import { formatDuration, formatDate } from "@/lib/utils";
 import { getScoreGrade } from "@/lib/domain/calculator";
 
+interface ThreatPosture {
+  bannerClass: string;
+  badgeClass: string;
+  code: string;
+  title: string;
+  tagClass: string;
+  description: string;
+  actionHref?: string;
+  actionText?: string;
+}
+
+function computeThreatPosture(stats: DashboardStatsDto): ThreatPosture {
+  if (stats.criticalVulnerabilities > 0) {
+    return {
+      bannerClass: "bg-red-950/40 border-red-500/40 shadow-lg shadow-red-950/20",
+      badgeClass: "bg-red-600 text-white border-red-400 animate-pulse shadow-md shadow-red-500/30",
+      code: "DEF-1",
+      title: "DEFCON 1 (Critical Emergency)",
+      tagClass: "bg-red-500/20 text-red-300 border border-red-500/30",
+      description: `${stats.criticalVulnerabilities} Critical security vulnerabilities detected. Immediate triage and remediation required.`,
+      actionHref: "/dashboard/vulnerabilities?severity=CRITICAL",
+      actionText: `Triage Criticals (${stats.criticalVulnerabilities})`,
+    };
+  }
+  if (stats.highVulnerabilities > 0) {
+    return {
+      bannerClass: "bg-orange-950/40 border-orange-500/40 shadow-lg shadow-orange-950/20",
+      badgeClass: "bg-orange-600 text-white border-orange-400 shadow-md shadow-orange-500/30",
+      code: "DEF-2",
+      title: "DEFCON 2 (Elevated Threat Level)",
+      tagClass: "bg-orange-500/20 text-orange-300 border border-orange-500/30",
+      description: `${stats.highVulnerabilities} High severity findings flagged across monitored targets. Patching recommended.`,
+      actionHref: "/dashboard/vulnerabilities?severity=HIGH",
+      actionText: "Review High Risks",
+    };
+  }
+  if (stats.mediumVulnerabilities > 0) {
+    return {
+      bannerClass: "bg-amber-950/40 border-amber-500/40",
+      badgeClass: "bg-amber-600 text-white border-amber-400",
+      code: "DEF-3",
+      title: "DEFCON 3 (Guarded Risk Level)",
+      tagClass: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30",
+      description: `${stats.mediumVulnerabilities} Medium severity findings flagged. Domain posture remains guarded.`,
+    };
+  }
+  return {
+    bannerClass: "bg-emerald-950/30 border-emerald-500/30",
+    badgeClass: "bg-emerald-600 text-white border-emerald-400",
+    code: "DEF-5",
+    title: "DEFCON 5 (Hardened & Secure)",
+    tagClass: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30",
+    description: "All registered assets pass perimeter security standards. No active high-risk vulnerabilities.",
+  };
+}
+
+function DefconThreatBanner({
+  stats,
+  onRunAuditClick,
+}: {
+  stats: DashboardStatsDto;
+  onRunAuditClick: () => void;
+}) {
+  const posture = computeThreatPosture(stats);
+
+  return (
+    <div className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all ${posture.bannerClass}`}>
+      <div className="flex items-center gap-3.5">
+        <div className={`w-10 h-10 rounded-lg flex items-center justify-center font-mono font-black text-sm shrink-0 border ${posture.badgeClass}`}>
+          {posture.code}
+        </div>
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-white">
+              SOC Threat Posture: {posture.title}
+            </span>
+            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${posture.tagClass}`}>
+              Active Heuristics
+            </span>
+          </div>
+          <p className="text-xs text-slate-300">
+            {posture.description}
+          </p>
+        </div>
+      </div>
+
+      <div className="shrink-0 flex items-center gap-2">
+        {posture.actionHref && posture.actionText ? (
+          <Link href={posture.actionHref}>
+            <Button size="sm" variant={stats.criticalVulnerabilities > 0 ? "danger" : "secondary"} className="text-xs gap-1.5 whitespace-nowrap">
+              <ShieldAlert className="w-3.5 h-3.5" />
+              {posture.actionText}
+            </Button>
+          </Link>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onRunAuditClick}
+            className="text-xs gap-1.5 whitespace-nowrap"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            Run Audit
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function getPostureScoreColor(score: number): string {
+  if (score >= 90) return "text-emerald-400";
+  if (score >= 80) return "text-blue-400";
+  if (score >= 70) return "text-amber-400";
+  if (score >= 60) return "text-orange-400";
+  return "text-red-400";
+}
+
+function getPostureIconBoxClass(score: number): string {
+  if (score >= 90) return "bg-emerald-500/10 border-emerald-500/20 text-emerald-400";
+  if (score >= 80) return "bg-blue-500/10 border-blue-500/20 text-blue-400";
+  if (score >= 70) return "bg-amber-500/10 border-amber-500/20 text-amber-400";
+  if (score >= 60) return "bg-orange-500/10 border-orange-500/20 text-orange-400";
+  return "bg-red-500/10 border-red-500/20 text-red-400";
+}
+
+function getPostureGradeLabel(score: number): string {
+  const grade = getScoreGrade(score);
+  const labels: Record<string, string> = {
+    A: "Grade A • Low Enterprise Exposure",
+    B: "Grade B • Moderate Security Exposure",
+    C: "Grade C • Elevated Vulnerability Risk",
+    D: "Grade D • High Attack Surface Risk",
+    F: "Grade F • Critical Security Exposure",
+  };
+  return labels[grade] ?? labels.F;
+}
+
+function PostureMetricCard({ stats }: { stats: DashboardStatsDto | null }) {
+  const score = stats?.securityPostureScore ?? 100;
+  const scoreColor = getPostureScoreColor(score);
+  const iconBoxClass = getPostureIconBoxClass(score);
+  const gradeLabel = stats ? getPostureGradeLabel(stats.securityPostureScore) : "Calculating Posture...";
+
+  return (
+    <Card>
+      <CardContent className="p-5 flex items-center justify-between">
+        <div className="space-y-1">
+          <span className="text-xs font-medium text-slate-400">Security Posture Score</span>
+          <div className={`text-2xl font-bold flex items-baseline gap-1.5 ${scoreColor}`}>
+            {stats ? stats.securityPostureScore : "—"}
+            <span className="text-xs text-slate-400 font-normal">/ 100</span>
+          </div>
+          <div className={`text-[11px] font-medium ${scoreColor}`}>
+            {gradeLabel}
+          </div>
+        </div>
+        <div className={`w-10 h-10 rounded-lg flex items-center justify-center border ${iconBoxClass}`}>
+          <ShieldCheck className="w-5 h-5" />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function getQualityGateStatusInfo(codeQuality: DashboardStatsDto["codeQuality"]) {
+  if (!codeQuality || codeQuality.totalAudits === 0) {
+    return {
+      textColor: "text-brand-400",
+      text: "Awaiting SAST Scans",
+    };
+  }
+  return {
+    textColor: codeQuality.overallGateStatus === "PASSED" ? "text-emerald-400" : "text-red-400",
+    text: `${codeQuality.overallGateStatus} (${codeQuality.qualityGatePassRate}% Pass Rate)`,
+  };
+}
+
+function RecentScansTable({ recentScans }: { recentScans: ScanJobDto[] }) {
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Recent Scan Audits &amp; Telemetry</CardTitle>
+          <p className="text-xs text-slate-400 mt-0.5">Execution logs from continuous heuristic probes</p>
+        </div>
+        <Link href="/dashboard/scans">
+          <Button variant="ghost" size="sm" className="text-xs text-brand-400 hover:text-brand-300">
+            View All Scans
+            <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+          </Button>
+        </Link>
+      </CardHeader>
+      <CardContent className="p-0 overflow-x-auto">
+        <table className="w-full text-left text-xs text-slate-300">
+          <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
+            <tr>
+              <th className="py-3 px-5">Target Domain</th>
+              <th className="py-3 px-5">Scan Profile</th>
+              <th className="py-3 px-5">Execution Status</th>
+              <th className="py-3 px-5">Findings</th>
+              <th className="py-3 px-5">Duration</th>
+              <th className="py-3 px-5">Completed At</th>
+              <th className="py-3 px-5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-navy-800">
+            {recentScans.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="py-8 text-center text-slate-500">
+                  No scans executed yet. Click &quot;New Scan&quot; to initiate audit.
+                </td>
+              </tr>
+            ) : (
+              recentScans.map((scan) => (
+                <tr key={scan.id} className="hover:bg-navy-850/50 transition-colors">
+                  <td className="py-3.5 px-5 font-medium text-white flex items-center gap-2">
+                    <Globe className="w-3.5 h-3.5 text-brand-400" />
+                    <span>{scan.targetName}</span>
+                  </td>
+                  <td className="py-3.5 px-5 font-mono text-slate-400">
+                    {scan.profile}
+                  </td>
+                  <td className="py-3.5 px-5">
+                    <Badge variant={scan.status === "COMPLETED" ? "success" : "warning"}>
+                      {scan.status}
+                    </Badge>
+                  </td>
+                  <td className="py-3.5 px-5">
+                    <span className="font-semibold text-white">{scan.findingsCount}</span> findings
+                  </td>
+                  <td className="py-3.5 px-5 font-mono text-slate-400">
+                    {formatDuration(scan.durationSec)}
+                  </td>
+                  <td className="py-3.5 px-5 text-slate-400">
+                    {formatDate(scan.completedAt || scan.createdAt)}
+                  </td>
+                  <td className="py-3.5 px-5 text-right">
+                    <Link href={`/dashboard/vulnerabilities?targetId=${scan.targetId}`}>
+                      <Button size="sm" variant="outline" className="h-7 text-[11px] px-2.5">
+                        Triage Findings
+                      </Button>
+                    </Link>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function DashboardOverviewPage() {
   const [stats, setStats] = useState<DashboardStatsDto | null>(null);
   const [recentScans, setRecentScans] = useState<ScanJobDto[]>([]);
@@ -134,101 +388,10 @@ export default function DashboardOverviewPage() {
       <div className="p-6 space-y-6 flex-1">
         {/* Real-Time SOC Threat Level Banner (DEFCON Posture) */}
         {stats && (
-          <div
-            className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all ${
-              stats.criticalVulnerabilities > 0
-                ? "bg-red-950/40 border-red-500/40 shadow-lg shadow-red-950/20"
-                : stats.highVulnerabilities > 0
-                ? "bg-orange-950/40 border-orange-500/40 shadow-lg shadow-orange-950/20"
-                : stats.mediumVulnerabilities > 0
-                ? "bg-amber-950/40 border-amber-500/40"
-                : "bg-emerald-950/30 border-emerald-500/30"
-            }`}
-          >
-            <div className="flex items-center gap-3.5">
-              <div
-                className={`w-10 h-10 rounded-lg flex items-center justify-center font-mono font-black text-sm shrink-0 border ${
-                  stats.criticalVulnerabilities > 0
-                    ? "bg-red-600 text-white border-red-400 animate-pulse shadow-md shadow-red-500/30"
-                    : stats.highVulnerabilities > 0
-                    ? "bg-orange-600 text-white border-orange-400 shadow-md shadow-orange-500/30"
-                    : stats.mediumVulnerabilities > 0
-                    ? "bg-amber-600 text-white border-amber-400"
-                    : "bg-emerald-600 text-white border-emerald-400"
-                }`}
-              >
-                {stats.criticalVulnerabilities > 0
-                  ? "DEF-1"
-                  : stats.highVulnerabilities > 0
-                  ? "DEF-2"
-                  : stats.mediumVulnerabilities > 0
-                  ? "DEF-3"
-                  : "DEF-5"}
-              </div>
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-white">
-                    SOC Threat Posture:{" "}
-                    {stats.criticalVulnerabilities > 0
-                      ? "DEFCON 1 (Critical Emergency)"
-                      : stats.highVulnerabilities > 0
-                      ? "DEFCON 2 (Elevated Threat Level)"
-                      : stats.mediumVulnerabilities > 0
-                      ? "DEFCON 3 (Guarded Risk Level)"
-                      : "DEFCON 5 (Hardened & Secure)"}
-                  </span>
-                  <span
-                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                      stats.criticalVulnerabilities > 0
-                        ? "bg-red-500/20 text-red-300 border border-red-500/30"
-                        : stats.highVulnerabilities > 0
-                        ? "bg-orange-500/20 text-orange-300 border border-orange-500/30"
-                        : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                    }`}
-                  >
-                    Active Heuristics
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300">
-                  {stats.criticalVulnerabilities > 0
-                    ? `${stats.criticalVulnerabilities} Critical security vulnerabilities detected. Immediate triage and remediation required.`
-                    : stats.highVulnerabilities > 0
-                    ? `${stats.highVulnerabilities} High severity findings flagged across monitored targets. Patching recommended.`
-                    : stats.mediumVulnerabilities > 0
-                    ? `${stats.mediumVulnerabilities} Medium severity findings flagged. Domain posture remains guarded.`
-                    : "All registered assets pass perimeter security standards. No active high-risk vulnerabilities."}
-                </p>
-              </div>
-            </div>
-
-            <div className="shrink-0 flex items-center gap-2">
-              {stats.criticalVulnerabilities > 0 ? (
-                <Link href="/dashboard/vulnerabilities?severity=CRITICAL">
-                  <Button size="sm" variant="danger" className="text-xs gap-1.5 whitespace-nowrap">
-                    <ShieldAlert className="w-3.5 h-3.5" />
-                    Triage Criticals ({stats.criticalVulnerabilities})
-                  </Button>
-                </Link>
-              ) : stats.highVulnerabilities > 0 ? (
-                <Link href="/dashboard/vulnerabilities?severity=HIGH">
-                  <Button size="sm" variant="secondary" className="text-xs gap-1.5 whitespace-nowrap">
-                    <ShieldAlert className="w-3.5 h-3.5" />
-                    Review High Risks
-                  </Button>
-                </Link>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setIsScanModalOpen(true)}
-                  className="text-xs gap-1.5 whitespace-nowrap"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  Run Audit
-                </Button>
-              )}
-            </div>
-          </div>
+          <DefconThreatBanner
+            stats={stats}
+            onRunAuditClick={() => setIsScanModalOpen(true)}
+          />
         )}
 
         {/* KPI Metric Strip (Figma Row 1) */}
@@ -273,67 +436,7 @@ export default function DashboardOverviewPage() {
           </Card>
 
           {/* Card 3: Posture Score */}
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between">
-              <div className="space-y-1">
-                <span className="text-xs font-medium text-slate-400">Security Posture Score</span>
-                <div className={`text-2xl font-bold flex items-baseline gap-1.5 ${
-                  (stats?.securityPostureScore ?? 100) >= 90
-                    ? "text-emerald-400"
-                    : (stats?.securityPostureScore ?? 100) >= 80
-                    ? "text-blue-400"
-                    : (stats?.securityPostureScore ?? 100) >= 70
-                    ? "text-amber-400"
-                    : (stats?.securityPostureScore ?? 100) >= 60
-                    ? "text-orange-400"
-                    : "text-red-400"
-                }`}>
-                  {stats ? stats.securityPostureScore : "—"}
-                  <span className="text-xs text-slate-400 font-normal">/ 100</span>
-                </div>
-                <div className={`text-[11px] font-medium ${
-                  (stats?.securityPostureScore ?? 100) >= 90
-                    ? "text-emerald-400"
-                    : (stats?.securityPostureScore ?? 100) >= 80
-                    ? "text-blue-400"
-                    : (stats?.securityPostureScore ?? 100) >= 70
-                    ? "text-amber-400"
-                    : (stats?.securityPostureScore ?? 100) >= 60
-                    ? "text-orange-400"
-                    : "text-red-400"
-                }`}>
-                  {stats ? (
-                    (() => {
-                      const grade = getScoreGrade(stats.securityPostureScore);
-                      const labels = {
-                        A: "Grade A • Low Enterprise Exposure",
-                        B: "Grade B • Moderate Security Exposure",
-                        C: "Grade C • Elevated Vulnerability Risk",
-                        D: "Grade D • High Attack Surface Risk",
-                        F: "Grade F • Critical Security Exposure",
-                      };
-                      return labels[grade];
-                    })()
-                  ) : (
-                    "Calculating Posture..."
-                  )}
-                </div>
-              </div>
-              <div className={`w-10 h-10 rounded-lg flex items-center justify-center border ${
-                (stats?.securityPostureScore ?? 100) >= 90
-                  ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
-                  : (stats?.securityPostureScore ?? 100) >= 80
-                  ? "bg-blue-500/10 border-blue-500/20 text-blue-400"
-                  : (stats?.securityPostureScore ?? 100) >= 70
-                  ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
-                  : (stats?.securityPostureScore ?? 100) >= 60
-                  ? "bg-orange-500/10 border-orange-500/20 text-orange-400"
-                  : "bg-red-500/10 border-red-500/20 text-red-400"
-              }`}>
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
+          <PostureMetricCard stats={stats} />
 
           {/* Card 4: Remediated Issues */}
           <Card>
@@ -513,16 +616,10 @@ export default function DashboardOverviewPage() {
                 <div className="text-xs text-slate-400">Quality Gate Standard</div>
                 <div
                   className={`text-xs font-mono font-bold ${
-                    !stats?.codeQuality || stats.codeQuality.totalAudits === 0
-                      ? "text-brand-400"
-                      : stats.codeQuality.overallGateStatus === "PASSED"
-                      ? "text-emerald-400"
-                      : "text-red-400"
+                    getQualityGateStatusInfo(stats?.codeQuality).textColor
                   }`}
                 >
-                  {!stats?.codeQuality || stats.codeQuality.totalAudits === 0
-                    ? "Awaiting SAST Scans"
-                    : `${stats.codeQuality.overallGateStatus} (${stats.codeQuality.qualityGatePassRate}% Pass Rate)`}
+                  {getQualityGateStatusInfo(stats?.codeQuality).text}
                 </div>
               </div>
               <Link href="/dashboard/code-analysis">
@@ -535,77 +632,7 @@ export default function DashboardOverviewPage() {
         </Card>
 
         {/* Recent Scan Jobs Table (Figma Row 3) */}
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Recent Scan Audits & Telemetry</CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">Execution logs from continuous heuristic probes</p>
-            </div>
-            <Link href="/dashboard/scans">
-              <Button variant="ghost" size="sm" className="text-xs text-brand-400 hover:text-brand-300">
-                View All Scans
-                <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
-              </Button>
-            </Link>
-          </CardHeader>
-          <CardContent className="p-0 overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
-                <tr>
-                  <th className="py-3 px-5">Target Domain</th>
-                  <th className="py-3 px-5">Scan Profile</th>
-                  <th className="py-3 px-5">Execution Status</th>
-                  <th className="py-3 px-5">Findings</th>
-                  <th className="py-3 px-5">Duration</th>
-                  <th className="py-3 px-5">Completed At</th>
-                  <th className="py-3 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-navy-800">
-                {recentScans.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
-                      No scans executed yet. Click &quot;New Scan&quot; to initiate audit.
-                    </td>
-                  </tr>
-                ) : (
-                  recentScans.map((scan) => (
-                    <tr key={scan.id} className="hover:bg-navy-850/50 transition-colors">
-                      <td className="py-3.5 px-5 font-medium text-white flex items-center gap-2">
-                        <Globe className="w-3.5 h-3.5 text-brand-400" />
-                        <span>{scan.targetName}</span>
-                      </td>
-                      <td className="py-3.5 px-5 font-mono text-slate-400">
-                        {scan.profile}
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <Badge variant={scan.status === "COMPLETED" ? "success" : "warning"}>
-                          {scan.status}
-                        </Badge>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <span className="font-semibold text-white">{scan.findingsCount}</span> findings
-                      </td>
-                      <td className="py-3.5 px-5 font-mono text-slate-400">
-                        {formatDuration(scan.durationSec)}
-                      </td>
-                      <td className="py-3.5 px-5 text-slate-400">
-                        {formatDate(scan.completedAt || scan.createdAt)}
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <Link href={`/dashboard/vulnerabilities?targetId=${scan.targetId}`}>
-                          <Button size="sm" variant="outline" className="h-7 text-[11px] px-2.5">
-                            Triage Findings
-                          </Button>
-                        </Link>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
+        <RecentScansTable recentScans={recentScans} />
       </div>
 
       {/* New Scan Modal */}

@@ -13,6 +13,18 @@ interface TopHeaderProps {
   description?: string;
 }
 
+function getNotificationCardClasses(severity: string): string {
+  if (severity === "CRITICAL") return "bg-red-950/30 border-red-500/20";
+  if (severity === "HIGH") return "bg-orange-950/30 border-orange-500/20";
+  return "bg-navy-950 border-navy-800";
+}
+
+function getNotificationTextClasses(severity: string): string {
+  if (severity === "CRITICAL") return "text-red-300";
+  if (severity === "HIGH") return "text-orange-300";
+  return "text-amber-300";
+}
+
 export function TopHeader({ onNewScanClick, title = "Security Dashboard", description }: TopHeaderProps) {
   const router = useRouter();
   const { toggleMobileMenu } = useContext(MobileNavContext);
@@ -123,24 +135,10 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
                   notifications.map((vuln) => (
                     <div
                       key={vuln.id}
-                      className={`p-2.5 rounded-lg border space-y-1 ${
-                        vuln.severity === "CRITICAL"
-                          ? "bg-red-950/30 border-red-500/20"
-                          : vuln.severity === "HIGH"
-                          ? "bg-orange-950/30 border-orange-500/20"
-                          : "bg-navy-950 border-navy-800"
-                      }`}
+                      className={`p-2.5 rounded-lg border space-y-1 ${getNotificationCardClasses(vuln.severity)}`}
                     >
                       <div className="flex items-center justify-between">
-                        <span
-                          className={`font-semibold ${
-                            vuln.severity === "CRITICAL"
-                              ? "text-red-300"
-                              : vuln.severity === "HIGH"
-                              ? "text-orange-300"
-                              : "text-amber-300"
-                          }`}
-                        >
+                        <span className={`font-semibold ${getNotificationTextClasses(vuln.severity)}`}>
                           [{vuln.severity}] {vuln.title}
                         </span>
                       </div>

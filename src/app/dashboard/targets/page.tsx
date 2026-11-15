@@ -27,6 +27,304 @@ import { TargetDto } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { getScoreGrade } from "@/lib/domain/calculator";
 
+function getTargetCardScoreStyle(score: number): string {
+  if (score < 70) return "border-red-500/30 bg-red-950/10";
+  if (score < 85) return "border-amber-500/30 bg-amber-950/10";
+  return "border-navy-800 bg-navy-900/60";
+}
+
+function getGradeBadgeStyle(grade: string): string {
+  if (grade === "A") return "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
+  if (grade === "B") return "bg-blue-500/20 text-blue-300 border-blue-500/40";
+  if (grade === "C") return "bg-amber-500/20 text-amber-300 border-amber-500/40";
+  return "bg-red-500/20 text-red-300 border-red-500/40";
+}
+
+function getScoreBarColor(score: number): string {
+  if (score >= 85) return "bg-emerald-500";
+  if (score >= 70) return "bg-amber-500";
+  return "bg-red-500";
+}
+
+function getSslStatusTextColor(sslStatus: string): string {
+  if (sslStatus === "Valid") return "text-emerald-400";
+  if (sslStatus === "Expiring") return "text-amber-400";
+  return "text-red-400";
+}
+
+function getScoreTextColor(score: number): string {
+  if (score >= 90) return "text-emerald-400";
+  if (score >= 70) return "text-amber-400";
+  return "text-red-400";
+}
+
+function getSslBadgeVariant(sslStatus: string): "success" | "warning" | "neutral" | "danger" {
+  if (sslStatus === "Valid") return "success";
+  if (sslStatus === "Expiring") return "warning";
+  if (sslStatus === "None") return "neutral";
+  return "danger";
+}
+
+interface DiscoveredSubdomain {
+  subdomain: string;
+  fqdn: string;
+  ipAddresses: string[];
+  cnames: string[];
+  isAlive: boolean;
+  httpStatus?: number;
+  server?: string;
+  responseTimeMs?: number;
+}
+
+function renderTableContent(
+  isLoading: boolean,
+  targets: TargetDto[],
+  scanningTargetId: string | null,
+  recheckingTargetId: string | null,
+  handleRecheckHealth: (id: string) => void,
+  handleOpenSubdomainDiscovery: (target: TargetDto) => void,
+  handleQuickScan: (id: string) => void,
+  setTargetToDelete: (target: { id: string; name: string }) => void
+) {
+  if (isLoading) {
+    return (
+      <tr>
+        <td colSpan={8} className="py-8 text-center text-slate-500">
+          Loading targets...
+        </td>
+      </tr>
+    );
+  }
+  if (targets.length === 0) {
+    return (
+      <tr>
+        <td colSpan={8} className="py-8 text-center text-slate-500">
+          No targets added yet. Click &quot;Add Target Domain&quot; to begin.
+        </td>
+      </tr>
+    );
+  }
+  return targets.map((target) => (
+    <tr key={target.id} className="hover:bg-navy-850/50 transition-colors">
+      <td className="py-3.5 px-5">
+        <div className="font-semibold text-white flex items-center gap-2">
+          <Globe className="w-3.5 h-3.5 text-brand-400" />
+          <span>{target.name}</span>
+        </div>
+        <a
+          href={target.url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-[11px] text-slate-400 hover:text-brand-300 font-mono flex items-center gap-1 mt-0.5"
+        >
+          <span>{target.url}</span>
+          <ExternalLink className="w-2.5 h-2.5" />
+        </a>
+      </td>
+      <td className="py-3.5 px-5">
+        <span className="capitalize px-2 py-0.5 rounded text-[10px] font-medium bg-navy-800 text-slate-300 border border-navy-700">
+          {target.environment}
+        </span>
+      </td>
+      <td className="py-3.5 px-5 font-bold">
+        <span className={getScoreTextColor(target.securityScore)}>
+          {target.securityScore} / 100
+        </span>
+      </td>
+      <td className="py-3.5 px-5">
+        {target.codeAnalyses && target.codeAnalyses.length > 0 ? (
+          <Link
+            href={`/dashboard/code-analysis`}
+            className="flex items-center gap-1.5 hover:opacity-80 transition"
+          >
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                target.codeAnalyses[0].qualityGate === "PASSED"
+                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                  : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+              }`}
+            >
+              {target.codeAnalyses[0].qualityGate}
+            </span>
+            <span className="text-[10px] text-slate-400 font-mono hidden xl:inline">
+              ({target.codeAnalyses[0].securityRating}/{target.codeAnalyses[0].reliabilityRating}/{target.codeAnalyses[0].maintainabilityRating})
+            </span>
+          </Link>
+        ) : (
+          <Link
+            href={`/dashboard/code-analysis`}
+            className="text-[10px] text-slate-500 hover:text-brand-400 italic"
+          >
+            + Run SAST
+          </Link>
+        )}
+      </td>
+      <td className="py-3.5 px-5">
+        <div className="flex items-center gap-1.5">
+          <Badge variant={getSslBadgeVariant(target.sslStatus)}>
+            {target.sslStatus}
+          </Badge>
+          <button
+            onClick={() => handleRecheckHealth(target.id)}
+            disabled={recheckingTargetId === target.id}
+            title="Re-probe SSL & live endpoint health"
+            className="text-slate-500 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
+          >
+            <RefreshCw
+              className={`w-3 h-3 ${
+                recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""
+              }`}
+            />
+          </button>
+        </div>
+      </td>
+      <td className="py-3.5 px-5 font-semibold text-white">
+        {target._count?.vulnerabilities || 0} issues
+      </td>
+      <td className="py-3.5 px-5 text-slate-400">
+        {formatDate(target.lastScannedAt)}
+      </td>
+      <td className="py-3.5 px-5 text-right">
+        <div className="flex items-center justify-end gap-1.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => handleOpenSubdomainDiscovery(target)}
+            className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
+            title="Discover Subdomains & Shadow IT"
+          >
+            <Radar className="w-3 h-3 text-brand-400" />
+            <span>Subdomains</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={scanningTargetId === target.id}
+            onClick={() => handleQuickScan(target.id)}
+            className="h-7 text-[11px] px-2.5 gap-1"
+          >
+            {scanningTargetId === target.id ? (
+              <>
+                <RefreshCw className="w-3 h-3 text-brand-400 animate-spin" />
+                <span>Auditing...</span>
+              </>
+            ) : (
+              <>
+                <Radio className="w-3 h-3 text-brand-400" />
+                <span>Audit Now</span>
+              </>
+            )}
+          </Button>
+          <button
+            onClick={() => setTargetToDelete({ id: target.id, name: target.name })}
+            className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+            title="Delete Target"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </td>
+    </tr>
+  ));
+}
+
+function renderSubdomainContent(
+  isDiscoveringSubdomains: boolean,
+  discoveredSubdomains: DiscoveredSubdomain[],
+  targets: TargetDto[],
+  addingSubdomain: string | null,
+  handleAddDiscoveredAsTarget: (fqdn: string) => void
+) {
+  if (isDiscoveringSubdomains) {
+    return (
+      <div className="py-12 flex flex-col items-center justify-center space-y-3">
+        <Radar className="w-10 h-10 text-brand-400 animate-pulse" />
+        <div className="text-center">
+          <p className="text-sm font-semibold text-white">Enumerating High-Value Subdomains</p>
+          <p className="text-xs text-slate-400 mt-1">Probing A, CNAME records &amp; HTTP availability across 20+ hostnames...</p>
+        </div>
+      </div>
+    );
+  }
+  if (discoveredSubdomains.length === 0) {
+    return (
+      <div className="py-8 text-center text-xs text-slate-400 space-y-2">
+        <Server className="w-8 h-8 text-slate-500 mx-auto" />
+        <p>No active subdomains discovered from the baseline wordlist.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+      <div className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+        <span>Discovered Hostnames ({discoveredSubdomains.length})</span>
+        <span className="text-[11px] text-slate-500 font-mono">1-Click Attack Surface Ingestion</span>
+      </div>
+      <div className="space-y-2">
+        {discoveredSubdomains.map((item) => {
+          const alreadyAdded = targets.some((t) => t.url.includes(item.fqdn));
+          return (
+            <div
+              key={item.fqdn}
+              className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-between gap-3 text-xs"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-semibold text-white truncate">{item.fqdn}</span>
+                  {item.httpStatus && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                        item.httpStatus < 400
+                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                          : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                      }`}
+                    >
+                      HTTP {item.httpStatus}
+                    </span>
+                  )}
+                  {item.responseTimeMs && (
+                    <span className="text-[10px] font-mono text-slate-500">
+                      {item.responseTimeMs}ms
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono truncate">
+                  {item.ipAddresses.length > 0 && (
+                    <span>IP: {item.ipAddresses.join(", ")}</span>
+                  )}
+                  {item.cnames.length > 0 && (
+                    <span className="text-brand-300">CNAME: {item.cnames[0]}</span>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                {alreadyAdded ? (
+                  <span className="px-2 py-1 rounded bg-navy-800 text-slate-400 text-[11px] font-medium border border-navy-700 flex items-center gap-1">
+                    <Check className="w-3 h-3 text-emerald-400" />
+                    <span>Monitored</span>
+                  </span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={addingSubdomain === item.fqdn}
+                    onClick={() => handleAddDiscoveredAsTarget(item.fqdn)}
+                    className="h-7 text-[11px] px-2.5 gap-1"
+                  >
+                    <Plus className="w-3 h-3 text-brand-400" />
+                    <span>{addingSubdomain === item.fqdn ? "Adding..." : "Add Target"}</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function TargetsPage() {
   const [targets, setTargets] = useState<TargetDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -304,13 +602,9 @@ export default function TargetsPage() {
               return (
                 <Card
                   key={target.id}
-                  className={`border transition-all hover:border-brand-500/40 ${
-                    target.securityScore < 70
-                      ? "border-red-500/30 bg-red-950/10"
-                      : target.securityScore < 85
-                      ? "border-amber-500/30 bg-amber-950/10"
-                      : "border-navy-800 bg-navy-900/60"
-                  }`}
+                  className={`border transition-all hover:border-brand-500/40 ${getTargetCardScoreStyle(
+                    target.securityScore
+                  )}`}
                 >
                   <CardHeader className="pb-3 border-b border-navy-800/60 flex items-start justify-between">
                     <div className="space-y-1 min-w-0 pr-2">
@@ -337,15 +631,9 @@ export default function TargetsPage() {
                       </a>
                     </div>
                     <div
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center font-black text-sm border shrink-0 ${
-                        grade === "A"
-                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                          : grade === "B"
-                          ? "bg-blue-500/20 text-blue-300 border-blue-500/40"
-                          : grade === "C"
-                          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                          : "bg-red-500/20 text-red-300 border-red-500/40"
-                      }`}
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center font-black text-sm border shrink-0 ${getGradeBadgeStyle(
+                        grade
+                      )}`}
                     >
                       {grade}
                     </div>
@@ -359,13 +647,7 @@ export default function TargetsPage() {
                       </div>
                       <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden border border-navy-800">
                         <div
-                          className={`h-full transition-all ${
-                            target.securityScore >= 85
-                              ? "bg-emerald-500"
-                              : target.securityScore >= 70
-                              ? "bg-amber-500"
-                              : "bg-red-500"
-                          }`}
+                          className={`h-full transition-all ${getScoreBarColor(target.securityScore)}`}
                           style={{ width: `${target.securityScore}%` }}
                         />
                       </div>
@@ -383,15 +665,7 @@ export default function TargetsPage() {
                       <div className="p-2 rounded bg-navy-950/80 border border-navy-800 space-y-0.5">
                         <span className="text-slate-400">SSL Certificate</span>
                         <div className="font-semibold">
-                          <span
-                            className={
-                              target.sslStatus === "Valid"
-                                ? "text-emerald-400"
-                                : target.sslStatus === "Expiring"
-                                ? "text-amber-400"
-                                : "text-red-400"
-                            }
-                          >
+                          <span className={getSslStatusTextColor(target.sslStatus)}>
                             {target.sslStatus}
                           </span>
                         </div>
@@ -461,159 +735,15 @@ export default function TargetsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-slate-500">
-                      Loading targets...
-                    </td>
-                  </tr>
-                ) : targets.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-slate-500">
-                      No targets added yet. Click &quot;Add Target Domain&quot; to begin.
-                    </td>
-                  </tr>
-                ) : (
-                  targets.map((target) => (
-                    <tr key={target.id} className="hover:bg-navy-850/50 transition-colors">
-                      <td className="py-3.5 px-5">
-                        <div className="font-semibold text-white flex items-center gap-2">
-                          <Globe className="w-3.5 h-3.5 text-brand-400" />
-                          <span>{target.name}</span>
-                        </div>
-                        <a
-                          href={target.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[11px] text-slate-400 hover:text-brand-300 font-mono flex items-center gap-1 mt-0.5"
-                        >
-                          <span>{target.url}</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <span className="capitalize px-2 py-0.5 rounded text-[10px] font-medium bg-navy-800 text-slate-300 border border-navy-700">
-                          {target.environment}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5 font-bold">
-                        <span
-                          className={
-                            target.securityScore >= 90
-                              ? "text-emerald-400"
-                              : target.securityScore >= 70
-                              ? "text-amber-400"
-                              : "text-red-400"
-                          }
-                        >
-                          {target.securityScore} / 100
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        {target.codeAnalyses && target.codeAnalyses.length > 0 ? (
-                          <Link
-                            href={`/dashboard/code-analysis`}
-                            className="flex items-center gap-1.5 hover:opacity-80 transition"
-                          >
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                target.codeAnalyses[0].qualityGate === "PASSED"
-                                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                  : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                              }`}
-                            >
-                              {target.codeAnalyses[0].qualityGate}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-mono hidden xl:inline">
-                              ({target.codeAnalyses[0].securityRating}/{target.codeAnalyses[0].reliabilityRating}/{target.codeAnalyses[0].maintainabilityRating})
-                            </span>
-                          </Link>
-                        ) : (
-                          <Link
-                            href={`/dashboard/code-analysis`}
-                            className="text-[10px] text-slate-500 hover:text-brand-400 italic"
-                          >
-                            + Run SAST
-                          </Link>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <div className="flex items-center gap-1.5">
-                          <Badge
-                            variant={
-                              target.sslStatus === "Valid"
-                                ? "success"
-                                : target.sslStatus === "Expiring"
-                                ? "warning"
-                                : target.sslStatus === "None"
-                                ? "neutral"
-                                : "danger"
-                            }
-                          >
-                            {target.sslStatus}
-                          </Badge>
-                          <button
-                            onClick={() => handleRecheckHealth(target.id)}
-                            disabled={recheckingTargetId === target.id}
-                            title="Re-probe SSL & live endpoint health"
-                            className="text-slate-500 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
-                          >
-                            <RefreshCw
-                              className={`w-3 h-3 ${
-                                recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""
-                              }`}
-                            />
-                          </button>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-5 font-semibold text-white">
-                        {target._count?.vulnerabilities || 0} issues
-                      </td>
-                      <td className="py-3.5 px-5 text-slate-400">
-                        {formatDate(target.lastScannedAt)}
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleOpenSubdomainDiscovery(target)}
-                            className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
-                            title="Discover Subdomains & Shadow IT"
-                          >
-                            <Radar className="w-3 h-3 text-brand-400" />
-                            <span>Subdomains</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={scanningTargetId === target.id}
-                            onClick={() => handleQuickScan(target.id)}
-                            className="h-7 text-[11px] px-2.5 gap-1"
-                          >
-                            {scanningTargetId === target.id ? (
-                              <>
-                                <RefreshCw className="w-3 h-3 text-brand-400 animate-spin" />
-                                <span>Auditing...</span>
-                              </>
-                            ) : (
-                              <>
-                                <Radio className="w-3 h-3 text-brand-400" />
-                                <span>Audit Now</span>
-                              </>
-                            )}
-                          </Button>
-                          <button
-                            onClick={() => setTargetToDelete({ id: target.id, name: target.name })}
-                            className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
-                            title="Delete Target"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                {renderTableContent(
+                  isLoading,
+                  targets,
+                  scanningTargetId,
+                  recheckingTargetId,
+                  handleRecheckHealth,
+                  handleOpenSubdomainDiscovery,
+                  handleQuickScan,
+                  setTargetToDelete
                 )}
               </tbody>
             </table>
@@ -760,87 +890,12 @@ export default function TargetsPage() {
             </Button>
           </div>
 
-          {isDiscoveringSubdomains ? (
-            <div className="py-12 flex flex-col items-center justify-center space-y-3">
-              <Radar className="w-10 h-10 text-brand-400 animate-pulse" />
-              <div className="text-center">
-                <p className="text-sm font-semibold text-white">Enumerating High-Value Subdomains</p>
-                <p className="text-xs text-slate-400 mt-1">Probing A, CNAME records &amp; HTTP availability across 20+ hostnames...</p>
-              </div>
-            </div>
-          ) : discoveredSubdomains.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400 space-y-2">
-              <Server className="w-8 h-8 text-slate-500 mx-auto" />
-              <p>No active subdomains discovered from the baseline wordlist.</p>
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-              <div className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-                <span>Discovered Hostnames ({discoveredSubdomains.length})</span>
-                <span className="text-[11px] text-slate-500 font-mono">1-Click Attack Surface Ingestion</span>
-              </div>
-              <div className="space-y-2">
-                {discoveredSubdomains.map((item) => {
-                  const alreadyAdded = targets.some((t) => t.url.includes(item.fqdn));
-                  return (
-                    <div
-                      key={item.fqdn}
-                      className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-semibold text-white truncate">{item.fqdn}</span>
-                          {item.httpStatus && (
-                            <span
-                              className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
-                                item.httpStatus < 400
-                                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                  : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                              }`}
-                            >
-                              HTTP {item.httpStatus}
-                            </span>
-                          )}
-                          {item.responseTimeMs && (
-                            <span className="text-[10px] font-mono text-slate-500">
-                              {item.responseTimeMs}ms
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono truncate">
-                          {item.ipAddresses.length > 0 && (
-                            <span>IP: {item.ipAddresses.join(", ")}</span>
-                          )}
-                          {item.cnames.length > 0 && (
-                            <span className="text-brand-300">CNAME: {item.cnames[0]}</span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        {alreadyAdded ? (
-                          <span className="px-2 py-1 rounded bg-navy-800 text-slate-400 text-[11px] font-medium border border-navy-700 flex items-center gap-1">
-                            <Check className="w-3 h-3 text-emerald-400" />
-                            <span>Monitored</span>
-                          </span>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={addingSubdomain === item.fqdn}
-                            onClick={() => handleAddDiscoveredAsTarget(item.fqdn)}
-                            className="h-7 text-[11px] px-2.5 gap-1"
-                          >
-                            <Plus className="w-3 h-3 text-brand-400" />
-                            <span>{addingSubdomain === item.fqdn ? "Adding..." : "Add Target"}</span>
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+          {renderSubdomainContent(
+            isDiscoveringSubdomains,
+            discoveredSubdomains,
+            targets,
+            addingSubdomain,
+            handleAddDiscoveredAsTarget
           )}
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-navy-800">

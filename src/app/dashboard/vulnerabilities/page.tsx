@@ -16,6 +16,84 @@ import { VulnerabilityDrawer } from "@/components/ui/Drawer";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
 import { formatDate } from "@/lib/utils";
 
+function renderVulnerabilityTableRows(
+  isLoading: boolean,
+  vulnerabilities: VulnerabilityDto[],
+  handleRowClick: (vuln: VulnerabilityDto) => void
+) {
+  if (isLoading) {
+    return (
+      <tr>
+        <td colSpan={7} className="py-10 text-center text-slate-500">
+          Loading vulnerability records...
+        </td>
+      </tr>
+    );
+  }
+
+  if (vulnerabilities.length === 0) {
+    return (
+      <tr>
+        <td colSpan={7} className="py-10 text-center text-slate-500">
+          No matching vulnerabilities found.
+        </td>
+      </tr>
+    );
+  }
+
+  return vulnerabilities.map((vuln) => (
+    <tr
+      key={vuln.id}
+      onClick={() => handleRowClick(vuln)}
+      className="hover:bg-navy-850/60 transition-colors cursor-pointer group"
+    >
+      <td className="py-3.5 px-5">
+        <Badge variant={vuln.severity}>{vuln.severity}</Badge>
+      </td>
+      <td className="py-3.5 px-5">
+        <div className="font-semibold text-white group-hover:text-brand-400 transition-colors">
+          {vuln.title}
+        </div>
+        <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 font-mono">
+          {vuln.cveId && (
+            <span className="text-brand-400">{vuln.cveId}</span>
+          )}
+          {vuln.cweId && <span>{vuln.cweId}</span>}
+        </div>
+      </td>
+      <td className="py-3.5 px-5 font-mono text-slate-300">
+        <div className="flex items-center gap-1.5 max-w-xs truncate">
+          <span className="px-1 py-0.2 rounded text-[10px] bg-navy-800 text-slate-400 border border-navy-700">
+            {vuln.httpMethod}
+          </span>
+          <span className="truncate">{vuln.affectedUrl}</span>
+        </div>
+      </td>
+      <td className="py-3.5 px-5 font-mono font-semibold text-slate-200">
+        {vuln.cvssScore.toFixed(1)}
+      </td>
+      <td className="py-3.5 px-5">
+        <Badge variant={vuln.status}>{vuln.status}</Badge>
+      </td>
+      <td className="py-3.5 px-5 text-slate-400">
+        {formatDate(vuln.detectedAt)}
+      </td>
+      <td className="py-3.5 px-5 text-right">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            handleRowClick(vuln);
+          }}
+          className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors inline-flex items-center gap-1 text-[11px]"
+        >
+          <span>Review</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </td>
+    </tr>
+  ));
+}
+
 function VulnerabilitiesContent() {
   const searchParams = useSearchParams();
   const initialQ = searchParams.get("q") || "";
@@ -337,71 +415,7 @@ function VulnerabilitiesContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-500">
-                      Loading vulnerability records...
-                    </td>
-                  </tr>
-                ) : vulnerabilities.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-500">
-                      No matching vulnerabilities found.
-                    </td>
-                  </tr>
-                ) : (
-                  vulnerabilities.map((vuln) => (
-                    <tr
-                      key={vuln.id}
-                      onClick={() => handleRowClick(vuln)}
-                      className="hover:bg-navy-850/60 transition-colors cursor-pointer group"
-                    >
-                      <td className="py-3.5 px-5">
-                        <Badge variant={vuln.severity}>{vuln.severity}</Badge>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <div className="font-semibold text-white group-hover:text-brand-400 transition-colors">
-                          {vuln.title}
-                        </div>
-                        <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 font-mono">
-                          {vuln.cveId && (
-                            <span className="text-brand-400">{vuln.cveId}</span>
-                          )}
-                          {vuln.cweId && <span>{vuln.cweId}</span>}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-5 font-mono text-slate-300">
-                        <div className="flex items-center gap-1.5 max-w-xs truncate">
-                          <span className="px-1 py-0.2 rounded text-[10px] bg-navy-800 text-slate-400 border border-navy-700">
-                            {vuln.httpMethod}
-                          </span>
-                          <span className="truncate">{vuln.affectedUrl}</span>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-5 font-mono font-semibold text-slate-200">
-                        {vuln.cvssScore.toFixed(1)}
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <Badge variant={vuln.status}>{vuln.status}</Badge>
-                      </td>
-                      <td className="py-3.5 px-5 text-slate-400">
-                        {formatDate(vuln.detectedAt)}
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRowClick(vuln);
-                          }}
-                          className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors inline-flex items-center gap-1 text-[11px]"
-                        >
-                          <span>Review</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
+                {renderVulnerabilityTableRows(isLoading, vulnerabilities, handleRowClick)}
               </tbody>
             </table>
           </CardContent>

@@ -28,6 +28,40 @@ import { Button } from "@/components/ui/Button";
 import { TargetDto } from "@/types";
 import { StressTestResult } from "@/lib/stress/types";
 
+function getDefenseStatus(waf403: number, rateLimitEnforced: boolean) {
+  if (waf403 > 0) {
+    return {
+      text: "WAF Bot Shield Active",
+      classes: "text-sm font-bold text-emerald-400 flex items-center gap-1.5",
+      isSafe: true,
+    };
+  }
+  if (rateLimitEnforced) {
+    return {
+      text: "WAF Defending (429 Active)",
+      classes: "text-sm font-bold text-emerald-400 flex items-center gap-1.5",
+      isSafe: true,
+    };
+  }
+  return {
+    text: "Unrestricted (High Risk)",
+    classes: "text-sm font-bold text-amber-400 flex items-center gap-1.5",
+    isSafe: false,
+  };
+}
+
+function getResilienceBadgeVariant(score: number): "success" | "warning" | "danger" {
+  if (score >= 80) return "success";
+  if (score >= 50) return "warning";
+  return "danger";
+}
+
+function getProbeStatusClass(code: number): string {
+  if (code === 403 || code === 429) return "text-emerald-400";
+  if (code >= 500) return "text-red-400";
+  return "text-amber-400";
+}
+
 function StressTestContent() {
   const searchParams = useSearchParams();
   const urlParam = searchParams.get("targetUrl") || searchParams.get("url") || "";
@@ -356,22 +390,15 @@ function StressTestContent() {
                   <div>
                     <span className="text-xs text-slate-400">Rate Limiting &amp; Defense</span>
                     <div className="mt-1">
-                      {(result.statusCodes?.wafMitigated403 ?? 0) > 0 ? (
-                        <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
-                          <ShieldCheck className="w-4 h-4" />
-                          WAF Bot Shield Active
-                        </span>
-                      ) : result.rateLimitEnforced ? (
-                        <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
-                          <ShieldCheck className="w-4 h-4" />
-                          WAF Defending (429 Active)
-                        </span>
-                      ) : (
-                        <span className="text-sm font-bold text-amber-400 flex items-center gap-1.5">
-                          <AlertTriangle className="w-4 h-4" />
-                          Unrestricted (High Risk)
-                        </span>
-                      )}
+                      {(() => {
+                        const defense = getDefenseStatus(result.statusCodes?.wafMitigated403 ?? 0, Boolean(result.rateLimitEnforced));
+                        return (
+                          <span className={defense.classes}>
+                            {defense.isSafe ? <ShieldCheck className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+                            {defense.text}
+                          </span>
+                        );
+                      })()}
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
                       {(result.statusCodes?.wafMitigated403 ?? 0) > 0
@@ -618,15 +645,7 @@ function StressTestContent() {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-slate-400">Resilience Score:</span>
-                    <Badge
-                      variant={
-                        (result.wafResilienceScore || 0) >= 80
-                          ? "success"
-                          : (result.wafResilienceScore || 0) >= 50
-                          ? "warning"
-                          : "danger"
-                      }
-                    >
+                    <Badge variant={getResilienceBadgeVariant(result.wafResilienceScore || 0)}>
                       {result.wafResilienceScore}% Resilience ({result.wafEvasionProbes.filter((p) => p.blocked).length}/{result.wafEvasionProbes.length} Blocked)
                     </Badge>
                   </div>
@@ -660,15 +679,7 @@ function StressTestContent() {
                             )}
                           </td>
                           <td className="py-3.5 px-5 font-mono font-bold">
-                            <span
-                              className={
-                                probe.statusCode === 403 || probe.statusCode === 429
-                                  ? "text-emerald-400"
-                                  : probe.statusCode >= 500
-                                  ? "text-red-400"
-                                  : "text-amber-400"
-                              }
-                            >
+                            <span className={getProbeStatusClass(probe.statusCode)}>
                               HTTP {probe.statusCode}
                             </span>
                           </td>
