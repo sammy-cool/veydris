@@ -7,6 +7,7 @@ import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
+import { submitScanToQueue, releaseScanSlot } from "@/lib/scanner/scanQueueManager";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET(req: Request) {
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
       status: s.status,
       findingsCount: s.findingsCount,
       durationSec: s.durationSec,
-      logs: JSON.parse(s.logs || "[]"),
+      logs: (JSON.parse(s.logs || "[]") as string[]).slice(-100),
       startedAt: s.startedAt?.toISOString() || null,
       completedAt: s.completedAt?.toISOString() || null,
       createdAt: s.createdAt.toISOString(),
@@ -278,7 +279,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Valid targetId or targetUrl is required" }, { status: 400 });
     }
 
-    // Create queued ScanJob
+    // Create ScanJob record
     const scanJob = await prisma.scanJob.create({
       data: {
         targetId: target.id,
@@ -295,14 +296,30 @@ export async function POST(req: Request) {
       (waitParam !== "false" && body.wait !== false && (body.wait === true || Boolean(mockMode)));
 
     if (shouldWait) {
-      const scanResult = await executeScanJob(scanJob.id, target.id, target.url, profile as ScanProfile, Boolean(mockMode));
-      return NextResponse.json(scanResult, { status: 201 });
+      try {
+        const scanResult = await executeScanJob(scanJob.id, target.id, target.url, profile as ScanProfile, Boolean(mockMode));
+        return NextResponse.json(scanResult, { status: 201 });
+      } finally {
+        releaseScanSlot(scanJob.id);
+      }
     }
 
-    // Trigger asynchronous background execution
-    void executeScanJob(scanJob.id, target.id, target.url, profile as ScanProfile, Boolean(mockMode)).catch((err) => {
-      console.error(`[Background Scan Error] ${scanJob.id}:`, err);
+    // Submit to Memory-Bounded Concurrency Queue
+    const queueResult = submitScanToQueue({
+      scanJobId: scanJob.id,
+      targetId: target.id,
+      targetUrl: target.url,
+      profile: profile as ScanProfile,
+      mockMode: Boolean(mockMode),
+      executeFn: executeScanJob,
     });
+
+    if (queueResult.status === "QUEUED") {
+      await prisma.scanJob.update({
+        where: { id: scanJob.id },
+        data: { status: "QUEUED" },
+      });
+    }
 
     return NextResponse.json(
       {
@@ -311,8 +328,12 @@ export async function POST(req: Request) {
         targetName: target.name,
         targetUrl: target.url,
         profile: scanJob.profile,
-        status: "RUNNING",
-        message: "Scan job queued and executing asynchronously in background",
+        status: queueResult.status,
+        queuePosition: queueResult.queuePosition,
+        message:
+          queueResult.status === "QUEUED"
+            ? `Scan queued (Position ${queueResult.queuePosition}) to protect server memory bounds. Execution will start automatically.`
+            : "Scan job queued and executing asynchronously in background",
       },
       { status: 202 }
     );

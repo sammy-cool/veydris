@@ -26,11 +26,14 @@ RUN npm run build
 
 # Production image, copy all the files and run next
 FROM base AS runner
+RUN apk add --no-cache jemalloc
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
+ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
+ENV NODE_OPTIONS="--max-old-space-size=400 --optimize-for-size"
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
