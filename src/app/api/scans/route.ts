@@ -289,7 +289,10 @@ export async function POST(req: Request) {
     });
 
     const url = new URL(req.url);
-    const shouldWait = url.searchParams.get("wait") === "true" || body.wait === true || Boolean(mockMode);
+    const waitParam = url.searchParams.get("wait");
+    const shouldWait =
+      waitParam === "true" ||
+      (waitParam !== "false" && body.wait !== false && (body.wait === true || Boolean(mockMode)));
 
     if (shouldWait) {
       const scanResult = await executeScanJob(scanJob.id, target.id, target.url, profile as ScanProfile, Boolean(mockMode));

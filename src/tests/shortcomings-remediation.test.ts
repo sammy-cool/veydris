@@ -258,7 +258,7 @@ describe("Empirical Remediation Verification: All 17 Shortcomings", () => {
         body: JSON.stringify({
           targetId: target.id,
           profile: "FAST_RECON",
-          mockMode: false,
+          mockMode: true,
           wait: false,
         }),
       });

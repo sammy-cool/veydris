@@ -59,7 +59,8 @@ function getCiPlatformFileName(platform: string): string {
 function buildCiSnippet(
   selectedCiPlatform: "github" | "gitlab" | "curl",
   ciProfile: string,
-  ciFailOn: "CRITICAL" | "HIGH"
+  ciFailOn: "CRITICAL" | "HIGH",
+  instanceUrl = "https://veydris.onrender.com"
 ): string {
   if (selectedCiPlatform === "github") {
     const errorCheck =
@@ -85,7 +86,7 @@ jobs:
 
       - name: Execute Veydris Security Audit
         env:
-          VEYDRIS_ENDPOINT: "https://your-veydris-instance.internal"
+          VEYDRIS_ENDPOINT: "${instanceUrl}"
           VEYDRIS_TOKEN: "\${{ secrets.VEYDRIS_API_KEY }}"
           TARGET_URL: "https://staging.yourdomain.com"
         run: |
@@ -118,7 +119,7 @@ veydris-dast-gate:
     - apk add --no-cache curl jq
   script:
     - |
-      SCAN_RES=$(curl -s -X POST "$VEYDRIS_ENDPOINT/api/scans" \\
+      SCAN_RES=$(curl -s -X POST "${instanceUrl}/api/scans" \\
         -H "Content-Type: application/json" \\
         -H "Authorization: Bearer $VEYDRIS_TOKEN" \\
         -d "{\\"targetUrl\\": \\"$TARGET_URL\\", \\"profile\\": \\"${ciProfile}\\"}")
@@ -132,19 +133,19 @@ veydris-dast-gate:
 `;
   }
   return `# Headless cURL CLI One-Liner (Local / CI Runner)
-curl -s -X POST "http://localhost:3000/api/scans" \\
+curl -s -X POST "${instanceUrl}/api/scans" \\
   -H "Content-Type: application/json" \\
   -d '{"targetUrl": "https://api.yourdomain.com", "profile": "${ciProfile}", "mockMode": false}' \\
   | jq '{status: .status, score: .newSecurityScore, findings: .findingsCount}'
 `;
 }
 
-function buildCronSnippet(scanSchedule: string): string {
+function buildCronSnippet(scanSchedule: string, instanceUrl = "https://veydris.onrender.com"): string {
   const cronTime = getCronScheduleString(scanSchedule);
 
   return `# Crontab Configuration (Run via crontab -e on Linux / Docker Host)
 # Autonomous Veydris Security Audit (${scanSchedule} schedule)
-${cronTime} curl -s -X POST "http://localhost:3000/api/scans" -H "Content-Type: application/json" -d '{"targetUrl":"https://api.veydris.io","profile":"FULL_DAST"}' > /dev/null 2>&1
+${cronTime} curl -s -X POST "${instanceUrl}/api/scans" -H "Content-Type: application/json" -d '{"targetUrl":"https://api.veydris.io","profile":"FULL_DAST"}' > /dev/null 2>&1
 `;
 }
 
@@ -413,6 +414,14 @@ function renderCustomRuleRows(
 }
 
 export default function SettingsPage() {
+  const [instanceOrigin, setInstanceOrigin] = useState("https://veydris.onrender.com");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setInstanceOrigin(window.location.origin);
+    }
+  }, []);
+
   // 2FA / MFA Enrollment State
   const [currentUserEmail, setCurrentUserEmail] = useState("admin@veydris.local");
   const [totpSecret, setTotpSecret] = useState<string | null>(null);
@@ -714,8 +723,8 @@ export default function SettingsPage() {
     }
   };
 
-  const getCiSnippet = () => buildCiSnippet(selectedCiPlatform, ciProfile, ciFailOn);
-  const getCronSnippet = () => buildCronSnippet(scanSchedule);
+  const getCiSnippet = () => buildCiSnippet(selectedCiPlatform, ciProfile, ciFailOn, instanceOrigin);
+  const getCronSnippet = () => buildCronSnippet(scanSchedule, instanceOrigin);
 
   const handleAddTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();

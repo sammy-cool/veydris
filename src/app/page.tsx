@@ -22,10 +22,17 @@ import { Card, CardContent } from "@/components/ui/Card";
 export default function LandingPage() {
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const [hostUrl, setHostUrl] = useState("https://veydris.onrender.com");
+
+  React.useEffect(() => {
+    if (typeof window !== "undefined") {
+      setHostUrl(window.location.origin);
+    }
+  }, []);
 
   const handleCopyCurl = () => {
     navigator.clipboard.writeText(
-      `curl -X POST http://localhost:3000/api/scans \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://api.veydris.io", "profile": "OWASP_TOP_10"}'`
+      `curl -X POST ${hostUrl}/api/scans \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://api.veydris.io", "profile": "OWASP_TOP_10"}'`
     );
     setCopiedCurl(true);
     setTimeout(() => setCopiedCurl(false), 2000);
@@ -272,7 +279,7 @@ export default function LandingPage() {
                 </button>
               </div>
               <pre className="pt-4 text-slate-300 overflow-x-auto leading-relaxed">
-                <span className="text-brand-400">$</span> curl -X POST http://localhost:3000/api/scans \<br />
+                <span className="text-brand-400">$</span> curl -X POST {hostUrl}/api/scans \<br />
                 {"  "}-H <span className="text-emerald-400">&quot;Content-Type: application/json&quot;</span> \<br />
                 {"  "}-d <span className="text-amber-400">&#39;&#123;&quot;targetUrl&quot;: &quot;https://api.veydris.io&quot;, &quot;profile&quot;: &quot;OWASP_TOP_10&quot;&#125;&#39;</span><br /><br />
                 <span className="text-slate-500">&#47;&#47; Response received in 220ms:</span><br />

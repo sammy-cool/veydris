@@ -206,3 +206,37 @@ The compliance engine evaluates vulnerability findings across 5 major regulatory
   - Web Crawler respects domain boundary isolation and per-target request throttling.
   - Stress testing engine delegates execution to `node:worker_threads` to avoid event-loop blocking.
   - OAST canary tokens utilize cryptographically strong random UUIDs and in-memory expiring maps.
+
+---
+
+## 6. Live Production Infrastructure & Cloud Topology
+
+Veydris is deployed and running live in production at:
+- **Production Host**: [https://veydris.onrender.com](https://veydris.onrender.com)
+- **Live Health & Telemetry Endpoint**: [https://veydris.onrender.com/api/health](https://veydris.onrender.com/api/health)
+- **RFC 9116 Security Policy**: [https://veydris.onrender.com/.well-known/security.txt](https://veydris.onrender.com/.well-known/security.txt)
+- **W3C Search Engine Sitemap**: [https://veydris.onrender.com/sitemap.xml](https://veydris.onrender.com/sitemap.xml)
+
+### 6.1 Edge Security & CDN Topology
+```mermaid
+flowchart LR
+    Client["Client Browser / CI Runner"]
+    CloudflareEdge["Cloudflare Edge CDN\n(TLS 1.3, HTTP/2, HTTP/3 ALPN)"]
+    RenderRouter["Render Ingress Router\n(DDoS Shield & Health Probes)"]
+    NextApp["Next.js 15 Standalone Node Runtime\n(Veydris Engine)"]
+    SQLiteWAL["SQLite 3 WAL Engine\n(In-Process, Sub-ms Latency)"]
+
+    Client -->|"HTTPS / HSTS (443)"| CloudflareEdge
+    CloudflareEdge -->|"Encrypted Reverse Proxy"| RenderRouter
+    RenderRouter -->|"HTTP/2 Proxy"| NextApp
+    NextApp -->|"Prisma Client (WAL Pragmas)"| SQLiteWAL
+```
+
+### 6.2 Hardened Response Header Baseline
+Every live response from the production deployment enforces the following zero-trust header baseline:
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains` (Zero SSL-stripping)
+- `X-Content-Type-Options: nosniff` (Zero MIME-sniffing execution)
+- `X-Frame-Options: SAMEORIGIN` / `DENY` (Anti-clickjacking protection)
+- `Permissions-Policy: camera=(), microphone=(), geolocation=()` (Zero hardware capability exposure)
+- `Referrer-Policy: strict-origin-when-cross-origin` (Zero referer leakage)
+- `X-DNS-Prefetch-Control: on` (High-speed DNS resolution)
