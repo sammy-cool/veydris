@@ -50,6 +50,10 @@ model ScanJob {
   createdAt       DateTime        @default(now())
 
   vulnerabilities Vulnerability[]
+
+  @@index([targetId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 model Vulnerability {
@@ -76,6 +80,11 @@ model Vulnerability {
 
   detectedAt      DateTime        @default(now())
   resolvedAt      DateTime?
+
+  @@index([targetId])
+  @@index([severity])
+  @@index([status])
+  @@index([detectedAt])
 }
 
 model ComplianceAudit {
@@ -90,6 +99,8 @@ model ComplianceAudit {
   checklistJson   String          @default("[]") // Detailed checklist status
   
   auditedAt       DateTime        @default(now())
+
+  @@index([targetId])
 }
 
 model ApiKey {
@@ -166,6 +177,8 @@ model CodeAnalysis {
   hotspotsCount         Int       @default(0)
   issuesJson            String    @default("[]")     // JSON array of CodeIssue findings
   analyzedAt            DateTime  @default(now())
+
+  @@index([targetId])
 }
 
 model AuditLog {
@@ -177,6 +190,9 @@ model AuditLog {
   severity   String   @default("INFO") // INFO, WARNING, CRITICAL
   details    String
   timestamp  DateTime @default(now())
+
+  @@index([timestamp])
+  @@index([targetId])
 }
 
 model RateLimitRecord {
@@ -185,6 +201,8 @@ model RateLimitRecord {
   resetAt   DateTime
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([resetAt])
 }
 
 model SonarConfig {

@@ -19,5 +19,17 @@ export const TURSO_SCHEMA_STATEMENTS: readonly string[] = [
   "CREATE TABLE \"SonarConfig\" (\n    \"id\" TEXT NOT NULL PRIMARY KEY,\n    \"serverUrl\" TEXT NOT NULL DEFAULT 'https://sonarcloud.io',\n    \"token\" TEXT NOT NULL DEFAULT '',\n    \"organization\" TEXT,\n    \"defaultGate\" TEXT NOT NULL DEFAULT 'Sonar way',\n    \"autoSync\" BOOLEAN NOT NULL DEFAULT false,\n    \"lastSyncedAt\" DATETIME,\n    \"createdAt\" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    \"updatedAt\" DATETIME NOT NULL\n)",
   "CREATE UNIQUE INDEX \"User_email_key\" ON \"User\"(\"email\")",
   "CREATE UNIQUE INDEX \"Target_url_key\" ON \"Target\"(\"url\")",
-  "CREATE UNIQUE INDEX \"TeamMember_email_key\" ON \"TeamMember\"(\"email\")"
+  "CREATE UNIQUE INDEX \"TeamMember_email_key\" ON \"TeamMember\"(\"email\")",
+  "CREATE INDEX IF NOT EXISTS \"ScanJob_targetId_idx\" ON \"ScanJob\"(\"targetId\")",
+  "CREATE INDEX IF NOT EXISTS \"ScanJob_status_idx\" ON \"ScanJob\"(\"status\")",
+  "CREATE INDEX IF NOT EXISTS \"ScanJob_createdAt_idx\" ON \"ScanJob\"(\"createdAt\")",
+  "CREATE INDEX IF NOT EXISTS \"Vulnerability_targetId_idx\" ON \"Vulnerability\"(\"targetId\")",
+  "CREATE INDEX IF NOT EXISTS \"Vulnerability_severity_idx\" ON \"Vulnerability\"(\"severity\")",
+  "CREATE INDEX IF NOT EXISTS \"Vulnerability_status_idx\" ON \"Vulnerability\"(\"status\")",
+  "CREATE INDEX IF NOT EXISTS \"Vulnerability_detectedAt_idx\" ON \"Vulnerability\"(\"detectedAt\")",
+  "CREATE INDEX IF NOT EXISTS \"ComplianceAudit_targetId_idx\" ON \"ComplianceAudit\"(\"targetId\")",
+  "CREATE INDEX IF NOT EXISTS \"CodeAnalysis_targetId_idx\" ON \"CodeAnalysis\"(\"targetId\")",
+  "CREATE INDEX IF NOT EXISTS \"AuditLog_timestamp_idx\" ON \"AuditLog\"(\"timestamp\")",
+  "CREATE INDEX IF NOT EXISTS \"AuditLog_targetId_idx\" ON \"AuditLog\"(\"targetId\")",
+  "CREATE INDEX IF NOT EXISTS \"RateLimitRecord_resetAt_idx\" ON \"RateLimitRecord\"(\"resetAt\")"
 ] as const;
