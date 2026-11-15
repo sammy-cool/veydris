@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -69,6 +70,14 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-navy-950 text-slate-100 antialiased selection:bg-brand-500 selection:text-white overflow-x-hidden">
         {children}
+        {/* Sentinel Real-Time Performance & Security Telemetry Monitoring */}
+        <Script
+          src="https://sentinel-e73v.onrender.com/sdk/sentinel.js"
+          data-project-id="proj-1794773022145"
+          data-key="snt_production_7d7b7db7258c45"
+          data-service="veydris"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );
