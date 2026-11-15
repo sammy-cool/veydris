@@ -211,7 +211,7 @@ The compliance engine evaluates vulnerability findings across 5 major regulatory
   - `foreign_keys = ON` (Guarantees relational integrity between Targets, ScanJobs, and Vulnerabilities).
 - **Concurrency & Memory Protection**:
   - **In-Process Scan Concurrency Queue (`scanQueueManager.ts`)**: Enforces a strict semaphore (default `MAX_CONCURRENT_SCANS = 2`). Additional scans transition to `QUEUED` with real-time queue position indicators.
-  - **Render 512MB RAM Bounding**: V8 tuned via `NODE_OPTIONS="--max-old-space-size=400 --optimize-for-size"` to guarantee aggressive pre-emptive garbage collection before Render's 512MB threshold.
+  - **Render 512MB RAM Bounding**: V8 tuned via `NODE_OPTIONS="--max-old-space-size=450"` to guarantee aggressive pre-emptive garbage collection before Render's 512MB threshold.
   - **In-Memory Log Clamping**: API responses restrict historical telemetry to `.slice(-100)` to eliminate multi-megabyte JSON memory bloat.
   - **Crash & Restart Recovery (`lifecycleManager.ts`)**: On server startup, automatically reconciles any interrupted `RUNNING` scan jobs to `FAILED` with diagnostic crash recovery logs.
   - **Graceful Shutdown**: Intercepts `SIGTERM` / `SIGINT` to safely disconnect Prisma and clean up active timers.
