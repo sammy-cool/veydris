@@ -13,7 +13,7 @@ services:
       - key: PORT
         value: 3000
       - key: NODE_OPTIONS
-        value: --max-old-space-size=400 --optimize-for-size
+        value: --max-old-space-size=400
       - key: TURSO_DATABASE_URL
         sync: false
       - key: TURSO_AUTH_TOKEN

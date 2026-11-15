@@ -33,7 +33,7 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
-ENV NODE_OPTIONS="--max-old-space-size=400 --optimize-for-size"
+ENV NODE_OPTIONS="--max-old-space-size=400"
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
