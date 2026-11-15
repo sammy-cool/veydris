@@ -10,6 +10,8 @@ import {
   TrendingUp,
   ArrowUpRight,
   Code2,
+  Plus,
+  Sparkles,
 } from "lucide-react";
 import {
   AreaChart,
@@ -298,6 +300,10 @@ export default function DashboardOverviewPage() {
   const [isLiveProbe, setIsLiveProbe] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
 
+  // Demo Sandbox Modal State
+  const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
+  const [isDemoLoading, setIsDemoLoading] = useState(false);
+
   const fetchDashboardData = async () => {
     try {
       const [statsRes, targetsRes] = await Promise.all([
@@ -318,6 +324,21 @@ export default function DashboardOverviewPage() {
       }
     } catch (err) {
       console.error("Failed to load dashboard data", err);
+    }
+  };
+
+  const handleLoadDemoData = async () => {
+    setIsDemoLoading(true);
+    try {
+      const res = await fetch("/api/seed", { method: "POST" });
+      if (res.ok) {
+        await fetchDashboardData();
+        setIsDemoModalOpen(false);
+      }
+    } catch (err) {
+      console.error("Failed to load demo sandbox data", err);
+    } finally {
+      setIsDemoLoading(false);
     }
   };
 
@@ -386,8 +407,45 @@ export default function DashboardOverviewPage() {
       />
 
       <div className="p-6 space-y-6 flex-1">
+        {/* Zero-Trust Pristine State Onboarding Card */}
+        {targets.length === 0 && (
+          <Card className="border border-brand-500/30 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 sm:p-8 rounded-2xl shadow-xl">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+              <div className="space-y-2 max-w-xl">
+                <div className="flex items-center gap-2">
+                  <Badge variant="INFO">Pristine Zero-Trust State</Badge>
+                  <span className="text-[11px] text-slate-400">Production Hardened</span>
+                </div>
+                <h3 className="text-xl font-bold text-white tracking-tight">
+                  Welcome to Veydris Security Center
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  Your deployment is in an authentic, unpolluted state with zero targets under surveillance. Add your production domain or API gateway to begin autonomous vulnerability triage and CVSS threat intelligence.
+                </p>
+              </div>
+              <div className="flex flex-wrap sm:flex-col gap-2.5 w-full sm:w-auto flex-shrink-0">
+                <Link href="/dashboard/targets">
+                  <Button variant="primary" size="sm" className="w-full gap-2">
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Monitored Target
+                  </Button>
+                </Link>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsDemoModalOpen(true)}
+                  className="w-full gap-1.5 text-slate-300 hover:text-white"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  Load Demo Sandbox (Optional)
+                </Button>
+              </div>
+            </div>
+          </Card>
+        )}
+
         {/* Real-Time SOC Threat Level Banner (DEFCON Posture) */}
-        {stats && (
+        {stats && targets.length > 0 && (
           <DefconThreatBanner
             stats={stats}
             onRunAuditClick={() => setIsScanModalOpen(true)}
@@ -774,6 +832,43 @@ export default function DashboardOverviewPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Demo Sandbox Opt-in Modal */}
+      <Modal
+        isOpen={isDemoModalOpen}
+        onClose={() => setIsDemoModalOpen(false)}
+        title="Load Interactive Demo Sandbox?"
+        description="Populate your workspace with sample evaluation targets and vulnerability reports."
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-300 leading-relaxed">
+            This will populate 3 demonstration perimeters (<code className="text-brand-300 font-mono">api.veydris.io</code>, <code className="text-brand-300 font-mono">staging.veydris.io</code>, <code className="text-brand-300 font-mono">auth.veydris.io</code>) with pre-computed OWASP Top 10 findings, compliance telemetry, and posture scores.
+          </p>
+          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
+            <Sparkles className="w-4 h-4 flex-shrink-0 text-amber-400" />
+            <span>Evaluation Sandbox Mode: You can remove these targets or replace them with your production domains at any time.</span>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsDemoModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              isLoading={isDemoLoading}
+              onClick={handleLoadDemoData}
+            >
+              Confirm &amp; Load Sandbox Data
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

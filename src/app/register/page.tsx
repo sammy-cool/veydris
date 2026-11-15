@@ -1,18 +1,30 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Shield, Lock, Mail, ArrowRight, User, AlertCircle } from "lucide-react";
+import { Shield, Lock, Mail, ArrowRight, User, AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [name, setName] = useState("SecOps Engineer");
-  const [email, setEmail] = useState("engineer@veydris.local");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [isFirstRun, setIsFirstRun] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/auth/session")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.setupRequired) {
+          setIsFirstRun(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,7 +32,19 @@ export default function RegisterPage() {
     setError(null);
 
     const effectiveEmail = email.trim();
-    const effectiveName = name.trim() || "SecOps Engineer";
+    const effectiveName = name.trim();
+
+    if (!effectiveName) {
+      setError("Please enter your name.");
+      setIsLoading(false);
+      return;
+    }
+
+    if (!effectiveEmail || !effectiveEmail.includes("@")) {
+      setError("Please enter a valid work email address.");
+      setIsLoading(false);
+      return;
+    }
 
     if (!password || password.length < 6) {
       setError("Password must be at least 6 characters long.");
@@ -37,7 +61,7 @@ export default function RegisterPage() {
           email: effectiveEmail,
           password,
           name: effectiveName,
-          role: "AUDITOR",
+          role: isFirstRun ? "ADMIN" : "AUDITOR",
         }),
       });
 
@@ -48,8 +72,8 @@ export default function RegisterPage() {
       } else {
         setError(data.error || "Registration failed. Please try a different email.");
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to connect to registration service.");
+    } catch (err: unknown) {
+      setError((err as Error).message || "Failed to connect to registration service.");
     } finally {
       setIsLoading(false);
     }
@@ -87,8 +111,21 @@ export default function RegisterPage() {
         {/* Right Register Form */}
         <div className="p-8 sm:p-10 flex flex-col justify-center space-y-6">
           <div>
-            <h3 className="text-lg font-bold text-white tracking-tight">Create Workspace Account</h3>
-            <p className="text-xs text-slate-400 mt-1">Get started with automated vulnerability intelligence.</p>
+            <div className="flex items-center gap-2">
+              <h3 className="text-lg font-bold text-white tracking-tight">
+                {isFirstRun ? "First-Run Super-Admin Setup" : "Create Workspace Account"}
+              </h3>
+              {isFirstRun && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                  <Sparkles className="w-3 h-3" /> Initial Owner
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-400 mt-1">
+              {isFirstRun
+                ? "Configure your primary Super-Administrator credentials to take full ownership of this deployment."
+                : "Get started with automated vulnerability intelligence and attack surface mapping."}
+            </p>
           </div>
 
           {error && (
@@ -108,7 +145,7 @@ export default function RegisterPage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="SecOps Engineer"
+                  placeholder="Alex Rivera"
                   className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                 />
               </div>
@@ -123,7 +160,7 @@ export default function RegisterPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="engineer@veydris.local"
+                  placeholder="admin@yourcompany.com"
                   className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                 />
               </div>
@@ -138,14 +175,14 @@ export default function RegisterPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 6 characters"
+                  placeholder="Minimum 6 characters"
                   className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                 />
               </div>
             </div>
 
             <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>
-              Initialize SecOps Workspace
+              {isFirstRun ? "Initialize Super-Admin Account" : "Initialize SecOps Workspace"}
               <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </form>

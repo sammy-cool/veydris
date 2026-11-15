@@ -167,4 +167,19 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     const loginWithMfaRes = await sessionPost(loginWithMfaReq);
     expect(loginWithMfaRes.status).toBe(200);
   });
+
+  it("enforces Zero-Trust: rejects unknown admin logins without backdoor auto-creation", async () => {
+    const unknownAdminReq = new Request("http://localhost:3000/api/auth/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: `nonexistent-admin-${Date.now()}@veydris.io`,
+        password: "admin123",
+      }),
+    });
+    const res = await sessionPost(unknownAdminReq);
+    expect(res.status).toBe(401);
+    const data = await res.json();
+    expect(data.error).toContain("Invalid credentials");
+  });
 });

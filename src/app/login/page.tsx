@@ -1,27 +1,43 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Shield, Lock, Mail, ArrowRight, KeyRound, AlertCircle } from "lucide-react";
+import { Shield, Lock, Mail, ArrowRight, KeyRound, AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("admin@veydris.local");
-  const [password, setPassword] = useState("admin123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
   const [requires2fa, setRequires2fa] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [setupRequired, setSetupRequired] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/auth/session")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.setupRequired) {
+          setSetupRequired(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
 
-    const effectiveEmail = email.trim() || "admin@veydris.local";
-    const effectiveName = effectiveEmail.split("@")[0].toUpperCase() || "SecOps Admin";
+    const effectiveEmail = email.trim();
+    if (!effectiveEmail) {
+      setError("Please enter a valid email address.");
+      setIsLoading(false);
+      return;
+    }
 
     try {
       const res = await fetch("/api/auth/session", {
@@ -30,8 +46,6 @@ export default function LoginPage() {
         body: JSON.stringify({
           email: effectiveEmail,
           password,
-          name: effectiveName,
-          role: "ADMIN",
           totpCode: requires2fa ? totpCode.trim() : undefined,
         }),
       });
@@ -55,8 +69,8 @@ export default function LoginPage() {
       } else {
         setError(data.error || "Authentication failed. Please verify credentials.");
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to connect to authentication gateway.");
+    } catch (err: unknown) {
+      setError((err as Error).message || "Failed to connect to authentication gateway.");
     } finally {
       setIsLoading(false);
     }
@@ -104,6 +118,22 @@ export default function LoginPage() {
             </p>
           </div>
 
+          {setupRequired && (
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-3">
+              <Sparkles className="w-4 h-4 flex-shrink-0 text-amber-400 mt-0.5" />
+              <div>
+                <span className="font-semibold block text-white">First-Run Setup Required</span>
+                No administrator account has been provisioned yet. Create your primary Super-Admin account to take ownership of this deployment.
+                <Link
+                  href="/register"
+                  className="inline-flex items-center gap-1 font-semibold text-brand-400 hover:text-brand-300 mt-2 block"
+                >
+                  Create Primary Super-Admin &rarr;
+                </Link>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-400">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -123,7 +153,7 @@ export default function LoginPage() {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@veydris.local"
+                      placeholder="admin@yourcompany.com"
                       className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                     />
                   </div>
@@ -131,8 +161,10 @@ export default function LoginPage() {
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-slate-300">Master Password</label>
-                    <span className="text-[11px] text-slate-500">Default: admin123</span>
+                    <label className="text-xs font-medium text-slate-300">Password</label>
+                    <Link href="/register" className="text-[11px] text-brand-400 hover:text-brand-300">
+                      First-time setup?
+                    </Link>
                   </div>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -141,7 +173,7 @@ export default function LoginPage() {
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
+                      placeholder="Enter your account password"
                       className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                     />
                   </div>

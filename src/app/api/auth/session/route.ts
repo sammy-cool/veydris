@@ -19,8 +19,19 @@ export async function POST(req: Request) {
     if (action === "register") {
       if (!password || typeof password !== "string" || password.length < 6) {
         return NextResponse.json(
-          { error: "Password must be at least 6 characters" },
+          { error: "Password must be at least 6 characters long." },
           { status: 400 }
+        );
+      }
+
+      const userCount = await prisma.user.count();
+      const isFirstUser = userCount === 0;
+
+      // In production, lock open public registration unless explicitly allowed
+      if (!isFirstUser && process.env.NODE_ENV === "production" && process.env.ALLOW_PUBLIC_REGISTRATION === "false") {
+        return NextResponse.json(
+          { error: "Public registration is disabled. Please contact your organization administrator." },
+          { status: 403 }
         );
       }
 
@@ -36,12 +47,18 @@ export async function POST(req: Request) {
       }
 
       const passwordHash = hashPassword(password);
+      // The first registered account is always elevated to Super-Admin
+      let effectiveRole = "ADMIN";
+      if (!isFirstUser) {
+        effectiveRole = role === "AUDITOR" || role === "OPERATOR" ? role : "ADMIN";
+      }
+
       const newUser = await prisma.user.create({
         data: {
           email: normalizedEmail,
           name: name?.trim() || normalizedEmail.split("@")[0].toUpperCase(),
           passwordHash,
-          role: role === "AUDITOR" || role === "OPERATOR" ? role : "ADMIN",
+          role: effectiveRole,
         },
       });
 
@@ -53,6 +70,7 @@ export async function POST(req: Request) {
 
       const response = NextResponse.json({
         success: true,
+        isFirstAdmin: isFirstUser,
         token,
         user: {
           email: newUser.email,
@@ -72,23 +90,10 @@ export async function POST(req: Request) {
       return response;
     }
 
-    // 2. Handle Login / Session Creation
-    let user = await prisma.user.findUnique({
+    // 2. Handle Login / Session Creation (Strict Zero-Trust: Zero hardcoded backdoors)
+    const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
-
-    // Auto-bootstrap default admin if database user table is fresh
-    if (!user && (normalizedEmail === "admin@veydris.io" || normalizedEmail === "admin@veydris.local")) {
-      const defaultPassword = password || "admin123";
-      user = await prisma.user.create({
-        data: {
-          email: normalizedEmail,
-          name: "SecOps Admin",
-          passwordHash: hashPassword(defaultPassword),
-          role: "ADMIN",
-        },
-      });
-    }
 
     if (!user) {
       return NextResponse.json(
@@ -172,7 +177,8 @@ export async function GET(req: Request) {
 
     const result = await verifySignedSessionToken(token);
     if (!result.valid || !result.user) {
-      return NextResponse.json({ authenticated: false }, { status: 401 });
+      const userCount = await prisma.user.count();
+      return NextResponse.json({ authenticated: false, setupRequired: userCount === 0 }, { status: 401 });
     }
 
     return NextResponse.json({ authenticated: true, user: result.user });

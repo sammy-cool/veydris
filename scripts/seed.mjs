@@ -45,6 +45,16 @@ async function main() {
     }
   }
 
+  const isProduction = process.env.NODE_ENV === "production";
+  const forceDemo = process.argv.includes("--force-demo");
+
+  // Enterprise Security Directive: In production, never auto-seed dummy targets or default admin credentials
+  if (isProduction && !forceDemo) {
+    console.log("[Enterprise Security] NODE_ENV=production detected. Skipping automated dummy target & default credentials seeding.");
+    console.log("[Enterprise Security] Production databases start in a clean Zero-Trust state. Super-Admin registers securely via /register.");
+    return;
+  }
+
   const existingCount = await prisma.target.count();
   if (existingCount > 0 && process.argv.includes("--if-empty")) {
     console.log(`Database already populated with ${existingCount} targets. Skipping auto-seed.`);

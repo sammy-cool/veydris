@@ -14,7 +14,8 @@
     "test": "vitest run",
     "verify": "vitest run && tsc --noEmit && next lint && npm run build",
     "db:push": "prisma db push",
-    "db:seed": "node scripts/seed.mjs"
+    "db:seed": "node scripts/seed.mjs",
+    "db:seed:demo": "node scripts/seed.mjs --force-demo"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
