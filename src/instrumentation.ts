@@ -25,5 +25,14 @@ export async function register() {
     } catch (err) {
       console.error("[Instrumentation] Failed to start autonomous heartbeat daemon:", err);
     }
+
+    try {
+      const { reconcileOrphanedScanJobs, registerGracefulShutdown } = await import("@/lib/services/lifecycleManager");
+      await reconcileOrphanedScanJobs();
+      registerGracefulShutdown();
+      console.log("[Instrumentation] Veydris Lifecycle & Graceful Shutdown hooks initialized.");
+    } catch (err) {
+      console.error("[Instrumentation] Failed to initialize lifecycle hooks:", err);
+    }
   }
 }
