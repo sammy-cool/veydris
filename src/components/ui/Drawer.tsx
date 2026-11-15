@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, Download, Code2, AlertTriangle, ShieldCheck, Zap, Trash2 } from "lucide-react";
+import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, Download, Code2, AlertTriangle, ShieldCheck, Zap, Trash2, Sparkles } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
@@ -13,9 +13,10 @@ interface DrawerProps {
   vulnerability: VulnerabilityDto | null;
   onStatusChange?: (vulnId: string, newStatus: VulnerabilityStatus) => void;
   onDelete?: (vulnId: string) => void;
+  onOpenRemediationStudio?: (vuln: VulnerabilityDto) => void;
 }
 
-export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete }: DrawerProps) {
+export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete, onOpenRemediationStudio }: DrawerProps) {
   const [copied, setCopied] = React.useState(false);
   const [selectedFramework, setSelectedFramework] = useState<"nextjs" | "nginx" | "apache" | "express">("nextjs");
   const [copiedPatch, setCopiedPatch] = useState(false);
@@ -348,6 +349,20 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
               <Badge variant={vulnerability.status}>{vulnerability.status}</Badge>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
+              {onOpenRemediationStudio && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => {
+                    onClose();
+                    onOpenRemediationStudio(vulnerability);
+                  }}
+                  className="bg-brand-600 hover:bg-brand-500 gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Remediation Studio</span>
+                </Button>
+              )}
               {vulnerability.status !== "RESOLVED" && (
                 <Button
                   size="sm"

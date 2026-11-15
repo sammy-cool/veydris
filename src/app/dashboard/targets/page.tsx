@@ -27,6 +27,7 @@ import { Modal } from "@/components/ui/Modal";
 import { TargetDto } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { getScoreGrade } from "@/lib/domain/calculator";
+import { AttackPathGraph } from "@/components/attack-surface/AttackPathGraph";
 
 function getTargetCardScoreStyle(score: number): string {
   if (score < 70) return "border-red-500/30 bg-red-950/10";
@@ -339,7 +340,7 @@ export default function TargetsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [scanningTargetId, setScanningTargetId] = useState<string | null>(null);
   const [recheckingTargetId, setRecheckingTargetId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"table" | "matrix">("table");
+  const [viewMode, setViewMode] = useState<"table" | "matrix" | "topology">("table");
 
   // Add Target Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -607,11 +608,21 @@ export default function TargetsPage() {
                 type="button"
                 onClick={() => setViewMode("matrix")}
                 className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
-                  viewMode === "matrix" ? "bg-brand-600 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
+                  viewMode === "matrix" ? "bg-navy-850 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
                 <span>Surface Heatmap</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("topology")}
+                className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
+                  viewMode === "topology" ? "bg-brand-600 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <Radar className="w-3.5 h-3.5" />
+                <span>Attack Path Topology</span>
               </button>
             </div>
             {targets.length === 0 && (
@@ -632,8 +643,11 @@ export default function TargetsPage() {
           </div>
         </div>
 
-        {viewMode === "matrix" ? (
-          /* Attack Surface Heatmap Matrix */
+        {/* Interactive Attack Path & Blast Radius Topology */}
+        {viewMode === "topology" && <AttackPathGraph targets={targets} />}
+
+        {/* Attack Surface Heatmap Matrix */}
+        {viewMode === "matrix" && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {targets.map((target) => {
               const grade = getScoreGrade(target.securityScore);
@@ -756,9 +770,11 @@ export default function TargetsPage() {
               );
             })}
           </div>
-        ) : (
-          /* Targets Table */
-        <Card>
+        )}
+
+        {/* Targets Table */}
+        {viewMode === "table" && (
+          <Card>
           <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">

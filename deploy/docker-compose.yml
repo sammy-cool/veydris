@@ -1,0 +1,53 @@
+# ==============================================================================
+# Veydris DevSecOps Platform - Production On-Premise Multi-Container Stack
+# Nginx Edge Reverse Proxy + Next.js Standalone Security Engine + Turso/SQLite
+# ==============================================================================
+
+version: "3.8"
+
+services:
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: veydris-edge-gateway
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - certs_data:/etc/nginx/ssl
+      - certbot_data:/var/www/certbot
+    depends_on:
+      - app
+    networks:
+      - veydris_internal_net
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: veydris-security-engine
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=${DATABASE_URL:-file:/app/data/prod.db}
+      - TURSO_DATABASE_URL=${TURSO_DATABASE_URL:-}
+      - TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN:-}
+      - SESSION_SECRET=${SESSION_SECRET:-veydris_enterprise_production_secret_32bytes}
+      - KEEP_ALIVE_URL=http://localhost:3000
+    volumes:
+      - app_db_data:/app/data
+    networks:
+      - veydris_internal_net
+    expose:
+      - "3000"
+
+volumes:
+  certs_data:
+  certbot_data:
+  app_db_data:
+
+networks:
+  veydris_internal_net:
+    driver: bridge

@@ -7,19 +7,22 @@ import {
   ChevronRight,
   RefreshCw,
   Download,
+  Sparkles,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { VulnerabilityDrawer } from "@/components/ui/Drawer";
+import { RemediationStudioModal } from "@/components/remediation/RemediationStudioModal";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
 import { formatDate } from "@/lib/utils";
 
 function renderVulnerabilityTableRows(
   isLoading: boolean,
   vulnerabilities: VulnerabilityDto[],
-  handleRowClick: (vuln: VulnerabilityDto) => void
+  handleRowClick: (vuln: VulnerabilityDto) => void,
+  handleOpenRemediation: (vuln: VulnerabilityDto) => void
 ) {
   if (isLoading) {
     return (
@@ -79,16 +82,29 @@ function renderVulnerabilityTableRows(
         {formatDate(vuln.detectedAt)}
       </td>
       <td className="py-3.5 px-5 text-right">
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            handleRowClick(vuln);
-          }}
-          className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors inline-flex items-center gap-1 text-[11px]"
-        >
-          <span>Review</span>
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center justify-end gap-1.5">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenRemediation(vuln);
+            }}
+            className="text-brand-400 hover:text-white px-2 py-1 rounded hover:bg-brand-500/20 transition-colors inline-flex items-center gap-1 text-[11px] font-semibold border border-brand-500/30"
+            title="Open 1-Click Remediation Studio"
+          >
+            <Sparkles className="w-3 h-3 text-brand-400" />
+            <span>Auto-Fix</span>
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleRowClick(vuln);
+            }}
+            className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors inline-flex items-center gap-1 text-[11px]"
+          >
+            <span>Review</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </td>
     </tr>
   ));
@@ -104,7 +120,14 @@ function VulnerabilitiesContent() {
   const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
   const [selectedVuln, setSelectedVuln] = useState<VulnerabilityDto | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [remediationVuln, setRemediationVuln] = useState<VulnerabilityDto | null>(null);
+  const [isRemediationOpen, setIsRemediationOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+
+  const handleOpenRemediation = (vuln: VulnerabilityDto) => {
+    setRemediationVuln(vuln);
+    setIsRemediationOpen(true);
+  };
 
   // Filters with initial sync from query params
   const [selectedSeverity, setSelectedSeverity] = useState<string>(initialSeverity);
@@ -415,7 +438,7 @@ function VulnerabilitiesContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {renderVulnerabilityTableRows(isLoading, vulnerabilities, handleRowClick)}
+                {renderVulnerabilityTableRows(isLoading, vulnerabilities, handleRowClick, handleOpenRemediation)}
               </tbody>
             </table>
           </CardContent>
@@ -429,6 +452,15 @@ function VulnerabilitiesContent() {
         vulnerability={selectedVuln}
         onStatusChange={handleStatusChange}
         onDelete={handleDeleteVuln}
+        onOpenRemediationStudio={handleOpenRemediation}
+      />
+
+      {/* Interactive 1-Click Remediation Studio Modal */}
+      <RemediationStudioModal
+        isOpen={isRemediationOpen}
+        onClose={() => setIsRemediationOpen(false)}
+        vulnerability={remediationVuln}
+        onResolved={(id) => handleStatusChange(id, "RESOLVED")}
       />
     </div>
   );

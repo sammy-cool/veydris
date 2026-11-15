@@ -1,0 +1,422 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import {
+  X,
+  GitPullRequest,
+  CheckCircle2,
+  AlertTriangle,
+  Play,
+  FileCode,
+  ShieldCheck,
+  Copy,
+  Check,
+  ExternalLink,
+  Sparkles,
+} from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { VulnerabilityDto } from "@/types";
+
+interface RemediationStudioModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  vulnerability: VulnerabilityDto | null;
+  onResolved?: (vulnId: string) => void;
+}
+
+interface DiffLine {
+  type: "removed" | "added" | "neutral";
+  text: string;
+  lineNum: number;
+}
+
+function generateDiffLines(vuln: VulnerabilityDto): DiffLine[] {
+  const cwe = vuln.cweId || "CWE-SECURITY";
+  const title = vuln.title.toLowerCase();
+
+  if (title.includes("sql") || cwe.includes("CWE-89")) {
+    return [
+      { type: "neutral", text: "// Database query handler", lineNum: 1 },
+      { type: "removed", text: `- const query = "SELECT * FROM users WHERE id = '" + req.query.id + "';";`, lineNum: 2 },
+      { type: "removed", text: `- const user = await db.query(query);`, lineNum: 3 },
+      { type: "added", text: `+ // Parameterized query to eliminate SQL injection (CWE-89)`, lineNum: 2 },
+      { type: "added", text: `+ const user = await db.query("SELECT * FROM users WHERE id = $1", [req.query.id]);`, lineNum: 3 },
+      { type: "neutral", text: "return res.json(user);", lineNum: 4 },
+    ];
+  }
+
+  if (title.includes("xss") || cwe.includes("CWE-79")) {
+    return [
+      { type: "neutral", text: "// React / Next.js component render", lineNum: 1 },
+      { type: "removed", text: `- <div dangerouslySetInnerHTML={{ __html: userInput }} />`, lineNum: 2 },
+      { type: "added", text: `+ import DOMPurify from "isomorphic-dompurify";`, lineNum: 2 },
+      { type: "added", text: `+ <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(userInput) }} />`, lineNum: 3 },
+      { type: "neutral", text: "return <section>{content}</section>;", lineNum: 4 },
+    ];
+  }
+
+  if (title.includes("hsts") || title.includes("header") || cwe.includes("CWE-693")) {
+    return [
+      { type: "neutral", text: "// Next.js security headers in next.config.mjs", lineNum: 1 },
+      { type: "removed", text: `- headers: []`, lineNum: 2 },
+      { type: "added", text: `+ headers: [`, lineNum: 2 },
+      { type: "added", text: `+   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },`, lineNum: 3 },
+      { type: "added", text: `+   { key: "X-Content-Type-Options", value: "nosniff" },`, lineNum: 4 },
+      { type: "added", text: `+   { key: "X-Frame-Options", value: "DENY" }`, lineNum: 5 },
+      { type: "added", text: `+ ]`, lineNum: 6 },
+    ];
+  }
+
+  return [
+    { type: "neutral", text: `// Target file: ${vuln.affectedUrl}`, lineNum: 1 },
+    { type: "removed", text: `- // Vulnerable unvalidated input handler: ${vuln.title}`, lineNum: 2 },
+    { type: "removed", text: `- processInput(req.body);`, lineNum: 3 },
+    { type: "added", text: `+ // Strict schema validation & sanitization (${cwe})`, lineNum: 2 },
+    { type: "added", text: `+ const validated = schema.parse(req.body);`, lineNum: 3 },
+    { type: "added", text: `+ processInput(validated);`, lineNum: 4 },
+    { type: "neutral", text: "return res.status(200).json({ ok: true });", lineNum: 5 },
+  ];
+}
+
+function getPrResultMessage(isSuccess: boolean, isDryRun: boolean): string {
+  if (!isSuccess) return "PR Dispatch Error";
+  if (isDryRun) return "Dry-Run PR Validation Succeeded!";
+  return "Security PR Successfully Opened!";
+}
+
+export function RemediationStudioModal({
+  isOpen,
+  onClose,
+  vulnerability,
+  onResolved,
+}: RemediationStudioModalProps) {
+  const [repo, setRepo] = useState("owner/repository");
+  const [githubToken, setGithubToken] = useState("");
+  const [isDryRun, setIsDryRun] = useState(true);
+  const [isSubmittingPr, setIsSubmittingPr] = useState(false);
+  const [prResult, setPrResult] = useState<{
+    success: boolean;
+    prUrl?: string;
+    branchName?: string;
+    commitMessage?: string;
+    error?: string;
+  } | null>(null);
+
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<{
+    resolved: boolean;
+    latencyMs: number;
+    message: string;
+  } | null>(null);
+
+  const [copiedPatch, setCopiedPatch] = useState(false);
+
+  useEffect(() => {
+    setPrResult(null);
+    setVerifyResult(null);
+  }, [vulnerability?.id]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    if (isOpen) {
+      document.body.style.overflow = "hidden";
+      window.addEventListener("keydown", handleKeyDown);
+    } else {
+      document.body.style.overflow = "auto";
+    }
+    return () => {
+      document.body.style.overflow = "auto";
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !vulnerability) return null;
+
+  const diffLines = generateDiffLines(vulnerability);
+
+  const handleCopyUnifiedDiff = () => {
+    const patchText = diffLines.map((l) => l.text).join("\n");
+    navigator.clipboard.writeText(patchText);
+    setCopiedPatch(true);
+    setTimeout(() => setCopiedPatch(false), 2000);
+  };
+
+  const handleDispatchPr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmittingPr(true);
+    setPrResult(null);
+
+    try {
+      const res = await fetch("/api/remediation/github-pr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repo: repo.trim() || "owner/repository",
+          githubToken: githubToken.trim() || undefined,
+          dryRun: isDryRun || !githubToken.trim(),
+          filePath: "src/security-patch.ts",
+          remediatedContent: diffLines.map((l) => l.text).join("\n"),
+          prTitle: `[Security Hotfix] Remediate ${vulnerability.title} (${vulnerability.cweId || "CWE"})`,
+          prBody: `## Veydris Automated Security Hotfix\nRemediating ${vulnerability.title} detected on ${vulnerability.affectedUrl}.`,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok && !data.success) {
+        throw new Error(data.error || "Failed to create PR");
+      }
+      setPrResult(data);
+    } catch (err: unknown) {
+      setPrResult({
+        success: false,
+        error: err instanceof Error ? err.message : "Failed to dispatch Pull Request",
+      });
+    } finally {
+      setIsSubmittingPr(false);
+    }
+  };
+
+  const handleSandboxVerify = async () => {
+    setIsVerifying(true);
+    setVerifyResult(null);
+    try {
+      const res = await fetch("/api/vulnerabilities/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: vulnerability.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Sandbox verification probe failed");
+      setVerifyResult(data);
+      if (data.resolved && onResolved) {
+        onResolved(vulnerability.id);
+      }
+    } catch (err: unknown) {
+      setVerifyResult({
+        resolved: false,
+        latencyMs: 0,
+        message: err instanceof Error ? err.message : "Sandbox probe error",
+      });
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/80 backdrop-blur-sm animate-in fade-in">
+      <div className="w-full max-w-4xl bg-navy-900 border border-brand-500/30 rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+        {/* Header */}
+        <div className="p-5 border-b border-navy-800 flex items-start justify-between gap-4 bg-navy-950/50">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-brand-400" />
+              <h2 className="text-base font-bold text-white">
+                Interactive Remediation Studio &amp; Auto-Fix Bot
+              </h2>
+              <Badge variant={vulnerability.severity}>{vulnerability.severity}</Badge>
+            </div>
+            <p className="text-xs text-slate-400">
+              {vulnerability.title} &bull; <span className="font-mono text-brand-300">{vulnerability.cweId || "CWE-SECURITY"}</span>
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-navy-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Modal Body */}
+        <div className="p-6 space-y-6 overflow-y-auto flex-1">
+          {/* Side-by-side Git Diff Viewer */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <FileCode className="w-3.5 h-3.5 text-brand-400" />
+                Proposed Unified Hotfix Diff
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleCopyUnifiedDiff}
+                className="h-7 text-[11px] gap-1 border-navy-700"
+              >
+                {copiedPatch ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedPatch ? "Diff Copied" : "Copy Diff"}</span>
+              </Button>
+            </div>
+
+            <div className="rounded-xl border border-navy-800 bg-navy-950 font-mono text-xs overflow-hidden">
+              <div className="px-4 py-2 border-b border-navy-800 bg-navy-900/60 text-[11px] text-slate-400 flex items-center justify-between">
+                <span>diff --git a/security-patch.ts b/security-patch.ts</span>
+                <span className="text-[10px] text-emerald-400 font-semibold">Ready to Merge</span>
+              </div>
+              <div className="p-3 space-y-0.5 overflow-x-auto text-[11px] leading-relaxed">
+                {diffLines.map((line, idx) => {
+                  let bg = "bg-transparent text-slate-300";
+                  if (line.type === "removed") bg = "bg-rose-950/40 text-rose-300 font-semibold";
+                  if (line.type === "added") bg = "bg-emerald-950/40 text-emerald-300 font-semibold";
+                  return (
+                    <div key={idx} className={`px-2 py-0.5 rounded flex items-start gap-3 ${bg}`}>
+                      <span className="text-slate-600 select-none w-5 text-right">{line.lineNum}</span>
+                      <pre className="font-mono whitespace-pre">{line.text}</pre>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Sandbox Live Verification */}
+          <div className="p-4 rounded-xl bg-navy-950 border border-navy-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Sandbox Patch Verification</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Simulate live exploit injection against the target to verify if the remediation neutralizes the attack.
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSandboxVerify}
+                disabled={isVerifying}
+                className="gap-1.5 text-xs h-8"
+              >
+                <Play className={`w-3.5 h-3.5 ${isVerifying ? "animate-spin" : ""}`} />
+                <span>{isVerifying ? "Probing..." : "Verify Patch"}</span>
+              </Button>
+            </div>
+
+            {verifyResult && (
+              <div
+                className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-3 ${
+                  verifyResult.resolved
+                    ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300"
+                    : "bg-amber-950/30 border-amber-500/30 text-amber-300"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {verifyResult.resolved ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  )}
+                  <span>{verifyResult.message}</span>
+                </div>
+                <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                  {verifyResult.latencyMs}ms
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* 1-Click GitHub PR Dispatcher Form */}
+          <form onSubmit={handleDispatchPr} className="space-y-4 pt-2 border-t border-navy-800">
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <GitPullRequest className="w-4 h-4 text-brand-400" />
+              <span>1-Click GitHub Security Pull Request Bot</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                  Target Repository (owner/repo)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={repo}
+                  onChange={(e) => setRepo(e.target.value)}
+                  placeholder="org/project"
+                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                  GitHub Personal Access Token (Optional for Dry-Run)
+                </label>
+                <input
+                  type="password"
+                  value={githubToken}
+                  onChange={(e) => setGithubToken(e.target.value)}
+                  placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isDryRun}
+                  onChange={(e) => setIsDryRun(e.target.checked)}
+                  className="rounded bg-navy-950 border-navy-700 text-brand-500 focus:ring-brand-500"
+                />
+                <span>Simulate Dry-Run (preview branch &amp; PR without modifying repository)</span>
+              </label>
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                isLoading={isSubmittingPr}
+                className="gap-2 text-xs"
+              >
+                <GitPullRequest className="w-3.5 h-3.5" />
+                <span>Dispatch Security PR</span>
+              </Button>
+            </div>
+
+            {prResult && (
+              <div
+                className={`p-3.5 rounded-lg border text-xs space-y-1 ${
+                  prResult.success
+                    ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-300"
+                    : "bg-rose-950/40 border-rose-500/40 text-rose-300"
+                }`}
+              >
+                <div className="font-semibold flex items-center justify-between">
+                  <span>{getPrResultMessage(prResult.success, isDryRun)}</span>
+                  {prResult.prUrl && (
+                    <a
+                      href={prResult.prUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-brand-300 underline"
+                    >
+                      <span>View on GitHub</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+                {prResult.branchName && (
+                  <p className="font-mono text-[11px] text-slate-300">
+                    Branch: <code className="text-white">{prResult.branchName}</code>
+                  </p>
+                )}
+                {prResult.error && <p className="text-[11px] text-rose-400">{prResult.error}</p>}
+              </div>
+            )}
+          </form>
+        </div>
+
+        {/* Modal Footer */}
+        <div className="p-4 border-t border-navy-800 bg-navy-950/40 flex justify-end">
+          <Button variant="outline" size="sm" onClick={onClose} className="text-xs">
+            Close Studio
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
