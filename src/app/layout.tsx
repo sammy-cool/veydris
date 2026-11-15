@@ -73,10 +73,10 @@ export default function RootLayout({
         {/* Sentinel Real-Time Performance & Security Telemetry Monitoring */}
         <Script
           src="https://sentinel-e73v.onrender.com/sdk/sentinel.js"
-          data-project-id="proj-1794773022145"
-          data-key="snt_production_7d7b7db7258c45"
+          data-project-id="proj-1794784202511"
+          data-key="snt_production_4807349d568a41"
           data-service="veydris"
-          strategy="afterInteractive"
+          async
         />
       </body>
     </html>
