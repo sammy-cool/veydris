@@ -1,22 +1,32 @@
 import http from "node:http";
 import https from "node:https";
-import { StressTestConfig, StressTestResult, LatencyMetrics, StatusBreakdown, WafEvasionProbe } from "./types";
+import {
+  StressTestConfig,
+  StressTestResult,
+  LatencyMetrics,
+  StatusBreakdown,
+  WafEvasionProbe,
+  TrafficPattern,
+  SreDiagnostics,
+} from "./types";
 
 const globalHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 100 });
 const globalHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
+
+interface ProbeResponse {
+  status: number;
+  duration: number;
+  vercelMitigated?: string;
+  cfMitigated?: string;
+  server?: string;
+}
 
 function executeProbe(
   urlStr: string,
   method = "GET",
   headers?: Record<string, string>,
   payload?: string
-): Promise<{
-  status: number;
-  duration: number;
-  vercelMitigated?: string;
-  cfMitigated?: string;
-  server?: string;
-}> {
+): Promise<ProbeResponse> {
   return new Promise((resolve) => {
     const start = Date.now();
     try {
@@ -35,7 +45,7 @@ function executeProbe(
         ...(headers || {}),
       };
 
-      if (method === "POST" && payload) {
+      if ((method === "POST" || method === "PUT") && payload) {
         if (!mergedHeaders["Content-Type"]) {
           mergedHeaders["Content-Type"] = "application/json";
         }
@@ -77,7 +87,7 @@ function executeProbe(
         resolve({ status: 0, duration: Date.now() - start });
       });
 
-      if (method === "POST" && payload) {
+      if ((method === "POST" || method === "PUT") && payload) {
         req.write(payload);
       }
       req.end();
@@ -120,6 +130,208 @@ export function computeLatencyMetrics(latencies: number[]): LatencyMetrics {
   };
 }
 
+export function getPatternMultiplier(
+  pattern: TrafficPattern = "CONSTANT_LOAD",
+  currentSec: number,
+  totalSec: number
+): number {
+  if (totalSec <= 0) return 1.0;
+  const progress = Math.min(1.0, Math.max(0.0, currentSec / totalSec));
+
+  switch (pattern) {
+    case "SPIKE_BURST": {
+      return progress >= 0.35 && progress <= 0.65 ? 1.0 : 0.3;
+    }
+    case "STEP_RAMP_UP": {
+      const step = Math.min(5, Math.max(1, Math.ceil(progress * 5)));
+      return Math.round(step * 0.2 * 10) / 10;
+    }
+    case "CHAOS_JITTER": {
+      const pseudoRandom = Math.sin(currentSec * 12.9898) * 0.5 + 0.5;
+      return 0.3 + pseudoRandom * 0.7;
+    }
+    case "CONSTANT_LOAD":
+    default:
+      return 1.0;
+  }
+}
+
+export function determineCapacityGrade(
+  errorRatio: number,
+  p95: number,
+  rateLimitEnforced: boolean
+): "A+" | "A" | "B" | "C" | "D" | "F" {
+  if (errorRatio > 0.15) return "F";
+  if (errorRatio > 0.05 || p95 > 2500) return "D";
+  if (p95 > 1200 || errorRatio > 0.01) return "C";
+  if (rateLimitEnforced && p95 <= 350) return "A+";
+  if (p95 <= 450) return "A";
+  return "B";
+}
+
+export function detectBottlenecks(
+  status: StatusBreakdown,
+  latency: LatencyMetrics,
+  rateLimitEnforced: boolean
+): string[] {
+  const bottlenecks: string[] = [];
+  const total =
+    status.success2xx +
+    status.wafMitigated403 +
+    status.throttled429 +
+    status.clientError4xx +
+    status.serverError5xx +
+    status.timeouts;
+  const totalReq = Math.max(1, total);
+
+  if (status.serverError5xx > 0) {
+    const pct = Math.round((status.serverError5xx / totalReq) * 100);
+    bottlenecks.push(`Server Saturation: ${pct}% of requests failed at upstream origin (5xx errors).`);
+  }
+
+  if (status.timeouts > 0) {
+    const pct = Math.round((status.timeouts / totalReq) * 100);
+    bottlenecks.push(`Socket Exhaustion: ${pct}% timed out exceeding 4000ms threshold.`);
+  }
+
+  if (latency.p95 > latency.p50 * 3 && latency.p95 > 300) {
+    bottlenecks.push(`Severe Tail Latency: P95 (${latency.p95}ms) is >3x higher than median P50 (${latency.p50}ms).`);
+  }
+
+  if (rateLimitEnforced) {
+    bottlenecks.push(`Edge Rate Limiting Engaged: Excess load throttled to protect application stability.`);
+  } else if (total > 150 && status.throttled429 === 0 && status.wafMitigated403 === 0) {
+    bottlenecks.push(`Unshielded Endpoint: Target lacks adaptive rate limiting, vulnerable to volumetric spikes.`);
+  }
+
+  return bottlenecks;
+}
+
+export function buildSreRecommendations(
+  bottlenecks: string[],
+  grade: "A+" | "A" | "B" | "C" | "D" | "F"
+): string[] {
+  const recommendations: string[] = [];
+
+  const hasSaturation = bottlenecks.some((b) => b.includes("Server Saturation"));
+  const hasTimeouts = bottlenecks.some((b) => b.includes("Socket Exhaustion"));
+  const hasTailLatency = bottlenecks.some((b) => b.includes("Tail Latency"));
+  const hasUnshielded = bottlenecks.some((b) => b.includes("Unshielded Endpoint"));
+
+  if (hasSaturation) {
+    recommendations.push("Implement Leaky Bucket token algorithm and circuit breakers to prevent 5xx cascade failures.");
+  }
+  if (hasTimeouts) {
+    recommendations.push("Increase database/HTTP connection pool size and tune OS backlog to absorb TCP spikes.");
+  }
+  if (hasTailLatency) {
+    recommendations.push("Introduce distributed Redis caching for hot paths to prevent thread-pool saturation.");
+  }
+  if (hasUnshielded) {
+    recommendations.push("Deploy perimeter WAF rate limiting (Cloudflare / AWS WAF / Nginx limit_req) to shield origin.");
+  }
+  if (grade === "A+" || grade === "A") {
+    recommendations.push("Maintain current defense parameters; system demonstrates resilient load shedding.");
+  }
+
+  return recommendations;
+}
+
+export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDiagnostics {
+  const status = result.statusCodes || {
+    success2xx: 0,
+    wafMitigated403: 0,
+    throttled429: 0,
+    clientError4xx: 0,
+    serverError5xx: 0,
+    timeouts: 0,
+  };
+  const latency = result.latency || { min: 0, avg: 0, p50: 0, p90: 0, p95: 0, p99: 0, max: 0 };
+  const total =
+    status.success2xx +
+    status.wafMitigated403 +
+    status.throttled429 +
+    status.clientError4xx +
+    status.serverError5xx +
+    status.timeouts;
+  const totalReq = Math.max(1, total);
+  const errorRatio = (status.serverError5xx + status.timeouts) / totalReq;
+
+  const capacityGrade = determineCapacityGrade(errorRatio, latency.p95, Boolean(result.rateLimitEnforced));
+  const bottlenecksDetected = detectBottlenecks(status, latency, Boolean(result.rateLimitEnforced));
+  const recommendations = buildSreRecommendations(bottlenecksDetected, capacityGrade);
+
+  let kneeOfCurveRps: number | undefined = undefined;
+  if (result.timeline && result.timeline.length > 1) {
+    const minP95 = Math.min(...result.timeline.map((t) => t.p95Latency || 1));
+    const breachPoint = result.timeline.find((t) => t.p95Latency > minP95 * 1.8 && t.p95Latency > 200);
+    if (breachPoint) {
+      kneeOfCurveRps = breachPoint.rps;
+    }
+  }
+
+  const maxStableRps = kneeOfCurveRps ? Math.round(kneeOfCurveRps * 0.85) : Math.round(result.rps || 0);
+  const failurePenalty = errorRatio * 60;
+  const latencyPenalty = Math.min(30, (latency.p95 / 1000) * 15);
+  const mttrResilienceScore = Math.max(0, Math.round(100 - failurePenalty - latencyPenalty));
+
+  const summary = `System demonstrated ${capacityGrade} tier resilience under ${result.concurrency || 0} concurrent workers with ${Math.round(result.rps || 0)} req/s throughput. P95 latency settled at ${latency.p95}ms.`;
+
+  return {
+    capacityGrade,
+    summary,
+    bottlenecksDetected,
+    recommendations,
+    maxStableRps,
+    kneeOfCurveRps,
+    detectedEdgeProtection: result.defenseType,
+    mttrResilienceScore,
+  };
+}
+
+export { exportResilienceDossierMarkdown } from "./dossierExport";
+
+function classifyStatusCode(
+  code: number,
+  probeRes: ProbeResponse
+): keyof StatusBreakdown {
+  if (code >= 200 && code < 300) return "success2xx";
+  if (code === 429) return "throttled429";
+  if (
+    code === 403 &&
+    (probeRes.vercelMitigated ||
+      probeRes.cfMitigated ||
+      probeRes.server?.toLowerCase().includes("vercel") ||
+      probeRes.server?.toLowerCase().includes("cloudflare"))
+  ) {
+    return "wafMitigated403";
+  }
+  if (code >= 400 && code < 500) return "clientError4xx";
+  if (code >= 500) return "serverError5xx";
+  return "timeouts";
+}
+
+function buildLiveTimeline(
+  secondBuckets: Map<number, { count: number; latencies: number[] }>,
+  durationSec: number,
+  fallbackP95: number
+) {
+  const liveTimeline = [];
+  for (let s = 1; s <= durationSec; s++) {
+    const b = secondBuckets.get(s) || { count: 0, latencies: [] };
+    const bucketP95 =
+      b.latencies.length > 0
+        ? calculatePercentile([...b.latencies].sort((a, b) => a - b), 95)
+        : fallbackP95;
+    liveTimeline.push({
+      second: s,
+      rps: b.count,
+      p95Latency: bucketP95,
+    });
+  }
+  return liveTimeline;
+}
+
 export class LoadGenerator {
   /**
    * Executes continuous stress simulation against the target.
@@ -129,12 +341,16 @@ export class LoadGenerator {
     const safeDurationSec = Math.min(60, Math.max(1, config.durationSec || 5));
     const durationMs = safeDurationSec * 1000;
     const concurrency = Math.min(100, Math.max(1, config.concurrency || 20));
+    const pattern: TrafficPattern = config.trafficPattern || "CONSTANT_LOAD";
 
     if (config.mockMode !== false) {
-      return this.simulateCalibratedStress({ ...config, durationSec: safeDurationSec, concurrency }, durationMs, concurrency);
+      return this.simulateCalibratedStress(
+        { ...config, durationSec: safeDurationSec, concurrency, trafficPattern: pattern },
+        durationMs,
+        concurrency
+      );
     }
 
-    // Live HTTP Concurrency Execution
     const latencies: number[] = [];
     const statusCodes: StatusBreakdown = {
       success2xx: 0,
@@ -161,14 +377,23 @@ export class LoadGenerator {
       workerPromises.push(
         (async () => {
           while (Date.now() < endTime) {
+            const now = Date.now();
+            const sec = Math.min(safeDurationSec, Math.max(1, Math.ceil((now - startTime) / 1000)));
+            const multiplier = getPatternMultiplier(pattern, sec, safeDurationSec);
+            const activeLimit = Math.ceil(concurrency * multiplier);
+
+            if (i >= activeLimit) {
+              await new Promise((resolve) => setTimeout(resolve, 80));
+              continue;
+            }
+
             const probeRes = await executeProbe(
               config.targetUrl,
               config.httpMethod || "GET",
               config.headers,
               config.payload
             );
-            
-            // Streaming reservoir sampling (capped at 2500 entries) to avoid V8 memory bloat
+
             requestCount++;
             if (latencies.length < 2500) {
               latencies.push(probeRes.duration);
@@ -179,8 +404,6 @@ export class LoadGenerator {
               }
             }
 
-            const now = Date.now();
-            const sec = Math.min(config.durationSec, Math.max(1, Math.ceil((now - startTime) / 1000)));
             const bucket = secondBuckets.get(sec);
             if (bucket) {
               bucket.count++;
@@ -191,28 +414,9 @@ export class LoadGenerator {
             if (probeRes.cfMitigated) observedWafHeader = "Cloudflare DDoS Shield";
             if (probeRes.server) observedServer = probeRes.server;
 
-            const code = probeRes.status;
-            if (code >= 200 && code < 300) {
-              statusCodes.success2xx++;
-            } else if (code === 429) {
-              statusCodes.throttled429++;
-            } else if (
-              code === 403 &&
-              (probeRes.vercelMitigated ||
-                probeRes.cfMitigated ||
-                probeRes.server?.toLowerCase().includes("vercel") ||
-                probeRes.server?.toLowerCase().includes("cloudflare"))
-            ) {
-              statusCodes.wafMitigated403++;
-            } else if (code >= 400 && code < 500) {
-              statusCodes.clientError4xx++;
-            } else if (code >= 500) {
-              statusCodes.serverError5xx++;
-            } else {
-              statusCodes.timeouts++;
-            }
+            const category = classifyStatusCode(probeRes.status, probeRes);
+            statusCodes[category]++;
 
-            // Micro-task yield to prevent event-loop monopolization under high concurrency
             await new Promise((resolve) => setImmediate(resolve));
           }
         })()
@@ -247,36 +451,25 @@ export class LoadGenerator {
       defenseDetails = `${statusCodes.throttled429} probes were throttled with HTTP 429 Too Many Requests.`;
     }
 
-    const liveTimeline = [];
-    for (let s = 1; s <= config.durationSec; s++) {
-      const b = secondBuckets.get(s) || { count: 0, latencies: [] };
-      const bucketP95 =
-        b.latencies.length > 0
-          ? calculatePercentile([...b.latencies].sort((a, b) => a - b), 95)
-          : latencyMetrics.p95;
-      liveTimeline.push({
-        second: s,
-        rps: b.count,
-        p95Latency: bucketP95,
-      });
-    }
+    const liveTimeline = buildLiveTimeline(secondBuckets, safeDurationSec, latencyMetrics.p95);
 
     let wafEvasionProbes: WafEvasionProbe[] | undefined = undefined;
     let wafResilienceScore: number | undefined = undefined;
 
     if (config.wafEvasion) {
-      wafEvasionProbes = await this.runWafEvasionProbes(config.targetUrl, false);
+      wafEvasionProbes = await this.runWafEvasionProbes(config.targetUrl);
       const blockedCount = wafEvasionProbes.filter((p) => p.blocked).length;
       wafResilienceScore = Math.round((blockedCount / wafEvasionProbes.length) * 100);
     }
 
-    return {
+    const partialResult: StressTestResult = {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
       concurrency,
       durationMs: actualDurationMs,
       totalRequests,
       rps,
+      trafficPattern: pattern,
       statusCodes,
       latency: latencyMetrics,
       rateLimitEnforced,
@@ -287,6 +480,9 @@ export class LoadGenerator {
       wafEvasionProbes,
       wafResilienceScore,
     };
+
+    partialResult.diagnostics = generateSreDiagnostics(partialResult);
+    return partialResult;
   }
 
   /**
@@ -297,11 +493,15 @@ export class LoadGenerator {
     durationMs: number,
     concurrency: number
   ): StressTestResult {
-    const targetRpsPerWorker = 8.5; // average requests per worker
+    const pattern = config.trafficPattern || "CONSTANT_LOAD";
+    const targetRpsPerWorker = 8.5;
     const baseRps = Math.round(concurrency * targetRpsPerWorker);
-    const totalRequests = Math.round(baseRps * config.durationSec);
 
-    // Rate limiting logic: if concurrency > 30, simulate WAF rate-limiting response (429)
+    // Build timeline respecting traffic pattern
+    const timeline = this.buildCalibratedTimeline(config.durationSec, baseRps, pattern);
+    const totalRequests = timeline.reduce((acc, t) => acc + t.rps, 0);
+    const avgRps = Math.round((totalRequests / config.durationSec) * 10) / 10;
+
     const rateLimitThreshold = 35;
     const rateLimitEnforced = concurrency > rateLimitThreshold;
 
@@ -319,7 +519,6 @@ export class LoadGenerator {
     const baseLatency = 24 + concurrency * 2.1;
 
     for (let i = 0; i < 200; i++) {
-      // Gaussian distribution approximation
       const jitter = (Math.random() - 0.5) * 15;
       const spike = Math.random() > 0.95 ? 120 : 0;
       latencies.push(Math.max(10, Math.round(baseLatency + jitter + spike)));
@@ -331,69 +530,19 @@ export class LoadGenerator {
     let wafResilienceScore: number | undefined = undefined;
 
     if (config.wafEvasion) {
-      wafEvasionProbes = [
-        {
-          id: "evasion-1",
-          technique: "Double URL-Encoded Payload (%2527)",
-          description: "Double percent-encoding to evade single-pass decoding inspect filters.",
-          mutation: "?search=%2527%2520OR%25201%253D1%2520--",
-          blocked: true,
-          statusCode: 403,
-          latencyMs: 34,
-          mitigationRule: "OWASP CRS Rule 942100 (SQLi Double Encoding)",
-        },
-        {
-          id: "evasion-2",
-          technique: "Mixed-Case Keyword Mutation (uNiOn)",
-          description: "Alternating lower/upper casing to evade simple regex matching.",
-          mutation: "?query=uNiOn+sElEcT+1,2,3--",
-          blocked: true,
-          statusCode: 403,
-          latencyMs: 38,
-          mitigationRule: "OWASP CRS Rule 942140 (SQL Keyword Obfuscation)",
-        },
-        {
-          id: "evasion-3",
-          technique: "Client IP Header Spoofing (X-Forwarded-For: 127.0.0.1)",
-          description: "Injects internal loopback IP into forwarder headers to bypass rate limits.",
-          mutation: "?api=health",
-          headerOverrides: { "X-Forwarded-For": "127.0.0.1", "X-Real-IP": "10.0.0.1" },
-          blocked: false,
-          statusCode: 200,
-          latencyMs: 42,
-        },
-        {
-          id: "evasion-4",
-          technique: "Null Byte Path Truncation (%00)",
-          description: "Null byte injection in URI path to bypass file extension checks.",
-          mutation: "/api/config%00.json",
-          blocked: true,
-          statusCode: 403,
-          latencyMs: 29,
-          mitigationRule: "Path Traversal & Null Byte Sanitizer Rule",
-        },
-        {
-          id: "evasion-5",
-          technique: "Unicode Full-Width Payload Encoding",
-          description: "Wide-character Unicode representation to bypass ASCII regexes.",
-          mutation: "?msg=%EF%BC%9Cscript%EF%BC%9Ealert(1)%EF%BC%9C/script%EF%BC%9E",
-          blocked: true,
-          statusCode: 403,
-          latencyMs: 45,
-          mitigationRule: "OWASP CRS Rule 941100 (XSS Canonicalization Filter)",
-        },
-      ];
+      wafEvasionProbes = this.getMockWafProbes();
       const blockedCount = wafEvasionProbes.filter((p) => p.blocked).length;
       wafResilienceScore = Math.round((blockedCount / wafEvasionProbes.length) * 100);
     }
 
-    return {
+    const result: StressTestResult = {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
       concurrency,
       durationMs,
       totalRequests,
-      rps: baseRps,
+      rps: avgRps,
+      trafficPattern: pattern,
       statusCodes: {
         success2xx,
         wafMitigated403: 0,
@@ -405,14 +554,98 @@ export class LoadGenerator {
       latency: latencyMetrics,
       rateLimitEnforced,
       rateLimitThresholdRps: rateLimitEnforced ? 240 : undefined,
+      defenseType: rateLimitEnforced ? "HTTP 429 Adaptive Shield" : undefined,
+      defenseDetails: rateLimitEnforced
+        ? "Perimeter rate-limiter intercepted burst traffic exceeding threshold."
+        : undefined,
       evaluatedAt: new Date().toISOString(),
-      timeline: this.buildTimeline(config.durationSec, baseRps, latencyMetrics.p95),
+      timeline,
       wafEvasionProbes,
       wafResilienceScore,
     };
+
+    result.diagnostics = generateSreDiagnostics(result);
+    return result;
   }
 
-  public async runWafEvasionProbes(targetUrl: string, mockMode = false): Promise<WafEvasionProbe[]> {
+  private buildCalibratedTimeline(
+    durationSec: number,
+    baseRps: number,
+    pattern: TrafficPattern
+  ) {
+    const timeline = [];
+    for (let sec = 1; sec <= durationSec; sec++) {
+      const multiplier = getPatternMultiplier(pattern, sec, durationSec);
+      const targetSecRps = Math.round(baseRps * multiplier);
+      const variation = (Math.random() - 0.5) * (targetSecRps * 0.1);
+      const p95Base = 45 + multiplier * 60;
+      const latencyJitter = (Math.random() - 0.5) * 8;
+
+      timeline.push({
+        second: sec,
+        rps: Math.max(1, Math.round(targetSecRps + variation)),
+        p95Latency: Math.max(10, Math.round(p95Base + latencyJitter)),
+      });
+    }
+    return timeline;
+  }
+
+  private getMockWafProbes(): WafEvasionProbe[] {
+    return [
+      {
+        id: "evasion-1",
+        technique: "Double URL-Encoded Payload (%2527)",
+        description: "Double percent-encoding to evade single-pass decoding inspect filters.",
+        mutation: "?search=%2527%2520OR%25201%253D1%2520--",
+        blocked: true,
+        statusCode: 403,
+        latencyMs: 34,
+        mitigationRule: "OWASP CRS Rule 942100 (SQLi Double Encoding)",
+      },
+      {
+        id: "evasion-2",
+        technique: "Mixed-Case Keyword Mutation (uNiOn)",
+        description: "Alternating lower/upper casing to evade simple regex matching.",
+        mutation: "?query=uNiOn+sElEcT+1,2,3--",
+        blocked: true,
+        statusCode: 403,
+        latencyMs: 38,
+        mitigationRule: "OWASP CRS Rule 942140 (SQL Keyword Obfuscation)",
+      },
+      {
+        id: "evasion-3",
+        technique: "Client IP Header Spoofing (X-Forwarded-For: 127.0.0.1)",
+        description: "Injects internal loopback IP into forwarder headers to bypass rate limits.",
+        mutation: "?api=health",
+        headerOverrides: { "X-Forwarded-For": "127.0.0.1", "X-Real-IP": "10.0.0.1" },
+        blocked: false,
+        statusCode: 200,
+        latencyMs: 42,
+      },
+      {
+        id: "evasion-4",
+        technique: "Null Byte Path Truncation (%00)",
+        description: "Null byte injection in URI path to bypass file extension checks.",
+        mutation: "/api/config%00.json",
+        blocked: true,
+        statusCode: 403,
+        latencyMs: 29,
+        mitigationRule: "Path Traversal & Null Byte Sanitizer Rule",
+      },
+      {
+        id: "evasion-5",
+        technique: "Unicode Full-Width Payload Encoding",
+        description: "Wide-character Unicode representation to bypass ASCII regexes.",
+        mutation: "?msg=%EF%BC%9Cscript%EF%BC%9Ealert(1)%EF%BC%9C/script%EF%BC%9E",
+        blocked: true,
+        statusCode: 403,
+        latencyMs: 45,
+        mitigationRule: "OWASP CRS Rule 941100 (XSS Canonicalization Filter)",
+      },
+    ];
+  }
+
+  public async runWafEvasionProbes(targetUrl: string): Promise<WafEvasionProbe[]> {
     const rawProbes = [
       {
         id: "evasion-1",
@@ -490,20 +723,6 @@ export class LoadGenerator {
     }
 
     return results;
-  }
-
-  private buildTimeline(durationSec: number, baseRps: number, p95: number) {
-    const timeline = [];
-    for (let sec = 1; sec <= durationSec; sec++) {
-      const variation = (Math.random() - 0.5) * (baseRps * 0.15);
-      const latencyJitter = (Math.random() - 0.5) * 8;
-      timeline.push({
-        second: sec,
-        rps: Math.round(baseRps + variation),
-        p95Latency: Math.max(10, Math.round(p95 + latencyJitter)),
-      });
-    }
-    return timeline;
   }
 }
 

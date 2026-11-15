@@ -1,3 +1,20 @@
+export type TrafficPattern =
+  | "CONSTANT_LOAD"
+  | "SPIKE_BURST"
+  | "STEP_RAMP_UP"
+  | "CHAOS_JITTER";
+
+export interface SreDiagnostics {
+  capacityGrade: "A+" | "A" | "B" | "C" | "D" | "F";
+  summary: string;
+  bottlenecksDetected: string[];
+  recommendations: string[];
+  maxStableRps: number;
+  kneeOfCurveRps?: number;
+  detectedEdgeProtection?: string;
+  mttrResilienceScore: number; // 0 to 100
+}
+
 export interface WafEvasionProbe {
   id: string;
   technique: string;
@@ -14,7 +31,8 @@ export interface StressTestConfig {
   targetUrl: string;
   concurrency: number; // e.g. 5 to 100
   durationSec: number; // e.g. 5 to 30
-  httpMethod?: "GET" | "POST";
+  trafficPattern?: TrafficPattern;
+  httpMethod?: "GET" | "POST" | "HEAD";
   headers?: Record<string, string>;
   payload?: string;
   mockMode?: boolean;
@@ -47,6 +65,7 @@ export interface StressTestResult {
   durationMs: number;
   totalRequests: number;
   rps: number; // Requests Per Second
+  trafficPattern?: TrafficPattern;
   statusCodes: StatusBreakdown;
   latency: LatencyMetrics;
   rateLimitEnforced: boolean;
@@ -61,4 +80,5 @@ export interface StressTestResult {
   }[];
   wafEvasionProbes?: WafEvasionProbe[];
   wafResilienceScore?: number;
+  diagnostics?: SreDiagnostics;
 }

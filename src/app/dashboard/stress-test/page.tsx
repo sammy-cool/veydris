@@ -12,6 +12,12 @@ import {
   Layers,
   CheckCircle2,
   AlertTriangle,
+  Download,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
+  TrendingUp,
+  Sliders,
 } from "lucide-react";
 import {
   AreaChart,
@@ -26,7 +32,8 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { TargetDto } from "@/types";
-import { StressTestResult } from "@/lib/stress/types";
+import { StressTestResult, TrafficPattern } from "@/lib/stress/types";
+import { exportResilienceDossierMarkdown } from "@/lib/stress/dossierExport";
 
 function getDefenseStatus(waf403: number, rateLimitEnforced: boolean) {
   if (waf403 > 0) {
@@ -62,6 +69,56 @@ function getProbeStatusClass(code: number): string {
   return "text-amber-400";
 }
 
+function getCapacityGradeBadge(grade: string) {
+  switch (grade) {
+    case "A+":
+      return "bg-emerald-500/20 text-emerald-400 border-emerald-500/40";
+    case "A":
+      return "bg-brand-500/20 text-brand-400 border-brand-500/40";
+    case "B":
+      return "bg-sky-500/20 text-sky-400 border-sky-500/40";
+    case "C":
+      return "bg-amber-500/20 text-amber-400 border-amber-500/40";
+    case "D":
+      return "bg-orange-500/20 text-orange-400 border-orange-500/40";
+    case "F":
+    default:
+      return "bg-rose-500/20 text-rose-400 border-rose-500/40";
+  }
+}
+
+const TRAFFIC_PATTERNS: {
+  id: TrafficPattern;
+  name: string;
+  tagline: string;
+  description: string;
+}[] = [
+  {
+    id: "CONSTANT_LOAD",
+    name: "Constant Sustained",
+    tagline: "Baseline throughput",
+    description: "Even distribution of concurrent workers across the simulation window.",
+  },
+  {
+    id: "SPIKE_BURST",
+    name: "Spike Surge",
+    tagline: "3x Surge at midpoint",
+    description: "Evaluates buffer resilience and autoscaling recovery during sudden peak bursts.",
+  },
+  {
+    id: "STEP_RAMP_UP",
+    name: "Staircase Ramp-Up",
+    tagline: "20% → 100% staged load",
+    description: "Discovers exact breaking point (knee of the curve) and socket saturation.",
+  },
+  {
+    id: "CHAOS_JITTER",
+    name: "Chaos Jitter",
+    tagline: "Poisson random intervals",
+    description: "Simulates uncoordinated botnets, flash-crowds, and real-world micro-bursts.",
+  },
+];
+
 function StressTestContent() {
   const searchParams = useSearchParams();
   const urlParam = searchParams.get("targetUrl") || searchParams.get("url") || "";
@@ -72,8 +129,13 @@ function StressTestContent() {
   const [customUrl, setCustomUrl] = useState(urlParam);
   const [concurrency, setConcurrency] = useState(25);
   const [durationSec, setDurationSec] = useState(5);
+  const [trafficPattern, setTrafficPattern] = useState<TrafficPattern>("CONSTANT_LOAD");
   const [isLiveTraffic, setIsLiveTraffic] = useState(true);
   const [wafEvasion, setWafEvasion] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [httpMethod, setHttpMethod] = useState<"GET" | "POST" | "HEAD">("GET");
+  const [customHeaders, setCustomHeaders] = useState("");
+  const [customPayload, setCustomPayload] = useState("");
   const [isRunning, setIsRunning] = useState(false);
   const [result, setResult] = useState<StressTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +167,17 @@ function StressTestContent() {
       return;
     }
 
+    let parsedHeaders: Record<string, string> | undefined = undefined;
+    if (customHeaders.trim()) {
+      try {
+        parsedHeaders = JSON.parse(customHeaders);
+      } catch {
+        setError("Invalid JSON format in Custom Headers. Please provide valid JSON.");
+        setIsRunning(false);
+        return;
+      }
+    }
+
     try {
       const res = await fetch("/api/stress-test", {
         method: "POST",
@@ -113,6 +186,10 @@ function StressTestContent() {
           targetUrl: activeTarget,
           concurrency,
           durationSec,
+          trafficPattern,
+          httpMethod,
+          headers: parsedHeaders,
+          payload: customPayload.trim() || undefined,
           mockMode: !isLiveTraffic,
           wafEvasion,
         }),
@@ -129,38 +206,52 @@ function StressTestContent() {
         return;
       }
       setResult(data);
-    } catch (err: any) {
-      console.error("Traffic simulation error", err);
-      setError(err.message || "Failed to connect to simulation engine.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to connect to simulation engine.";
+      setError(msg);
       setResult(null);
     } finally {
       setIsRunning(false);
     }
   };
 
+  const handleDownloadDossier = () => {
+    if (!result) return;
+    const markdown = exportResilienceDossierMarkdown(result);
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `veydris-resilience-dossier-${Date.now()}.md`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
-        title="Traffic Simulation & Stress Testing Engine"
-        description="Autonomous burst concurrency load generator to evaluate DDoS resilience and WAF rate-limiting"
+        title="Traffic Simulation & DevSecOps Chaos Engine"
+        description="Autonomous burst concurrency load generator to evaluate DDoS resilience, WAF rate-limiting, and SRE breaking points"
       />
 
-      <div className="p-6 space-y-6 flex-1">
+      <div className="p-4 sm:p-6 space-y-6 flex-1">
         {/* Simulation Configuration Card */}
         <Card className="border-brand-500/20">
           <CardHeader>
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Zap className="w-4 h-4 text-brand-400" />
-                Burst Concurrency &amp; Load Parameters
+                Burst Concurrency &amp; Load Profile Parameters
               </CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">
-                Configure concurrent client workers and simulation duration to stress test target endpoints.
+                Configure concurrent workers, traffic distribution patterns, and HTTP request mutations.
               </p>
             </div>
-            <Badge variant="INFO">In-Process Engine</Badge>
+            <Badge variant="INFO">In-Process Chaos Engine</Badge>
           </CardHeader>
-          <CardContent className="p-5">
+          <CardContent className="p-4 sm:p-5">
             <form onSubmit={handleRunSimulation} className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {/* Target Selector */}
@@ -245,9 +336,43 @@ function StressTestContent() {
                 </div>
               </div>
 
+              {/* Traffic Pattern Selector */}
+              <div className="space-y-2">
+                <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-brand-400" />
+                  Traffic Generation Profile (Pattern)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {TRAFFIC_PATTERNS.map((p) => {
+                    const isSelected = trafficPattern === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setTrafficPattern(p.id)}
+                        className={`p-3 rounded-lg border text-left transition-all ${
+                          isSelected
+                            ? "bg-brand-500/15 border-brand-500 text-white shadow-sm ring-1 ring-brand-500/30"
+                            : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white hover:border-navy-700"
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-white flex items-center justify-between">
+                          <span>{p.name}</span>
+                          {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-brand-400" />}
+                        </div>
+                        <div className="text-[10px] text-brand-400 font-medium mt-0.5">{p.tagline}</div>
+                        <div className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-tight">
+                          {p.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Traffic Mode Selector */}
               <div className="space-y-1.5 pt-1">
-                <label className="text-xs font-medium text-slate-300">Traffic Generation Mode</label>
+                <label className="text-xs font-medium text-slate-300">Execution Mode</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
@@ -276,6 +401,73 @@ function StressTestContent() {
                 </div>
               </div>
 
+              {/* Advanced HTTP Accordion Toggle */}
+              <div className="border border-navy-800 rounded-lg overflow-hidden bg-navy-950/60">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced(!showAdvanced)}
+                  className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-slate-300 hover:text-white transition-colors"
+                >
+                  <div className="flex items-center gap-2">
+                    <Sliders className="w-3.5 h-3.5 text-brand-400" />
+                    <span>Advanced HTTP Method &amp; Custom Payload Parameters</span>
+                  </div>
+                  {showAdvanced ? (
+                    <ChevronUp className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-400" />
+                  )}
+                </button>
+
+                {showAdvanced && (
+                  <div className="p-4 border-t border-navy-800 space-y-4 bg-navy-950">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                          HTTP Method
+                        </label>
+                        <select
+                          value={httpMethod}
+                          onChange={(e) => setHttpMethod(e.target.value as "GET" | "POST" | "HEAD")}
+                          className="w-full h-9 px-3 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
+                        >
+                          <option value="GET">GET</option>
+                          <option value="POST">POST</option>
+                          <option value="HEAD">HEAD</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                          Custom Headers (JSON Object)
+                        </label>
+                        <input
+                          type="text"
+                          value={customHeaders}
+                          onChange={(e) => setCustomHeaders(e.target.value)}
+                          placeholder='{"Authorization": "Bearer token", "X-Custom": "val"}'
+                          className="w-full h-9 px-3 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    {httpMethod === "POST" && (
+                      <div>
+                        <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                          Request Body Payload (JSON / Text)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={customPayload}
+                          onChange={(e) => setCustomPayload(e.target.value)}
+                          placeholder='{"action": "stress_probe", "timestamp": 123}'
+                          className="w-full p-2.5 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* WAF Evasion & Payload Encoding Mutation Toggle */}
               <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-between gap-4">
                 <div className="space-y-0.5">
@@ -298,11 +490,11 @@ function StressTestContent() {
                 </label>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-navy-800">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-navy-800">
                 <span className="text-xs text-slate-400">
                   Estimated Load: ~<strong className="text-white">{concurrency * 8 * durationSec}</strong> HTTP probes
                 </span>
-                <Button type="submit" variant="primary" size="md" isLoading={isRunning} className="gap-2">
+                <Button type="submit" variant="primary" size="md" isLoading={isRunning} className="w-full sm:w-auto gap-2">
                   <Play className="w-4 h-4 fill-current" />
                   <span>Execute Traffic Simulation</span>
                 </Button>
@@ -342,7 +534,7 @@ function StressTestContent() {
                       {(result.totalRequests ?? 0).toLocaleString()}
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      in {Math.round((result.durationMs || 0) / 1000)} seconds
+                      in {Math.round((result.durationMs || 0) / 1000)}s • Profile: {result.trafficPattern || "CONSTANT"}
                     </div>
                   </div>
                   <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
@@ -418,6 +610,121 @@ function StressTestContent() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* SRE Capacity & Root-Cause Diagnostics Card */}
+            {result.diagnostics && (
+              <Card className="border-brand-500/30 bg-navy-900/60">
+                <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Cpu className="w-4 h-4 text-brand-400" />
+                      <CardTitle>Autonomous SRE Capacity &amp; Threat Intelligence</CardTitle>
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Root-cause bottleneck isolation, breaking point discovery, and MTTR resilience evaluation.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-400">Capacity Grade:</span>
+                      <span
+                        className={`text-sm font-extrabold px-3 py-1 rounded-md border ${getCapacityGradeBadge(
+                          result.diagnostics.capacityGrade
+                        )}`}
+                      >
+                        Grade {result.diagnostics.capacityGrade}
+                      </span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadDossier}
+                      className="gap-1.5 text-xs border-brand-500/40 text-brand-300 hover:text-white"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Audit Dossier (.md)</span>
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="p-5 space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+                    <div>
+                      <span className="text-[11px] text-slate-400">MTTR Resilience Score</span>
+                      <div className="text-lg font-bold text-white mt-0.5">
+                        {result.diagnostics.mttrResilienceScore} / 100
+                      </div>
+                      <span className="text-[10px] text-slate-500">Volumetric tolerance rating</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-400">Recommended Max Stable RPS</span>
+                      <div className="text-lg font-bold text-emerald-400 mt-0.5">
+                        {result.diagnostics.maxStableRps} req/sec
+                      </div>
+                      <span className="text-[10px] text-slate-500">Safe continuous ceiling</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-400">Knee-of-Curve Breaking Point</span>
+                      <div className="text-lg font-bold text-amber-400 mt-0.5">
+                        {result.diagnostics.kneeOfCurveRps
+                          ? `${result.diagnostics.kneeOfCurveRps} req/sec`
+                          : "Not Exceeded (Stable)"}
+                      </div>
+                      <span className="text-[10px] text-slate-500">Latency spike inflection point</span>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-300 leading-relaxed italic border-l-2 border-brand-500 pl-3">
+                    &quot;{result.diagnostics.summary}&quot;
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                    {/* Detected Bottlenecks */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Identified SRE Bottlenecks ({result.diagnostics.bottlenecksDetected.length})</span>
+                      </div>
+                      {result.diagnostics.bottlenecksDetected.length === 0 ? (
+                        <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 text-[11px] text-emerald-400">
+                          ✓ No critical infrastructure bottlenecks observed during this simulation window.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {result.diagnostics.bottlenecksDetected.map((b, i) => (
+                            <div
+                              key={i}
+                              className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-start gap-2"
+                            >
+                              <span className="text-amber-400 font-bold">•</span>
+                              <span>{b}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* SRE Actionable Recommendations */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Actionable SRE &amp; DevOps Recommendations</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {result.diagnostics.recommendations.map((rec, i) => (
+                          <div
+                            key={i}
+                            className="p-2.5 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 flex items-start gap-2"
+                          >
+                            <span className="text-brand-400 font-bold">✓</span>
+                            <span>{rec}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             {/* Edge Defense Verification Banner */}
             {result.defenseDetails && (
@@ -633,7 +940,7 @@ function StressTestContent() {
             {/* WAF Evasion & Payload Encoding Resilience Matrix */}
             {result.wafEvasionProbes && result.wafEvasionProbes.length > 0 && (
               <Card>
-                <CardHeader className="flex items-center justify-between">
+                <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div>
                     <CardTitle className="flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 text-emerald-400" />

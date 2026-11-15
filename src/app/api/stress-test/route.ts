@@ -16,7 +16,17 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { targetUrl, concurrency = 20, durationSec = 5, mockMode = true, wafEvasion = false } = body;
+    const {
+      targetUrl,
+      concurrency = 20,
+      durationSec = 5,
+      trafficPattern = "CONSTANT_LOAD",
+      httpMethod = "GET",
+      headers,
+      payload,
+      mockMode = true,
+      wafEvasion = false,
+    } = body;
 
     if (!targetUrl || typeof targetUrl !== "string" || !targetUrl.trim()) {
       return NextResponse.json({ error: "targetUrl is required" }, { status: 400 });
@@ -49,10 +59,22 @@ export async function POST(req: Request) {
     const safeConcurrency = Math.min(100, Math.max(1, parseInt(String(concurrency), 10) || 20));
     const safeDurationSec = Math.min(60, Math.max(1, parseInt(String(durationSec), 10) || 5));
 
+    const validPatterns = ["CONSTANT_LOAD", "SPIKE_BURST", "STEP_RAMP_UP", "CHAOS_JITTER"];
+    const safePattern = validPatterns.includes(trafficPattern) ? trafficPattern : "CONSTANT_LOAD";
+
+    const validMethods = ["GET", "POST", "HEAD"];
+    const safeMethod = validMethods.includes(String(httpMethod).toUpperCase())
+      ? (String(httpMethod).toUpperCase() as "GET" | "POST" | "HEAD")
+      : "GET";
+
     const result = await loadGenerator.execute({
       targetUrl: normalizedTarget,
       concurrency: safeConcurrency,
       durationSec: safeDurationSec,
+      trafficPattern: safePattern as any,
+      httpMethod: safeMethod,
+      headers: typeof headers === "object" && headers !== null ? headers : undefined,
+      payload: typeof payload === "string" ? payload : undefined,
       mockMode: Boolean(mockMode),
       wafEvasion: Boolean(wafEvasion),
     });
