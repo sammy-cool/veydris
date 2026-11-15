@@ -5,8 +5,9 @@ import {
   stopSchedulerDaemon,
   isSchedulerDaemonRunning,
   pruneHistoricalLogs,
+  triggerScheduledAuditsIfDue,
 } from "@/lib/scheduler/cronEngine";
-import { ensureSqlitePragmas } from "@/lib/db/prisma";
+import { ensureSqlitePragmas, prisma } from "@/lib/db/prisma";
 
 describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
   afterEach(() => {
@@ -65,5 +66,46 @@ describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
 
     const pruneAuditResult = await pruneAuditLogs(365);
     expect(typeof pruneAuditResult).toBe("number");
+  });
+
+  it("should evaluate scheduled audits and skip if schedule is disabled or manual", async () => {
+    await prisma.scanSchedule.deleteMany();
+    await prisma.scanSchedule.create({
+      data: {
+        frequency: "manual",
+        enabled: false,
+      },
+    });
+
+    const res = await triggerScheduledAuditsIfDue();
+    expect(res.scansTriggered).toBe(0);
+    expect(res.targetsScanned).toEqual([]);
+  });
+
+  it("should trigger automated scan when target is due and schedule is enabled", async () => {
+    await prisma.scanSchedule.deleteMany();
+    await prisma.scanSchedule.create({
+      data: {
+        frequency: "daily",
+        enabled: true,
+      },
+    });
+
+    const target = await prisma.target.create({
+      data: {
+        name: "Scheduled Audit Target " + Date.now(),
+        url: "https://audit-due.example.com",
+        environment: "production",
+        securityScore: 100,
+        lastScannedAt: null,
+      },
+    });
+
+    const res = await triggerScheduledAuditsIfDue();
+    expect(res.scansTriggered).toBeGreaterThanOrEqual(1);
+    expect(res.targetsScanned).toContain(target.name);
+
+    const updated = await prisma.target.findUnique({ where: { id: target.id } });
+    expect(updated?.lastScannedAt).not.toBeNull();
   });
 });
