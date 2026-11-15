@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { randomUUID } from "node:crypto";
 import { recordAuditEvent, getRecentAuditLogs, pruneAuditLogs } from "@/lib/audit/auditLogger";
 import {
   startSchedulerDaemon,
@@ -91,21 +92,28 @@ describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
       },
     });
 
+    const uniqueUrl = `https://audit-due-${randomUUID()}.example.com`;
     const target = await prisma.target.create({
       data: {
         name: "Scheduled Audit Target " + Date.now(),
-        url: "https://audit-due.example.com",
+        url: uniqueUrl,
         environment: "production",
         securityScore: 100,
         lastScannedAt: null,
       },
     });
 
-    const res = await triggerScheduledAuditsIfDue();
-    expect(res.scansTriggered).toBeGreaterThanOrEqual(1);
-    expect(res.targetsScanned).toContain(target.name);
+    try {
+      const res = await triggerScheduledAuditsIfDue();
+      expect(res.scansTriggered).toBeGreaterThanOrEqual(1);
+      expect(res.targetsScanned).toContain(target.name);
 
-    const updated = await prisma.target.findUnique({ where: { id: target.id } });
-    expect(updated?.lastScannedAt).not.toBeNull();
+      const updated = await prisma.target.findUnique({ where: { id: target.id } });
+      expect(updated?.lastScannedAt).not.toBeNull();
+    } finally {
+      await prisma.scanJob.deleteMany({ where: { targetId: target.id } });
+      await prisma.vulnerability.deleteMany({ where: { targetId: target.id } });
+      await prisma.target.delete({ where: { id: target.id } }).catch(() => {});
+    }
   });
 });

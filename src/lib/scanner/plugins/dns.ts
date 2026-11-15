@@ -9,6 +9,17 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
     try {
       const parsed = new URL(rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`);
       const hostname = parsed.hostname;
+
+      if (
+        hostname === "localhost" ||
+        /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) ||
+        hostname.includes(":") ||
+        hostname.endsWith(".local") ||
+        hostname.endsWith(".internal")
+      ) {
+        return hostname;
+      }
+
       const parts = hostname.split(".");
 
       // Recognition for multi-part country code top-level domains (ccTLDs)
