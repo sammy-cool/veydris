@@ -69,6 +69,10 @@ export async function POST(req: Request) {
 
     const validVectors = [
       "STANDARD_FLOOD",
+      "SQLI_INJECTION_FLOOD",
+      "XSS_POLYGLOT_STORM",
+      "BRUTE_FORCE_CREDENTIAL_STUFFING",
+      "PORT_SCAN_RECON_FLOOD",
       "CACHE_BUST_ORIGIN",
       "SLOWLORIS_CONNECTION_DRAIN",
       "HTTP2_RAPID_RESET_EMULATION",

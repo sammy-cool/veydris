@@ -6,9 +6,41 @@ export type TrafficPattern =
 
 export type AdvancedAttackVector =
   | "STANDARD_FLOOD"
+  | "SQLI_INJECTION_FLOOD"
+  | "XSS_POLYGLOT_STORM"
+  | "BRUTE_FORCE_CREDENTIAL_STUFFING"
+  | "PORT_SCAN_RECON_FLOOD"
   | "CACHE_BUST_ORIGIN"
   | "SLOWLORIS_CONNECTION_DRAIN"
   | "HTTP2_RAPID_RESET_EMULATION";
+
+export interface ThreatPayloadAudit {
+  id: string;
+  category: "SQLI" | "XSS" | "BRUTE_FORCE" | "PORT_RECON" | "DOS";
+  payload: string;
+  targetParameterOrPort: string;
+  mitreTactic: string;
+  blocked: boolean;
+  httpStatus: number;
+  latencyMs: number;
+  threatVerdict: "BLOCKED_BY_WAF" | "RATE_LIMITED_429" | "POTENTIAL_EXPLOIT_LEAK" | "ORIGIN_ERROR_5XX";
+  cweReference: string;
+  recommendation: string;
+}
+
+export interface CyberThreatScorecard {
+  totalAttacksSimulated: number;
+  blockedCount: number;
+  bypassedCount: number;
+  deflectionRatePct: number;
+  securityPostureGrade: "SECURE_HARDENED" | "ADEQUATE" | "PERIMETER_AT_RISK" | "HIGHLY_VULNERABLE";
+  mitreCoverage: {
+    tacticId: string;
+    name: string;
+    status: "PROTECTED" | "PARTIALLY_SHIELDED" | "EXPOSED";
+  }[];
+  criticalThreatAlerts: string[];
+}
 
 export type GeoRegion =
   | "US_EAST"
@@ -162,4 +194,6 @@ export interface StressTestResult {
   cooldownMetrics?: AutoscalingCooldownMetrics;
   telemetryLogs?: StressTelemetryLogEntry[];
   canaryComparison?: CanaryAbComparison;
+  threatScorecard?: CyberThreatScorecard;
+  threatAudits?: ThreatPayloadAudit[];
 }

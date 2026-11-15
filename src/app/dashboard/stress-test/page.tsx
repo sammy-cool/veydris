@@ -46,6 +46,7 @@ import { ErrorBudgetCard } from "@/components/stress/ErrorBudgetCard";
 import { AutoscalingCooldownCard } from "@/components/stress/AutoscalingCooldownCard";
 import { CanaryComparisonCard } from "@/components/stress/CanaryComparisonCard";
 import { TelemetryLogsViewer } from "@/components/stress/TelemetryLogsViewer";
+import { CyberThreatScorecardCard } from "@/components/stress/CyberThreatScorecardCard";
 
 function getDefenseStatus(waf403: number, rateLimitEnforced: boolean) {
   if (waf403 > 0) {
@@ -138,14 +139,32 @@ const ATTACK_VECTORS: {
   description: string;
 }[] = [
   {
-    id: "STANDARD_FLOOD",
-    name: "Standard L7 Volumetric",
-    tagline: "High-frequency concurrency",
-    description: "Standard HTTP requests distributed evenly across concurrent worker routines.",
+    id: "SQLI_INJECTION_FLOOD",
+    name: "SQLi Injection Storm",
+    tagline: "Live SQL injection probes",
+    description: "Multi-vector SQL syntax injections (Union, Blind Time-Delay, Error-based) to verify WAF filtering & ORM safety.",
+  },
+  {
+    id: "XSS_POLYGLOT_STORM",
+    name: "XSS & Polyglot Flood",
+    tagline: "Context escape & script tags",
+    description: "Dispatches script tags, SVG onload, and polyglot context-escapes to test CSP policies and input sanitizers.",
+  },
+  {
+    id: "BRUTE_FORCE_CREDENTIAL_STUFFING",
+    name: "Credential Stuffing & Brute Force",
+    tagline: "High-velocity auth attacks",
+    description: "Rapid dictionary brute force with rotating scanner User-Agents (Hydra, sqlmap) to trigger 429 rate limiters.",
+  },
+  {
+    id: "PORT_SCAN_RECON_FLOOD",
+    name: "Port Scan Recon Sweep",
+    tagline: "TCP discovery & service probe",
+    description: "Reconnaissance scan across web, database, and admin ports (8080, 5432, 6379) to uncover exposed perimeter assets.",
   },
   {
     id: "CACHE_BUST_ORIGIN",
-    name: "Cache-Busting Origin Stress",
+    name: "Cache-Busting Origin Penetration",
     tagline: "Bypasses CDN Edge cache",
     description: "Injects high-entropy query parameters (?_cb=uuid) and Pragma headers to force origin penetration.",
   },
@@ -160,6 +179,12 @@ const ATTACK_VECTORS: {
     name: "HTTP/2 Rapid Reset Emulation",
     tagline: "CVE-2023-44487 stream reset",
     description: "Emulates high-velocity stream multiplexing and RST_STREAM resets to overwhelm protocol state engines.",
+  },
+  {
+    id: "STANDARD_FLOOD",
+    name: "Standard L7 Volumetric",
+    tagline: "High-frequency concurrency",
+    description: "Standard HTTP requests distributed evenly across concurrent worker routines.",
   },
 ];
 
@@ -301,8 +326,8 @@ function StressTestContent() {
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
-        title="Traffic Simulation & DevSecOps Chaos Engine"
-        description="Autonomous burst concurrency load generator to evaluate DDoS resilience, WAF rate-limiting, and SRE breaking points"
+        title="Cyber Attack &amp; Threat Simulation Engine (BAS &amp; Chaos)"
+        description="Autonomous Breach &amp; Attack Simulation (BAS) engine: Live SQL Injection, XSS Polyglot storms, Brute Force attacks, and Port Recon to test WAF rules and perimeter resilience"
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
@@ -312,13 +337,13 @@ function StressTestContent() {
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Zap className="w-4 h-4 text-brand-400" />
-                Burst Concurrency &amp; Load Profile Parameters
+                Cyber Threat Vector &amp; Adversary Emulation Parameters
               </CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">
-                Configure concurrent workers, traffic distribution patterns, and HTTP request mutations.
+                Simulate active exploits (SQLi, XSS, Brute Force, Port Sweeps) or volumetric DoS floods to validate WAF defenses and incident detection.
               </p>
             </div>
-            <Badge variant="INFO">In-Process Chaos Engine</Badge>
+            <Badge variant="INFO">Breach &amp; Attack Simulation (BAS)</Badge>
           </CardHeader>
           <CardContent className="p-4 sm:p-5">
             <form onSubmit={handleRunSimulation} className="space-y-6">
@@ -799,6 +824,14 @@ function StressTestContent() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Cyber Threat Emulation & BAS Defense Scorecard */}
+            {result.threatScorecard && (
+              <CyberThreatScorecardCard
+                scorecard={result.threatScorecard}
+                audits={result.threatAudits}
+              />
+            )}
 
             {/* SRE Capacity & Root-Cause Diagnostics Card */}
             {result.diagnostics && (

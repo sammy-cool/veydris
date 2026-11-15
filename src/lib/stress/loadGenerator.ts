@@ -18,6 +18,10 @@ import {
   compareCanaryAbRuns,
   getGeoLatencyOffset,
 } from "./sreBudgetEngine";
+import {
+  buildThreatPayloadAudits,
+  calculateThreatScorecard,
+} from "./threatSimulationEngine";
 
 export { exportResilienceDossierMarkdown } from "./dossierExport";
 
@@ -533,6 +537,13 @@ export class LoadGenerator {
       };
     });
 
+    const threatAudits = buildThreatPayloadAudits(
+      vector,
+      rateLimitEnforced,
+      statusCodes.wafMitigated403
+    );
+    const threatScorecard = calculateThreatScorecard(threatAudits);
+
     const result: StressTestResult = {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
@@ -555,6 +566,8 @@ export class LoadGenerator {
       errorBudget,
       cooldownMetrics,
       telemetryLogs,
+      threatAudits,
+      threatScorecard,
     };
 
     result.diagnostics = generateSreDiagnostics(result);
@@ -652,6 +665,13 @@ export class LoadGenerator {
       };
     });
 
+    const threatAudits = buildThreatPayloadAudits(
+      vector,
+      rateLimitEnforced,
+      throttled429
+    );
+    const threatScorecard = calculateThreatScorecard(threatAudits);
+
     const result: StressTestResult = {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
@@ -677,6 +697,8 @@ export class LoadGenerator {
       errorBudget,
       cooldownMetrics,
       telemetryLogs,
+      threatAudits,
+      threatScorecard,
     };
 
     result.diagnostics = generateSreDiagnostics(result);

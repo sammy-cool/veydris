@@ -1,7 +1,7 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Management
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 226/226 Passing](https://img.shields.io/badge/tests-226%2F226%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 240/240 Passing](https://img.shields.io/badge/tests-240%2F240%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)
@@ -41,13 +41,17 @@
 - **Control Gap Isolation**: Pinpoints exact failing regulatory controls (`CC6.6`, `CC6.8`, `A.8.8`, `Req 6.2.4`, `§164.312(a)(1)`) directly mapped to active vulnerabilities.
 - **Exportable Audit Dossiers**: Exportable in SARIF v2.1.0, JSON, CSV, print-ready HTML (`/api/reports?format=html`), and Executive Markdown.
 
-### 6. World-Class SRE Traffic Simulator & Chaos Engine
-- **Layer 7 DDoS Attack Vectors**: Evaluates perimeter defenses using `CACHE_BUST_ORIGIN` (bypasses CDN cache via high-entropy query/headers to penetrate origin servers), `SLOWLORIS_CONNECTION_DRAIN` (TCP socket exhaustion), and `HTTP2_RAPID_RESET_EMULATION` (CVE-2023-44487 stream reset storms).
+### 6. Cyber Attack & Threat Simulation Engine (BAS & Chaos)
+- **Breach & Attack Simulation (BAS)**: Emulates real-world adversarial attacks against targets to validate edge defenses, WAF rules, and rate limiters before adversaries exploit them.
+- **Multi-Vector SQL Injection Storm**: Injects Union-based (`' UNION SELECT null, @@version--`), Boolean-blind (`' OR 1=1--`), and Time-based sleep payloads (`' OR SLEEP(5)--`) mapped to CWE-89 and MITRE ATT&CK T1190.
+- **XSS & Polyglot Storm**: Deploys Stored/Reflected/DOM XSS vectors, SVG onload handlers, and context-escaping polyglots (`javascript:/*-->...</svg/onload=1>`) mapped to CWE-79 and MITRE ATT&CK T1190.
+- **Brute Force & Credential Stuffing**: Simulates high-frequency authentication abuse with rotating scanner User-Agents (`Hydra`, `sqlmap`, `requests`) mapped to CWE-307 and MITRE ATT&CK T1110.
+- **Port Scan & Service Discovery Sweeps**: Probes standard and administrative network ports (80, 443, 8080, 8443, 3000, 5432, 6379, 27017) mapped to MITRE ATT&CK T1046.
+- **Cyber Threat Posture Scorecard**: Real-time evaluation of Threat Deflection Ratio (%), Deflected vs Bypassed payload counts, Security Posture Grade (`SECURE_HARDENED`, `ADEQUATE`, `PERIMETER_AT_RISK`, `HIGHLY_VULNERABLE`), and MITRE ATT&CK Enterprise Matrix coverage.
+- **Layer 7 DDoS Attack Vectors**: Evaluates perimeter resilience using `CACHE_BUST_ORIGIN` (bypasses CDN cache via high-entropy query/headers), `SLOWLORIS_CONNECTION_DRAIN` (TCP socket exhaustion), and `HTTP2_RAPID_RESET_EMULATION` (CVE-2023-44487 stream reset storms).
 - **Google SRE Error Budget Burn Rate**: Evaluates real-time consumption velocity against 99.0%, 99.9%, and 99.99% SLAs, warning on 14.4x critical tiers with time-to-budget-exhaustion forecasting.
 - **Canary A/B Regression Benchmarking**: Mark any run as Baseline Run A and benchmark subsequent Canary code versions with side-by-side RPS, P95, and error-rate delta analytics.
-- **Multi-Region Geo-Latency Pulse**: Injects calibrated RTT offsets for US East (22ms), EU West (82ms), AP South (152ms), and Global Mesh.
-- **Autoscaling Cooldown & MTTR Stress**: Measures post-burst recovery time (MTTR in seconds) and detects lingering connection/thread leaks.
-- **Live Telemetry Stream**: High-frequency second-by-second structured NDJSON/CSV exportable telemetry stream with geo tags and burn rate indicators.
+- **Multi-Region Geo-Latency Pulse & Telemetry**: Injects calibrated RTT offsets for US East, EU West, and AP South, streaming high-frequency NDJSON/CSV exportable telemetry.
 
 ### 7. Hardened Security, Governance & Production Infrastructure
 - **Cryptographic HMAC-SHA256 Session Auth**: Tamper-proof session tokens with secret signing, expiry validation, and route-level Role-Based Access Control (`ADMIN` vs `VIEWER`).

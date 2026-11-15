@@ -45,7 +45,8 @@ flowchart TD
         EventBus["In-Process EventBus\n(Realtime Scan & Alert Broadcasts)"]
         ScannerOrch["Scan Orchestrator\n(DAST & Spider Engine)"]
         AstAnalyzer["SAST Engine\n(TypeScript Compiler AST Traversal)"]
-        StressEngine["Multi-Threaded Stress Engine\n(Node worker_threads Pool)"]
+        CyberThreatEngine["Cyber Threat & BAS Simulation Engine\n(SQLi, XSS, Brute Force, MITRE ATT&CK)"]
+        StressEngine["Multi-Threaded Chaos Engine\n(Node worker_threads Pool)"]
         RateLimiter["Persistent Rate Limiter\n(SQLite Sliding Window)"]
         OastManager["OAST Canary Token Engine\n(Out-of-Band Callback Verifier)"]
         PRBot["Automated GitHub PR Bot\n(Unified Git Patch Synthesizer)"]
@@ -216,7 +217,45 @@ The compliance engine evaluates vulnerability findings across 5 major regulatory
 
 ---
 
-## 5. High Concurrency Persistence & Memory Bounded Infrastructure
+## 5. Breach & Attack Simulation (BAS) & Threat Emulation Engine
+
+The BAS engine (`threatSimulationEngine.ts`) transforms Veydris from a passive auditor into an active adversary emulation platform, validating Web Application Firewalls (WAFs), ingress rate limiters, and perimeter security controls against live attack techniques.
+
+```mermaid
+flowchart LR
+    VectorChoice["Selected Attack Vector\n(SQLi / XSS / Brute Force / Port Scan)"]
+    PayloadSynthesizer["Payload Synthesizer\n(CWE & MITRE ATT&CK Mapping)"]
+    PerimeterProbe["Perimeter Probe Dispatcher\n(High-Entropy Injection Stream)"]
+    TelemetryInterceptor["Telemetry Interceptor\n(HTTP Status, WAF 403, Latency)"]
+    ThreatScorecard["Cyber Threat Scorecard\n(Deflection Ratio %, MITRE Matrix, Posture Grade)"]
+
+    VectorChoice --> PayloadSynthesizer
+    PayloadSynthesizer --> PerimeterProbe
+    PerimeterProbe --> TelemetryInterceptor
+    TelemetryInterceptor --> ThreatScorecard
+```
+
+### 5.1 Adversarial Threat Vectors & MITRE ATT&CK Alignment
+| Vector Code | Description | Target CWE | MITRE ATT&CK ID | MITRE Tactic |
+|---|---|---|---|---|
+| `SQLI_INJECTION_FLOOD` | Union-based, boolean-blind, and time-delay SQL injection payloads | CWE-89 | `T1190` | Initial Access |
+| `XSS_POLYGLOT_STORM` | Reflected, DOM, SVG onload, and script context escape polyglots | CWE-79 | `T1190` | Initial Access |
+| `BRUTE_FORCE_CREDENTIAL_STUFFING` | High-frequency credential stuffing with rotating scanner User-Agents (`Hydra`, `sqlmap`) | CWE-307 | `T1110` | Credential Access |
+| `PORT_SCAN_RECON_FLOOD` | Multi-port service discovery sweeps (80, 443, 8080, 8443, 3000, 5432, 6379, 27017) | CWE-200 | `T1046` | Discovery |
+| `HTTP2_RAPID_RESET_EMULATION` | HTTP/2 rapid stream cancellation storms | CWE-400 | `T1498` | Impact |
+| `SLOWLORIS_CONNECTION_DRAIN` | Low-and-slow HTTP header starvation and socket exhaustion | CWE-400 | `T1498` | Impact |
+| `CACHE_BUST_ORIGIN` | High-entropy parameter and header injection to bypass CDN caches | CWE-400 | `T1498` | Impact |
+
+### 5.2 Security Posture Grading Rubric
+The engine evaluates the Deflection Rate `(Blocked Payloads / Total Payloads) * 100`:
+- **SECURE_HARDENED** ($\ge 90\%$): WAF and rate limiters actively shielding application endpoints.
+- **ADEQUATE** ($\ge 75\%$): Majority of attacks deflected; minor perimeter tuning recommended.
+- **PERIMETER_AT_RISK** ($\ge 50\%$): Critical payload bypasses detected; immediate rule enforcement required.
+- **HIGHLY_VULNERABLE** ($< 50\%$): Perimeter defenses failed to detect or deflect adversarial vectors.
+
+---
+
+## 6. High Concurrency Persistence & Memory Bounded Infrastructure
 
 - **Dual-Mode Database Architecture**:
   - **Production Primary**: Turso libSQL Cloud (`@prisma/adapter-libsql`), delivering global low-latency persistent cloud storage across container reboots with zero cost.
@@ -234,7 +273,7 @@ The compliance engine evaluates vulnerability findings across 5 major regulatory
 
 ---
 
-## 6. Live Production Infrastructure & Cloud Topology
+## 7. Live Production Infrastructure & Cloud Topology
 
 Veydris is deployed and running live in production at:
 - **Production Host**: [https://veydris.onrender.com](https://veydris.onrender.com)
@@ -243,7 +282,7 @@ Veydris is deployed and running live in production at:
 - **RFC 9116 Security Policy**: [https://veydris.onrender.com/.well-known/security.txt](https://veydris.onrender.com/.well-known/security.txt)
 - **W3C Search Engine Sitemap**: [https://veydris.onrender.com/sitemap.xml](https://veydris.onrender.com/sitemap.xml)
 
-### 6.1 Edge Security, Ingress & Database Topology
+### 7.1 Edge Security, Ingress & Database Topology
 ```mermaid
 flowchart LR
     Client["Client Browser / CI Runner"]
@@ -262,7 +301,7 @@ flowchart LR
     Heartbeat -->|"Outbound HTTPS (every 8m)"| CloudflareEdge
 ```
 
-### 6.2 Hardened Response Header Baseline
+### 7.2 Hardened Response Header Baseline
 Every live response from the production deployment enforces the following zero-trust header baseline:
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (Zero SSL-stripping)
 - `X-Content-Type-Options: nosniff` (Zero MIME-sniffing execution)
