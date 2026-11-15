@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 export async function GET() {
   const openApiSpec = {
-    openapi: "3.0.3",
+    openapi: "3.1.0",
     info: {
       title: "Veydris Security & ASM API",
       version: "1.0.0",
@@ -116,7 +116,10 @@ export async function GET() {
             },
           },
           responses: {
-            "200": { description: "Scan job initialized and findings stored in SQLite" },
+            "201": { description: "Synchronous scan execution completed" },
+            "202": { description: "Scan job queued or running asynchronously in background with queue position" },
+            "401": { description: "Unauthorized: Valid session or API bearer token required" },
+            "429": { description: "Rate limit exceeded" },
           },
         },
       },

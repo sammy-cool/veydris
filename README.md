@@ -1,13 +1,14 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Management
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 178/178 Passing](https://img.shields.io/badge/tests-178%2F178%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 198/198 Passing](https://img.shields.io/badge/tests-198%2F198%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)
+[![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1.0-6BA539.svg)](/api/docs)
 [![100% Free & Zero CC](https://img.shields.io/badge/100%25-Free%20%26%20Zero%20CC-orange.svg)](https://github.com/sammy-cool/veydris)
 
-**Veydris** is a modern, unified DevSecOps intelligence, Attack Surface Management (ASM), and dynamic vulnerability orchestration platform. It operates 100% free with zero cloud dependencies, zero credit card requirements, and runs entirely on open-source technologies (Next.js 15 App Router, TypeScript, Tailwind CSS, Prisma SQLite with WAL mode).
+**Veydris** is a modern, unified DevSecOps intelligence, Attack Surface Management (ASM), and dynamic vulnerability orchestration platform. It operates 100% free with zero cloud dependencies, zero credit card requirements, and runs entirely on open-source technologies (Next.js 15 App Router, TypeScript, Tailwind CSS, Turso libSQL Cloud with SQLite WAL fallback, and Prisma 6).
 
 ---
 
@@ -68,59 +69,62 @@ npm run dev
 ```
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-**Default Admin Credentials:**
-- **Email:** `admin@veydris.local`
-- **Role:** Administrator (Full RBAC permissions)
+**First-Run Super-Admin Setup:**
+- Navigate to `/register` to create the initial Super-Admin account.
+- The first registered user is automatically elevated to `ADMIN`.
+- In production, subsequent public signups are strictly locked (`403 Forbidden`).
 
 ---
 
-## 100% Free Live Deployment (Render — Zero CC)
+## 100% Free Live Deployment (Render & Turso — Zero CC)
 
 Veydris comes pre-configured with a Render Blueprint [`render.yaml`](render.yaml) for instant, 100% free deployment with zero credit card required:
 
 1. Fork or push this repository to your GitHub account.
-2. Sign in to [Render.com](https://render.com) using your GitHub account (No credit card needed).
-3. Click **New +** -> **Web Service** -> select your `veydris` repository.
-4. Render automatically detects the configuration from `render.yaml`:
-   - **Environment:** Node
-   - **Build Command:** `npm install --include=dev && npm run build`
-   - **Start Command:** `npm start`
-   - **Health Check Path:** `/api/health`
-5. Click **Create Web Service**. Render will build and deploy Veydris to a free `https://<service-name>.onrender.com` URL!
+2. Create a free database on [Turso.tech](https://turso.tech) (libSQL Cloud, 100% free forever, 9GB storage, zero CC).
+3. Sign in to [Render.com](https://render.com) using your GitHub account (No credit card needed).
+4. Click **New +** -> **Web Service** -> select your `veydris` repository.
+5. In Render Environment Variables, add:
+   - `TURSO_DATABASE_URL` = `libsql://your-db.turso.io`
+   - `TURSO_AUTH_TOKEN` = `your-turso-auth-token`
+6. Click **Create Web Service**. Render builds and deploys Veydris automatically!
 
 ---
 
-## 24/7 Live Uptime (Sleep-Prevention)
+## 24/7 Self-Sovereign Live Uptime (Zero 3rd-Party Websites)
 
-Render free tier services go to sleep after 15 minutes of inactivity. To keep your Veydris deployment running 24/7 with zero cold starts, choose either of these 100% free options:
+Render free tier services sleep after 15 minutes of inactivity. Veydris includes built-in, 100% private mechanisms to stay awake 24/7 without exposing your endpoints to any external monitoring service:
 
-### Option A: Built-in GitHub Actions Workflow (Recommended)
-1. Go to your GitHub repository: **Settings** -> **Secrets and variables** -> **Actions** -> **Variables**.
-2. Add a new repository variable:
-   - **Name:** `RENDER_APP_URL`
-   - **Value:** `https://your-service-name.onrender.com` (your live Render URL)
-3. The included workflow [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml) will automatically ping `/api/health` every 14 minutes, keeping your service active 24/7!
+### Tier 1: Built-in In-Process Autonomous Heartbeat (Automatic)
+The Node.js server lifecycle daemon ([src/lib/services/autonomousHeartbeat.ts](src/lib/services/autonomousHeartbeat.ts)) automatically pings its own public URL (`RENDER_EXTERNAL_URL/api/health`) every 8 minutes, resetting Render's 15-minute inactivity timer directly from within the container.
 
-### Option B: Free External Cron (cron-job.org)
-1. Go to [cron-job.org](https://cron-job.org) (100% free, no credit card).
-2. Create a cron job:
-   - **URL:** `https://your-service-name.onrender.com/api/health`
-   - **Schedule:** Every 10 minutes (`*/10 * * * *`)
+### Tier 2: Local Workstation CLI Heartbeat
+Run directly from your own terminal:
+```bash
+# Single execution (ideal for user crontab: */10 * * * *)
+bash scripts/keepalive-local.sh
+
+# Continuous local background daemon
+npm run keepalive:local:daemon
+```
+
+### Tier 3: GitHub Actions Heartbeat Workflow
+The included workflow [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml) runs inside your private GitHub repository on a schedule to ensure continuous health.
 
 ---
 
 ## Verification & Quality Gates
 
-Run the project's Four-Pillars verification pipeline at any time:
+Run the project's verification pipeline:
 
 ```bash
-# 1. Automated Vitest Suite (25 test suites, 153 passing tests)
+# 1. Automated Vitest Suite (32 test suites, 198 passing tests)
 npx vitest run
 
 # 2. Strict TypeScript Compiler Check (0 errors)
 npx tsc --noEmit
 
-# 3. Code Linting & SonarJS Clean Code
+# 3. Code Linting & SonarJS Clean Code (0 warnings, 0 errors)
 npm run lint
 
 # 4. Production Build Gate (All 50 routes compiled)

@@ -8,7 +8,7 @@ describe("OpenAPI 3.0 Specification Engine", () => {
     expect(res.headers.get("Content-Type")).toContain("application/json");
 
     const spec = await res.json();
-    expect(spec.openapi).toBe("3.0.3");
+    expect(spec.openapi).toBe("3.1.0");
     expect(spec.info.title).toContain("Veydris");
     expect(spec.info.version).toBe("1.0.0");
     expect(spec.paths).toBeDefined();
