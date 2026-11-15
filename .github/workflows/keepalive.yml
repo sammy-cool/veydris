@@ -2,29 +2,34 @@ name: Render Free Tier Keep-Alive
 
 on:
   schedule:
-    # Run every 14 minutes (Render free tier sleeps after 15 minutes of inactivity)
-    - cron: '*/14 * * * *'
+    # Run every 10 minutes to stay safely within Render's 15-minute inactivity window
+    # Note: GitHub Actions scheduler can have 5-10 minute jitter under high load
+    - cron: '*/10 * * * *'
   workflow_dispatch: # Allows manual trigger from GitHub Actions UI
 
 jobs:
   ping:
-    name: Ping Veydris Health Endpoint
+    name: Ping Veydris Health & Root Endpoints
     runs-on: ubuntu-latest
     steps:
       - name: Ping Health Endpoint
         env:
-          TARGET_URL: ${{ vars.RENDER_APP_URL || secrets.RENDER_APP_URL }}
+          TARGET_URL: ${{ vars.RENDER_APP_URL || secrets.RENDER_APP_URL || 'https://veydris.onrender.com' }}
         run: |
-          if [ -z "$TARGET_URL" ]; then
-            echo "RENDER_APP_URL not configured. Add it in GitHub Repo Settings -> Secrets/Variables -> Actions."
-            echo "Skipping ping."
-            exit 0
-          fi
-          echo "Pinging ${TARGET_URL}/api/health ..."
-          RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" "${TARGET_URL}/api/health")
-          echo "HTTP Status Code: ${RESPONSE}"
-          if [ "$RESPONSE" -ge 200 ] && [ "$RESPONSE" -lt 400 ]; then
-            echo "Veydris is alive and healthy!"
+          TARGET="${TARGET_URL:-https://veydris.onrender.com}"
+          echo "Target configured as: ${TARGET}"
+          echo "Pinging ${TARGET}/api/health ..."
+
+          # Ping /api/health with up to 60s timeout to allow cold wakeups if needed
+          HEALTH_CODE=$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 60 "${TARGET}/api/health" || echo "000")
+          echo "HTTP Health Status Code: ${HEALTH_CODE}"
+
+          # Ping root landing page as well to simulate active browser traffic
+          ROOT_CODE=$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 60 "${TARGET}/" || echo "000")
+          echo "HTTP Root Status Code: ${ROOT_CODE}"
+
+          if [ "$HEALTH_CODE" -ge 200 ] && [ "$HEALTH_CODE" -lt 400 ]; then
+            echo "Veydris is alive, active, and healthy! Render instance sleep prevented."
           else
-            echo "Warning: Received unexpected status code: ${RESPONSE}"
+            echo "Warning: Received unexpected status code: ${HEALTH_CODE}. Check target health."
           fi
