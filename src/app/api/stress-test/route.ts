@@ -21,11 +21,16 @@ export async function POST(req: Request) {
       concurrency = 20,
       durationSec = 5,
       trafficPattern = "CONSTANT_LOAD",
+      attackVector = "STANDARD_FLOOD",
+      geoRegion = "GLOBAL_MIX",
+      targetSla = 99.9,
+      enableCacheBusting = false,
       httpMethod = "GET",
       headers,
       payload,
       mockMode = true,
       wafEvasion = false,
+      baselineResult,
     } = body;
 
     if (!targetUrl || typeof targetUrl !== "string" || !targetUrl.trim()) {
@@ -62,6 +67,20 @@ export async function POST(req: Request) {
     const validPatterns = ["CONSTANT_LOAD", "SPIKE_BURST", "STEP_RAMP_UP", "CHAOS_JITTER"];
     const safePattern = validPatterns.includes(trafficPattern) ? trafficPattern : "CONSTANT_LOAD";
 
+    const validVectors = [
+      "STANDARD_FLOOD",
+      "CACHE_BUST_ORIGIN",
+      "SLOWLORIS_CONNECTION_DRAIN",
+      "HTTP2_RAPID_RESET_EMULATION",
+    ];
+    const safeVector = validVectors.includes(attackVector) ? attackVector : "STANDARD_FLOOD";
+
+    const validGeos = ["US_EAST", "EU_WEST", "AP_SOUTH", "GLOBAL_MIX"];
+    const safeGeo = validGeos.includes(geoRegion) ? geoRegion : "GLOBAL_MIX";
+
+    const parsedSla = parseFloat(String(targetSla));
+    const safeSla = !isNaN(parsedSla) && parsedSla >= 90 && parsedSla <= 99.999 ? parsedSla : 99.9;
+
     const validMethods = ["GET", "POST", "HEAD"];
     const safeMethod = validMethods.includes(String(httpMethod).toUpperCase())
       ? (String(httpMethod).toUpperCase() as "GET" | "POST" | "HEAD")
@@ -72,11 +91,16 @@ export async function POST(req: Request) {
       concurrency: safeConcurrency,
       durationSec: safeDurationSec,
       trafficPattern: safePattern as any,
+      attackVector: safeVector as any,
+      geoRegion: safeGeo as any,
+      targetSla: safeSla,
+      enableCacheBusting: Boolean(enableCacheBusting || safeVector === "CACHE_BUST_ORIGIN"),
       httpMethod: safeMethod,
       headers: typeof headers === "object" && headers !== null ? headers : undefined,
       payload: typeof payload === "string" ? payload : undefined,
       mockMode: Boolean(mockMode),
       wafEvasion: Boolean(wafEvasion),
+      baselineResult: typeof baselineResult === "object" && baselineResult !== null ? baselineResult : undefined,
     });
 
     return NextResponse.json(result);

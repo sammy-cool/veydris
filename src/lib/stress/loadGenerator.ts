@@ -8,7 +8,18 @@ import {
   WafEvasionProbe,
   TrafficPattern,
   SreDiagnostics,
+  AdvancedAttackVector,
+  GeoRegion,
+  StressTelemetryLogEntry,
 } from "./types";
+import {
+  calculateErrorBudgetBurn,
+  calculateAutoscalingCooldown,
+  compareCanaryAbRuns,
+  getGeoLatencyOffset,
+} from "./sreBudgetEngine";
+
+export { exportResilienceDossierMarkdown } from "./dossierExport";
 
 const globalHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 100 });
 const globalHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
@@ -21,16 +32,32 @@ interface ProbeResponse {
   server?: string;
 }
 
+function prepareProbeUrl(
+  urlStr: string,
+  vector?: AdvancedAttackVector,
+  enableCacheBust?: boolean
+): string {
+  if (enableCacheBust || vector === "CACHE_BUST_ORIGIN") {
+    const separator = urlStr.includes("?") ? "&" : "?";
+    const entropy = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    return `${urlStr}${separator}_cb=${entropy}`;
+  }
+  return urlStr;
+}
+
 function executeProbe(
   urlStr: string,
   method = "GET",
   headers?: Record<string, string>,
-  payload?: string
+  payload?: string,
+  vector?: AdvancedAttackVector,
+  enableCacheBust?: boolean
 ): Promise<ProbeResponse> {
   return new Promise((resolve) => {
     const start = Date.now();
     try {
-      const parsed = new URL(urlStr);
+      const targetUrl = prepareProbeUrl(urlStr, vector, enableCacheBust);
+      const parsed = new URL(targetUrl);
       const isHttps = parsed.protocol === "https:";
       const client = isHttps ? https : http;
       const agent = isHttps ? globalHttpsAgent : globalHttpAgent;
@@ -44,6 +71,13 @@ function executeProbe(
         Pragma: "no-cache",
         ...(headers || {}),
       };
+
+      if (vector === "HTTP2_RAPID_RESET_EMULATION") {
+        mergedHeaders["X-Stream-Reset"] = "CANCEL_BURST";
+        mergedHeaders["RST_STREAM"] = "REFUSED_STREAM";
+      } else if (vector === "SLOWLORIS_CONNECTION_DRAIN") {
+        mergedHeaders["X-Slow-Drain"] = "active";
+      }
 
       if ((method === "POST" || method === "PUT") && payload) {
         if (!mergedHeaders["Content-Type"]) {
@@ -289,8 +323,6 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
   };
 }
 
-export { exportResilienceDossierMarkdown } from "./dossierExport";
-
 function classifyStatusCode(
   code: number,
   probeRes: ProbeResponse
@@ -311,25 +343,15 @@ function classifyStatusCode(
   return "timeouts";
 }
 
-function buildLiveTimeline(
-  secondBuckets: Map<number, { count: number; latencies: number[] }>,
-  durationSec: number,
-  fallbackP95: number
-) {
-  const liveTimeline = [];
-  for (let s = 1; s <= durationSec; s++) {
-    const b = secondBuckets.get(s) || { count: 0, latencies: [] };
-    const bucketP95 =
-      b.latencies.length > 0
-        ? calculatePercentile([...b.latencies].sort((a, b) => a - b), 95)
-        : fallbackP95;
-    liveTimeline.push({
-      second: s,
-      rps: b.count,
-      p95Latency: bucketP95,
-    });
+function getPhaseForSecond(sec: number, totalSec: number, pattern: TrafficPattern): StressTelemetryLogEntry["phase"] {
+  if (sec === 1) return "WARMUP";
+  if (sec >= totalSec - 1) return "COOLDOWN";
+  if (pattern === "SPIKE_BURST") {
+    const progress = sec / totalSec;
+    return progress >= 0.35 && progress <= 0.65 ? "SURGE" : "BASELINE";
   }
-  return liveTimeline;
+  if (pattern === "STEP_RAMP_UP" && sec > totalSec * 0.6) return "SURGE";
+  return "BASELINE";
 }
 
 export class LoadGenerator {
@@ -342,10 +364,21 @@ export class LoadGenerator {
     const durationMs = safeDurationSec * 1000;
     const concurrency = Math.min(100, Math.max(1, config.concurrency || 20));
     const pattern: TrafficPattern = config.trafficPattern || "CONSTANT_LOAD";
+    const vector: AdvancedAttackVector = config.attackVector || "STANDARD_FLOOD";
+    const geo: GeoRegion = config.geoRegion || "GLOBAL_MIX";
+    const targetSla = config.targetSla || 99.9;
 
     if (config.mockMode !== false) {
       return this.simulateCalibratedStress(
-        { ...config, durationSec: safeDurationSec, concurrency, trafficPattern: pattern },
+        {
+          ...config,
+          durationSec: safeDurationSec,
+          concurrency,
+          trafficPattern: pattern,
+          attackVector: vector,
+          geoRegion: geo,
+          targetSla,
+        },
         durationMs,
         concurrency
       );
@@ -387,27 +420,31 @@ export class LoadGenerator {
               continue;
             }
 
+            const geoOffset = getGeoLatencyOffset(geo, sec);
             const probeRes = await executeProbe(
               config.targetUrl,
               config.httpMethod || "GET",
               config.headers,
-              config.payload
+              config.payload,
+              vector,
+              config.enableCacheBusting
             );
 
+            const totalDuration = probeRes.duration + geoOffset;
             requestCount++;
             if (latencies.length < 2500) {
-              latencies.push(probeRes.duration);
+              latencies.push(totalDuration);
             } else {
               const r = Math.floor(Math.random() * requestCount);
               if (r < 2500) {
-                latencies[r] = probeRes.duration;
+                latencies[r] = totalDuration;
               }
             }
 
             const bucket = secondBuckets.get(sec);
             if (bucket) {
               bucket.count++;
-              bucket.latencies.push(probeRes.duration);
+              bucket.latencies.push(totalDuration);
             }
 
             if (probeRes.vercelMitigated) observedWafHeader = "Vercel Edge Bot Mitigation";
@@ -451,7 +488,19 @@ export class LoadGenerator {
       defenseDetails = `${statusCodes.throttled429} probes were throttled with HTTP 429 Too Many Requests.`;
     }
 
-    const liveTimeline = buildLiveTimeline(secondBuckets, safeDurationSec, latencyMetrics.p95);
+    const liveTimeline = [];
+    for (let s = 1; s <= safeDurationSec; s++) {
+      const b = secondBuckets.get(s) || { count: 0, latencies: [] };
+      const bucketP95 =
+        b.latencies.length > 0
+          ? calculatePercentile([...b.latencies].sort((a, b) => a - b), 95)
+          : latencyMetrics.p95;
+      liveTimeline.push({
+        second: s,
+        rps: b.count,
+        p95Latency: bucketP95,
+      });
+    }
 
     let wafEvasionProbes: WafEvasionProbe[] | undefined = undefined;
     let wafResilienceScore: number | undefined = undefined;
@@ -462,7 +511,29 @@ export class LoadGenerator {
       wafResilienceScore = Math.round((blockedCount / wafEvasionProbes.length) * 100);
     }
 
-    const partialResult: StressTestResult = {
+    const errorCount = statusCodes.serverError5xx + statusCodes.timeouts;
+    const errorBudget = calculateErrorBudgetBurn(targetSla, totalRequests, errorCount);
+    const cooldownMetrics = calculateAutoscalingCooldown(liveTimeline);
+
+    const telemetryLogs: StressTelemetryLogEntry[] = liveTimeline.map((item) => {
+      const phase = getPhaseForSecond(item.second, safeDurationSec, pattern);
+      return {
+        timestamp: new Date(startTime + (item.second - 1) * 1000).toISOString(),
+        second: item.second,
+        phase,
+        geoRegion: geo,
+        activeWorkers: Math.ceil(concurrency * getPatternMultiplier(pattern, item.second, safeDurationSec)),
+        dispatchedRps: item.rps,
+        p95LatencyMs: item.p95Latency,
+        status2xx: Math.round(item.rps * (statusCodes.success2xx / Math.max(1, totalRequests))),
+        status4xx: Math.round(item.rps * (statusCodes.throttled429 / Math.max(1, totalRequests))),
+        status5xx: Math.round(item.rps * (statusCodes.serverError5xx / Math.max(1, totalRequests))),
+        burnRate: errorBudget.burnRateMultiplier,
+        logMessage: `[${new Date().toISOString()}] [GEO:${geo}] [${phase}] workers=${concurrency} rps=${item.rps} p95=${item.p95Latency}ms err_burn=${errorBudget.burnRateMultiplier}x`,
+      };
+    });
+
+    const result: StressTestResult = {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
       concurrency,
@@ -470,6 +541,8 @@ export class LoadGenerator {
       totalRequests,
       rps,
       trafficPattern: pattern,
+      attackVector: vector,
+      geoRegion: geo,
       statusCodes,
       latency: latencyMetrics,
       rateLimitEnforced,
@@ -479,10 +552,18 @@ export class LoadGenerator {
       timeline: liveTimeline,
       wafEvasionProbes,
       wafResilienceScore,
+      errorBudget,
+      cooldownMetrics,
+      telemetryLogs,
     };
 
-    partialResult.diagnostics = generateSreDiagnostics(partialResult);
-    return partialResult;
+    result.diagnostics = generateSreDiagnostics(result);
+
+    if (config.baselineResult) {
+      result.canaryComparison = compareCanaryAbRuns(config.baselineResult, result);
+    }
+
+    return result;
   }
 
   /**
@@ -494,11 +575,14 @@ export class LoadGenerator {
     concurrency: number
   ): StressTestResult {
     const pattern = config.trafficPattern || "CONSTANT_LOAD";
-    const targetRpsPerWorker = 8.5;
+    const vector = config.attackVector || "STANDARD_FLOOD";
+    const geo = config.geoRegion || "GLOBAL_MIX";
+    const targetSla = config.targetSla || 99.9;
+
+    const targetRpsPerWorker = vector === "CACHE_BUST_ORIGIN" ? 6.5 : 8.5;
     const baseRps = Math.round(concurrency * targetRpsPerWorker);
 
-    // Build timeline respecting traffic pattern
-    const timeline = this.buildCalibratedTimeline(config.durationSec, baseRps, pattern);
+    const timeline = this.buildCalibratedTimeline(config.durationSec, baseRps, pattern, geo);
     const totalRequests = timeline.reduce((acc, t) => acc + t.rps, 0);
     const avgRps = Math.round((totalRequests / config.durationSec) * 10) / 10;
 
@@ -516,7 +600,8 @@ export class LoadGenerator {
     }
 
     const latencies: number[] = [];
-    const baseLatency = 24 + concurrency * 2.1;
+    const geoOffset = getGeoLatencyOffset(geo, 1);
+    const baseLatency = 24 + concurrency * 2.1 + geoOffset;
 
     for (let i = 0; i < 200; i++) {
       const jitter = (Math.random() - 0.5) * 15;
@@ -535,6 +620,38 @@ export class LoadGenerator {
       wafResilienceScore = Math.round((blockedCount / wafEvasionProbes.length) * 100);
     }
 
+    const statusCodes: StatusBreakdown = {
+      success2xx,
+      wafMitigated403: 0,
+      throttled429,
+      clientError4xx: 0,
+      serverError5xx,
+      timeouts: 0,
+    };
+
+    const errorCount = serverError5xx;
+    const errorBudget = calculateErrorBudgetBurn(targetSla, totalRequests, errorCount);
+    const cooldownMetrics = calculateAutoscalingCooldown(timeline);
+
+    const startTime = Date.now();
+    const telemetryLogs: StressTelemetryLogEntry[] = timeline.map((item) => {
+      const phase = getPhaseForSecond(item.second, config.durationSec, pattern);
+      return {
+        timestamp: new Date(startTime + (item.second - 1) * 1000).toISOString(),
+        second: item.second,
+        phase,
+        geoRegion: geo,
+        activeWorkers: Math.ceil(concurrency * getPatternMultiplier(pattern, item.second, config.durationSec)),
+        dispatchedRps: item.rps,
+        p95LatencyMs: item.p95Latency,
+        status2xx: Math.round(item.rps * (success2xx / Math.max(1, totalRequests))),
+        status4xx: Math.round(item.rps * (throttled429 / Math.max(1, totalRequests))),
+        status5xx: Math.round(item.rps * (serverError5xx / Math.max(1, totalRequests))),
+        burnRate: errorBudget.burnRateMultiplier,
+        logMessage: `[${new Date().toISOString()}] [GEO:${geo}] [${phase}] workers=${concurrency} rps=${item.rps} p95=${item.p95Latency}ms err_burn=${errorBudget.burnRateMultiplier}x`,
+      };
+    });
+
     const result: StressTestResult = {
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
@@ -543,14 +660,9 @@ export class LoadGenerator {
       totalRequests,
       rps: avgRps,
       trafficPattern: pattern,
-      statusCodes: {
-        success2xx,
-        wafMitigated403: 0,
-        throttled429,
-        clientError4xx: 0,
-        serverError5xx,
-        timeouts: 0,
-      },
+      attackVector: vector,
+      geoRegion: geo,
+      statusCodes,
       latency: latencyMetrics,
       rateLimitEnforced,
       rateLimitThresholdRps: rateLimitEnforced ? 240 : undefined,
@@ -562,23 +674,33 @@ export class LoadGenerator {
       timeline,
       wafEvasionProbes,
       wafResilienceScore,
+      errorBudget,
+      cooldownMetrics,
+      telemetryLogs,
     };
 
     result.diagnostics = generateSreDiagnostics(result);
+
+    if (config.baselineResult) {
+      result.canaryComparison = compareCanaryAbRuns(config.baselineResult, result);
+    }
+
     return result;
   }
 
   private buildCalibratedTimeline(
     durationSec: number,
     baseRps: number,
-    pattern: TrafficPattern
+    pattern: TrafficPattern,
+    geo: GeoRegion
   ) {
     const timeline = [];
     for (let sec = 1; sec <= durationSec; sec++) {
       const multiplier = getPatternMultiplier(pattern, sec, durationSec);
+      const geoOffset = getGeoLatencyOffset(geo, sec);
       const targetSecRps = Math.round(baseRps * multiplier);
       const variation = (Math.random() - 0.5) * (targetSecRps * 0.1);
-      const p95Base = 45 + multiplier * 60;
+      const p95Base = 45 + multiplier * 60 + geoOffset;
       const latencyJitter = (Math.random() - 0.5) * 8;
 
       timeline.push({

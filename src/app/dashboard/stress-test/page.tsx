@@ -18,6 +18,9 @@ import {
   Cpu,
   TrendingUp,
   Sliders,
+  Globe,
+  Flame,
+  GitCompare,
 } from "lucide-react";
 import {
   AreaChart,
@@ -32,8 +35,17 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { TargetDto } from "@/types";
-import { StressTestResult, TrafficPattern } from "@/lib/stress/types";
+import {
+  StressTestResult,
+  TrafficPattern,
+  AdvancedAttackVector,
+  GeoRegion,
+} from "@/lib/stress/types";
 import { exportResilienceDossierMarkdown } from "@/lib/stress/dossierExport";
+import { ErrorBudgetCard } from "@/components/stress/ErrorBudgetCard";
+import { AutoscalingCooldownCard } from "@/components/stress/AutoscalingCooldownCard";
+import { CanaryComparisonCard } from "@/components/stress/CanaryComparisonCard";
+import { TelemetryLogsViewer } from "@/components/stress/TelemetryLogsViewer";
 
 function getDefenseStatus(waf403: number, rateLimitEnforced: boolean) {
   if (waf403 > 0) {
@@ -119,6 +131,55 @@ const TRAFFIC_PATTERNS: {
   },
 ];
 
+const ATTACK_VECTORS: {
+  id: AdvancedAttackVector;
+  name: string;
+  tagline: string;
+  description: string;
+}[] = [
+  {
+    id: "STANDARD_FLOOD",
+    name: "Standard L7 Volumetric",
+    tagline: "High-frequency concurrency",
+    description: "Standard HTTP requests distributed evenly across concurrent worker routines.",
+  },
+  {
+    id: "CACHE_BUST_ORIGIN",
+    name: "Cache-Busting Origin Stress",
+    tagline: "Bypasses CDN Edge cache",
+    description: "Injects high-entropy query parameters (?_cb=uuid) and Pragma headers to force origin penetration.",
+  },
+  {
+    id: "SLOWLORIS_CONNECTION_DRAIN",
+    name: "Slowloris Connection Drain",
+    tagline: "Thread & TCP socket exhaustion",
+    description: "Slow-drip partial headers and delayed bodies to exhaust server connection pools and worker threads.",
+  },
+  {
+    id: "HTTP2_RAPID_RESET_EMULATION",
+    name: "HTTP/2 Rapid Reset Emulation",
+    tagline: "CVE-2023-44487 stream reset",
+    description: "Emulates high-velocity stream multiplexing and RST_STREAM resets to overwhelm protocol state engines.",
+  },
+];
+
+const GEO_REGIONS: {
+  id: GeoRegion;
+  name: string;
+  rtt: string;
+}[] = [
+  { id: "GLOBAL_MIX", name: "Global Mesh (Weighted)", rtt: "~65ms avg" },
+  { id: "US_EAST", name: "US East (N. Virginia)", rtt: "22ms RTT" },
+  { id: "EU_WEST", name: "EU West (Frankfurt)", rtt: "82ms RTT" },
+  { id: "AP_SOUTH", name: "AP South (Mumbai)", rtt: "152ms RTT" },
+];
+
+const TARGET_SLAS = [
+  { value: 99.0, label: "99.0% SLA (Standard Non-Critical)" },
+  { value: 99.9, label: "99.9% SLA (Three Nines - Production Tier)" },
+  { value: 99.99, label: "99.99% SLA (Four Nines - High Availability)" },
+];
+
 function StressTestContent() {
   const searchParams = useSearchParams();
   const urlParam = searchParams.get("targetUrl") || searchParams.get("url") || "";
@@ -130,6 +191,10 @@ function StressTestContent() {
   const [concurrency, setConcurrency] = useState(25);
   const [durationSec, setDurationSec] = useState(5);
   const [trafficPattern, setTrafficPattern] = useState<TrafficPattern>("CONSTANT_LOAD");
+  const [attackVector, setAttackVector] = useState<AdvancedAttackVector>("STANDARD_FLOOD");
+  const [geoRegion, setGeoRegion] = useState<GeoRegion>("GLOBAL_MIX");
+  const [targetSla, setTargetSla] = useState(99.9);
+  const [baselineResult, setBaselineResult] = useState<StressTestResult | null>(null);
   const [isLiveTraffic, setIsLiveTraffic] = useState(true);
   const [wafEvasion, setWafEvasion] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -187,11 +252,15 @@ function StressTestContent() {
           concurrency,
           durationSec,
           trafficPattern,
+          attackVector,
+          geoRegion,
+          targetSla,
           httpMethod,
           headers: parsedHeaders,
           payload: customPayload.trim() || undefined,
           mockMode: !isLiveTraffic,
           wafEvasion,
+          baselineResult: baselineResult || undefined,
         }),
       });
       const data = await res.json();
@@ -370,6 +439,79 @@ function StressTestContent() {
                 </div>
               </div>
 
+              {/* Layer 7 Attack Vector Selector */}
+              <div className="space-y-2">
+                <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5 text-orange-400" />
+                  Layer 7 DDoS &amp; Origin Penetration Vector
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {ATTACK_VECTORS.map((v) => {
+                    const isSelected = attackVector === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => setAttackVector(v.id)}
+                        className={`p-3 rounded-lg border text-left transition-all ${
+                          isSelected
+                            ? "bg-orange-500/15 border-orange-500 text-white shadow-sm ring-1 ring-orange-500/30"
+                            : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white hover:border-navy-700"
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-white flex items-center justify-between">
+                          <span>{v.name}</span>
+                          {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-orange-400" />}
+                        </div>
+                        <div className="text-[10px] text-orange-400 font-medium mt-0.5">{v.tagline}</div>
+                        <div className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-tight">
+                          {v.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Geo Origin & Target SLA Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-sky-400" />
+                    Simulated Geo-Origin Latency Mesh
+                  </label>
+                  <select
+                    value={geoRegion}
+                    onChange={(e) => setGeoRegion(e.target.value as GeoRegion)}
+                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                  >
+                    {GEO_REGIONS.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} ({g.rtt})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                    Target SLO / SLA Threshold (Google SRE Model)
+                  </label>
+                  <select
+                    value={targetSla}
+                    onChange={(e) => setTargetSla(Number(e.target.value))}
+                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                  >
+                    {TARGET_SLAS.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               {/* Traffic Mode Selector */}
               <div className="space-y-1.5 pt-1">
                 <label className="text-xs font-medium text-slate-300">Execution Mode</label>
@@ -524,6 +666,53 @@ function StressTestContent() {
         {/* Live Simulation Results Section */}
         {result && result.totalRequests !== undefined && result.latency && (
           <div className="space-y-6">
+            {/* Canary A/B Actions & Comparison */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-navy-950 border border-navy-800">
+              <div className="flex items-center gap-2">
+                <GitCompare className="w-4 h-4 text-indigo-400" />
+                <span className="text-xs font-semibold text-white">Canary A/B Regression Testing</span>
+                {baselineResult ? (
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-mono">
+                    Baseline Active ({baselineResult.id.slice(-6)}) • {baselineResult.rps} RPS
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-slate-400">
+                    Set this run as baseline to benchmark against subsequent code changes.
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {baselineResult ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setBaselineResult(null)}
+                    className="text-xs h-7 border-navy-700 text-slate-400 hover:text-white"
+                  >
+                    Clear Baseline
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setBaselineResult(result)}
+                    className="text-xs h-7 border-indigo-500/40 text-indigo-300 hover:text-white gap-1.5"
+                  >
+                    <GitCompare className="w-3.5 h-3.5" />
+                    <span>Set as Baseline (Run A)</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Canary A/B Comparison Card */}
+            {result.canaryComparison && (
+              <CanaryComparisonCard
+                comparison={result.canaryComparison}
+                onClearBaseline={() => setBaselineResult(null)}
+              />
+            )}
+
             {/* KPI Metrics */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <Card>
@@ -725,6 +914,12 @@ function StressTestContent() {
                 </CardContent>
               </Card>
             )}
+
+            {/* Google SRE Error Budget Burn & Financial Risk Card */}
+            {result.errorBudget && <ErrorBudgetCard errorBudget={result.errorBudget} />}
+
+            {/* Autoscaling Cooldown & MTTR Stress Resilience Card */}
+            {result.cooldownMetrics && <AutoscalingCooldownCard metrics={result.cooldownMetrics} />}
 
             {/* Edge Defense Verification Banner */}
             {result.defenseDetails && (
@@ -1017,6 +1212,11 @@ function StressTestContent() {
                   </table>
                 </CardContent>
               </Card>
+            )}
+
+            {/* Live Telemetry Event Stream */}
+            {result.telemetryLogs && result.telemetryLogs.length > 0 && (
+              <TelemetryLogsViewer logs={result.telemetryLogs} />
             )}
           </div>
         )}
