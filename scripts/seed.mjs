@@ -1,10 +1,49 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaLibSql } from "@prisma/adapter-libsql";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
-const prisma = new PrismaClient();
+const tursoUrl =
+  process.env.TURSO_DATABASE_URL ||
+  (process.env.DATABASE_URL?.startsWith("libsql://") || process.env.DATABASE_URL?.startsWith("https://")
+    ? process.env.DATABASE_URL
+    : undefined);
+const tursoAuthToken = process.env.TURSO_AUTH_TOKEN || process.env.TURSO_TOKEN;
+
+const prisma = tursoUrl
+  ? new PrismaClient({
+      adapter: new PrismaLibSql({
+        url: tursoUrl,
+        authToken: tursoAuthToken,
+      }),
+    })
+  : new PrismaClient();
 
 async function main() {
   console.log("Seeding Veydris security database...");
+
+  // If Turso is configured, ensure DDL tables exist before querying
+  if (tursoUrl) {
+    try {
+      const schemaSqlPath = path.resolve(process.cwd(), "prisma/schema.sql");
+      if (fs.existsSync(schemaSqlPath)) {
+        const sql = fs.readFileSync(schemaSqlPath, "utf8");
+        const statements = sql
+          .split("\n")
+          .filter((line) => !line.trim().startsWith("--"))
+          .join("\n")
+          .split(";")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+        for (const stmt of statements) {
+          await prisma.$executeRawUnsafe(stmt).catch(() => {});
+        }
+      }
+    } catch (err) {
+      console.warn("Turso schema DDL sync note:", err.message);
+    }
+  }
 
   const existingCount = await prisma.target.count();
   if (existingCount > 0 && process.argv.includes("--if-empty")) {

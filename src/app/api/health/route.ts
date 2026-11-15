@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import { prisma, isTursoActive } from "@/lib/db/prisma";
 
 export async function HEAD() {
   try {
@@ -27,7 +27,7 @@ export async function GET() {
       environment: process.env.NODE_ENV || "development",
       database: {
         status: "connected",
-        driver: "SQLite (WAL mode)",
+        driver: isTursoActive() ? "Turso (libSQL Cloud)" : "SQLite (WAL mode)",
         latencyMs: dbLatencyMs,
       },
       engines: {

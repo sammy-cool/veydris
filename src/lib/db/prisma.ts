@@ -1,18 +1,77 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaLibSql } from "@prisma/adapter-libsql";
+import { TURSO_SCHEMA_STATEMENTS } from "./tursoSchemaDdl";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
   sqlitePragmasInitialized?: boolean;
+  tursoSchemaInitialized?: boolean;
 };
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+export function getTursoConfig(): { url: string; authToken?: string } | null {
+  const tursoUrl =
+    process.env.TURSO_DATABASE_URL ||
+    (process.env.DATABASE_URL?.startsWith("libsql://") || process.env.DATABASE_URL?.startsWith("https://")
+      ? process.env.DATABASE_URL
+      : undefined);
+
+  if (!tursoUrl) return null;
+
+  const authToken = process.env.TURSO_AUTH_TOKEN || process.env.TURSO_TOKEN;
+  return { url: tursoUrl, authToken: authToken || undefined };
+}
+
+export function isTursoActive(): boolean {
+  return getTursoConfig() !== null;
+}
+
+function createPrismaClient(): PrismaClient {
+  const turso = getTursoConfig();
+  const logConfig = process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"];
+
+  if (turso) {
+    const adapter = new PrismaLibSql({
+      url: turso.url,
+      authToken: turso.authToken,
+    });
+    return new PrismaClient({
+      adapter,
+      log: logConfig as ("warn" | "error")[],
+    });
+  }
+
+  return new PrismaClient({
+    log: logConfig as ("warn" | "error")[],
   });
+}
+
+export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
+}
+
+/**
+ * Automatically provision DDL schema on fresh Turso databases if empty.
+ */
+export async function ensureTursoSchema(): Promise<void> {
+  if (globalForPrisma.tursoSchemaInitialized || !isTursoActive()) return;
+
+  try {
+    const tables = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='Target' LIMIT 1;"
+    );
+
+    if (!tables || tables.length === 0) {
+      for (const statement of TURSO_SCHEMA_STATEMENTS) {
+        await prisma.$executeRawUnsafe(statement).catch(() => {});
+      }
+    }
+    globalForPrisma.tursoSchemaInitialized = true;
+  } catch (err: unknown) {
+    // Non-fatal logging
+    console.warn("[DB] Turso schema sync notice:", (err as Error).message);
+  }
 }
 
 /**
@@ -20,9 +79,17 @@ if (process.env.NODE_ENV !== "production") {
  * - WAL (Write-Ahead Logging): allows simultaneous readers and writers.
  * - busy_timeout = 5000: retries for up to 5s instead of throwing SQLITE_BUSY immediately.
  * - synchronous = NORMAL: safe and much faster disk flush in WAL mode.
+ * Automatically bypassed when connected to remote Turso libSQL.
  */
 export async function ensureSqlitePragmas(): Promise<void> {
   if (globalForPrisma.sqlitePragmasInitialized) return;
+
+  if (isTursoActive()) {
+    globalForPrisma.sqlitePragmasInitialized = true;
+    await ensureTursoSchema();
+    return;
+  }
+
   try {
     // In Prisma SQLite, PRAGMAs that return values (like journal_mode) require $queryRawUnsafe
     await prisma.$queryRawUnsafe("PRAGMA journal_mode = WAL;");
@@ -34,6 +101,6 @@ export async function ensureSqlitePragmas(): Promise<void> {
   }
 }
 
-// Automatically initiate WAL PRAGMAs
+// Automatically initiate WAL PRAGMAs or Turso schema synchronization
 ensureSqlitePragmas().catch(() => {});
 

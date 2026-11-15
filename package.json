@@ -17,6 +17,8 @@
     "db:seed": "node scripts/seed.mjs"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "@prisma/adapter-libsql": "^7.10.1",
     "@prisma/client": "^6.4.1",
     "@types/node": "^22.13.10",
     "@types/react": "^19.0.10",
