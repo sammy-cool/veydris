@@ -51,8 +51,9 @@ flowchart TD
         PRBot["Automated GitHub PR Bot\n(Unified Git Patch Synthesizer)"]
     end
 
-    subgraph PersistenceLayer ["Embedded Persistence"]
-        SQLite["SQLite 3 (WAL Mode)\n(Prisma ORM, Zero Cloud DB)"]
+    subgraph PersistenceLayer ["Enterprise Persistence (Dual-Mode)"]
+        TursoCloud["Turso libSQL Cloud\n(libsql:// - Persistent Edge Cloud)"]
+        SQLite["SQLite 3 (WAL Mode)\n(Local / Offline Embedded Fallback)"]
     end
 
     UI -->|"REST API Requests"| NextServer
@@ -64,10 +65,14 @@ flowchart TD
     NextServer --> StressEngine
     NextServer --> PRBot
     ScannerOrch --> OastManager
-    ScannerOrch --> SQLite
-    AstAnalyzer --> SQLite
-    RateLimiter --> SQLite
-    StressEngine --> SQLite
+    ScannerOrch --> TursoCloud
+    ScannerOrch -.-> SQLite
+    AstAnalyzer --> TursoCloud
+    AstAnalyzer -.-> SQLite
+    RateLimiter --> TursoCloud
+    RateLimiter -.-> SQLite
+    StressEngine --> TursoCloud
+    StressEngine -.-> SQLite
 ```
 
 ### 2.3 Component Diagram: Security Engines (Level 3)
@@ -195,17 +200,21 @@ The compliance engine evaluates vulnerability findings across 5 major regulatory
 
 ---
 
-## 5. High Concurrency Persistence & Infrastructure
+## 5. High Concurrency Persistence & Memory Bounded Infrastructure
 
-- **Database Engine**: Embedded SQLite 3 with Write-Ahead Logging (`PRAGMA journal_mode = WAL`).
-- **Pragmas**:
+- **Dual-Mode Database Architecture**:
+  - **Production Primary**: Turso libSQL Cloud (`@prisma/adapter-libsql`), delivering global low-latency persistent cloud storage across container reboots with zero cost.
+  - **Embedded Fallback**: SQLite 3 with Write-Ahead Logging (`PRAGMA journal_mode = WAL`) and automatic DDL table provisioning (`tursoSchemaDdl.ts`).
+- **Pragmas (Offline SQLite)**:
   - `busy_timeout = 5000` (Prevents database lock contention under high write volume).
   - `synchronous = NORMAL` (Maximizes write throughput while guaranteeing ACID durability in WAL mode).
   - `foreign_keys = ON` (Guarantees relational integrity between Targets, ScanJobs, and Vulnerabilities).
-- **Concurrency & Resource Isolation**:
-  - Web Crawler respects domain boundary isolation and per-target request throttling.
-  - Stress testing engine delegates execution to `node:worker_threads` to avoid event-loop blocking.
-  - OAST canary tokens utilize cryptographically strong random UUIDs and in-memory expiring maps.
+- **Concurrency & Memory Protection**:
+  - **In-Process Scan Concurrency Queue (`scanQueueManager.ts`)**: Enforces a strict semaphore (default `MAX_CONCURRENT_SCANS = 2`). Additional scans transition to `QUEUED` with real-time queue position indicators.
+  - **Render 512MB RAM Bounding**: V8 tuned via `NODE_OPTIONS="--max-old-space-size=400 --optimize-for-size"` to guarantee aggressive pre-emptive garbage collection before Render's 512MB threshold.
+  - **In-Memory Log Clamping**: API responses restrict historical telemetry to `.slice(-100)` to eliminate multi-megabyte JSON memory bloat.
+  - **Crash & Restart Recovery (`lifecycleManager.ts`)**: On server startup, automatically reconciles any interrupted `RUNNING` scan jobs to `FAILED` with diagnostic crash recovery logs.
+  - **Graceful Shutdown**: Intercepts `SIGTERM` / `SIGINT` to safely disconnect Prisma and clean up active timers.
 
 ---
 
@@ -214,29 +223,34 @@ The compliance engine evaluates vulnerability findings across 5 major regulatory
 Veydris is deployed and running live in production at:
 - **Production Host**: [https://veydris.onrender.com](https://veydris.onrender.com)
 - **Live Health & Telemetry Endpoint**: [https://veydris.onrender.com/api/health](https://veydris.onrender.com/api/health)
+- **OpenAPI 3.1 Specification**: [https://veydris.onrender.com/api/docs](https://veydris.onrender.com/api/docs)
 - **RFC 9116 Security Policy**: [https://veydris.onrender.com/.well-known/security.txt](https://veydris.onrender.com/.well-known/security.txt)
 - **W3C Search Engine Sitemap**: [https://veydris.onrender.com/sitemap.xml](https://veydris.onrender.com/sitemap.xml)
 
-### 6.1 Edge Security & CDN Topology
+### 6.1 Edge Security, Ingress & Database Topology
 ```mermaid
 flowchart LR
     Client["Client Browser / CI Runner"]
     CloudflareEdge["Cloudflare Edge CDN\n(TLS 1.3, HTTP/2, HTTP/3 ALPN)"]
     RenderRouter["Render Ingress Router\n(DDoS Shield & Health Probes)"]
-    NextApp["Next.js 15 Standalone Node Runtime\n(Veydris Engine)"]
-    SQLiteWAL["SQLite 3 WAL Engine\n(In-Process, Sub-ms Latency)"]
+    NextApp["Next.js 15 Node Runtime\n(Veydris Engine)"]
+    Heartbeat["Autonomous Keep-Alive Daemon\n(8m Egress Ingress Loop)"]
+    TursoCloud["Turso libSQL Cloud\n(libsql:// - Zero Cold Storage)"]
+    SQLiteWAL["SQLite 3 WAL Engine\n(Offline Fallback)"]
 
     Client -->|"HTTPS / HSTS (443)"| CloudflareEdge
     CloudflareEdge -->|"Encrypted Reverse Proxy"| RenderRouter
     RenderRouter -->|"HTTP/2 Proxy"| NextApp
-    NextApp -->|"Prisma Client (WAL Pragmas)"| SQLiteWAL
+    NextApp -->|"Prisma libSQL Adapter"| TursoCloud
+    NextApp -.->|"Prisma Local Fallback"| SQLiteWAL
+    Heartbeat -->|"Outbound HTTPS (every 8m)"| CloudflareEdge
 ```
 
 ### 6.2 Hardened Response Header Baseline
 Every live response from the production deployment enforces the following zero-trust header baseline:
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (Zero SSL-stripping)
 - `X-Content-Type-Options: nosniff` (Zero MIME-sniffing execution)
-- `X-Frame-Options: SAMEORIGIN` / `DENY` (Anti-clickjacking protection)
+- `X-Frame-Options: DENY` (Strict clickjacking immunity)
 - `Permissions-Policy: camera=(), microphone=(), geolocation=()` (Zero hardware capability exposure)
 - `Referrer-Policy: strict-origin-when-cross-origin` (Zero referer leakage)
 - `X-DNS-Prefetch-Control: on` (High-speed DNS resolution)
