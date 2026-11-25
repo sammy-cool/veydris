@@ -5,6 +5,8 @@ node_modules/
 
 # Testing & Coverage
 coverage/
+playwright-report/
+test-results/
 *.tsbuildinfo
 
 # Next.js & Build Outputs
