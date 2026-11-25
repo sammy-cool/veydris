@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { triggerScheduledAuditsIfDue } from "@/lib/scheduler/cronEngine";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     let schedule = await prisma.scanSchedule.findFirst();
     if (!schedule) {
       schedule = await prisma.scanSchedule.create({
@@ -45,6 +51,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { frequency, enabled = true, triggerNow = false } = body;
 

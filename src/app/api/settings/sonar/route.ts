@@ -100,6 +100,11 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { serverUrl, token } = body;
 

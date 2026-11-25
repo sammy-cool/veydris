@@ -69,12 +69,52 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
     };
   }
 
-  // 1. Perform TLS Certificate Handshake
-  const tlsResult = await new Promise<{
-    sslStatus: "Valid" | "Expiring" | "Invalid" | "Unreachable";
-    certInfo?: TargetHealthProbeResult["certInfo"];
-    securityScore: number;
-  }>((resolve) => {
+  // 1. Perform TLS Certificate Handshake (prefer IPv4 to avoid IPv6 blackhole stalls, fallback cleanly)
+  let tlsResult = await performTlsHandshake(port, host, host.includes(":") ? undefined : 4);
+  if (tlsResult.sslStatus === "Unreachable" && !host.includes(":")) {
+    const dualStackFallback = await performTlsHandshake(port, host, undefined);
+    if (dualStackFallback.sslStatus !== "Unreachable") {
+      tlsResult = dualStackFallback;
+    }
+  }
+
+  if (tlsResult.sslStatus === "Unreachable") {
+    return {
+      sslStatus: "Unreachable",
+      securityScore: tlsResult.securityScore,
+      responseTimeMs: Date.now() - startTime,
+    };
+  }
+
+  // 2. Perform lightweight HTTP reachability probe
+  const httpProbe = await probeHttpStatus(parsed, true);
+
+  let finalScore = tlsResult.securityScore;
+  if (tlsResult.sslStatus === "Valid" && !httpProbe.hsts) {
+    finalScore = Math.max(70, finalScore - 10); // Deduct for missing HSTS
+  }
+
+  return {
+    sslStatus: tlsResult.sslStatus,
+    securityScore: finalScore,
+    certInfo: tlsResult.certInfo,
+    httpStatus: httpProbe.status,
+    serverBanner: httpProbe.server,
+    hstsEnforced: httpProbe.hsts,
+    responseTimeMs: Date.now() - startTime,
+  };
+}
+
+function performTlsHandshake(
+  port: number,
+  host: string,
+  family?: 4 | 6
+): Promise<{
+  sslStatus: "Valid" | "Expiring" | "Invalid" | "Unreachable";
+  certInfo?: TargetHealthProbeResult["certInfo"];
+  securityScore: number;
+}> {
+  return new Promise((resolve) => {
     let resolved = false;
     // Intentionally inspect raw peer certificate to audit certificate validity, expiration, and cipher suites
     // eslint-disable-next-line sonarjs/unverified-certificate, sonarjs/unverified-hostname
@@ -85,6 +125,7 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
         servername: host,
         rejectUnauthorized: false,
         timeout: 4500,
+        ...(family ? { family } : {}),
       },
       () => {
         if (resolved) return;
@@ -169,24 +210,6 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
       resolve({ sslStatus: "Unreachable", securityScore: 35 });
     });
   });
-
-  // 2. Perform lightweight HTTP reachability probe
-  const httpProbe = await probeHttpStatus(parsed, true);
-
-  let finalScore = tlsResult.securityScore;
-  if (tlsResult.sslStatus === "Valid" && !httpProbe.hsts) {
-    finalScore = Math.max(70, finalScore - 10); // Deduct for missing HSTS
-  }
-
-  return {
-    sslStatus: tlsResult.sslStatus,
-    securityScore: finalScore,
-    certInfo: tlsResult.certInfo,
-    httpStatus: httpProbe.status,
-    serverBanner: httpProbe.server,
-    hstsEnforced: httpProbe.hsts,
-    responseTimeMs: Date.now() - startTime,
-  };
 }
 
 async function probeHttpStatus(
@@ -195,11 +218,13 @@ async function probeHttpStatus(
 ): Promise<{ status?: number; server?: string; hsts: boolean }> {
   return new Promise((resolve) => {
     const client = isHttps ? https : http;
+    const isIpv6Literal = parsedUrl.hostname.includes(":");
     const req = client.request(
       parsedUrl,
       {
         method: "HEAD",
         timeout: 3000,
+        ...(isIpv6Literal ? {} : { family: 4 }),
         headers: {
           "User-Agent": "Veydris-Security-Inspector/1.0",
         },

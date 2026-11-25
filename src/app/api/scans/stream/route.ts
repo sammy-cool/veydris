@@ -10,19 +10,13 @@ import { CustomRulesScannerPlugin } from "@/lib/scanner/customRulesEngine";
 import { WebCrawlerSpider } from "@/lib/scanner/spider";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
-import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { enforceRbac } from "@/lib/auth/rbac";
 
 export async function POST(req: Request) {
   try {
-    const auth = await validateRequestAuth(req);
-    if (!auth.authenticated) {
-      return new Response(
-        JSON.stringify({ error: "Unauthorized: Active scan stream requires internal session or valid API token." }),
-        {
-          status: 401,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
     }
 
     const body = await req.json();

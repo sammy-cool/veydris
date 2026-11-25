@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
 import { enumerateSubdomains, extractDomain } from "@/lib/scanner/subdomainEnumerator";
 import { prisma } from "@/lib/db/prisma";
-import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { enforceRbac } from "@/lib/auth/rbac";
 
 export async function GET(req: Request) {
   try {
-    const auth = await validateRequestAuth(req);
-    if (!auth.authenticated) {
-      return NextResponse.json(
-        { error: "Unauthorized: Subdomain enumeration requires an active session or API token." },
-        { status: 401 }
-      );
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
     }
 
     const { searchParams } = new URL(req.url);
@@ -38,12 +35,9 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const auth = await validateRequestAuth(req);
-    if (!auth.authenticated) {
-      return NextResponse.json(
-        { error: "Unauthorized: Subdomain enumeration requires an active session or API token." },
-        { status: 401 }
-      );
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
     }
 
     const body = await req.json();

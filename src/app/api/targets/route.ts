@@ -117,6 +117,11 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { id } = body;
 

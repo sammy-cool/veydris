@@ -17,10 +17,13 @@ export interface ScheduleStatus {
 /**
  * Checks targets and runs automated continuous scans if their audit window has elapsed.
  */
-export async function triggerScheduledAuditsIfDue(): Promise<{
+export async function triggerScheduledAuditsIfDue(
+  options: { mockMode?: boolean } = {}
+): Promise<{
   scansTriggered: number;
   targetsScanned: string[];
 }> {
+  const { mockMode = false } = options;
   const schedule = await prisma.scanSchedule.findFirst();
   if (!schedule || !schedule.enabled || schedule.frequency === "manual") {
     return { scansTriggered: 0, targetsScanned: [] };
@@ -59,7 +62,7 @@ export async function triggerScheduledAuditsIfDue(): Promise<{
         },
       });
 
-      const result = await scanOrchestrator.runScan(target.url, "OWASP_TOP_10", false);
+      const result = await scanOrchestrator.runScan(target.url, "OWASP_TOP_10", mockMode);
 
       // Save findings with de-duplication
       for (const f of result.findings) {
@@ -125,7 +128,9 @@ export async function triggerScheduledAuditsIfDue(): Promise<{
         }))
       );
 
-      const sslProbe = await inspectTargetTlsAndHealth(target.url);
+      const sslProbe = mockMode
+        ? { sslStatus: "Valid" as const }
+        : await inspectTargetTlsAndHealth(target.url);
 
       await prisma.target.update({
         where: { id: target.id },

@@ -104,7 +104,7 @@ describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
     });
 
     try {
-      const res = await triggerScheduledAuditsIfDue();
+      const res = await triggerScheduledAuditsIfDue({ mockMode: true });
       expect(res.scansTriggered).toBeGreaterThanOrEqual(1);
       expect(res.targetsScanned).toContain(target.name);
 

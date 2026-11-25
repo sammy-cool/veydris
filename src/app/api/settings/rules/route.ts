@@ -24,8 +24,13 @@ async function ensureDefaultRules() {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     await ensureDefaultRules();
     const rules = await prisma.customRule.findMany({
       orderBy: { createdAt: "desc" },

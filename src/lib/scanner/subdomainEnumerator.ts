@@ -1,5 +1,6 @@
 import { resolve4, resolve6, resolveCname } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
+import net from "node:net";
 import { isPrivateOrReservedIp } from "@/lib/security/ssrfValidator";
 
 export interface DiscoveredSubdomain {
@@ -43,13 +44,21 @@ export const COMMON_SUBDOMAINS = [
  */
 export function extractDomain(urlOrHostname: string): string {
   try {
-    let hostname = urlOrHostname;
+    let hostname = urlOrHostname.trim();
     if (urlOrHostname.includes("://")) {
       hostname = new URL(urlOrHostname).hostname;
     }
-    // Remove port if present
-    hostname = hostname.split(":")[0];
-    
+    // Strip brackets from IPv6 literals or port suffix from IPv4/hostnames
+    const cleanHost = hostname.startsWith("[")
+      ? hostname.replace(/^\[([^\]]+)\].*$/, "$1")
+      : hostname.split(":")[0];
+
+    // Preserve IP addresses untouched instead of truncating octets as TLD parts
+    if (net.isIP(cleanHost) !== 0) {
+      return cleanHost;
+    }
+
+    hostname = cleanHost;
     // Check known multi-part ccTLDs
     const parts = hostname.split(".");
     if (parts.length <= 2) return hostname;
@@ -85,10 +94,12 @@ export async function enumerateSubdomains(
 
   // Guard against IPs, localhost, or invalid domains
   if (
+    !domain ||
     domain === "localhost" ||
     domain.endsWith(".local") ||
     domain.endsWith(".internal") ||
-    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(domain) ||
+    net.isIP(domain) !== 0 ||
+    isPrivateOrReservedIp(domain) ||
     domain.includes(":")
   ) {
     return [];

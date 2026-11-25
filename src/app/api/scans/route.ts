@@ -3,7 +3,6 @@ import { prisma } from "@/lib/db/prisma";
 import { scanOrchestrator } from "@/lib/scanner/orchestrator";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
-import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
@@ -161,11 +160,12 @@ async function executeScanJob(
       },
     });
 
+    const sslProbe = await inspectTargetTlsAndHealth(targetUrl);
+
     const { newScore } = await prisma.$transaction(async (tx) => {
       const targetVulns = await tx.vulnerability.findMany({
         where: { targetId },
       });
-      const sslProbe = await inspectTargetTlsAndHealth(targetUrl);
       const score = calculateSecurityScore(
         targetVulns.map((v) => ({
           severity: v.severity as Severity,
@@ -242,13 +242,10 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Headless API Token or Session Verification
-    const auth = await validateRequestAuth(req);
-    if (!auth.authenticated) {
-      return NextResponse.json(
-        { error: "Unauthorized: Valid session or API bearer token required to execute scans." },
-        { status: 401 }
-      );
+    // 2. Zero-Trust RBAC & Headless API Token Verification
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
     }
 
     const body = await req.json();

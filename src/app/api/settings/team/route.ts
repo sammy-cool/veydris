@@ -19,8 +19,13 @@ async function ensureDefaultTeam() {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     await ensureDefaultTeam();
     const members = await prisma.teamMember.findMany({
       orderBy: { createdAt: "asc" },
