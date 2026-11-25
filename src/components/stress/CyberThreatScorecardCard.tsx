@@ -73,7 +73,13 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
             Automated Breach &amp; Attack Simulation verifying WAF rule efficacy against active exploits
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            variant={scorecard.telemetryMode === "LIVE_WIRE" ? "success" : "primary"}
+            className="text-[11px]"
+          >
+            {scorecard.telemetryMode === "LIVE_WIRE" ? "LIVE WIRE TELEMETRY" : "CALIBRATED MODEL"}
+          </Badge>
           <span className="text-xs text-slate-400">Perimeter Posture:</span>
           <span
             className={`text-xs font-bold px-2.5 py-1 rounded-md border ${getPostureBadge(

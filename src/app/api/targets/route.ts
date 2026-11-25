@@ -7,8 +7,13 @@ import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import { Severity, VulnerabilityStatus } from "@/types";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const targets = await prisma.target.findMany({
       orderBy: { createdAt: "desc" },
       include: {

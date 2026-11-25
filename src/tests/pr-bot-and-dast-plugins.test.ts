@@ -3,6 +3,7 @@ import { GitHubPrBot } from "@/lib/remediation/githubPrBot";
 import { SsrfOastCanaryPlugin } from "@/lib/scanner/plugins/ssrfOast";
 import { CorsExploitPocPlugin } from "@/lib/scanner/plugins/corsPoc";
 import { POST as githubPrPost } from "@/app/api/remediation/github-pr/route";
+import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 
 describe("Phase 2 & 3: GitHub PR Bot & Advanced DAST Plugins Suite", () => {
   describe("1. Autonomous GitHub Remediation PR Bot (src/lib/remediation/githubPrBot.ts)", () => {
@@ -149,9 +150,10 @@ describe("Phase 2 & 3: GitHub PR Bot & Advanced DAST Plugins Suite", () => {
 
   describe("4. Remediation GitHub PR API Endpoint (src/app/api/remediation/github-pr/route.ts)", () => {
     it("validates repository format and rejects invalid target repos with 400", async () => {
+      const token = await createSignedSessionToken({ email: "sec@veydris.io", role: "OPERATOR" });
       const req = new Request("http://localhost:3000/api/remediation/github-pr", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", cookie: `veydris_session=${token}` },
         body: JSON.stringify({ repo: "invalidRepoFormat" }),
       });
 
@@ -164,9 +166,10 @@ describe("Phase 2 & 3: GitHub PR Bot & Advanced DAST Plugins Suite", () => {
     });
 
     it("processes dryRun remediation request and returns 200 with PR details", async () => {
+      const token = await createSignedSessionToken({ email: "sec@veydris.io", role: "OPERATOR" });
       const req = new Request("http://localhost:3000/api/remediation/github-pr", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", cookie: `veydris_session=${token}` },
         body: JSON.stringify({
           repo: "veydris/security-platform",
           filePath: "src/config/headers.ts",

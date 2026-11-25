@@ -2,11 +2,28 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { generateTotpSecret, generateTotpUri, verifyTotpToken } from "@/lib/auth/totp";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 
 export async function GET(req: Request) {
   try {
+    const auth = await validateRequestAuth(req);
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { error: "Unauthorized: Authentication required to configure 2FA." },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
-    const email = searchParams.get("email") || "admin@veydris.io";
+    const requestedEmail = searchParams.get("email")?.toLowerCase().trim();
+    const email = requestedEmail || auth.userEmail || "admin@veydris.io";
+
+    if (auth.userEmail && requestedEmail && requestedEmail !== auth.userEmail.toLowerCase() && auth.userRole !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Forbidden: Cannot provision 2FA secrets for another user." },
+        { status: 403 }
+      );
+    }
 
     const secret = generateTotpSecret();
     const uri = generateTotpUri(email, secret);
@@ -28,8 +45,26 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const auth = await validateRequestAuth(req);
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { error: "Unauthorized: Authentication required to activate 2FA." },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
-    const { token, secret, email = "admin@veydris.io" } = body;
+    const { token, secret, email } = body;
+    const targetEmail = (typeof email === "string" && email.trim() ? email : auth.userEmail || "admin@veydris.io")
+      .toLowerCase()
+      .trim();
+
+    if (auth.userEmail && targetEmail !== auth.userEmail.toLowerCase() && auth.userRole !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Forbidden: Cannot modify 2FA settings for another user account." },
+        { status: 403 }
+      );
+    }
 
     if (!token || !secret) {
       return NextResponse.json(
@@ -48,15 +83,15 @@ export async function POST(req: Request) {
     }
 
     await recordAuditEvent({
-      actor: email,
+      actor: auth.userEmail || targetEmail,
       action: "MFA_VERIFIED",
       severity: "INFO",
-      details: { email, method: "TOTP_RFC6238", verifiedAt: new Date().toISOString() },
+      details: { email: targetEmail, method: "TOTP_RFC6238", verifiedAt: new Date().toISOString() },
     });
 
     // Persist TOTP secret and activation to user record
     await prisma.user.updateMany({
-      where: { email: email.toLowerCase().trim() },
+      where: { email: targetEmail },
       data: {
         totpSecret: secret,
         totpEnabled: true,

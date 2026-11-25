@@ -2,27 +2,40 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import crypto from "node:crypto";
 
+function timingSafeMatch(received: string, expected: string): boolean {
+  const a = Buffer.from(received);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
     const config = await prisma.sonarConfig.findFirst();
+    const secret = config?.token?.trim() || "";
 
-    if (config?.token && config.token.trim()) {
+    if (!secret && process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Unauthorized: Sonar webhook secret is not configured." },
+        { status: 401 }
+      );
+    }
+
+    if (secret) {
       const hmacHeader = req.headers.get("x-sonar-webhook-hmac-sha256") || "";
       const authHeader = req.headers.get("authorization") || "";
+      const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
       const url = new URL(req.url);
       const secretParam = url.searchParams.get("secret") || "";
 
       let verified = false;
       if (hmacHeader) {
-        const expected = crypto.createHmac("sha256", config.token.trim()).update(rawBody).digest("hex");
-        const expBuf = Buffer.from(expected);
-        const rcvBuf = Buffer.from(hmacHeader);
-        if (expBuf.length === rcvBuf.length && crypto.timingSafeEqual(rcvBuf, expBuf)) {
-          verified = true;
-        }
-      } else if (authHeader.includes(config.token.trim()) || secretParam === config.token.trim()) {
-        verified = true;
+        const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+        verified = timingSafeMatch(hmacHeader, expected);
+      } else if (bearerToken) {
+        verified = timingSafeMatch(bearerToken, secret);
+      } else if (secretParam) {
+        verified = timingSafeMatch(secretParam, secret);
       }
 
       if (!verified) {

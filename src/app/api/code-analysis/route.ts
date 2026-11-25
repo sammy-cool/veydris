@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 
 export async function POST(req: NextRequest) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { code, fileName, language, targetId } = body;
 
@@ -72,6 +78,11 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const { searchParams } = new URL(req.url);
     const targetId = searchParams.get("targetId");
 
@@ -102,6 +113,11 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
 

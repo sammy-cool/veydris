@@ -26,6 +26,7 @@ export interface ThreatPayloadAudit {
   threatVerdict: "BLOCKED_BY_WAF" | "RATE_LIMITED_429" | "POTENTIAL_EXPLOIT_LEAK" | "ORIGIN_ERROR_5XX";
   cweReference: string;
   recommendation: string;
+  telemetryMode?: "LIVE_WIRE" | "CALIBRATED_MODEL";
 }
 
 export interface CyberThreatScorecard {
@@ -40,6 +41,7 @@ export interface CyberThreatScorecard {
     status: "PROTECTED" | "PARTIALLY_SHIELDED" | "EXPOSED";
   }[];
   criticalThreatAlerts: string[];
+  telemetryMode?: "LIVE_WIRE" | "CALIBRATED_MODEL";
 }
 
 export type GeoRegion =

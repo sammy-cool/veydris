@@ -20,6 +20,7 @@ import {
 } from "./sreBudgetEngine";
 import {
   buildThreatPayloadAudits,
+  executeLiveThreatProbes,
   calculateThreatScorecard,
 } from "./threatSimulationEngine";
 
@@ -537,10 +538,8 @@ export class LoadGenerator {
       };
     });
 
-    const threatAudits = buildThreatPayloadAudits(
-      vector,
-      rateLimitEnforced,
-      statusCodes.wafMitigated403
+    const threatAudits = await executeLiveThreatProbes(config.targetUrl, vector).catch(() =>
+      buildThreatPayloadAudits(vector, rateLimitEnforced, statusCodes.wafMitigated403)
     );
     const threatScorecard = calculateThreatScorecard(threatAudits);
 

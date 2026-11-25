@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { getTelemetryConfig } from "@/config/telemetry";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -60,6 +61,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const telemetry = getTelemetryConfig();
+
   return (
     <html lang="en" className="dark">
       <head>
@@ -70,14 +73,15 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-navy-950 text-slate-100 antialiased selection:bg-brand-500 selection:text-white overflow-x-hidden">
         {children}
-        {/* Sentinel Real-Time Performance & Security Telemetry Monitoring */}
-        <Script
-          src="https://sentinel-e73v.onrender.com/sdk/sentinel.js"
-          data-project-id="proj-1794784202511"
-          data-key="snt_production_4807349d568a41"
-          data-service="veydris"
-          async
-        />
+        {telemetry.enabled && (
+          <Script
+            src={telemetry.scriptUrl}
+            data-project-id={telemetry.projectId}
+            data-key={telemetry.publicKey}
+            data-service={telemetry.serviceName}
+            async
+          />
+        )}
       </body>
     </html>
   );

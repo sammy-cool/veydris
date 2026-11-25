@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import { Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const { searchParams } = new URL(req.url);
     const severity = searchParams.get("severity");
     const status = searchParams.get("status");
@@ -132,6 +138,11 @@ export async function GET(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { id, status } = body;
 
@@ -200,6 +211,11 @@ export async function PATCH(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const {
       targetId,

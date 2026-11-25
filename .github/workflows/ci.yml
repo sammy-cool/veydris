@@ -30,11 +30,11 @@ jobs:
           npx prisma db push
           node scripts/seed.mjs --if-empty
 
-      - name: Pillar 1 - Unit Tests (Vitest)
-        run: npx vitest run
+      - name: Pillar 1 - Unit Tests & Coverage Gate (Vitest)
+        run: npm run test:coverage
 
       - name: Pillar 2 - TypeScript Compiler Check
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Pillar 3 - Lint & Code Formatting
         run: npm run lint

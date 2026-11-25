@@ -186,6 +186,8 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
   it("promotes detected SAST vulnerability to main vulnerability backlog in SQLite", async () => {
     const { POST: createVuln } = await import("@/app/api/vulnerabilities/route");
     const { prisma } = await import("@/lib/db/prisma");
+    const { createSignedSessionToken } = await import("@/lib/auth/sessionToken");
+    const token = await createSignedSessionToken({ email: "sec@veydris.io", role: "OPERATOR" });
 
     let target = await prisma.target.findFirst();
     if (!target) {
@@ -202,7 +204,7 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
 
     const req = new Request("http://localhost:3000/api/vulnerabilities", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", cookie: `veydris_session=${token}` },
       body: JSON.stringify({
         targetId: target!.id,
         title: "SAST Detected: SQL Injection in AuthService",
@@ -319,6 +321,8 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
   it("verifies SAST vulnerabilities without HTTP connection errors", async () => {
     const { POST: verifyVuln } = await import("@/app/api/vulnerabilities/verify/route");
     const { prisma } = await import("@/lib/db/prisma");
+    const { createSignedSessionToken } = await import("@/lib/auth/sessionToken");
+    const token = await createSignedSessionToken({ email: "sec@veydris.io", role: "OPERATOR" });
 
     let target = await prisma.target.findFirst();
     if (!target) {
@@ -349,7 +353,7 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
 
     const verifyReq = new Request("http://localhost:3000/api/vulnerabilities/verify", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", cookie: `veydris_session=${token}` },
       body: JSON.stringify({ id: vuln.id }),
     });
 

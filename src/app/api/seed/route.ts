@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { enforceRbac } from "@/lib/auth/rbac";
 
 export async function POST(req: Request) {
   try {
-    const auth = await validateRequestAuth(req);
-    if (!auth.authenticated && process.env.NODE_ENV === "production") {
-      return NextResponse.json(
-        { error: "Unauthorized: Administrator authentication required to reseed database in production." },
-        { status: 401 }
-      );
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
     }
 
     // 1. Clean existing records in sequence

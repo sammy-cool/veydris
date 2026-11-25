@@ -1,7 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { POST } from "@/app/api/github/pr-check/route";
+import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 
 describe("Phase 4: DevSecOps GitHub PR SAST Review Gate", () => {
+  let operatorToken: string;
+
+  beforeAll(async () => {
+    operatorToken = await createSignedSessionToken({ email: "ci@veydris.io", role: "OPERATOR" });
+  });
+
   it("flags blocker vulnerabilities and marks quality gate FAILED with remediation markdown", async () => {
     const vulnerableFile = `
       import express from "express";
@@ -18,7 +25,7 @@ describe("Phase 4: DevSecOps GitHub PR SAST Review Gate", () => {
 
     const req = new Request("http://localhost:3000/api/github/pr-check", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", cookie: `veydris_session=${operatorToken}` },
       body: JSON.stringify({
         repo: "acme-corp/user-service",
         pullRequest: 142,
@@ -64,7 +71,7 @@ describe("Phase 4: DevSecOps GitHub PR SAST Review Gate", () => {
 
     const req = new Request("http://localhost:3000/api/github/pr-check", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", cookie: `veydris_session=${operatorToken}` },
       body: JSON.stringify({
         repo: "acme-corp/user-service",
         pullRequest: 143,
@@ -93,7 +100,7 @@ describe("Phase 4: DevSecOps GitHub PR SAST Review Gate", () => {
   it("rejects invalid payloads gracefully with 400", async () => {
     const req = new Request("http://localhost:3000/api/github/pr-check", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", cookie: `veydris_session=${operatorToken}` },
       body: JSON.stringify({ files: [] }),
     });
 

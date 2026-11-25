@@ -7,7 +7,7 @@ import { verifyTotpToken } from "@/lib/auth/totp";
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { email, password, name, role, action, totpCode } = body;
+    const { email, password, name, action, totpCode } = body;
 
     if (!email || typeof email !== "string" || !email.includes("@")) {
       return NextResponse.json({ error: "A valid email address is required" }, { status: 400 });
@@ -27,8 +27,8 @@ export async function POST(req: Request) {
       const userCount = await prisma.user.count();
       const isFirstUser = userCount === 0;
 
-      // In production, lock open public registration unless explicitly allowed
-      if (!isFirstUser && process.env.NODE_ENV === "production" && process.env.ALLOW_PUBLIC_REGISTRATION === "false") {
+      // In production, lock open public registration by default unless explicitly opted-in
+      if (!isFirstUser && process.env.NODE_ENV === "production" && process.env.ALLOW_PUBLIC_REGISTRATION !== "true") {
         return NextResponse.json(
           { error: "Public registration is disabled. Please contact your organization administrator." },
           { status: 403 }
@@ -47,11 +47,8 @@ export async function POST(req: Request) {
       }
 
       const passwordHash = hashPassword(password);
-      // The first registered account is always elevated to Super-Admin
-      let effectiveRole = "ADMIN";
-      if (!isFirstUser) {
-        effectiveRole = role === "AUDITOR" || role === "OPERATOR" ? role : "ADMIN";
-      }
+      // First registered user bootstraps as Super-Admin; all subsequent self-registrations strictly receive least-privilege AUDITOR role
+      const effectiveRole = isFirstUser ? "ADMIN" : "AUDITOR";
 
       const newUser = await prisma.user.create({
         data: {

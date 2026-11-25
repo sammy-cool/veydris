@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 import { POST as sessionPost } from "@/app/api/auth/session/route";
 import { POST as totpPost, GET as totpGet } from "@/app/api/auth/2fa/route";
 import { computeTotpToken } from "@/lib/auth/totp";
@@ -102,7 +103,7 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     expect(successLoginRes.status).toBe(200);
   });
 
-  it("persists and verifies 2FA TOTP activation", async () => {
+  it("persists and verifies 2FA TOTP activation and rejects unauthenticated/cross-account tampering", async () => {
     const mfaEmail = `mfa-admin-${Date.now()}@veydris.test`;
     // Register user first
     await sessionPost(
@@ -113,23 +114,53 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
           action: "register",
           email: mfaEmail,
           password: "AdminPassword123!",
-          role: "ADMIN",
         }),
       })
     );
 
-    // Get TOTP secret
-    const getRes = await totpGet(new Request(`http://localhost:3000/api/auth/2fa?email=${mfaEmail}`));
+    const userSession = await createSignedSessionToken({ email: mfaEmail, role: "AUDITOR" });
+    const otherSession = await createSignedSessionToken({ email: "other-user@veydris.test", role: "AUDITOR" });
+
+    // Unauthenticated TOTP provisioning rejected with 401
+    const unauthGetRes = await totpGet(new Request(`http://localhost:3000/api/auth/2fa?email=${mfaEmail}`));
+    expect(unauthGetRes.status).toBe(401);
+
+    // Get TOTP secret with authenticated session
+    const getRes = await totpGet(
+      new Request(`http://localhost:3000/api/auth/2fa?email=${mfaEmail}`, {
+        headers: { cookie: `veydris_session=${userSession}` },
+      })
+    );
     expect(getRes.status).toBe(200);
     const { secret } = await getRes.json();
     expect(secret).toBeDefined();
 
-    // Compute token and verify
+    // Cross-account 2FA tampering rejected with 403
     const validCode = computeTotpToken(secret);
+    const crossRes = await totpPost(
+      new Request("http://localhost:3000/api/auth/2fa", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${otherSession}`,
+        },
+        body: JSON.stringify({
+          email: mfaEmail,
+          secret,
+          token: validCode,
+        }),
+      })
+    );
+    expect(crossRes.status).toBe(403);
+
+    // Compute token and verify with owner's session
     const verifyRes = await totpPost(
       new Request("http://localhost:3000/api/auth/2fa", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${userSession}`,
+        },
         body: JSON.stringify({
           email: mfaEmail,
           secret,

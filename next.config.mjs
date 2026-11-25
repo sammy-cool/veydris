@@ -1,4 +1,44 @@
 /** @type {import('next').NextConfig} */
+const isProd = process.env.NODE_ENV === 'production';
+
+const sentinelUrl = process.env.NEXT_PUBLIC_SENTINEL_URL || 'https://sentinel-e73v.onrender.com/sdk/sentinel.js';
+let sentinelOrigin = '';
+try {
+  if (process.env.NEXT_PUBLIC_SENTINEL_ENABLED !== 'false' && sentinelUrl) {
+    sentinelOrigin = new URL(sentinelUrl).origin;
+  }
+} catch {
+  sentinelOrigin = '';
+}
+
+const scriptSrcDirectives = [
+  "'self'",
+  "'unsafe-inline'",
+  ...(isProd ? [] : ["'unsafe-eval'"]),
+  ...(sentinelOrigin ? [sentinelOrigin] : []),
+];
+
+const connectSrcDirectives = [
+  "'self'",
+  ...(sentinelOrigin ? [sentinelOrigin] : []),
+  'ws:',
+  'wss:',
+];
+
+const cspDirectives = [
+  "default-src 'self'",
+  `script-src ${scriptSrcDirectives.join(' ')}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  `connect-src ${connectSrcDirectives.join(' ')}`,
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  ...(isProd ? ['upgrade-insecure-requests'] : []),
+];
+
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -7,6 +47,10 @@ const nextConfig = {
       {
         source: '/:path*',
         headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: cspDirectives.join('; '),
+          },
           {
             key: 'X-DNS-Prefetch-Control',
             value: 'on',

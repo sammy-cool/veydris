@@ -2,6 +2,20 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifySignedSessionToken } from "@/lib/auth/sessionToken";
 
+const PUBLIC_API_PREFIXES = [
+  "/api/health",
+  "/api/docs",
+  "/api/auth/session",
+  "/api/oast/callback",
+  "/api/sonar/webhook",
+];
+
+function isPublicApiRoute(pathname: string): boolean {
+  return PUBLIC_API_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = request.cookies.get("veydris_session");
@@ -12,18 +26,14 @@ export async function middleware(request: NextRequest) {
     isAuthenticated = verification.valid;
   }
 
-  // Check authorization header for API requests
+  // Validate Bearer authorization header presence (DB hash verification occurs in Node route handlers)
   const authHeader = request.headers.get("authorization");
-  const hasBearerToken = authHeader && authHeader.startsWith("Bearer ");
+  const hasBearerToken = Boolean(
+    authHeader && authHeader.startsWith("Bearer ") && authHeader.slice(7).trim().length > 0
+  );
 
-  // Protect sensitive API routes
-  const isProtectedApi =
-    pathname.startsWith("/api/backup") ||
-    pathname.startsWith("/api/keys") ||
-    pathname.startsWith("/api/settings") ||
-    pathname.startsWith("/api/audit-logs");
-
-  if (isProtectedApi) {
+  // Zero-Trust API Perimeter Gate: Reject unauthenticated requests to all non-public /api/* endpoints
+  if (pathname.startsWith("/api/") && !isPublicApiRoute(pathname)) {
     if (!isAuthenticated && !hasBearerToken) {
       return NextResponse.json(
         { error: "Unauthorized: Valid session or API bearer token required." },
@@ -65,12 +75,6 @@ export const config = {
     "/dashboard/:path*",
     "/login",
     "/register",
-    "/api/backup",
-    "/api/backup/:path*",
-    "/api/keys",
-    "/api/keys/:path*",
-    "/api/settings/:path*",
-    "/api/audit-logs",
-    "/api/audit-logs/:path*",
+    "/api/:path*",
   ],
 };

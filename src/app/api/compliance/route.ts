@@ -1,10 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { evaluateCompliance } from "@/lib/compliance/complianceEngine";
 import { VulnerabilityDto } from "@/types";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const rawVulns = await prisma.vulnerability.findMany({
       orderBy: { detectedAt: "desc" },
     });

@@ -4,6 +4,7 @@ import { scanOrchestrator } from "@/lib/scanner/orchestrator";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
@@ -12,6 +13,11 @@ import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 
 export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const url = new URL(req.url);
     const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10) || 50));

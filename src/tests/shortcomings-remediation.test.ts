@@ -177,9 +177,10 @@ describe("Empirical Remediation Verification: All 17 Shortcomings", () => {
       });
 
       // Verify should return resolved: false because the issue is still present
+      const verifyToken = await createSignedSessionToken({ email: "sec@veydris.io", role: "OPERATOR" });
       const req = new Request("http://localhost:3000/api/vulnerabilities/verify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", cookie: `veydris_session=${verifyToken}` },
         body: JSON.stringify({ id: vuln.id }),
       });
 
@@ -196,7 +197,10 @@ describe("Empirical Remediation Verification: All 17 Shortcomings", () => {
 
   describe("Phase 4: Concurrency, Daemon & Pagination", () => {
     it("Supports pagination headers on GET /api/vulnerabilities", async () => {
-      const req = new Request("http://localhost:3000/api/vulnerabilities?page=1&limit=5");
+      const token = await createSignedSessionToken({ email: "auditor@veydris.io", role: "AUDITOR" });
+      const req = new Request("http://localhost:3000/api/vulnerabilities?page=1&limit=5", {
+        headers: { cookie: `veydris_session=${token}` },
+      });
       const res = await vulnsGet(req);
       expect(res.status).toBe(200);
       expect(res.headers.get("X-Total-Count")).toBeDefined();
@@ -205,7 +209,10 @@ describe("Empirical Remediation Verification: All 17 Shortcomings", () => {
     });
 
     it("Supports pagination and paginated format on GET /api/scans", async () => {
-      const req = new Request("http://localhost:3000/api/scans?page=1&limit=5&format=paginated");
+      const token = await createSignedSessionToken({ email: "auditor@veydris.io", role: "AUDITOR" });
+      const req = new Request("http://localhost:3000/api/scans?page=1&limit=5&format=paginated", {
+        headers: { cookie: `veydris_session=${token}` },
+      });
       const res = await scansGet(req);
       expect(res.status).toBe(200);
       const data = await res.json();

@@ -1,9 +1,13 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { GET } from "@/app/api/reports/route";
 import { prisma } from "@/lib/db/prisma";
+import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 
 describe("Dynamic Report Generation Engine", () => {
+  let adminToken: string;
+
   beforeAll(async () => {
+    adminToken = await createSignedSessionToken({ email: "auditor@veydris.io", role: "AUDITOR" });
     let prodTarget = await prisma.target.findFirst({ where: { url: "https://api.veydris.io" } });
     if (!prodTarget) {
       prodTarget = await prisma.target.create({
@@ -30,7 +34,9 @@ describe("Dynamic Report Generation Engine", () => {
     }
   });
   it("generates real-time JSON report with dynamic compliance controls from database", async () => {
-    const req = new Request("http://localhost:3000/api/reports?format=json");
+    const req = new Request("http://localhost:3000/api/reports?format=json", {
+      headers: { cookie: `veydris_session=${adminToken}` },
+    });
     const res = await GET(req);
     expect(res.status).toBe(200);
 
@@ -53,7 +59,9 @@ describe("Dynamic Report Generation Engine", () => {
   });
 
   it("generates real-time downloadable CSV stream from live database", async () => {
-    const req = new Request("http://localhost:3000/api/reports?format=csv");
+    const req = new Request("http://localhost:3000/api/reports?format=csv", {
+      headers: { cookie: `veydris_session=${adminToken}` },
+    });
     const res = await GET(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/csv");
@@ -67,7 +75,9 @@ describe("Dynamic Report Generation Engine", () => {
   });
 
   it("generates standalone executive HTML compliance dossier with printable media styling", async () => {
-    const req = new Request("http://localhost:3000/api/reports?format=html");
+    const req = new Request("http://localhost:3000/api/reports?format=html", {
+      headers: { cookie: `veydris_session=${adminToken}` },
+    });
     const res = await GET(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("text/html");
@@ -121,7 +131,9 @@ describe("Dynamic Report Generation Engine", () => {
   });
 
   it("generates standard OASIS SARIF v2.1.0 document for GitHub Code Scanning integration", async () => {
-    const req = new Request("http://localhost:3000/api/reports?format=sarif");
+    const req = new Request("http://localhost:3000/api/reports?format=sarif", {
+      headers: { cookie: `veydris_session=${adminToken}` },
+    });
     const res = await GET(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("application/sarif+json");

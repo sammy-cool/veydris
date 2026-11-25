@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
 
@@ -15,8 +16,13 @@ function resolveOverallGateStatus(totalAudits: number, failedGates: number): str
   return "PASSED";
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const targets = await prisma.target.findMany({
       include: {
         _count: {

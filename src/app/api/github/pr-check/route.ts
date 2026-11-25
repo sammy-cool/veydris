@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 
@@ -100,6 +101,11 @@ function generatePrMarkdown(params: PrMarkdownParams): string {
  */
 export async function POST(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { repo = "repository", pullRequest = 1, commitSha = "HEAD", files } = body;
 

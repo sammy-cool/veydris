@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { generateHtmlComplianceDossier } from "@/lib/reports/htmlReportGenerator";
 
 function mapSarifLevel(severity: string): "error" | "warning" | "note" {
@@ -259,6 +260,11 @@ function generateSarifResponse(reportData: any): Response {
 
 export async function GET(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const { searchParams } = new URL(req.url);
     const format = searchParams.get("format") || "json";
     const targetId = searchParams.get("targetId");

@@ -1,13 +1,19 @@
 import { describe, it, expect } from "vitest";
 import { POST as hotfixHandler } from "@/app/api/remediation/hotfix/route";
+import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 import { broadcastSystemEvent, systemEventBus } from "@/lib/events/systemEventBus";
 import { executeMultiThreadedBatch } from "@/lib/stress/stressWorkerPool";
 
 describe("Categories 2.4, 5.3 & 6.1: Hotfix Generator, Event Bus & Stress Worker Pool", () => {
   it("generates valid unified git .patch and PR hotfix metadata", async () => {
+    const adminToken = await createSignedSessionToken({ email: "admin@veydris.io", role: "ADMIN" });
+
     const req = new Request("http://localhost:3000/api/remediation/hotfix", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `veydris_session=${adminToken}`,
+      },
       body: JSON.stringify({
         vulnTitle: "Cross-Site Scripting (XSS)",
         cweId: "CWE-79",

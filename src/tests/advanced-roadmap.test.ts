@@ -7,6 +7,7 @@ import { WebAuthnManager } from "@/lib/auth/webauthn";
 import { GET as vulnsGet } from "@/app/api/vulnerabilities/route";
 import { GET as reportsGet } from "@/app/api/reports/route";
 import { GET as oastCallbackGet } from "@/app/api/oast/callback/route";
+import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 
 describe("Roadmap Features Suite: CLI, CSV, OAST, WebSocket, DLQ & WebAuthn", () => {
   describe("1. Veydris Headless CLI & SARIF Engine", () => {
@@ -58,7 +59,10 @@ describe("Roadmap Features Suite: CLI, CSV, OAST, WebSocket, DLQ & WebAuthn", ()
 
   describe("2. Compliance CSV Exports", () => {
     it("exports vulnerabilities in standard RFC 4180 CSV format", async () => {
-      const req = new Request("http://localhost:3000/api/vulnerabilities?format=csv");
+      const token = await createSignedSessionToken({ email: "auditor@veydris.io", role: "AUDITOR" });
+      const req = new Request("http://localhost:3000/api/vulnerabilities?format=csv", {
+        headers: { cookie: `veydris_session=${token}` },
+      });
       const res = await vulnsGet(req);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("text/csv");
@@ -70,7 +74,10 @@ describe("Roadmap Features Suite: CLI, CSV, OAST, WebSocket, DLQ & WebAuthn", ()
     });
 
     it("exports compliance matrix in CSV format", async () => {
-      const req = new Request("http://localhost:3000/api/reports?format=csv&type=compliance");
+      const token = await createSignedSessionToken({ email: "auditor@veydris.io", role: "AUDITOR" });
+      const req = new Request("http://localhost:3000/api/reports?format=csv&type=compliance", {
+        headers: { cookie: `veydris_session=${token}` },
+      });
       const res = await reportsGet(req);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("text/csv");

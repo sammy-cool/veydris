@@ -72,9 +72,14 @@ describe("Verification of 7 Deep Codebase Bug Fixes", () => {
   });
 
   it("Bug 6: Stress test route clamps excessive duration and concurrency to prevent OOM DoS", async () => {
+    const adminToken = await createSignedSessionToken({ email: "admin@veydris.local", role: "ADMIN" });
+
     const req = new Request("http://localhost:3000/api/stress-test", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        cookie: `veydris_session=${adminToken}`,
+      },
       body: JSON.stringify({
         targetUrl: "https://example.com",
         durationSec: 9999999,

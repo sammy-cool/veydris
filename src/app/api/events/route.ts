@@ -1,4 +1,5 @@
 import { systemEventBus, SystemEvent } from "@/lib/events/systemEventBus";
+import { enforceRbac } from "@/lib/auth/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +9,11 @@ export const dynamic = "force-dynamic";
  * for live targets posture, vulnerability remediation, and audit activity.
  */
 export async function GET(req: Request) {
+  const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+  if (!rbac.allowed) {
+    return rbac.errorResponse!;
+  }
+
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({

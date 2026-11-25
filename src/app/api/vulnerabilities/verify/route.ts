@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { enforceRbac } from "@/lib/auth/rbac";
 import { Severity, VulnerabilityStatus } from "@/types";
 import { resolveTxt } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
@@ -295,6 +296,11 @@ async function verifyHttpFinding(vuln: any, titleLower: string, cwe: string, sta
 export async function POST(req: Request) {
   const startTime = Date.now();
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const body = await req.json();
     const { id } = body;
 

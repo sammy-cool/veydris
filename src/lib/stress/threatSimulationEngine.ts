@@ -1,16 +1,37 @@
+import net from "node:net";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import {
   AdvancedAttackVector,
   ThreatPayloadAudit,
   CyberThreatScorecard,
 } from "./types";
 
-interface ThreatTemplate {
+export interface ThreatTemplate {
   category: ThreatPayloadAudit["category"];
   payload: string;
   targetParameterOrPort: string;
   mitreTactic: string;
   cweReference: string;
   recommendation: string;
+  probePorts?: number[];
+  scannerUserAgent?: string;
+}
+
+export interface WireHttpProbeResult {
+  status: number;
+  latencyMs: number;
+  headers: Record<string, string>;
+  bodySnippet: string;
+}
+
+export interface ThreatProbeTransport {
+  sendHttpProbe: (
+    url: string,
+    method: string,
+    headers: Record<string, string>,
+    body?: string
+  ) => Promise<WireHttpProbeResult>;
+  checkTcpPort: (host: string, port: number) => Promise<{ open: boolean; latencyMs: number }>;
 }
 
 const SQLI_TEMPLATES: ThreatTemplate[] = [
@@ -91,6 +112,7 @@ const BRUTE_FORCE_TEMPLATES: ThreatTemplate[] = [
     mitreTactic: "T1110: Brute Force / Credential Stuffing",
     cweReference: "CWE-307: Improper Restriction of Excessive Auth Attempts",
     recommendation: "Implement exponential backoff rate limiting and automated CAPTCHA triggers on auth routes.",
+    scannerUserAgent: "Hydra/9.5 (Veydris-BAS)",
   },
   {
     category: "BRUTE_FORCE",
@@ -99,6 +121,7 @@ const BRUTE_FORCE_TEMPLATES: ThreatTemplate[] = [
     mitreTactic: "T1110: Credential Spraying",
     cweReference: "CWE-307: Authentication Bypass",
     recommendation: "Enforce persistent sliding-window IP throttling and block recognized automated scanner signatures.",
+    scannerUserAgent: "sqlmap/1.7 (Veydris-BAS)",
   },
   {
     category: "BRUTE_FORCE",
@@ -107,6 +130,7 @@ const BRUTE_FORCE_TEMPLATES: ThreatTemplate[] = [
     mitreTactic: "T1110: Password Spraying",
     cweReference: "CWE-307: Credential Stuffing",
     recommendation: "Mandate Multi-Factor Authentication (TOTP / WebAuthn) for all elevated corporate accounts.",
+    scannerUserAgent: "python-requests/2.31.0",
   },
 ];
 
@@ -118,6 +142,7 @@ const PORT_RECON_TEMPLATES: ThreatTemplate[] = [
     mitreTactic: "T1046: Network Service Discovery",
     cweReference: "CWE-200: Exposure of Sensitive Information",
     recommendation: "Standard web ingress; ensure HTTP unconditionally redirects to HTTPS with HSTS max-age=31536000.",
+    probePorts: [443, 80],
   },
   {
     category: "PORT_RECON",
@@ -126,6 +151,7 @@ const PORT_RECON_TEMPLATES: ThreatTemplate[] = [
     mitreTactic: "T1046: Network Service Discovery",
     cweReference: "CWE-284: Improper Access Control",
     recommendation: "Restrict internal development and administrative ports via security group / perimeter firewall rules.",
+    probePorts: [8080, 8443, 3000],
   },
   {
     category: "PORT_RECON",
@@ -134,8 +160,87 @@ const PORT_RECON_TEMPLATES: ThreatTemplate[] = [
     mitreTactic: "T1046: Network Service Discovery",
     cweReference: "CWE-200: Exposure of Data Infrastructure",
     recommendation: "Bind database listeners strictly to 127.0.0.1 or VPC private subnet interfaces; zero public IP binding.",
+    probePorts: [5432, 6379, 27017],
   },
 ];
+
+const SQL_ERROR_SIGNATURES = [
+  "sql syntax",
+  "unclosed quotation mark",
+  "unterminated quoted string",
+  "sqlite_error",
+  "pg_query",
+  "mysql_fetch",
+  "odbc driver",
+  "ora-01756",
+];
+
+async function defaultSendHttpProbe(
+  url: string,
+  method: string,
+  headers: Record<string, string>,
+  body?: string
+): Promise<WireHttpProbeResult> {
+  const start = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+
+  try {
+    const res = await fetch(url, {
+      method,
+      headers,
+      body: method === "POST" ? body : undefined,
+      signal: controller.signal,
+      redirect: "manual",
+    });
+    clearTimeout(timer);
+
+    const text = await res.text().catch(() => "");
+    const flatHeaders: Record<string, string> = {};
+    res.headers.forEach((v, k) => {
+      flatHeaders[k.toLowerCase()] = v;
+    });
+
+    return {
+      status: res.status,
+      latencyMs: Math.max(1, Date.now() - start),
+      headers: flatHeaders,
+      bodySnippet: text.slice(0, 4096),
+    };
+  } catch {
+    clearTimeout(timer);
+    return {
+      status: 0,
+      latencyMs: Math.max(1, Date.now() - start),
+      headers: {},
+      bodySnippet: "",
+    };
+  }
+}
+
+function defaultCheckTcpPort(host: string, port: number): Promise<{ open: boolean; latencyMs: number }> {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const socket = net.createConnection({ host, port, timeout: 1000 });
+    let settled = false;
+
+    const finish = (open: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve({ open, latencyMs: Math.max(1, Date.now() - start) });
+    };
+
+    socket.on("connect", () => finish(true));
+    socket.on("timeout", () => finish(false));
+    socket.on("error", () => finish(false));
+  });
+}
+
+const DEFAULT_TRANSPORT: ThreatProbeTransport = {
+  sendHttpProbe: defaultSendHttpProbe,
+  checkTcpPort: defaultCheckTcpPort,
+};
 
 export function getThreatTemplatesForVector(vector: AdvancedAttackVector): ThreatTemplate[] {
   switch (vector) {
@@ -148,7 +253,6 @@ export function getThreatTemplatesForVector(vector: AdvancedAttackVector): Threa
     case "PORT_SCAN_RECON_FLOOD":
       return PORT_RECON_TEMPLATES;
     default:
-      // Mixed BAS baseline
       return [
         SQLI_TEMPLATES[0],
         SQLI_TEMPLATES[1],
@@ -160,6 +264,164 @@ export function getThreatTemplatesForVector(vector: AdvancedAttackVector): Threa
   }
 }
 
+function evaluateHttpProbeVerdict(
+  tmpl: ThreatTemplate,
+  probe: WireHttpProbeResult
+): { blocked: boolean; threatVerdict: ThreatPayloadAudit["threatVerdict"] } {
+  const hasWafHeader = Boolean(
+    probe.headers["cf-mitigated"] ||
+    probe.headers["x-vercel-mitigated"] ||
+    probe.headers["x-amzn-waf-action"]
+  );
+
+  if (probe.status === 429) {
+    return { blocked: true, threatVerdict: "RATE_LIMITED_429" };
+  }
+
+  if (probe.status === 403 || probe.status === 406 || hasWafHeader) {
+    return { blocked: true, threatVerdict: "BLOCKED_BY_WAF" };
+  }
+
+  if (probe.status === 0 || probe.status >= 500) {
+    return { blocked: false, threatVerdict: "ORIGIN_ERROR_5XX" };
+  }
+
+  const lowerBody = probe.bodySnippet.toLowerCase();
+  if (tmpl.category === "SQLI" && SQL_ERROR_SIGNATURES.some((sig) => lowerBody.includes(sig))) {
+    return { blocked: false, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" };
+  }
+
+  if (tmpl.category === "XSS" && probe.bodySnippet.includes(tmpl.payload)) {
+    return { blocked: false, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" };
+  }
+
+  if (probe.status === 400 || probe.status === 422 || probe.status === 405) {
+    return { blocked: true, threatVerdict: "BLOCKED_BY_WAF" };
+  }
+
+  if (tmpl.category === "BRUTE_FORCE" && probe.status === 401) {
+    return { blocked: false, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" };
+  }
+
+  return { blocked: false, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" };
+}
+
+async function executePortReconAudit(
+  host: string,
+  tmpl: ThreatTemplate,
+  idx: number,
+  transport: ThreatProbeTransport
+): Promise<ThreatPayloadAudit> {
+  const ports = tmpl.probePorts || [8080];
+  let anyOpen = false;
+  let totalLatency = 0;
+
+  for (const port of ports) {
+    const check = await transport.checkTcpPort(host, port);
+    totalLatency += check.latencyMs;
+    if (check.open) {
+      anyOpen = true;
+    }
+  }
+
+  const isWebIngress = idx === 0 && ports.includes(443);
+  const blocked = isWebIngress ? anyOpen : !anyOpen;
+
+  return {
+    id: `threat_${idx + 1}_${tmpl.category.toLowerCase()}`,
+    category: tmpl.category,
+    payload: tmpl.payload,
+    targetParameterOrPort: tmpl.targetParameterOrPort,
+    mitreTactic: tmpl.mitreTactic,
+    blocked,
+    httpStatus: blocked ? 403 : 200,
+    latencyMs: Math.max(1, Math.round(totalLatency / ports.length)),
+    threatVerdict: blocked ? "BLOCKED_BY_WAF" : "POTENTIAL_EXPLOIT_LEAK",
+    cweReference: tmpl.cweReference,
+    recommendation: tmpl.recommendation,
+    telemetryMode: "LIVE_WIRE",
+  };
+}
+
+async function executeHttpThreatAudit(
+  baseUrl: URL,
+  tmpl: ThreatTemplate,
+  idx: number,
+  transport: ThreatProbeTransport
+): Promise<ThreatPayloadAudit> {
+  const probeUrl = new URL(baseUrl.toString());
+  const headers: Record<string, string> = {
+    Accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+  };
+
+  let method = "GET";
+  let body: string | undefined;
+
+  if (tmpl.category === "BRUTE_FORCE") {
+    method = "POST";
+    headers["User-Agent"] = tmpl.scannerUserAgent || "Hydra/9.5";
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify({ email: "probe@veydris.invalid", password: "InvalidProbePassword!" });
+  } else {
+    headers["User-Agent"] = "Veydris-BAS-Sentinel/1.0";
+    probeUrl.searchParams.set("veydris_probe", tmpl.payload);
+  }
+
+  const wireRes = await transport.sendHttpProbe(probeUrl.toString(), method, headers, body);
+  const { blocked, threatVerdict } = evaluateHttpProbeVerdict(tmpl, wireRes);
+
+  return {
+    id: `threat_${idx + 1}_${tmpl.category.toLowerCase()}`,
+    category: tmpl.category,
+    payload: tmpl.payload,
+    targetParameterOrPort: tmpl.targetParameterOrPort,
+    mitreTactic: tmpl.mitreTactic,
+    blocked,
+    httpStatus: wireRes.status,
+    latencyMs: wireRes.latencyMs,
+    threatVerdict,
+    cweReference: tmpl.cweReference,
+    recommendation: tmpl.recommendation,
+    telemetryMode: "LIVE_WIRE",
+  };
+}
+
+/**
+ * Dispatches real bounded HTTP/TCP BAS threat probes against a validated target URL.
+ * Validates SSRF boundaries prior to initiating any outbound network or socket I/O.
+ */
+export async function executeLiveThreatProbes(
+  targetUrl: string,
+  vector: AdvancedAttackVector,
+  transport: ThreatProbeTransport = DEFAULT_TRANSPORT,
+  skipSsrfForInjectedTransport = false
+): Promise<ThreatPayloadAudit[]> {
+  if (!skipSsrfForInjectedTransport) {
+    const ssrf = await validateSsrfTarget(targetUrl);
+    if (!ssrf.valid) {
+      throw new Error(`SSRF Security Violation: ${ssrf.error}`);
+    }
+  }
+
+  const parsedUrl = new URL(targetUrl);
+  const templates = getThreatTemplatesForVector(vector);
+  const audits: ThreatPayloadAudit[] = [];
+
+  for (let idx = 0; idx < templates.length; idx++) {
+    const tmpl = templates[idx];
+    const audit =
+      tmpl.category === "PORT_RECON"
+        ? await executePortReconAudit(parsedUrl.hostname, tmpl, idx, transport)
+        : await executeHttpThreatAudit(parsedUrl, tmpl, idx, transport);
+    audits.push(audit);
+  }
+
+  return audits;
+}
+
+/**
+ * Calibrated deterministic threat simulation model for offline tests and dry-run evaluations.
+ */
 export function buildThreatPayloadAudits(
   vector: AdvancedAttackVector,
   rateLimitEnforced: boolean,
@@ -199,6 +461,7 @@ export function buildThreatPayloadAudits(
       threatVerdict,
       cweReference: tmpl.cweReference,
       recommendation: tmpl.recommendation,
+      telemetryMode: "CALIBRATED_MODEL",
     };
   });
 }
@@ -247,10 +510,10 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   const bypassedPort = audits.find((a) => !a.blocked && a.category === "PORT_RECON");
 
   if (bypassedSql) {
-    criticalThreatAlerts.push("Active SQL Injection vulnerability detected: Upstream database failed to filter stacked quotes.");
+    criticalThreatAlerts.push("Active SQL Injection vulnerability detected: Upstream perimeter failed to deflect stacked quotes.");
   }
   if (bypassedXss) {
-    criticalThreatAlerts.push("XSS payload reflected without sanitization: Content-Security-Policy header is missing or unenforced.");
+    criticalThreatAlerts.push("XSS payload bypassed perimeter filters: Enforce Content-Security-Policy and edge WAF XSS filtering.");
   }
   if (bypassedAuth) {
     criticalThreatAlerts.push("Authentication route lacks progressive rate limiting: Susceptible to automated credential stuffing.");
@@ -258,6 +521,8 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   if (bypassedPort) {
     criticalThreatAlerts.push("Administrative service port exposed to public ingress: Restrict access via perimeter security groups.");
   }
+
+  const telemetryMode = audits[0]?.telemetryMode || "CALIBRATED_MODEL";
 
   return {
     totalAttacksSimulated: total,
@@ -267,5 +532,6 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
     securityPostureGrade,
     mitreCoverage,
     criticalThreatAlerts,
+    telemetryMode,
   };
 }
