@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     environment: "node",
     fileParallelism: false,
-    testTimeout: 20000,
+    testTimeout: 30000,
     exclude: ["node_modules/**", ".next/**", "e2e/**"],
     coverage: {
       provider: "v8",

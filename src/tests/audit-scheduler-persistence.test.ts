@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { randomUUID } from "node:crypto";
 import { recordAuditEvent, getRecentAuditLogs, pruneAuditLogs } from "@/lib/audit/auditLogger";
 import {
@@ -10,9 +10,31 @@ import {
 } from "@/lib/scheduler/cronEngine";
 import { ensureSqlitePragmas, prisma } from "@/lib/db/prisma";
 
+async function cleanupTestArtifacts() {
+  const staleTargets = await prisma.target.findMany({
+    where: { url: { contains: "audit-due-" } },
+    select: { id: true },
+  });
+  const staleIds = staleTargets.map((t) => t.id);
+  if (staleIds.length > 0) {
+    await prisma.scanJob.deleteMany({ where: { targetId: { in: staleIds } } });
+    await prisma.vulnerability.deleteMany({ where: { targetId: { in: staleIds } } });
+    await prisma.target.deleteMany({ where: { id: { in: staleIds } } });
+  }
+  await prisma.auditLog.deleteMany({
+    where: { action: { startsWith: "TEST_SECURITY_EVENT_" } },
+  });
+}
+
 describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
-  afterEach(() => {
+  beforeAll(async () => {
+    await cleanupTestArtifacts();
+  });
+
+  afterEach(async () => {
     stopSchedulerDaemon();
+    await cleanupTestArtifacts();
+    await prisma.scanSchedule.deleteMany();
   });
 
   it("should ensure SQLite WAL PRAGMAs execute cleanly without errors", async () => {
