@@ -220,6 +220,38 @@ export async function GET() {
           },
         },
       },
+      "/api/remediation/waf": {
+        post: {
+          summary: "Generate Virtual Patch (WAF Rules)",
+          description: "Synthesizes Nginx, ModSecurity (OWASP CRS), and Cloudflare WAF rules from vulnerability findings or target backlogs.",
+          tags: ["Remediation"],
+          responses: {
+            "200": { description: "Generated WAF rule bundle or downloadable ruleset file" },
+            "401": { description: "Unauthorized" },
+          },
+        },
+      },
+      "/api/supply-chain": {
+        get: {
+          summary: "Audit Workspace Dependencies & Export CycloneDX v1.5 SBOM",
+          description: "Audits package.json and package-lock.json against CVE advisories and returns OWASP A06 status + CycloneDX 1.5 JSON SBOM.",
+          tags: ["Supply Chain"],
+          responses: {
+            "200": { description: "Supply chain audit summary, components, CVEs, and CycloneDX SBOM" },
+            "401": { description: "Unauthorized" },
+          },
+        },
+        post: {
+          summary: "Audit Custom Manifest JSON (OWASP A06)",
+          description: "Audits a custom package.json/lockfile payload with optional live OSV.dev lookup.",
+          tags: ["Supply Chain"],
+          responses: {
+            "200": { description: "Custom supply chain audit result and CycloneDX v1.5 SBOM" },
+            "401": { description: "Unauthorized" },
+            "403": { description: "Forbidden (requires ADMIN or OPERATOR)" },
+          },
+        },
+      },
       "/api/remediation/github-pr": {
         post: {
           summary: "Dispatch Automated GitHub Remediation Pull Request",

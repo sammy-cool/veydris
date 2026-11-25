@@ -1,7 +1,7 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Management
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 247/247 Passing](https://img.shields.io/badge/tests-247%2F247%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 251/251 Passing](https://img.shields.io/badge/tests-251%2F251%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![E2E: 10/10 Playwright](https://img.shields.io/badge/E2E-10%2F10%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
@@ -28,10 +28,15 @@
 - **Interactive Code Editor with Gutter Markers**: Visual dot indicators on code lines with hover tooltips and an issue jumper bar for rapid triage.
 - **GitHub Pull Request SAST Review Webhook**: Automatically inspects modified pull request files and outputs formatted Markdown security review tables with severity breakdowns.
 
-### 3. Interactive Remediation Studio & 1-Click Auto-Fix
+### 3. Interactive Remediation Studio, Virtual Patching & 1-Click Auto-Fix
 - **Side-by-Side Git Diff Viewer**: Interactive split-screen visual code diff with Red/Green syntax highlighting comparing vulnerable lines against verified patches.
+- **Virtual Patching (WAF Rule Export)**: Generates ready-to-deploy **Nginx**, **ModSecurity (OWASP CRS)**, and **Cloudflare WAF** rules from detected findings (`/api/remediation/waf`).
 - **1-Click GitHub Pull Request Bot**: Directly synthesizes unified `.patch` diffs and dispatches secure pull requests (`veydris/security-fix-...`) to linked GitHub repositories.
 - **Automated Patch Sandbox Verification**: Validates AST safety and ensures the generated patch completely remediates the flaw before PR dispatch.
+
+### 3b. SBOM & Supply Chain Security (OWASP A06)
+- **CycloneDX v1.5 SBOM Generator**: Extracts direct and transitive npm dependencies (`package.json` / `package-lock.json`) with `pkg:npm/...` PURLs and exports valid `.cdx.json` SBOMs.
+- **CVE & Advisory Auditing**: Audits dependencies against the offline CVE advisory matrix with optional live **OSV.dev** batch lookup (`/api/supply-chain`).
 
 ### 4. Visual Attack Surface & Exploit Topology Graph
 - **Interactive Blast Radius Topology**: Visualizes the complete 4-tier threat graph (`Subdomain` → `Exposed Port` → `Detected CVE / CWE` → `Data Asset Impact`).
@@ -149,8 +154,11 @@ npx tsc --noEmit
 # 3. Code Linting & SonarJS Clean Code (0 warnings, 0 errors)
 npm run lint
 
-# 4. Production Build Gate (All 52 routes compiled)
+# 4. Production Build Gate (All 55 routes compiled)
 npm run build
+
+# 5. Playwright E2E, 320px Mobile Responsiveness & Accessibility Gate (10/10 passing)
+npm run test:e2e
 ```
 
 ---
@@ -160,8 +168,8 @@ npm run build
 ```
 src/
 ├── app/                  # Next.js 15 App Router (Pages, UI, REST APIs)
-│   ├── api/              # Endpoints: auth, scans, reports, events, remediation, compliance, stress
-│   ├── dashboard/        # ASM targets, vulnerabilities, code-analysis, compliance, stress-testing
+│   ├── api/              # Endpoints: auth, scans, reports, events, remediation/waf, supply-chain, compliance, stress
+│   ├── dashboard/        # ASM targets, vulnerabilities, code-analysis, supply-chain, compliance, stress-testing
 │   └── globals.css       # Fluid responsive styling with Tailwind CSS
 ├── components/           # Reusable UI & specialized DevSecOps modules
 │   ├── attack-surface/   # Attack Path Topology Graph & Blast Radius visualizer
@@ -175,14 +183,14 @@ src/
 │   ├── db/               # Prisma SQLite / Turso libSQL dual-mode client
 │   ├── domain/           # FIRST.org CVSS v3.1 calculator & core business models
 │   ├── events/           # Real-time Server-Sent Events (SSE) system event bus
-│   ├── remediation/      # Automated GitHub PR Bot & git diff synthesis
+│   ├── remediation/      # Automated GitHub PR Bot, git diff synthesis & WAF virtual patcher
 │   ├── reports/          # Multi-framework compliance dossiers (SARIF, HTML, Markdown)
-│   ├── scanner/          # DAST crawler, Nuclei YAML, OWASP, TLS, SSRF OAST, CORS PoC
+│   ├── scanner/          # DAST crawler, Nuclei YAML, OWASP, TLS, SSRF OAST, CORS PoC, CycloneDX SBOM
 │   ├── scheduler/        # Continuous scheduled scan daemon & log retention pruner
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer (TypeScript Compiler API)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 35 Vitest test suites (226 passing tests across 12 testing types)
+└── tests/                # 38 Vitest suites (251 tests) + 10 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.
