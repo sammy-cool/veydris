@@ -39,9 +39,19 @@ const cspDirectives = [
   ...(isProd ? ['upgrade-insecure-requests'] : []),
 ];
 
+const isRenderBuild = process.env.RENDER === 'true';
+
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  eslint: {
+    // GitHub Actions CI & local builds enforce ESLint; Render 512MB free tier skips duplicate in-build worker to prevent OOM
+    ignoreDuringBuilds: isRenderBuild,
+  },
+  typescript: {
+    // GitHub Actions CI & local builds enforce tsc --noEmit; Render 512MB free tier skips duplicate in-build worker to prevent OOM
+    ignoreBuildErrors: isRenderBuild,
+  },
   async headers() {
     return [
       {
