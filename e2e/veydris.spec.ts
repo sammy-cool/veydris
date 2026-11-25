@@ -7,6 +7,7 @@ const DASHBOARD_ROUTES = [
   "/dashboard/scans",
   "/dashboard/vulnerabilities",
   "/dashboard/code-analysis",
+  "/dashboard/supply-chain",
   "/dashboard/compliance",
   "/dashboard/reports",
   "/dashboard/stress-test",

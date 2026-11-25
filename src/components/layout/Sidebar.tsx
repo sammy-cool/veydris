@@ -15,6 +15,7 @@ import {
   Code2,
   Terminal,
   Award,
+  PackageCheck,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ const navigationItems = [
   { name: "Targets", href: "/dashboard/targets", icon: Globe },
   { name: "Scans", href: "/dashboard/scans", icon: Radio },
   { name: "Code Quality & SAST", href: "/dashboard/code-analysis", icon: Code2 },
+  { name: "SBOM & Supply Chain", href: "/dashboard/supply-chain", icon: PackageCheck },
   { name: "Traffic Simulation", href: "/dashboard/stress-test", icon: Zap },
   { name: "Compliance & Audits", href: "/dashboard/compliance", icon: Award },
   { name: "Reports", href: "/dashboard/reports", icon: FileText },

@@ -13,6 +13,8 @@ import {
   Check,
   ExternalLink,
   Sparkles,
+  Shield,
+  Download,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -79,6 +81,12 @@ function generateDiffLines(vuln: VulnerabilityDto): DiffLine[] {
   ];
 }
 
+const WAF_PLATFORM_LABELS: Record<"nginx" | "modsecurity" | "cloudflare", string> = {
+  nginx: "Nginx",
+  modsecurity: "ModSecurity (CRS)",
+  cloudflare: "Cloudflare WAF",
+};
+
 function getPrResultMessage(isSuccess: boolean, isDryRun: boolean): string {
   if (!isSuccess) return "PR Dispatch Error";
   if (isDryRun) return "Dry-Run PR Validation Succeeded!";
@@ -111,10 +119,23 @@ export function RemediationStudioModal({
   } | null>(null);
 
   const [copiedPatch, setCopiedPatch] = useState(false);
+  const [studioTab, setStudioTab] = useState<"code" | "waf">("code");
+  const [wafPlatform, setWafPlatform] = useState<"nginx" | "modsecurity" | "cloudflare">("nginx");
+  const [wafBundle, setWafBundle] = useState<{
+    ruleCategory: string;
+    ruleId: number;
+    nginx: string;
+    modsecurity: string;
+    cloudflare: string;
+  } | null>(null);
+  const [isLoadingWaf, setIsLoadingWaf] = useState(false);
+  const [copiedWaf, setCopiedWaf] = useState(false);
 
   useEffect(() => {
     setPrResult(null);
     setVerifyResult(null);
+    setWafBundle(null);
+    setStudioTab("code");
   }, [vulnerability?.id]);
 
   useEffect(() => {
@@ -232,6 +253,141 @@ export function RemediationStudioModal({
 
         {/* Modal Body */}
         <div className="p-6 space-y-6 overflow-y-auto flex-1">
+          {/* Studio Mode Switcher */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-navy-800 pb-3">
+            <button
+              type="button"
+              onClick={() => setStudioTab("code")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                studioTab === "code"
+                  ? "bg-brand-500/20 text-brand-300 border border-brand-500/40"
+                  : "text-slate-400 hover:text-white bg-navy-950/50 border border-navy-800"
+              }`}
+            >
+              <FileCode className="w-3.5 h-3.5" />
+              <span>Code Patch &amp; PR</span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setStudioTab("waf");
+                if (wafBundle || isLoadingWaf) return;
+                setIsLoadingWaf(true);
+                try {
+                  const res = await fetch("/api/remediation/waf", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      format: "all",
+                      vulnerability: {
+                        id: vulnerability.id,
+                        title: vulnerability.title,
+                        severity: vulnerability.severity,
+                        cweId: vulnerability.cweId,
+                        affectedUrl: vulnerability.affectedUrl,
+                        description: vulnerability.description,
+                      },
+                    }),
+                  });
+                  const data = await res.json();
+                  if (res.ok && data.bundle) {
+                    setWafBundle(data.bundle);
+                  }
+                } finally {
+                  setIsLoadingWaf(false);
+                }
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                studioTab === "waf"
+                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                  : "text-slate-400 hover:text-white bg-navy-950/50 border border-navy-800"
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>Virtual Patch (WAF)</span>
+            </button>
+          </div>
+
+          {studioTab === "waf" ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {(["nginx", "modsecurity", "cloudflare"] as const).map((plat) => (
+                    <button
+                      key={plat}
+                      type="button"
+                      onClick={() => setWafPlatform(plat)}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize border transition-colors ${
+                        wafPlatform === plat
+                          ? "bg-brand-500/20 text-brand-300 border-brand-500/40"
+                          : "bg-navy-950 text-slate-400 border-navy-800 hover:text-white"
+                      }`}
+                    >
+                      {WAF_PLATFORM_LABELS[plat]}
+                    </button>
+                  ))}
+                </div>
+                {wafBundle && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        navigator.clipboard.writeText(wafBundle[wafPlatform]);
+                        setCopiedWaf(true);
+                        setTimeout(() => setCopiedWaf(false), 2000);
+                      }}
+                      className="h-8 text-xs gap-1 border-navy-700"
+                    >
+                      {copiedWaf ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedWaf ? "Copied" : "Copy Rule"}</span>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const ext = wafPlatform === "cloudflare" ? "txt" : "conf";
+                        const blob = new Blob([wafBundle[wafPlatform]], { type: "text/plain;charset=utf-8" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `veydris-${wafPlatform}-rule-${wafBundle.ruleId}.${ext}`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="h-8 text-xs gap-1 border-navy-700"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download</span>
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {isLoadingWaf && (
+                <div className="p-6 rounded-xl border border-navy-800 bg-navy-950 text-xs text-slate-400">
+                  Synthesizing perimeter WAF virtual patch...
+                </div>
+              )}
+              {!isLoadingWaf && wafBundle && (
+                <div className="space-y-2">
+                  <div className="text-xs text-slate-300 flex items-center justify-between">
+                    <span>{wafBundle.ruleCategory}</span>
+                    <span className="font-mono text-brand-300">Rule ID #{wafBundle.ruleId}</span>
+                  </div>
+                  <pre className="p-4 rounded-xl border border-navy-800 bg-navy-950 font-mono text-xs text-emerald-300 overflow-x-auto leading-relaxed">
+                    {wafBundle[wafPlatform]}
+                  </pre>
+                </div>
+              )}
+              {!isLoadingWaf && !wafBundle && (
+                <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300">
+                  Unable to generate WAF virtual patch. Ensure you are signed in with an authorized role.
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
           {/* Side-by-side Git Diff Viewer */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -408,6 +564,8 @@ export function RemediationStudioModal({
               </div>
             )}
           </form>
+          </>
+          )}
         </div>
 
         {/* Modal Footer */}

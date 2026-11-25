@@ -1,0 +1,373 @@
+"use client";
+
+import React, { useState, useEffect, useCallback } from "react";
+import { TopHeader } from "@/components/layout/TopHeader";
+import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import {
+  PackageCheck,
+  Download,
+  RefreshCw,
+  ShieldAlert,
+  CheckCircle2,
+  Search,
+  Upload,
+} from "lucide-react";
+
+interface SbomComponentDto {
+  name: string;
+  version: string;
+  purl: string;
+  scope: "required" | "optional";
+  license?: string;
+  direct: boolean;
+}
+
+interface SupplyChainVulnDto {
+  id: string;
+  cveId: string;
+  packageName: string;
+  installedVersion: string;
+  fixedVersion: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  cvssScore: number;
+  cweId: string;
+  title: string;
+  description: string;
+  upgradeCommand: string;
+  source: string;
+}
+
+interface SupplyChainResponse {
+  projectName: string;
+  projectVersion: string;
+  auditedAt: string;
+  summary: {
+    totalComponents: number;
+    vulnerableComponents: number;
+    totalVulnerabilities: number;
+    criticalCount: number;
+    highCount: number;
+    mediumCount: number;
+    lowCount: number;
+    owaspA06Status: "PASS" | "WARN" | "FAIL";
+    osvLiveQueried: boolean;
+  };
+  components: SbomComponentDto[];
+  vulnerabilities: SupplyChainVulnDto[];
+  cyclonedxSbom: Record<string, unknown>;
+}
+
+const SAMPLE_MANIFEST = JSON.stringify(
+  {
+    name: "sample-vulnerable-service",
+    version: "1.2.0",
+    dependencies: {
+      lodash: "4.17.19",
+      minimist: "1.2.5",
+      axios: "1.4.0",
+      next: "15.1.0",
+    },
+  },
+  null,
+  2
+);
+
+function getA06BadgeVariant(status: "PASS" | "WARN" | "FAIL") {
+  if (status === "PASS") return "LOW" as const;
+  if (status === "WARN") return "MEDIUM" as const;
+  return "CRITICAL" as const;
+}
+
+export default function SupplyChainPage() {
+  const [audit, setAudit] = useState<SupplyChainResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [liveOsv, setLiveOsv] = useState(false);
+  const [manifestInput, setManifestInput] = useState(SAMPLE_MANIFEST);
+  const [componentSearch, setComponentSearch] = useState("");
+  const [activeView, setActiveView] = useState<"vulnerabilities" | "components">("vulnerabilities");
+
+  const loadWorkspaceAudit = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/supply-chain?liveOsv=${liveOsv ? "true" : "false"}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load supply chain audit");
+      setAudit(data);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load audit");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [liveOsv]);
+
+  useEffect(() => {
+    loadWorkspaceAudit();
+  }, [loadWorkspaceAudit]);
+
+  const handleCustomManifestAudit = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const parsedManifest = JSON.parse(manifestInput);
+      const res = await fetch("/api/supply-chain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          manifestJson: parsedManifest,
+          liveOsvLookup: liveOsv,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Custom manifest audit failed");
+      setAudit(data);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Invalid package.json JSON");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleDownloadCycloneDx = () => {
+    if (!audit?.cyclonedxSbom) return;
+    const blob = new Blob([JSON.stringify(audit.cyclonedxSbom, null, 2)], {
+      type: "application/vnd.cyclonedx+json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${audit.projectName || "veydris"}-sbom.cdx.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredComponents = (audit?.components || []).filter(
+    (c) =>
+      c.name.toLowerCase().includes(componentSearch.toLowerCase()) ||
+      c.purl.toLowerCase().includes(componentSearch.toLowerCase())
+  );
+
+  return (
+    <div className="min-h-screen bg-navy-950 text-slate-100 overflow-x-hidden">
+      <TopHeader
+        title="SBOM & Supply Chain Security (OWASP A06)"
+        description="CycloneDX v1.5 Software Bill of Materials & CVE dependency auditing"
+      />
+
+      <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+        {/* Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              onClick={loadWorkspaceAudit}
+              disabled={isLoading}
+              className="gap-2 min-h-[44px]"
+            >
+              <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+              <span>Audit Current Workspace</span>
+            </Button>
+            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer min-h-[44px] px-2">
+              <input
+                type="checkbox"
+                checked={liveOsv}
+                onChange={(e) => setLiveOsv(e.target.checked)}
+                className="rounded border-navy-700 bg-navy-900 text-brand-500"
+              />
+              <span>Live OSV.dev Lookup</span>
+            </label>
+          </div>
+
+          <Button
+            variant="outline"
+            onClick={handleDownloadCycloneDx}
+            disabled={!audit}
+            className="gap-2 min-h-[44px] border-navy-700"
+          >
+            <Download className="w-4 h-4" />
+            <span>Export CycloneDX v1.5 SBOM</span>
+          </Button>
+        </div>
+
+        {error && (
+          <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-950/40 text-xs text-rose-300">
+            {error}
+          </div>
+        )}
+
+        {/* KPI Cards */}
+        {audit && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="p-4 space-y-1">
+              <p className="text-xs text-slate-400">Total SBOM Components</p>
+              <p className="text-2xl font-bold text-white">{audit.summary.totalComponents}</p>
+              <p className="text-[11px] text-slate-400 font-mono truncate">{audit.projectName}@{audit.projectVersion}</p>
+            </Card>
+            <Card className="p-4 space-y-1">
+              <p className="text-xs text-slate-400">Vulnerable Packages</p>
+              <p className="text-2xl font-bold text-amber-400">{audit.summary.vulnerableComponents}</p>
+              <p className="text-[11px] text-slate-400">{audit.summary.totalVulnerabilities} total advisories</p>
+            </Card>
+            <Card className="p-4 space-y-1">
+              <p className="text-xs text-slate-400">Critical / High CVEs</p>
+              <p className="text-2xl font-bold text-rose-400">
+                {audit.summary.criticalCount} / {audit.summary.highCount}
+              </p>
+              <p className="text-[11px] text-slate-400">Medium: {audit.summary.mediumCount}</p>
+            </Card>
+            <Card className="p-4 space-y-1">
+              <p className="text-xs text-slate-400">OWASP A06 Posture</p>
+              <div className="pt-1">
+                <Badge variant={getA06BadgeVariant(audit.summary.owaspA06Status)}>
+                  {audit.summary.owaspA06Status}
+                </Badge>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                {audit.summary.osvLiveQueried ? "OSV.dev + Offline Matrix" : "Offline CVE Matrix"}
+              </p>
+            </Card>
+          </div>
+        )}
+
+        {/* Custom Manifest Scanner */}
+        <Card className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Upload className="w-4 h-4 text-brand-400" />
+                <span>Audit Custom package.json Manifest</span>
+              </h2>
+              <p className="text-xs text-slate-400">
+                Paste any Node.js manifest JSON to detect vulnerable dependencies and generate its CycloneDX v1.5 SBOM.
+              </p>
+            </div>
+            <Button onClick={handleCustomManifestAudit} disabled={isLoading} size="sm" className="min-h-[44px]">
+              Run Manifest Audit
+            </Button>
+          </div>
+          <textarea
+            value={manifestInput}
+            onChange={(e) => setManifestInput(e.target.value)}
+            rows={6}
+            aria-label="Custom package.json manifest JSON"
+            className="w-full rounded-xl border border-navy-800 bg-navy-950 p-3 font-mono text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+          />
+        </Card>
+
+        {/* Results Tabs */}
+        {audit && (
+          <Card className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-navy-800 pb-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveView("vulnerabilities")}
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold min-h-[44px] flex items-center gap-1.5 ${
+                    activeView === "vulnerabilities"
+                      ? "bg-brand-500/20 text-brand-300 border border-brand-500/40"
+                      : "text-slate-400 bg-navy-950 border border-navy-800"
+                  }`}
+                >
+                  <ShieldAlert className="w-4 h-4" />
+                  <span>CVE Findings ({audit.vulnerabilities.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView("components")}
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold min-h-[44px] flex items-center gap-1.5 ${
+                    activeView === "components"
+                      ? "bg-brand-500/20 text-brand-300 border border-brand-500/40"
+                      : "text-slate-400 bg-navy-950 border border-navy-800"
+                  }`}
+                >
+                  <PackageCheck className="w-4 h-4" />
+                  <span>SBOM Components ({audit.components.length})</span>
+                </button>
+              </div>
+
+              {activeView === "components" && (
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={componentSearch}
+                    onChange={(e) => setComponentSearch(e.target.value)}
+                    placeholder="Filter packages or purl..."
+                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-navy-800 bg-navy-950 text-xs text-slate-200 min-h-[44px]"
+                  />
+                </div>
+              )}
+            </div>
+
+            {activeView === "vulnerabilities" && audit.vulnerabilities.length === 0 && (
+                <div className="p-6 text-center space-y-2">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
+                  <p className="text-sm font-semibold text-white">Zero Known Supply Chain CVEs Detected</p>
+                  <p className="text-xs text-slate-400">
+                    All {audit.components.length} inspected components passed OWASP A06 checks.
+                  </p>
+                </div>
+            )}
+            {activeView === "vulnerabilities" && audit.vulnerabilities.length > 0 && (
+                <div className="space-y-3">
+                  {audit.vulnerabilities.map((v) => (
+                    <div
+                      key={v.id}
+                      className="p-4 rounded-xl border border-navy-800 bg-navy-950/60 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={v.severity}>{v.severity}</Badge>
+                          <span className="font-mono text-xs text-brand-300">{v.cveId}</span>
+                          <span className="text-sm font-semibold text-white">{v.title}</span>
+                        </div>
+                        <span className="text-xs font-mono text-slate-400">CVSS {v.cvssScore.toFixed(1)}</span>
+                      </div>
+                      <p className="text-xs text-slate-300">{v.description}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                        <span className="text-slate-400">
+                          Installed: <code className="text-rose-300">{v.packageName}@{v.installedVersion}</code> &rarr; Fixed:{" "}
+                          <code className="text-emerald-300">{v.fixedVersion}</code>
+                        </span>
+                        <code className="px-2 py-1 rounded bg-navy-900 border border-navy-800 text-emerald-300 font-mono">
+                          {v.upgradeCommand}
+                        </code>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+            )}
+            {activeView === "components" && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-navy-800 text-slate-400">
+                      <th className="py-2 pr-3">Package</th>
+                      <th className="py-2 pr-3">Version</th>
+                      <th className="py-2 pr-3">Scope</th>
+                      <th className="py-2 pr-3">License</th>
+                      <th className="py-2">PURL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-navy-800/60">
+                    {filteredComponents.slice(0, 100).map((c) => (
+                      <tr key={c.purl}>
+                        <td className="py-2 pr-3 font-semibold text-white">{c.name}</td>
+                        <td className="py-2 pr-3 font-mono text-brand-300">{c.version}</td>
+                        <td className="py-2 pr-3 text-slate-300">{c.scope}</td>
+                        <td className="py-2 pr-3 text-slate-400">{c.license || "—"}</td>
+                        <td className="py-2 font-mono text-slate-400 truncate max-w-xs">{c.purl}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        )}
+      </main>
+    </div>
+  );
+}
