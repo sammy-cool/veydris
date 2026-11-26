@@ -208,6 +208,8 @@ src/
 │   ├── remediation/      # Remediation Studio modal, Git diff viewer & WAF virtual patcher
 │   ├── stress/           # Error Budget Burn, Autoscaling Cooldown, Canary A/B, Telemetry
 │   └── ui/               # Accessible design system primitives (Cards, Badges, Drawers, Modals)
+├── config/               # Environment-dependent runtime config (BRAND, Telemetry SDK)
+├── constants/            # Immutable app, auth, perimeter & security domain constants
 ├── lib/
 │   ├── audit/            # Persistent immutable audit logging engine
 │   ├── auth/             # HMAC-SHA256 session token generator & RBAC enforcer
@@ -223,10 +225,18 @@ src/
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 43 Vitest suites (268 tests) + 12 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # 45 Vitest suites (276 tests) + 12 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.
+
+---
+
+## Roadmap (Post-v1.0.0)
+
+- **[P0 — Top Priority] Multi-Tenant Organizations**: Isolated workspaces (`Organization` + `OrganizationMember`), strict per-tenant data scoping across targets/scans/findings/webhooks, workspace switcher, and per-org RBAC & API keys for agencies, MSSPs, and multi-team enterprises.
+- **[P1] GitHub OAuth SSO**: One-click GitHub organization authentication and repository permission sync.
+- **[P2] Scheduled Executive Digests**: Automated weekly HTML/PDF security posture and compliance digests delivered via SMTP/webhook.
 
 ---
 
