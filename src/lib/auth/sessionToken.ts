@@ -1,3 +1,5 @@
+import { BRAND } from "@/config/brand";
+
 const SESSION_SECRET = process.env.SESSION_SECRET || "veydris_secure_session_signing_secret_dev_2026";
 const enc = new TextEncoder();
 
@@ -113,7 +115,7 @@ export async function verifySignedSessionToken(
         return {
           valid: true,
           user: {
-            email: "admin@veydris.io",
+            email: BRAND.defaultAdminEmail,
             name: "SecOps Admin",
             role: "ADMIN",
             exp: Date.now() + 86400000,

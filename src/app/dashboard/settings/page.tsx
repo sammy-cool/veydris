@@ -23,6 +23,7 @@ import {
   Upload,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
+import { BRAND } from "@/config/brand";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
@@ -60,7 +61,7 @@ function buildCiSnippet(
   selectedCiPlatform: "github" | "gitlab" | "curl",
   ciProfile: string,
   ciFailOn: "CRITICAL" | "HIGH",
-  instanceUrl = "https://veydris.onrender.com"
+  instanceUrl = BRAND.productionUrl
 ): string {
   if (selectedCiPlatform === "github") {
     const errorCheck =
@@ -88,7 +89,7 @@ jobs:
         env:
           VEYDRIS_ENDPOINT: "${instanceUrl}"
           VEYDRIS_TOKEN: "\${{ secrets.VEYDRIS_API_KEY }}"
-          TARGET_URL: "https://staging.yourdomain.com"
+          TARGET_URL: "${BRAND.productionUrl}"
         run: |
           echo "Initiating autonomous Veydris security audit against \${TARGET_URL}..."
           SCAN_RES=$(curl -s -X POST "\${VEYDRIS_ENDPOINT}/api/scans" \\
@@ -135,17 +136,17 @@ veydris-dast-gate:
   return `# Headless cURL CLI One-Liner (Local / CI Runner)
 curl -s -X POST "${instanceUrl}/api/scans" \\
   -H "Content-Type: application/json" \\
-  -d '{"targetUrl": "https://api.yourdomain.com", "profile": "${ciProfile}", "mockMode": false}' \\
+  -d '{"targetUrl": "${BRAND.productionUrl}", "profile": "${ciProfile}", "mockMode": false}' \\
   | jq '{status: .status, score: .newSecurityScore, findings: .findingsCount}'
 `;
 }
 
-function buildCronSnippet(scanSchedule: string, instanceUrl = "https://veydris.onrender.com"): string {
+function buildCronSnippet(scanSchedule: string, instanceUrl = BRAND.productionUrl): string {
   const cronTime = getCronScheduleString(scanSchedule);
 
   return `# Crontab Configuration (Run via crontab -e on Linux / Docker Host)
 # Autonomous Veydris Security Audit (${scanSchedule} schedule)
-${cronTime} curl -s -X POST "${instanceUrl}/api/scans" -H "Content-Type: application/json" -d '{"targetUrl":"https://api.veydris.io","profile":"FULL_DAST"}' > /dev/null 2>&1
+${cronTime} curl -s -X POST "${instanceUrl}/api/scans" -H "Content-Type: application/json" -d '{"targetUrl":"${BRAND.productionUrl}","profile":"FULL_DAST"}' > /dev/null 2>&1
 `;
 }
 
@@ -414,7 +415,7 @@ function renderCustomRuleRows(
 }
 
 export default function SettingsPage() {
-  const [instanceOrigin, setInstanceOrigin] = useState("https://veydris.onrender.com");
+  const [instanceOrigin, setInstanceOrigin] = useState<string>(BRAND.productionUrl);
 
   useEffect(() => {
     if (typeof window !== "undefined") {

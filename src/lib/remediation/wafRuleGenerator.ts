@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { BRAND } from "@/config/brand";
 
 export type WafFormat = "modsecurity" | "nginx" | "cloudflare" | "all";
 
@@ -221,7 +222,7 @@ const RULE_TEMPLATES: Record<RuleKind, RuleTemplate> = {
     modsecurity: (ctx) =>
       [
         `# Veydris Virtual Patch: ${ctx.safeTitle} (${ctx.cweId})`,
-        `SecRule REQUEST_HEADERS:Origin "!@rx ^https://([a-z0-9-]+\\.)?veydris\\.io$" \\`,
+        `SecRule REQUEST_HEADERS:Origin "!@rx ^https://${BRAND.productionHost.replaceAll(".", "\\.")}$" \\`,
         `  "id:${ctx.ruleId},phase:1,deny,status:403,log,chain,\\`,
         `  msg:'Veydris Virtual Patch: Untrusted CORS Origin blocked on ${ctx.path}',\\`,
         `  tag:'veydris/virtual-patch',tag:'${ctx.cweId}',severity:'${ctx.severity}'"`,
@@ -231,7 +232,7 @@ const RULE_TEMPLATES: Record<RuleKind, RuleTemplate> = {
       [
         `# Veydris Virtual Patch: ${ctx.safeTitle} (${ctx.cweId})`,
         `location ^~ ${ctx.path} {`,
-        `  if ($http_origin !~* "^https://([a-z0-9-]+\\.)?veydris\\.io$") {`,
+        `  if ($http_origin !~* "^https://${BRAND.productionHost.replaceAll(".", "\\.")}$") {`,
         `    return 403;`,
         `  }`,
         `  proxy_hide_header Access-Control-Allow-Origin;`,
@@ -242,7 +243,7 @@ const RULE_TEMPLATES: Record<RuleKind, RuleTemplate> = {
       ].join("\n"),
     cloudflare: (ctx) =>
       `# Veydris Virtual Patch (${ctx.cweId}) - Action: Block\n` +
-      `(http.request.uri.path starts_with "${ctx.path}" and any(http.request.headers["origin"][*] ne "") and not (any(http.request.headers["origin"][*] contains "veydris.io")))`,
+      `(http.request.uri.path starts_with "${ctx.path}" and any(http.request.headers["origin"][*] ne "") and not (any(http.request.headers["origin"][*] contains "${BRAND.productionHost}")))`,
   },
   SSRF: {
     kind: "SSRF",

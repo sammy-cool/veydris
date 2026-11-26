@@ -18,11 +18,12 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
+import { BRAND } from "@/config/brand";
 
 export default function LandingPage() {
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
-  const [hostUrl, setHostUrl] = useState("https://veydris.onrender.com");
+  const [hostUrl, setHostUrl] = useState<string>(BRAND.productionUrl);
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {
@@ -32,7 +33,7 @@ export default function LandingPage() {
 
   const handleCopyCurl = () => {
     navigator.clipboard.writeText(
-      `curl -X POST ${hostUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://api.veydris.io", "profile": "OWASP_TOP_10"}'`
+      `curl -X POST ${hostUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "${BRAND.productionUrl}", "profile": "OWASP_TOP_10"}'`
     );
     setCopiedCurl(true);
     setTimeout(() => setCopiedCurl(false), 2000);
@@ -118,7 +119,7 @@ export default function LandingPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span className="text-xs font-semibold text-emerald-400">Target Monitored: api.veydris.io</span>
+                    <span className="text-xs font-semibold text-emerald-400">Target Monitored: {BRAND.productionHost}</span>
                   </div>
                 </div>
 
@@ -282,7 +283,7 @@ export default function LandingPage() {
                 <span className="text-brand-400">$</span> curl -X POST {hostUrl}/api/scans \<br />
                 {"  "}-H <span className="text-emerald-400">&quot;Authorization: Bearer &lt;API_KEY&gt;&quot;</span> \<br />
                 {"  "}-H <span className="text-emerald-400">&quot;Content-Type: application/json&quot;</span> \<br />
-                {"  "}-d <span className="text-amber-400">&#39;&#123;&quot;targetUrl&quot;: &quot;https://api.veydris.io&quot;, &quot;profile&quot;: &quot;OWASP_TOP_10&quot;&#125;&#39;</span><br /><br />
+                {"  "}-d <span className="text-amber-400">&#39;&#123;&quot;targetUrl&quot;: &quot;{BRAND.productionUrl}&quot;, &quot;profile&quot;: &quot;OWASP_TOP_10&quot;&#125;&#39;</span><br /><br />
                 <span className="text-slate-500">&#47;&#47; Response received in 220ms:</span><br />
                 <span className="text-slate-100">&#123;</span><br />
                 {"  "}<span className="text-blue-400">&quot;status&quot;</span>: <span className="text-emerald-400">&quot;COMPLETED&quot;</span>,<br />

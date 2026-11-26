@@ -31,6 +31,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { TopHeader } from "@/components/layout/TopHeader";
+import { BRAND } from "@/config/brand";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -210,7 +211,7 @@ function StressTestContent() {
   const urlParam = searchParams.get("targetUrl") || searchParams.get("url") || "";
 
   const [targets, setTargets] = useState<TargetDto[]>([]);
-  const [targetUrl, setTargetUrl] = useState(urlParam || "https://api.veydris.io");
+  const [targetUrl, setTargetUrl] = useState(urlParam || BRAND.productionUrl);
   const [isCustomUrl, setIsCustomUrl] = useState(Boolean(urlParam));
   const [customUrl, setCustomUrl] = useState(urlParam);
   const [concurrency, setConcurrency] = useState(25);
@@ -369,7 +370,7 @@ function StressTestContent() {
                         {t.name} ({t.url})
                       </option>
                     ))}
-                    <option value="https://api.veydris.io">Default: https://api.veydris.io</option>
+                    <option value={BRAND.productionUrl}>Default: {BRAND.productionUrl}</option>
                     <option value="CUSTOM">Custom Endpoint URL...</option>
                   </select>
                   {isCustomUrl && (

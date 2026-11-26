@@ -1,3 +1,5 @@
+import { BRAND } from "@/config/brand";
+
 export interface FrameworkPatch {
   nextjs: string;
   nginx: string;
@@ -276,7 +278,7 @@ app.get('/search', (req, res) => {
       nextjs: `// app/api/route.ts
 export async function OPTIONS(req: Request) {
   const origin = req.headers.get('origin');
-  const allowedOrigins = ['https://app.veydris.io', 'https://staging.veydris.io'];
+  const allowedOrigins = ['${BRAND.productionUrl}'];
   const isAllowed = origin && allowedOrigins.includes(origin);
 
   return new Response(null, {
@@ -291,7 +293,7 @@ export async function OPTIONS(req: Request) {
       nginx: `# /etc/nginx/conf.d/cors.conf
 map $http_origin $cors_origin {
     default "";
-    "~^https://(app|staging)\\.veydris\\.io$" "$http_origin";
+    "~^https://${BRAND.productionHost.replaceAll(".", "\\\\.")}$" "$http_origin";
 }
 
 server {
@@ -300,7 +302,7 @@ server {
 }`,
       apache: `# .htaccess
 <IfModule mod_headers.c>
-    SetEnvIf Origin "^https://(app|staging)\\.veydris\\.io$" CORS_ALLOW_ORIGIN=$0
+    SetEnvIf Origin "^https://${BRAND.productionHost.replaceAll(".", "\\.")}$" CORS_ALLOW_ORIGIN=$0
     Header always set Access-Control-Allow-Origin "%{CORS_ALLOW_ORIGIN}e" env=CORS_ALLOW_ORIGIN
     Header always set Access-Control-Allow-Credentials "true" env=CORS_ALLOW_ORIGIN
 </IfModule>`,
@@ -308,7 +310,7 @@ server {
 const cors = require('cors');
 
 const corsOptions = {
-  origin: ['https://app.veydris.io', 'https://staging.veydris.io'],
+  origin: ['${BRAND.productionUrl}'],
   credentials: true,
   optionsSuccessStatus: 200,
 };
@@ -322,14 +324,14 @@ app.use(cors(corsOptions));`,
     return {
       nextjs: `// DNS Zone Configuration (Cloudflare / Route53 / BIND)
 // DMARC Policy TXT Record:
-_dmarc.yourdomain.com.  IN TXT "v=DMARC1; p=reject; sp=reject; rua=mailto:dmarc-reports@yourdomain.com; pct=100;"
+_dmarc.${BRAND.productionHost}.  IN TXT "v=DMARC1; p=reject; sp=reject; rua=mailto:${BRAND.securityEmail}; pct=100;"
 
 // SPF Enforcement Record:
-yourdomain.com.         IN TXT "v=spf1 include:_spf.google.com include:mailgun.org -all"`,
+${BRAND.productionHost}.         IN TXT "v=spf1 include:_spf.google.com include:mailgun.org -all"`,
       nginx: `# Note: SPF and DMARC are DNS transport layer records, not HTTP headers.
 # Configure DNS TXT records with your domain registrar or authoritative nameserver:
 # TXT @       "v=spf1 include:_spf.mailprovider.com -all"
-# TXT _dmarc  "v=DMARC1; p=reject; rua=mailto:security@yourdomain.com;"`,
+# TXT _dmarc  "v=DMARC1; p=reject; rua=mailto:${BRAND.securityEmail};"`,
       apache: `# Note: SPF and DMARC are DNS zone records, not Apache server directives.
 # Add DNS TXT record for apex and _dmarc subdomain in your DNS manager.`,
       express: `// Ensure outgoing email services (Nodemailer, SendGrid) use verified domains

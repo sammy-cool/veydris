@@ -3,6 +3,7 @@ import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { GET as getSecurityTxt } from "@/app/.well-known/security.txt/route";
 import { HEAD as headHealth, GET as getHealth } from "@/app/api/health/route";
+import { BRAND } from "@/config/brand";
 
 describe("Robots & Sitemap Metadata Generation", () => {
   it("generates robots.txt rules protecting sensitive routes", () => {
@@ -30,7 +31,7 @@ describe("Robots & Sitemap Metadata Generation", () => {
 
     const text = await res.text();
     expect(text).toContain("RFC 9116");
-    expect(text).toContain("Contact: mailto:security@veydris.io");
+    expect(text).toContain(`Contact: mailto:${BRAND.securityEmail}`);
     expect(text).toContain("Expires:");
     expect(text).toContain("Canonical:");
   });

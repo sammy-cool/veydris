@@ -5,6 +5,7 @@ import { AstQualityAnalyzer } from "../lib/sonar/astAnalyzer";
 import { scanForHardcodedSecrets } from "../lib/sonar/secretScanner";
 import { auditWorkspaceDependencies } from "../lib/scanner/sbomSupplyChainEngine";
 import { scanOrchestrator } from "../lib/scanner/orchestrator";
+import { BRAND } from "../config/brand";
 import { CodeIssue, IssueSeverity } from "../lib/sonar/types";
 
 export interface CliOptions {
@@ -134,7 +135,7 @@ export function formatSarifOutput(sastIssues: CodeIssue[], toolName = "Veydris S
           driver: {
             name: toolName,
             version: "1.0.0",
-            informationUri: "https://github.com/sammy-cool/veydris",
+            informationUri: BRAND.githubRepoUrl,
             rules: Array.from(rulesMap.values()),
           },
         },
@@ -215,7 +216,7 @@ COMMANDS:
 
 OPTIONS:
   --dir <path>       Directory to audit for SAST (default: current working directory)
-  --target <url>     Target URL for DAST scan (e.g. https://api.yourdomain.com)
+  --target <url>     Target URL for DAST scan (e.g. ${BRAND.productionUrl})
   --profile <mode>   DAST Profile: FAST_RECON | OWASP_TOP_10 | FULL_DAST (default: OWASP_TOP_10)
   --format <fmt>     Output format: table | json | sarif (default: table)
   --fail-on <sev>    Exit with code 1 if findings reach: BLOCKER | CRITICAL | MAJOR (default: BLOCKER)

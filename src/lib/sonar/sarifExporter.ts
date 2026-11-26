@@ -1,4 +1,5 @@
 import { CodeQualityReport, CodeIssue } from "./types";
+import { BRAND } from "@/config/brand";
 import { BatchAnalysisReport } from "./batchAnalyzer";
 
 export type SarifRuleLevel = "error" | "warning" | "note";
@@ -210,7 +211,7 @@ export class SarifExporter {
             driver: {
               name: "Veydris SAST & Code Quality Engine",
               version: "1.0.0",
-              informationUri: "https://veydris.io",
+              informationUri: BRAND.githubRepoUrl,
               rules: Array.from(ruleMap.values()),
             },
           },

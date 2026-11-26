@@ -29,6 +29,7 @@ import { TargetDto } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { getScoreGrade } from "@/lib/domain/calculator";
 import { AttackPathGraph } from "@/components/attack-surface/AttackPathGraph";
+import { BRAND } from "@/config/brand";
 
 function getTargetCardScoreStyle(score: number): string {
   if (score < 70) return "border-red-500/30 bg-red-950/10";
@@ -868,7 +869,7 @@ export default function TargetsPage() {
               required
               value={targetUrl}
               onChange={(e) => setTargetUrl(e.target.value)}
-              placeholder="https://api.yourdomain.com"
+              placeholder={BRAND.productionUrl}
               className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
             />
           </div>
