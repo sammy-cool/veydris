@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { useRouter } from "next/navigation";
 import { Shield, Lock, Mail, ArrowRight, User, AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -85,11 +86,8 @@ export default function RegisterPage() {
         {/* Left Branded Art Banner */}
         <div className="relative bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
           <div className="space-y-4">
-            <Link href="/" className="inline-flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center text-white font-extrabold text-lg shadow-md shadow-brand-500/30">
-                V
-              </div>
-              <span className="text-xl font-bold text-white tracking-tight">Veydris</span>
+            <Link href="/" className="inline-block">
+              <BrandLogo size="sm" />
             </Link>
 
             <div className="pt-8 space-y-3">

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { getTelemetryConfig } from "@/config/telemetry";
+import { BRAND } from "@/config/brand";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -11,7 +12,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Veydris | Autonomous DevSecOps & Attack Surface Management",
+  title: `${BRAND.name} | ${BRAND.tagline}`,
   description:
     "Open-source continuous dynamic security scanning (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat intelligence with zero external cost.",
   keywords: [
@@ -24,18 +25,18 @@ export const metadata: Metadata = {
     "vulnerability management",
     "AST code analyzer",
   ],
-  authors: [{ name: "Veydris Security Team" }],
+  authors: [{ name: `${BRAND.name} Security Team` }],
   openGraph: {
-    title: "Veydris — Autonomous DevSecOps & Attack Surface Management",
+    title: `${BRAND.name} — ${BRAND.tagline}`,
     description:
       "Enterprise vulnerability triage, AST-based SAST analysis, automated crawler spidering, and FIRST CVSS v3.1 risk computation.",
     type: "website",
     locale: "en_US",
-    siteName: "Veydris Security",
+    siteName: `${BRAND.name} Security`,
   },
   twitter: {
     card: "summary_large_image",
-    title: "Veydris | DevSecOps & Attack Surface Intelligence",
+    title: `${BRAND.name} | DevSecOps & Attack Surface Intelligence`,
     description:
       "Zero-cost continuous DAST scanning, AST SAST analysis, and CVSS v3.1 risk computation.",
   },
@@ -44,7 +45,7 @@ export const metadata: Metadata = {
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  name: "Veydris",
+  name: BRAND.name,
   applicationCategory: "SecurityApplication",
   operatingSystem: "All",
   offers: {

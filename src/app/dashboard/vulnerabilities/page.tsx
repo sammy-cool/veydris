@@ -58,6 +58,14 @@ function renderVulnerabilityTableRows(
           {vuln.title}
         </div>
         <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 font-mono">
+          {vuln.cisaKev && (
+            <span
+              title={vuln.kevDueDate ? `CISA KEV Due: ${vuln.kevDueDate}` : "Actively Exploited (CISA KEV)"}
+              className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-rose-500/20 text-rose-300 border border-rose-500/40"
+            >
+              CISA KEV
+            </span>
+          )}
           {vuln.cveId && (
             <span className="text-brand-400">{vuln.cveId}</span>
           )}

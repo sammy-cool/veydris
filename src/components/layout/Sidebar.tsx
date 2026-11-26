@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const navigationItems = [
   { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
@@ -80,15 +81,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     <div className="flex flex-col h-full">
       {/* Brand Header */}
       <div className="h-16 flex items-center justify-between px-6 border-b border-navy-800">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center shadow-md shadow-brand-500/20">
-            <span className="text-white font-extrabold text-lg tracking-tighter">V</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="text-base font-bold text-white tracking-tight">Veydris</span>
-            <span className="text-[10px] text-slate-400 font-mono">SecOps Console</span>
-          </div>
-        </div>
+        <BrandLogo subtitle="SecOps Console" size="sm" />
 
         {/* Mobile Close Button */}
         {onCloseMobile && (

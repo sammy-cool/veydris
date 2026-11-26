@@ -57,6 +57,8 @@ export interface VulnerabilityDto {
   description: string;
   proofOfConcept?: string | null;
   remediation?: string | null;
+  cisaKev?: boolean;
+  kevDueDate?: string | null;
   detectedAt: string;
   resolvedAt?: string | null;
 }
