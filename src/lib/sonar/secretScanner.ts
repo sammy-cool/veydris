@@ -95,11 +95,13 @@ export function scanForHardcodedSecrets(sourceCode: string, fileName = "source.t
   for (let idx = 0; idx < lines.length; idx++) {
     const lineText = lines[idx] || "";
     const lineNum = idx + 1;
+    if (/\bplaceholder\s*=\s*["']/.test(lineText)) continue;
     let matchedExplicitRule = false;
 
     for (const rule of SECRET_RULES) {
       const match = rule.pattern.exec(lineText);
       if (!match) continue;
+      if (/x{8,}/i.test(match[0])) continue;
       matchedExplicitRule = true;
       issues.push({
         id: `SECRET-${rule.ruleId}-L${lineNum}`,

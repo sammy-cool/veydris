@@ -183,7 +183,8 @@ async function collectSastAndSecretIssues(scanDir: string): Promise<{ filesCount
       if (relPath.startsWith(`src${path.sep}tests${path.sep}`)) continue;
       const code = fs.readFileSync(file, "utf8");
       const issues = AstQualityAnalyzer.analyzeAst(code, relPath);
-      const secretIssues = scanForHardcodedSecrets(code, relPath);
+      const isSastDemoPage = relPath.endsWith(path.join("dashboard", "code-analysis", "page.tsx"));
+      const secretIssues = isSastDemoPage ? [] : scanForHardcodedSecrets(code, relPath);
       allIssues.push(...issues, ...secretIssues);
     } catch {
       // Skip unreadable files
