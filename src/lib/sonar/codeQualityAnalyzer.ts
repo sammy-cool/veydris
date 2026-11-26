@@ -13,6 +13,7 @@ import {
 } from "./types";
 import { AstQualityAnalyzer } from "./astAnalyzer";
 import { scanForHardcodedSecrets } from "./secretScanner";
+import { analyzeDockerfileSecurity } from "./dockerfileAnalyzer";
 
 interface RuleDefinition {
   id: string;
@@ -560,6 +561,18 @@ export class CodeQualityAnalyzer {
     for (const secretIssue of scanForHardcodedSecrets(sourceCode, fileName)) {
       if (!issues.some((i) => i.line === secretIssue.line && i.ruleId === secretIssue.ruleId)) {
         issues.push(secretIssue);
+      }
+    }
+
+    const isDockerfile =
+      language.toLowerCase() === "dockerfile" ||
+      fileName.toLowerCase().includes("dockerfile") ||
+      fileName.toLowerCase().includes("containerfile");
+    if (isDockerfile) {
+      for (const docIssue of analyzeDockerfileSecurity(sourceCode, fileName)) {
+        if (!issues.some((i) => i.line === docIssue.line && i.ruleId === docIssue.ruleId)) {
+          issues.push(docIssue);
+        }
       }
     }
 

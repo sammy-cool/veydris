@@ -37,6 +37,8 @@ interface SupplyChainVulnDto {
   description: string;
   upgradeCommand: string;
   source: string;
+  cisaKev?: boolean;
+  kevDueDate?: string;
 }
 
 interface SupplyChainResponse {
@@ -423,6 +425,11 @@ export default function SupplyChainPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge variant={v.severity}>{v.severity}</Badge>
+                          {v.cisaKev && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                              CISA KEV Exploited
+                            </span>
+                          )}
                           <span className="font-mono text-xs text-brand-300">{v.cveId}</span>
                           <span className="text-sm font-semibold text-white">{v.title}</span>
                         </div>

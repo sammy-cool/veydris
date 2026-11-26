@@ -11,6 +11,7 @@ import {
   Code2,
   Plus,
   Sparkles,
+  Download,
 } from "lucide-react";
 import {
   AreaChart,
@@ -148,6 +149,23 @@ export default function DashboardOverviewPage() {
     }
   };
 
+  const handleExportExecutiveBrief = async () => {
+    try {
+      const res = await fetch("/api/reports?format=html");
+      if (!res.ok) return;
+      const html = await res.text();
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `veydris-executive-brief-${new Date().toISOString().slice(0, 10)}.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Failed to export executive brief", err);
+    }
+  };
+
   const pieData = stats
     ? [
         { name: "Critical", value: stats.severityBreakdown.critical, color: "#ef4444" },
@@ -166,6 +184,18 @@ export default function DashboardOverviewPage() {
       />
 
       <div className="p-6 space-y-6 flex-1">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportExecutiveBrief}
+            className="gap-1.5 text-xs border-navy-700 text-slate-200 hover:text-white"
+          >
+            <Download className="w-3.5 h-3.5 text-brand-400" />
+            <span>Export Executive Brief</span>
+          </Button>
+        </div>
+
         {/* Zero-Trust Pristine State Onboarding Card */}
         {targets.length === 0 && (
           <Card className="border border-brand-500/30 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 sm:p-8 rounded-2xl shadow-xl">

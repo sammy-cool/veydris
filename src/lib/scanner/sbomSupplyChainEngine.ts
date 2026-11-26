@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { lookupCisaKevOffline } from "./cisaKevCatalog";
 
 export type SupplyChainSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 export type SbomEcosystem = "npm" | "pypi" | "go";
@@ -27,6 +28,8 @@ export interface SupplyChainVulnerability {
   description: string;
   upgradeCommand: string;
   source: "OFFLINE_ADVISORY" | "OSV_LIVE";
+  cisaKev?: boolean;
+  kevDueDate?: string;
 }
 
 export interface CycloneDxSbom {
@@ -636,7 +639,12 @@ export async function auditSupplyChain(params: {
     }
   }
 
-  const vulnerabilities = Array.from(vulnMap.values()).sort((a, b) => b.cvssScore - a.cvssScore);
+  const vulnerabilities = Array.from(vulnMap.values())
+    .map((v) => {
+      const kev = lookupCisaKevOffline(v.cveId);
+      return kev ? { ...v, cisaKev: true, kevDueDate: kev.dueDate } : v;
+    })
+    .sort((a, b) => b.cvssScore - a.cvssScore);
   const criticalCount = vulnerabilities.filter((v) => v.severity === "CRITICAL").length;
   const highCount = vulnerabilities.filter((v) => v.severity === "HIGH").length;
   const mediumCount = vulnerabilities.filter((v) => v.severity === "MEDIUM").length;
