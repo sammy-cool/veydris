@@ -1,8 +1,8 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Management
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 257/257 Passing](https://img.shields.io/badge/tests-257%2F257%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
-[![E2E: 10/10 Playwright](https://img.shields.io/badge/E2E-10%2F10%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 262/262 Passing](https://img.shields.io/badge/tests-262%2F262%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![E2E: 12/12 Playwright](https://img.shields.io/badge/E2E-12%2F12%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)
@@ -10,6 +10,18 @@
 [![100% Free & Zero CC](https://img.shields.io/badge/100%25-Free%20%26%20Zero%20CC-orange.svg)](https://github.com/sammy-cool/veydris)
 
 **Veydris** is a modern, unified DevSecOps intelligence, Attack Surface Management (ASM), and dynamic vulnerability orchestration platform. It operates 100% free with zero cloud dependencies, zero credit card requirements, and runs entirely on open-source technologies (Next.js 15 App Router, TypeScript, Tailwind CSS, Turso libSQL Cloud with SQLite WAL fallback, and Prisma 6).
+
+---
+
+## Visual Showcase
+
+| DEFCON SOC Command Center | Cyber Attack & Threat Scorecard (BAS) |
+| :---: | :---: |
+| ![DEFCON SOC Command Center](docs/screenshots/dashboard-overview.png) | ![BAS Cyber Threat Scorecard](docs/screenshots/bas-scorecard.png) |
+
+| Virtual Patching Studio (Nginx / ModSecurity / Cloudflare) | SBOM & Supply Chain (CycloneDX v1.5 + OWASP A06) |
+| :---: | :---: |
+| ![Virtual Patching WAF Studio](docs/screenshots/virtual-patch-waf.png) | ![SBOM & Supply Chain Dashboard](docs/screenshots/supply-chain-sbom.png) |
 
 ---
 
@@ -158,8 +170,15 @@ npm run lint
 # 4. Production Build Gate (All 55 routes compiled)
 npm run build
 
-# 5. Playwright E2E, 320px Mobile Responsiveness & Accessibility Gate (10/10 passing)
+# 5. Playwright E2E, 320px Mobile Responsiveness & Accessibility Gate (12/12 passing)
 npm run test:e2e
+```
+
+### Drop-In GitHub Code Scanning (SARIF v2.1.0)
+Veydris includes a ready-to-use workflow at [`.github/workflows/veydris-scan.yml`](.github/workflows/veydris-scan.yml) that runs AST SAST, Hardcoded Secret Detection (`CWE-798`), and Supply Chain SBOM CVE auditing on every Pull Request and uploads **SARIF v2.1.0** directly to GitHub's **Security → Code Scanning Alerts** tab:
+
+```bash
+node bin/veydris.mjs sast --dir src --format sarif --output veydris.sarif --fail-on BLOCKER
 ```
 
 ---
@@ -193,7 +212,7 @@ src/
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 40 Vitest suites (257 tests) + 10 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # 41 Vitest suites (262 tests) + 12 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.

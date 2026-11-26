@@ -1,0 +1,53 @@
+name: Veydris Security Scan (SAST, Secrets & SBOM SARIF)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  veydris-code-scan:
+    name: Veydris SAST, Secret & Supply Chain SARIF
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Veydris Unified SAST + Secret + SBOM Scan (SARIF v2.1.0)
+        id: veydris_scan
+        continue-on-error: true
+        run: |
+          node bin/veydris.mjs sast \
+            --dir src \
+            --format sarif \
+            --output veydris.sarif \
+            --fail-on BLOCKER
+
+      - name: Upload SARIF to GitHub Code Scanning Alerts
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: veydris.sarif
+          category: veydris-sast-secrets-sbom
+
+      - name: Enforce Veydris Security Gate
+        if: steps.veydris_scan.outcome == 'failure'
+        run: |
+          echo "::error::Veydris detected BLOCKER security vulnerabilities, leaked secrets, or critical CVEs."
+          exit 1

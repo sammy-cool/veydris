@@ -2,6 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AstQualityAnalyzer } from "../lib/sonar/astAnalyzer";
+import { scanForHardcodedSecrets } from "../lib/sonar/secretScanner";
+import { auditWorkspaceDependencies } from "../lib/scanner/sbomSupplyChainEngine";
 import { scanOrchestrator } from "../lib/scanner/orchestrator";
 import { CodeIssue, IssueSeverity } from "../lib/sonar/types";
 
@@ -142,6 +144,56 @@ export function formatSarifOutput(sastIssues: CodeIssue[], toolName = "Veydris S
   };
 }
 
+function mapSbomSeverity(severity: string): IssueSeverity {
+  if (severity === "CRITICAL") return "BLOCKER";
+  if (severity === "HIGH") return "CRITICAL";
+  return "MAJOR";
+}
+
+async function collectSbomIssues(scanDir: string): Promise<CodeIssue[]> {
+  if (!fs.existsSync(path.join(scanDir, "package.json"))) return [];
+  try {
+    const sbomAudit = await auditWorkspaceDependencies(scanDir, false);
+    return sbomAudit.vulnerabilities.map((v) => ({
+      id: `SBOM-${v.cveId}`,
+      category: "VULNERABILITY",
+      severity: mapSbomSeverity(v.severity),
+      ruleId: v.cveId,
+      title: `[OWASP A06] ${v.title}`,
+      message: `${v.description} (${v.packageName}@${v.installedVersion})`,
+      line: 1,
+      filePath: "package.json",
+      snippet: `"${v.packageName}": "${v.installedVersion}"`,
+      cweId: v.cweId,
+      effortMin: 15,
+      remediation: v.upgradeCommand,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function collectSastAndSecretIssues(scanDir: string): Promise<{ filesCount: number; issues: CodeIssue[] }> {
+  const files = findSourceFiles(scanDir);
+  const allIssues: CodeIssue[] = [];
+
+  for (const file of files) {
+    try {
+      const relPath = path.relative(process.cwd(), file);
+      if (relPath.startsWith(`src${path.sep}tests${path.sep}`)) continue;
+      const code = fs.readFileSync(file, "utf8");
+      const issues = AstQualityAnalyzer.analyzeAst(code, relPath);
+      const secretIssues = scanForHardcodedSecrets(code, relPath);
+      allIssues.push(...issues, ...secretIssues);
+    } catch {
+      // Skip unreadable files
+    }
+  }
+
+  const sbomIssues = await collectSbomIssues(scanDir);
+  return { filesCount: files.length, issues: [...allIssues, ...sbomIssues] };
+}
+
 export async function runCli(argv = process.argv.slice(2)): Promise<{ exitCode: number; output: string }> {
   const opts = parseCliArgs(argv);
 
@@ -175,17 +227,7 @@ OPTIONS:
 
   if (opts.command === "sast") {
     const scanDir = path.resolve(opts.dir || process.cwd());
-    const files = findSourceFiles(scanDir);
-    const allIssues: CodeIssue[] = [];
-
-    for (const file of files) {
-      try {
-        const code = fs.readFileSync(file, "utf8");
-        const relPath = path.relative(process.cwd(), file);
-        const issues = AstQualityAnalyzer.analyzeAst(code, relPath);
-        allIssues.push(...issues);
-      } catch {}
-    }
+    const { filesCount, issues: allIssues } = await collectSastAndSecretIssues(scanDir);
 
     const minWeight = SEVERITY_WEIGHTS[opts.failOn || "BLOCKER"] || 4;
     const failingIssues = allIssues.filter((i) => (SEVERITY_WEIGHTS[i.severity] || 0) >= minWeight);
@@ -193,12 +235,12 @@ OPTIONS:
 
     let output = "";
     if (opts.format === "json") {
-      output = JSON.stringify({ totalFiles: files.length, totalIssues: allIssues.length, issues: allIssues }, null, 2);
+      output = JSON.stringify({ totalFiles: filesCount, totalIssues: allIssues.length, issues: allIssues }, null, 2);
     } else if (opts.format === "sarif") {
       output = JSON.stringify(formatSarifOutput(allIssues), null, 2);
     } else {
       const summaryLines = [
-        `\n[Veydris SAST] Audited ${files.length} source files across ${scanDir}`,
+        `\n[Veydris SAST] Audited ${filesCount} source files across ${scanDir}`,
         `[Veydris SAST] Total Findings: ${allIssues.length} (Failing threshold [${opts.failOn}]: ${failingIssues.length})`,
         "--------------------------------------------------------------------------------",
       ];
