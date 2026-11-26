@@ -1,0 +1,93 @@
+import { NextResponse } from "next/server";
+import { enforceRbac, Role } from "@/lib/auth/rbac";
+import type { AuthValidationResult } from "@/lib/auth/apiKeyValidator";
+import { logger } from "@/lib/logger";
+
+export interface ApiHandlerContext {
+  auth?: AuthValidationResult;
+  requestId: string;
+}
+
+export interface ApiHandlerOptions {
+  allowedRoles?: Role[];
+  errorMessage?: string;
+}
+
+export function getRequestId(req: Request): string {
+  return req.headers.get("x-request-id") || crypto.randomUUID();
+}
+
+export function apiSuccess<T>(data: T, status = 200, requestId?: string): NextResponse {
+  const res = NextResponse.json(data, { status });
+  if (requestId) {
+    res.headers.set("X-Request-Id", requestId);
+  }
+  return res;
+}
+
+export function apiError(
+  error: string,
+  status = 500,
+  details?: string,
+  requestId?: string
+): NextResponse {
+  const payload: Record<string, unknown> = { error };
+  if (details && process.env.NODE_ENV !== "production") {
+    payload.details = details;
+  }
+  if (requestId) {
+    payload.requestId = requestId;
+  }
+
+  const res = NextResponse.json(payload, { status });
+  if (requestId) {
+    res.headers.set("X-Request-Id", requestId);
+  }
+  return res;
+}
+
+/**
+ * Centralized API route wrapper providing:
+ * - Request ID correlation (X-Request-Id)
+ * - Optional RBAC enforcement
+ * - Uniform structured error logging & safe JSON error responses
+ */
+export function withApiHandler(
+  handler: (req: Request, ctx: ApiHandlerContext) => Promise<NextResponse | Response>,
+  options: ApiHandlerOptions = {}
+) {
+  return async (req: Request): Promise<NextResponse | Response> => {
+    const requestId = getRequestId(req);
+
+    try {
+      let auth: AuthValidationResult | undefined;
+      if (options.allowedRoles && options.allowedRoles.length > 0) {
+        const rbac = await enforceRbac(req, options.allowedRoles);
+        if (!rbac.allowed) {
+          rbac.errorResponse!.headers.set("X-Request-Id", requestId);
+          return rbac.errorResponse!;
+        }
+        auth = rbac.auth;
+      }
+
+      const response = await handler(req, { auth, requestId });
+      response.headers.set("X-Request-Id", requestId);
+      return response;
+    } catch (error: unknown) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      logger.error(options.errorMessage || "Unhandled API route error", {
+        requestId,
+        path: new URL(req.url).pathname,
+        method: req.method,
+        error: err,
+      });
+
+      return apiError(
+        options.errorMessage || "Internal server error",
+        500,
+        err.message,
+        requestId
+      );
+    }
+  };
+}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { logger } from "@/lib/logger";
 import { BatchCodeQualityAnalyzer, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
 
 export async function POST(req: NextRequest) {
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (error: any) {
-    console.error("[Batch Code Analysis Error]:", error);
+    logger.error("Failed to execute batch code analysis", { error });
     return NextResponse.json(
       { error: error.message || "Failed to execute batch code analysis" },
       { status: 500 }

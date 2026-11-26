@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { logger } from "@/lib/logger";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import {
   auditSupplyChain,
@@ -89,7 +90,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true, ...result, promotion });
   } catch (error: unknown) {
-    console.error("[supply-chain POST error]", error);
+    logger.error("Failed to execute supply chain audit", { error });
     return NextResponse.json(
       { error: "Failed to execute supply chain audit", details: (error as Error).message },
       { status: 500 }

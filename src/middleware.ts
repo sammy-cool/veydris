@@ -55,7 +55,9 @@ export async function middleware(request: NextRequest) {
 
   const response = NextResponse.next();
 
-  // Baseline HTTP Hardening Headers
+  // Request Correlation ID & Baseline HTTP Hardening Headers
+  const requestId = request.headers.get("x-request-id") || crypto.randomUUID();
+  response.headers.set("X-Request-Id", requestId);
   for (const [header, value] of Object.entries(PERIMETER_CONSTANTS.BASELINE_SECURITY_HEADERS)) {
     response.headers.set(header, value);
   }

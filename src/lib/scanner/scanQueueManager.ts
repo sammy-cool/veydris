@@ -7,7 +7,7 @@
  */
 
 import { ScanProfile } from "@/types";
-import { SCANNER_CONSTANTS } from "@/constants";
+import { getEnv } from "@/config/env";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 
 export interface QueuedScanTask {
@@ -48,14 +48,7 @@ if (!queueGlobal.__veydris_scan_queue_pending) {
 }
 
 export function getMaxConcurrentScans(): number {
-  const envVal = process.env.MAX_CONCURRENT_SCANS;
-  if (envVal) {
-    const parsed = parseInt(envVal, 10);
-    if (!isNaN(parsed) && parsed > 0) {
-      return parsed;
-    }
-  }
-  return SCANNER_CONSTANTS.DEFAULT_MAX_CONCURRENT_SCANS;
+  return getEnv().MAX_CONCURRENT_SCANS;
 }
 
 /**
