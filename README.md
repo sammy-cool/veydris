@@ -1,8 +1,9 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Management
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 268/268 Passing](https://img.shields.io/badge/tests-268%2F268%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 276/276 Passing](https://img.shields.io/badge/tests-276%2F276%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![E2E: 12/12 Playwright](https://img.shields.io/badge/E2E-12%2F12%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Security Posture](https://veydris.onrender.com/api/badge)](https://veydris.onrender.com/api/badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)

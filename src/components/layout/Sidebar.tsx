@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BRAND } from "@/config/brand";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const navigationItems = [
@@ -44,7 +45,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
   const [currentUser, setCurrentUser] = useState({
     name: "Security Admin",
-    email: "admin@veydris.local",
+    email: BRAND.defaultAdminEmail,
     initials: "SA",
   });
 
@@ -61,7 +62,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
               : u.name.slice(0, 2).toUpperCase();
           setCurrentUser({
             name: u.name,
-            email: u.email || "user@veydris.local",
+            email: u.email || BRAND.defaultAdminEmail,
             initials,
           });
         }

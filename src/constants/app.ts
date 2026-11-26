@@ -23,6 +23,7 @@ export const PERIMETER_CONSTANTS = {
   PUBLIC_API_PREFIXES: [
     "/api/health",
     "/api/docs",
+    "/api/badge",
     "/api/auth/session",
     "/api/oast/callback",
     "/api/sonar/webhook",

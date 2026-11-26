@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { BRAND } from "@/config/brand";
+import { APP_META } from "@/constants";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { generateHtmlComplianceDossier } from "@/lib/reports/htmlReportGenerator";
@@ -36,7 +38,8 @@ function buildOwaspFramework(
   hasCryptoFailure: boolean,
   hasInjection: boolean,
   hasMisconfig: boolean,
-  hasAuthFailure: boolean
+  hasAuthFailure: boolean,
+  hasSupplyChainRisk: boolean
 ): ComplianceFrameworkReport {
   const controls: ComplianceControl[] = [
     { id: "A01", name: "Broken Access Control", status: hasExposure ? "FAIL" : "PASS", note: hasExposure ? "Sensitive dotfile/repo exposure detected" : "Role-based verification enforced" },
@@ -44,7 +47,7 @@ function buildOwaspFramework(
     { id: "A03", name: "Injection Vulnerabilities", status: hasInjection ? "WARN" : "PASS", note: hasInjection ? "SQL query parameter injection flagged" : "Parameterized queries verified" },
     { id: "A04", name: "Insecure Design", status: "PASS", note: "Design threat modeling validated" },
     { id: "A05", name: "Security Misconfiguration", status: hasMisconfig ? "FAIL" : "PASS", note: hasMisconfig ? "Missing Content-Security-Policy or CORS wildcard" : "Hardened headers enforced" },
-    { id: "A06", name: "Vulnerable & Outdated Components", status: "PASS", note: "Zero vulnerable packages detected" },
+    { id: "A06", name: "Vulnerable & Outdated Components", status: hasSupplyChainRisk ? "FAIL" : "PASS", note: hasSupplyChainRisk ? "Vulnerable dependency or CVE flagged via SBOM / SCA audit" : "Zero vulnerable packages detected" },
     { id: "A07", name: "Identification & Authentication Failures", status: hasAuthFailure ? "WARN" : "PASS", note: hasAuthFailure ? "Rate limiting missing on login" : "Strong auth & tokens active" },
     { id: "A08", name: "Software & Data Integrity Failures", status: "PASS", note: "Signed CI commits verified" },
     { id: "A09", name: "Security Logging & Monitoring", status: "PASS", note: "Audit events logged to SQLite" },
@@ -239,9 +242,9 @@ function generateSarifResponse(reportData: any): Response {
       {
         tool: {
           driver: {
-            name: "Veydris Security Scanner",
-            version: "1.0.0",
-            informationUri: "https://github.com/sammy-cool/veydris",
+            name: `${BRAND.name} Security Scanner`,
+            version: APP_META.version,
+            informationUri: BRAND.githubRepoUrl,
             rules: Array.from(rulesMap.values()),
           },
         },
@@ -286,8 +289,22 @@ export async function GET(req: Request) {
     const hasExposure = activeVulns.some((v) => v.cweId === "CWE-538" || v.cweId === "CWE-552" || v.title.toLowerCase().includes("exposed") || v.title.toLowerCase().includes(".git"));
     const hasAuthFailure = activeVulns.some((v) => v.cweId === "CWE-307" || v.title.toLowerCase().includes("auth"));
     const hasXss = activeVulns.some((v) => v.cweId === "CWE-79" || v.title.toLowerCase().includes("xss"));
+    const hasSupplyChainRisk = activeVulns.some(
+      (v) =>
+        Boolean(v.cveId) ||
+        v.cweId === "CWE-1104" ||
+        v.cweId === "CWE-1395" ||
+        /sbom|dependency|supply chain|cve-/i.test(v.title)
+    );
 
-    const owaspFw = buildOwaspFramework(hasExposure, hasCryptoFailure, hasInjection, hasMisconfig, hasAuthFailure);
+    const owaspFw = buildOwaspFramework(
+      hasExposure,
+      hasCryptoFailure,
+      hasInjection,
+      hasMisconfig,
+      hasAuthFailure,
+      hasSupplyChainRisk
+    );
     const soc2Fw = buildSoc2Framework(hasExposure, activeVulns.length);
     const isoFw = buildIsoFramework(hasExposure, hasCryptoFailure, hasInjection, activeVulns.length);
     const pciFw = buildPciFramework(hasCryptoFailure, hasInjection, hasXss);

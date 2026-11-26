@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Sidebar } from "./Sidebar";
+import { CommandPalette } from "./CommandPalette";
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -35,6 +36,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
         <div className="flex-1 md:pl-64 flex flex-col min-w-0">
           <main className="flex-1 min-w-0">{children}</main>
         </div>
+        <CommandPalette />
       </div>
     </MobileNavContext.Provider>
   );

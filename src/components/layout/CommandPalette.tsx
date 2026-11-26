@@ -1,0 +1,202 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Search,
+  LayoutDashboard,
+  ShieldAlert,
+  Globe,
+  Radio,
+  Code2,
+  PackageCheck,
+  Zap,
+  Award,
+  FileText,
+  Terminal,
+  Settings,
+  CornerDownLeft,
+  X,
+} from "lucide-react";
+
+interface CommandItem {
+  id: string;
+  label: string;
+  category: string;
+  href: string;
+  external?: boolean;
+  keywords: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const COMMAND_ITEMS: CommandItem[] = [
+  { id: "nav-overview", label: "Overview (DEFCON Command Center)", category: "Navigation", href: "/dashboard", keywords: "home dashboard defcon posture", icon: LayoutDashboard },
+  { id: "nav-vulns", label: "Vulnerabilities Backlog", category: "Navigation", href: "/dashboard/vulnerabilities", keywords: "cwe cve kev triage findings", icon: ShieldAlert },
+  { id: "nav-targets", label: "Targets & Attack Surface", category: "Navigation", href: "/dashboard/targets", keywords: "domains assets subdomains topology", icon: Globe },
+  { id: "nav-scans", label: "Scans & DAST Orchestration", category: "Navigation", href: "/dashboard/scans", keywords: "dast spider nuclei oast", icon: Radio },
+  { id: "nav-sast", label: "Code Quality, SAST & Secrets", category: "Navigation", href: "/dashboard/code-analysis", keywords: "ast dockerfile sonar secrets", icon: Code2 },
+  { id: "nav-sbom", label: "SBOM & Supply Chain (OWASP A06)", category: "Navigation", href: "/dashboard/supply-chain", keywords: "cyclonedx npm pypi go mod kev", icon: PackageCheck },
+  { id: "nav-stress", label: "Traffic & Threat Simulation (BAS)", category: "Navigation", href: "/dashboard/stress-test", keywords: "ddos sqli xss brute force sre", icon: Zap },
+  { id: "nav-compliance", label: "Compliance & Audits Matrix", category: "Navigation", href: "/dashboard/compliance", keywords: "owasp soc2 iso27001 pci hipaa", icon: Award },
+  { id: "nav-reports", label: "Security Reports & SARIF", category: "Navigation", href: "/dashboard/reports", keywords: "sarif csv html pdf export", icon: FileText },
+  { id: "nav-api", label: "API Reference", category: "Navigation", href: "/dashboard/api-docs", keywords: "rest curl bearer endpoints", icon: Terminal },
+  { id: "nav-settings", label: "Settings, RBAC, 2FA & Rules", category: "Navigation", href: "/dashboard/settings", keywords: "totp keys webhooks team", icon: Settings },
+  { id: "triage-crit", label: "Filter Critical Vulnerabilities", category: "Quick Triage", href: "/dashboard/vulnerabilities?severity=CRITICAL", keywords: "urgent emergency defcon 1", icon: ShieldAlert },
+  { id: "triage-high", label: "Filter High Severity Findings", category: "Quick Triage", href: "/dashboard/vulnerabilities?severity=HIGH", keywords: "high risk patch", icon: ShieldAlert },
+  { id: "ext-openapi", label: "OpenAPI 3.1 JSON Spec", category: "Endpoints", href: "/api/docs", external: true, keywords: "swagger schema openapi", icon: Terminal },
+  { id: "ext-badge", label: "Live Security Posture SVG Badge", category: "Endpoints", href: "/api/badge", external: true, keywords: "readme github shields svg", icon: Award },
+];
+
+export function CommandPalette() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return COMMAND_ITEMS;
+    return COMMAND_ITEMS.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.keywords.toLowerCase().includes(q)
+    );
+  }, [query]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    const onOpenEvent = () => setOpen(true);
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("veydris:open-command-palette", onOpenEvent);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("veydris:open-command-palette", onOpenEvent);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setTimeout(() => inputRef.current?.focus(), 10);
+    }
+  }, [open]);
+
+  const executeItem = (item: CommandItem) => {
+    setOpen(false);
+    if (item.external) {
+      window.open(item.href, "_blank", "noopener,noreferrer");
+    } else {
+      router.push(item.href);
+    }
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (filtered.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % filtered.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      executeItem(filtered[activeIndex]);
+    }
+  };
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-slate-950/75 backdrop-blur-sm"
+      onClick={() => setOpen(false)}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick Command Palette"
+    >
+      <div
+        className="w-full max-w-xl bg-navy-900 border border-navy-700 rounded-xl shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-navy-800">
+          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Jump to module, filter findings, or open endpoint..."
+            aria-label="Search commands and routes"
+            className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Close command palette"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-navy-800 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <ul className="max-h-80 overflow-y-auto p-2 space-y-1">
+          {filtered.length === 0 ? (
+            <li className="px-4 py-6 text-center text-sm text-slate-400">
+              No matching routes or actions found.
+            </li>
+          ) : (
+            filtered.map((item, idx) => {
+              const Icon = item.icon;
+              const isActive = idx === activeIndex;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => executeItem(item)}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-lg flex items-center justify-between text-left transition-colors ${
+                      isActive
+                        ? "bg-blue-600/20 text-blue-300 border border-blue-500/30"
+                        : "text-slate-200 hover:bg-navy-800 border border-transparent"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0 text-slate-400" />
+                      <span className="text-sm font-medium truncate">{item.label}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 ml-2">
+                      <span className="text-[11px] font-mono text-slate-400 bg-navy-950 px-2 py-0.5 rounded border border-navy-800">
+                        {item.category}
+                      </span>
+                      {isActive && <CornerDownLeft className="w-3.5 h-3.5 text-blue-400" />}
+                    </div>
+                  </button>
+                </li>
+              );
+            })
+          )}
+        </ul>
+
+        <div className="px-4 py-2 bg-navy-950 border-t border-navy-800 flex items-center justify-between text-[11px] text-slate-400">
+          <span>Use ↑ ↓ to navigate, Enter to open</span>
+          <span className="font-mono">Ctrl+K / Cmd+K</span>
+        </div>
+      </div>
+    </div>
+  );
+}
