@@ -1,7 +1,7 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Management
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 251/251 Passing](https://img.shields.io/badge/tests-251%2F251%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 257/257 Passing](https://img.shields.io/badge/tests-257%2F257%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![E2E: 10/10 Playwright](https://img.shields.io/badge/E2E-10%2F10%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
@@ -25,6 +25,7 @@
 ### 2. Static Application Security Testing (SAST) & Code Quality
 - **TypeScript Compiler AST Traversal**: Analyzes real Abstract Syntax Trees (`ts.createSourceFile`) for dangerous AST calls (`eval`, `Function()`, `innerHTML`, unsanitized SQL string concatenations).
 - **Advanced CWE Top 25 Rules**: Traversal rules detecting Prototype Pollution (S6105 / CWE-1321), Path Traversal (S2083 / CWE-22), and Zip Slip archive extraction vulnerabilities (S6096 / CWE-29).
+- **Hardcoded Secret & Credential Leak Scanner**: Detects AWS IAM keys, GitHub PATs, private PEM blocks, Stripe live keys, DB credential URIs, and high-entropy secrets (CWE-798) with automatic redaction across SAST and PR reviews.
 - **Interactive Code Editor with Gutter Markers**: Visual dot indicators on code lines with hover tooltips and an issue jumper bar for rapid triage.
 - **GitHub Pull Request SAST Review Webhook**: Automatically inspects modified pull request files and outputs formatted Markdown security review tables with severity breakdowns.
 
@@ -173,7 +174,8 @@ src/
 │   └── globals.css       # Fluid responsive styling with Tailwind CSS
 ├── components/           # Reusable UI & specialized DevSecOps modules
 │   ├── attack-surface/   # Attack Path Topology Graph & Blast Radius visualizer
-│   ├── remediation/      # Remediation Studio modal & side-by-side Git diff viewer
+│   ├── dashboard/        # Modular SOC DEFCON banner, posture scorecards & telemetry tables
+│   ├── remediation/      # Remediation Studio modal, Git diff viewer & WAF virtual patcher
 │   ├── stress/           # Error Budget Burn, Autoscaling Cooldown, Canary A/B, Telemetry
 │   └── ui/               # Accessible design system primitives (Cards, Badges, Drawers, Modals)
 ├── lib/
@@ -184,13 +186,14 @@ src/
 │   ├── domain/           # FIRST.org CVSS v3.1 calculator & core business models
 │   ├── events/           # Real-time Server-Sent Events (SSE) system event bus
 │   ├── remediation/      # Automated GitHub PR Bot, git diff synthesis & WAF virtual patcher
+│   ├── repositories/     # Clean Architecture Prisma data-access & score recalculation repositories
 │   ├── reports/          # Multi-framework compliance dossiers (SARIF, HTML, Markdown)
 │   ├── scanner/          # DAST crawler, Nuclei YAML, OWASP, TLS, SSRF OAST, CORS PoC, CycloneDX SBOM
 │   ├── scheduler/        # Continuous scheduled scan daemon & log retention pruner
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
-│   ├── sonar/            # AST-based SAST code analyzer (TypeScript Compiler API)
+│   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 38 Vitest suites (251 tests) + 10 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # 40 Vitest suites (257 tests) + 10 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.

@@ -12,6 +12,7 @@ import {
   computeHotspotsRating,
 } from "./types";
 import { AstQualityAnalyzer } from "./astAnalyzer";
+import { scanForHardcodedSecrets } from "./secretScanner";
 
 interface RuleDefinition {
   id: string;
@@ -555,6 +556,12 @@ export class CodeQualityAnalyzer {
 
     const issues = runSastRules(rawLines, strippedLines, fileName);
     runAstRules(sourceCode, fileName, language, issues);
+
+    for (const secretIssue of scanForHardcodedSecrets(sourceCode, fileName)) {
+      if (!issues.some((i) => i.line === secretIssue.line && i.ruleId === secretIssue.ruleId)) {
+        issues.push(secretIssue);
+      }
+    }
 
     if (cyclomaticComplexity > 15) {
       issues.push({
