@@ -238,6 +238,7 @@ See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full 
 - **[P0 — Top Priority] Multi-Tenant Organizations**: Isolated workspaces (`Organization` + `OrganizationMember`), strict per-tenant data scoping across targets/scans/findings/webhooks, workspace switcher, and per-org RBAC & API keys for agencies, MSSPs, and multi-team enterprises.
 - **[P1] GitHub OAuth SSO**: One-click GitHub organization authentication and repository permission sync.
 - **[P2] Scheduled Executive Digests**: Automated weekly HTML/PDF security posture and compliance digests delivered via SMTP/webhook.
+- **[P3 — DX & Infra] Formatting Gate & Versioned DB Migrations**: Add `prettier --check` (`format:check`) in CI for external contributors and transition from `prisma db push` to versioned `prisma migrate deploy` migrations alongside multi-tenant rollouts.
 
 ---
 
