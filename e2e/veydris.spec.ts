@@ -133,6 +133,35 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await expect(page.getByText(/Deflected\)/i)).toBeVisible();
   });
 
+  test("4b. Interactive SBOM & Supply Chain (OWASP A06) audits manifest & renders CVEs", async ({
+    page,
+    context,
+  }) => {
+    const adminToken = await createSignedSessionToken({
+      email: "e2e-admin@veydris.test",
+      name: "E2E Admin",
+      role: "ADMIN",
+    });
+
+    await context.addCookies([
+      {
+        name: "veydris_session",
+        value: adminToken,
+        domain: "127.0.0.1",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+
+    await page.goto("/dashboard/supply-chain", { waitUntil: "domcontentloaded" });
+    await expect(page.getByText(/SBOM & Supply Chain Security/i)).toBeVisible();
+
+    await page.getByRole("button", { name: /Run Manifest Audit/i }).click();
+    await expect(page.getByText(/CVE-2021-44906/i)).toBeVisible({ timeout: 15_000 });
+    await assertNoHorizontalOverflow(page, "/dashboard/supply-chain");
+  });
+
   test("5. Accessibility landmarks, positive-tabindex check & interactive control semantics", async ({
     page,
   }) => {
