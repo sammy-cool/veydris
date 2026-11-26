@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { BRAND } from "@/config/brand";
 
 export interface OastCanaryToken {
   tokenId: string;
@@ -43,7 +44,7 @@ export class OastManager {
     vulnerabilityType: string,
     targetUrl: string,
     ttlSeconds = 300,
-    baseUrl = process.env.RENDER_EXTERNAL_URL || process.env.NEXT_PUBLIC_APP_URL || "https://veydris.onrender.com"
+    baseUrl = process.env.RENDER_EXTERNAL_URL || BRAND.productionUrl
   ): OastCanaryToken {
     const rawId = crypto.randomBytes(16).toString("hex");
     const tokenId = `vyd-oast-${rawId}`;

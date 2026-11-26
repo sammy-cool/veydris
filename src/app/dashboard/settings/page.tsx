@@ -453,11 +453,11 @@ export default function SettingsPage() {
   const [apiKeys, setApiKeys] = useState<any[]>([]);
   const [isKeysLoading, setIsKeysLoading] = useState(true);
 
-  const [orgName, setOrgName] = useState("Veydris Security Operations");
-  const [primaryDomain, setPrimaryDomain] = useState("veydris.local");
+  const [orgName, setOrgName] = useState(`${BRAND.name} Security Operations`);
+  const [primaryDomain, setPrimaryDomain] = useState<string>(BRAND.productionHost);
   const [isSavedOrg, setIsSavedOrg] = useState(false);
 
-  const [webhookUrl, setWebhookUrl] = useState("https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX");
+  const [webhookUrl, setWebhookUrl] = useState("");
   const [newlyGeneratedToken, setNewlyGeneratedToken] = useState<{ name: string; token: string } | null>(null);
   const [copiedNewToken, setCopiedNewToken] = useState(false);
 

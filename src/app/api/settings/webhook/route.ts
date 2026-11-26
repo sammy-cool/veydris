@@ -14,8 +14,8 @@ export async function GET(req: Request) {
     if (!config) {
       config = await prisma.webhookConfig.create({
         data: {
-          url: "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
-          enabled: true,
+          url: "",
+          enabled: false,
           notifyOnCritical: true,
           notifyOnHigh: true,
         },
