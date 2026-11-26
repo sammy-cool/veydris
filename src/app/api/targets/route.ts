@@ -1,11 +1,17 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
-import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
-import { Severity, VulnerabilityStatus } from "@/types";
+import {
+  createTargetRecord,
+  deleteTargetById,
+  findTargetById,
+  findTargetByUrl,
+  listTargetsWithSummary,
+  recalculateTargetSecurityScore,
+  updateTargetHealthAndScore,
+} from "@/lib/repositories/targetRepository";
 
 export async function GET(req: Request) {
   try {
@@ -14,32 +20,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const targets = await prisma.target.findMany({
-      orderBy: { createdAt: "desc" },
-      include: {
-        _count: {
-          select: { vulnerabilities: true, scanJobs: true, codeAnalyses: true },
-        },
-        codeAnalyses: {
-          orderBy: { analyzedAt: "desc" },
-          take: 1,
-          select: {
-            id: true,
-            qualityGate: true,
-            securityRating: true,
-            reliabilityRating: true,
-            maintainabilityRating: true,
-            hotspotsRating: true,
-            technicalDebtMin: true,
-            bugsCount: true,
-            vulnsCount: true,
-            smellsCount: true,
-            analyzedAt: true,
-          },
-        },
-      },
-    });
-
+    const targets = await listTargetsWithSummary();
     return NextResponse.json(targets);
   } catch (error: unknown) {
     return NextResponse.json(
@@ -56,20 +37,17 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { name, url, environment } = body;
-
+    const { name, url, environment } = await req.json();
     if (!name || !url) {
       return NextResponse.json({ error: "Name and URL are required" }, { status: 400 });
     }
 
-    // Format URL
     let formattedUrl = url.trim();
     if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
       formattedUrl = `https://${formattedUrl}`;
     }
 
-    const existing = await prisma.target.findUnique({ where: { url: formattedUrl } });
+    const existing = await findTargetByUrl(formattedUrl);
     if (existing) {
       return NextResponse.json(
         { error: `Target with URL '${formattedUrl}' is already registered.` },
@@ -77,21 +55,17 @@ export async function POST(req: Request) {
       );
     }
 
-    // Automatically probe target SSL status & live perimeter reachability
     const probe = await inspectTargetTlsAndHealth(formattedUrl);
-
-    const target = await prisma.target.create({
-      data: {
-        name,
-        url: formattedUrl,
-        environment: environment || "production",
-        securityScore: probe.securityScore,
-        sslStatus: probe.sslStatus,
-      },
+    const target = await createTargetRecord({
+      name,
+      url: formattedUrl,
+      environment: environment || "production",
+      securityScore: probe.securityScore,
+      sslStatus: probe.sslStatus,
     });
 
     await recordAuditEvent({
-      actor: "Operator",
+      actor: rbac.auth.userEmail || "Operator",
       action: "TARGET_CREATED",
       targetId: target.id,
       targetName: target.name,
@@ -122,62 +96,19 @@ export async function PATCH(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { id } = body;
-
+    const { id } = await req.json();
     if (!id) {
       return NextResponse.json({ error: "Target id is required for health probe" }, { status: 400 });
     }
 
-    const existing = await prisma.target.findUnique({ where: { id } });
+    const existing = await findTargetById(id);
     if (!existing) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
     }
 
-    // Run dynamic live SSL & perimeter probe
     const probe = await inspectTargetTlsAndHealth(existing.url);
-
-    // Calculate score taking into account all active target vulnerabilities and TLS posture
-    const targetVulns = await prisma.vulnerability.findMany({
-      where: { targetId: id },
-    });
-    const recalculatedScore = calculateSecurityScore(
-      targetVulns.map((v) => ({
-        severity: v.severity as Severity,
-        status: v.status as VulnerabilityStatus,
-      })),
-      probe.sslStatus
-    );
-
-    const updated = await prisma.target.update({
-      where: { id },
-      data: {
-        sslStatus: probe.sslStatus,
-        securityScore: recalculatedScore,
-      },
-      include: {
-        _count: {
-          select: { vulnerabilities: true, scanJobs: true, codeAnalyses: true },
-        },
-        codeAnalyses: {
-          orderBy: { analyzedAt: "desc" },
-          take: 1,
-          select: {
-            id: true,
-            qualityGate: true,
-            securityRating: true,
-            reliabilityRating: true,
-            maintainabilityRating: true,
-            hotspotsRating: true,
-            technicalDebtMin: true,
-            bugsCount: true,
-            vulnsCount: true,
-            smellsCount: true,
-            analyzedAt: true,
-          },
-        },
-      },
-    });
+    const recalculatedScore = await recalculateTargetSecurityScore(id, probe.sslStatus);
+    const updated = await updateTargetHealthAndScore(id, probe.sslStatus, recalculatedScore);
 
     return NextResponse.json({ ...updated, probeDetails: probe });
   } catch (error: unknown) {
@@ -211,10 +142,7 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Target id is required for deletion" }, { status: 400 });
     }
 
-    // Delete target (cascades to scanJobs and vulnerabilities)
-    await prisma.target.delete({
-      where: { id: targetId },
-    });
+    await deleteTargetById(targetId);
 
     await recordAuditEvent({
       actor: rbac.auth.userEmail || "Admin",

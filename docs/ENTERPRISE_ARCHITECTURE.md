@@ -105,9 +105,11 @@ flowchart LR
         Telemetry["High-Frequency Telemetry\n(Second-by-Second NDJSON Stream)"]
     end
 
-    subgraph ComplianceSuite ["Compliance & Topology Engine"]
+    subgraph ComplianceSuite ["Compliance, Remediation & Supply Chain"]
         AttackGraph["4-Tier Attack Path Topology\n(Subdomain to Blast Radius)"]
-        RemediationStudio["Interactive Remediation Studio\n(Side-by-Side Git Diff Viewer)"]
+        RemediationStudio["Interactive Remediation Studio\n(Git Diff & GitHub PR Bot)"]
+        WafVirtualPatch["Virtual Patching Engine\n(Nginx / ModSecurity / Cloudflare WAF)"]
+        SbomEngine["SBOM & Supply Chain (OWASP A06)\n(CycloneDX v1.5 + OSV.dev)"]
         OWASP10["OWASP Top 10"]
         SOC2["SOC 2 Trust Services"]
         ISO27001["ISO/IEC 27001:2022"]
@@ -178,6 +180,52 @@ flowchart LR
 | 20   | };                                                           |                              |
 +----------------------------------------------------------------------------------------------------+
 |  ACTION BAR: [ Generate Unified Diff (.patch) ]   [ Dispatch GitHub Remediation PR ]               |
++----------------------------------------------------------------------------------------------------+
+```
+
+### 3.3 Virtual Patching Studio (WAF Rule Export)
+```text
++----------------------------------------------------------------------------------------------------+
+|  INTERACTIVE REMEDIATION STUDIO  |  [ Code Patch & PR ]  |  [* Virtual Patch (WAF) ]   [Close X]   |
++----------------------------------------------------------------------------------------------------+
+|  PLATFORM:  [ * Nginx ]   [ ModSecurity (CRS) ]   [ Cloudflare WAF ]      [ Copy ]  [ Download ]   |
+|  Rule Category: SQL Injection Virtual Patch (CWE-89)                    Rule ID #954812            |
++----------------------------------------------------------------------------------------------------+
+|  location ^~ /api/users {                                                                          |
+|    if ($query_string ~* "(union(\\s|%20)+select|sleep\\(|benchmark\\(|or(\\s|%20)+1=1)") {        |
+|      return 403;                                                                                   |
+|    }                                                                                               |
+|    proxy_pass http://app_upstream;                                                                 |
+|  }                                                                                                 |
++----------------------------------------------------------------------------------------------------+
+```
+
+### 3.4 SBOM & Supply Chain Security Dashboard (OWASP A06)
+```text
++----------------------------------------------------------------------------------------------------+
+|  SBOM & SUPPLY CHAIN SECURITY (OWASP A06)     [Audit Workspace]  [ ] Live OSV  [Export .cdx.json]   |
++----------------------------------------------------------------------------------------------------+
+|  [ Components: 142 ]   [ Vulnerable Pkgs: 3 ]   [ Crit/High CVEs: 1 / 2 ]   [ OWASP A06: FAIL ]    |
++----------------------------------------------------------------------------------------------------+
+|  CUSTOM MANIFEST AUDIT (package.json)                                    [ Run Manifest Audit ]    |
+|  { "name": "service", "dependencies": { "lodash": "4.17.19", "minimist": "1.2.5" } }               |
++----------------------------------------------------------------------------------------------------+
+|  [* CVE Findings (3) ]   [ SBOM Components (142) ]   Target: [Select Target v] [Promote Backlog]   |
+|  [CRITICAL] CVE-2021-44906  minimist@1.2.5 -> 1.2.6   |  npm install minimist@^1.2.6               |
+|  [HIGH]     CVE-2021-23337  lodash@4.17.19 -> 4.17.21 |  npm install lodash@^4.17.21               |
++----------------------------------------------------------------------------------------------------+
+```
+
+### 3.5 Cyber Attack & Threat Simulation Engine (BAS & Chaos)
+```text
++----------------------------------------------------------------------------------------------------+
+|  BREACH & ATTACK SIMULATION (BAS)  |  Target: [ https://example.com v ]  |  Workers: [ 25 ]  [5s]  |
++----------------------------------------------------------------------------------------------------+
+|  ATTACK VECTOR: [ * SQLi Storm ]  [ XSS Polyglot ]  [ Brute Force ]  [ Port Recon ]  [ L7 DDoS ]   |
+|  MODE: [ Calibrated Heuristic ]  [ Live HTTP Flood ]   [x] WAF Evasion Mutations  [ Execute BAS ]  |
++----------------------------------------------------------------------------------------------------+
+|  CYBER ATTACK & THREAT DEFENSE SCORECARD (BAS)                                                     |
+|  Posture Grade: SECURE_HARDENED  |  Deflection Ratio: 96% (48 Deflected / 2 Bypassed)  | MITRE T1190|
 +----------------------------------------------------------------------------------------------------+
 ```
 

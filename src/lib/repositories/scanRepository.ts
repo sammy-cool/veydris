@@ -1,0 +1,205 @@
+import { prisma } from "@/lib/db/prisma";
+import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
+import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
+
+export interface ScanFindingRecord {
+  title: string;
+  severity: string;
+  cveId?: string | null;
+  cweId?: string | null;
+  cvssScore: number;
+  affectedUrl: string;
+  httpMethod: string;
+  parameter?: string | null;
+  description: string;
+  proofOfConcept?: string | null;
+  remediation?: string | null;
+}
+
+export async function queryScans(page: number, limit: number) {
+  const skip = (page - 1) * limit;
+  const [total, scans] = await Promise.all([
+    prisma.scanJob.count(),
+    prisma.scanJob.findMany({
+      skip,
+      take: limit,
+      orderBy: { createdAt: "desc" },
+      include: {
+        target: { select: { name: true, url: true } },
+      },
+    }),
+  ]);
+
+  const items = scans.map((s) => ({
+    id: s.id,
+    targetId: s.targetId,
+    targetName: s.target.name,
+    targetUrl: s.target.url,
+    profile: s.profile,
+    status: s.status,
+    findingsCount: s.findingsCount,
+    durationSec: s.durationSec,
+    logs: (JSON.parse(s.logs || "[]") as string[]).slice(-100),
+    startedAt: s.startedAt?.toISOString() || null,
+    completedAt: s.completedAt?.toISOString() || null,
+    createdAt: s.createdAt.toISOString(),
+  }));
+
+  return { total, items };
+}
+
+export async function resolveOrCreateScanTarget(params: {
+  targetId?: string;
+  targetUrl?: string;
+}) {
+  if (params.targetId) {
+    return prisma.target.findUnique({ where: { id: params.targetId } });
+  }
+  if (!params.targetUrl || typeof params.targetUrl !== "string") {
+    return null;
+  }
+
+  let formattedUrl = params.targetUrl.trim();
+  if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
+    formattedUrl = `https://${formattedUrl}`;
+  }
+
+  const existing = await prisma.target.findFirst({ where: { url: formattedUrl } });
+  if (existing) return existing;
+
+  const probe = await inspectTargetTlsAndHealth(formattedUrl);
+  let parsedHost = formattedUrl;
+  try {
+    parsedHost = new URL(formattedUrl).hostname || formattedUrl;
+  } catch {
+    // Keep raw formattedUrl if URL parsing fails
+  }
+
+  return prisma.target.create({
+    data: {
+      name: parsedHost,
+      url: formattedUrl,
+      environment: "production",
+      securityScore: probe.securityScore,
+      sslStatus: probe.sslStatus,
+    },
+  });
+}
+
+export async function createScanJobRecord(targetId: string, profile: ScanProfile) {
+  return prisma.scanJob.create({
+    data: {
+      targetId,
+      profile,
+      status: "RUNNING",
+      startedAt: new Date(),
+    },
+  });
+}
+
+export async function updateScanJobStatus(
+  scanJobId: string,
+  status: string,
+  extra?: { completedAt?: Date; logs?: string[] }
+) {
+  return prisma.scanJob.update({
+    where: { id: scanJobId },
+    data: {
+      status,
+      ...(extra?.completedAt ? { completedAt: extra.completedAt } : {}),
+      ...(extra?.logs ? { logs: JSON.stringify(extra.logs) } : {}),
+    },
+  });
+}
+
+export async function persistScanCompletion(params: {
+  scanJobId: string;
+  targetId: string;
+  findings: ScanFindingRecord[];
+  durationSec: number;
+  logs: string[];
+  sslStatus: string;
+}) {
+  const { scanJobId, targetId, findings, durationSec, logs, sslStatus } = params;
+
+  for (const f of findings) {
+    const existingVuln = await prisma.vulnerability.findFirst({
+      where: {
+        targetId,
+        title: f.title,
+        affectedUrl: f.affectedUrl,
+        status: { in: ["OPEN", "IN_REVIEW"] },
+      },
+    });
+
+    if (existingVuln) {
+      await prisma.vulnerability.update({
+        where: { id: existingVuln.id },
+        data: {
+          scanJobId,
+          detectedAt: new Date(),
+          proofOfConcept: f.proofOfConcept || existingVuln.proofOfConcept,
+          remediation: f.remediation || existingVuln.remediation,
+        },
+      });
+    } else {
+      await prisma.vulnerability.create({
+        data: {
+          targetId,
+          scanJobId,
+          title: f.title,
+          severity: f.severity,
+          cveId: f.cveId || null,
+          cweId: f.cweId || null,
+          cvssScore: f.cvssScore,
+          status: "OPEN",
+          affectedUrl: f.affectedUrl,
+          httpMethod: f.httpMethod,
+          parameter: f.parameter || null,
+          description: f.description,
+          proofOfConcept: f.proofOfConcept || null,
+          remediation: f.remediation || null,
+        },
+      });
+    }
+  }
+
+  const updatedScan = await prisma.scanJob.update({
+    where: { id: scanJobId },
+    data: {
+      status: "COMPLETED",
+      findingsCount: findings.length,
+      durationSec,
+      logs: JSON.stringify(logs),
+      completedAt: new Date(),
+    },
+    include: {
+      target: { select: { name: true, url: true } },
+    },
+  });
+
+  const { newScore } = await prisma.$transaction(async (tx) => {
+    const targetVulns = await tx.vulnerability.findMany({ where: { targetId } });
+    const score = calculateSecurityScore(
+      targetVulns.map((v) => ({
+        severity: v.severity as Severity,
+        status: v.status as VulnerabilityStatus,
+      })),
+      sslStatus
+    );
+
+    await tx.target.update({
+      where: { id: targetId },
+      data: {
+        securityScore: score,
+        sslStatus,
+        lastScannedAt: new Date(),
+      },
+    });
+
+    return { newScore: score };
+  });
+
+  return { updatedScan, newScore };
+}

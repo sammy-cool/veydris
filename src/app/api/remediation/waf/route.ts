@@ -71,7 +71,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }
       const dbVulns = await prisma.vulnerability.findMany({
-        where: { targetId, status: { in: ["OPEN", "IN_PROGRESS"] } },
+        where: { targetId, status: { in: ["OPEN", "IN_REVIEW"] } },
         orderBy: { cvssScore: "desc" },
         take: 50,
       });

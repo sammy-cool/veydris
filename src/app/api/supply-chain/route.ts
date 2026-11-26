@@ -6,10 +6,13 @@ import {
   auditSupplyChain,
   auditWorkspaceDependencies,
 } from "@/lib/scanner/sbomSupplyChainEngine";
+import { promoteSupplyChainVulnerabilities } from "@/lib/repositories/vulnerabilityRepository";
 
 const supplyChainPostSchema = z.object({
   projectName: z.string().min(1).max(120).optional(),
   liveOsvLookup: z.boolean().optional().default(false),
+  targetId: z.string().min(1).optional(),
+  promoteToBacklog: z.boolean().optional().default(false),
   manifestJson: z.record(z.unknown()),
   lockfileJson: z.record(z.unknown()).nullable().optional(),
 });
@@ -65,16 +68,26 @@ export async function POST(req: Request) {
 
     const result = await auditSupplyChain(parsed.data);
 
+    let promotion: { promotedCount: number; skippedCount: number } | undefined;
+    if (parsed.data.promoteToBacklog && parsed.data.targetId && result.vulnerabilities.length > 0) {
+      promotion = await promoteSupplyChainVulnerabilities(
+        parsed.data.targetId,
+        result.vulnerabilities
+      );
+    }
+
     await recordAuditEvent({
       actor: rbac.auth.userEmail || rbac.auth.keyName || "SecOps Operator",
       action: "SBOM_SUPPLY_CHAIN_AUDIT",
+      targetId: parsed.data.targetId,
       targetName: result.projectName,
       severity: result.summary.owaspA06Status === "FAIL" ? "WARNING" : "INFO",
-      details: result.summary,
+      details: { ...result.summary, promotion },
     });
 
-    return NextResponse.json({ success: true, ...result });
+    return NextResponse.json({ success: true, ...result, promotion });
   } catch (error: unknown) {
+    console.error("[supply-chain POST error]", error);
     return NextResponse.json(
       { error: "Failed to execute supply chain audit", details: (error as Error).message },
       { status: 500 }

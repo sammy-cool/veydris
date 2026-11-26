@@ -1,0 +1,100 @@
+import { prisma } from "@/lib/db/prisma";
+import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { Severity, VulnerabilityStatus } from "@/types";
+
+const TARGET_SUMMARY_INCLUDE = {
+  _count: {
+    select: { vulnerabilities: true, scanJobs: true, codeAnalyses: true },
+  },
+  codeAnalyses: {
+    orderBy: { analyzedAt: "desc" as const },
+    take: 1,
+    select: {
+      id: true,
+      qualityGate: true,
+      securityRating: true,
+      reliabilityRating: true,
+      maintainabilityRating: true,
+      hotspotsRating: true,
+      technicalDebtMin: true,
+      bugsCount: true,
+      vulnsCount: true,
+      smellsCount: true,
+      analyzedAt: true,
+    },
+  },
+};
+
+export async function listTargetsWithSummary() {
+  return prisma.target.findMany({
+    orderBy: { createdAt: "desc" },
+    include: TARGET_SUMMARY_INCLUDE,
+  });
+}
+
+export async function findTargetById(id: string) {
+  return prisma.target.findUnique({ where: { id } });
+}
+
+export async function findTargetByUrl(url: string) {
+  return prisma.target.findUnique({ where: { url } });
+}
+
+export async function createTargetRecord(data: {
+  name: string;
+  url: string;
+  environment: string;
+  securityScore: number;
+  sslStatus: string;
+}) {
+  return prisma.target.create({ data });
+}
+
+/**
+ * Recalculates and persists a target's security score from its vulnerabilities and TLS posture.
+ */
+export async function recalculateTargetSecurityScore(
+  targetId: string,
+  sslStatusOverride?: string | null
+): Promise<number> {
+  const [targetVulns, target] = await Promise.all([
+    prisma.vulnerability.findMany({
+      where: { targetId },
+      select: { severity: true, status: true },
+    }),
+    sslStatusOverride === undefined
+      ? prisma.target.findUnique({ where: { id: targetId }, select: { sslStatus: true } })
+      : Promise.resolve({ sslStatus: sslStatusOverride }),
+  ]);
+
+  const newScore = calculateSecurityScore(
+    targetVulns.map((v) => ({
+      severity: v.severity as Severity,
+      status: v.status as VulnerabilityStatus,
+    })),
+    target?.sslStatus ?? undefined
+  );
+
+  await prisma.target.update({
+    where: { id: targetId },
+    data: { securityScore: newScore },
+  });
+
+  return newScore;
+}
+
+export async function updateTargetHealthAndScore(
+  id: string,
+  sslStatus: string,
+  securityScore: number
+) {
+  return prisma.target.update({
+    where: { id },
+    data: { sslStatus, securityScore },
+    include: TARGET_SUMMARY_INCLUDE,
+  });
+}
+
+export async function deleteTargetById(id: string) {
+  return prisma.target.delete({ where: { id } });
+}

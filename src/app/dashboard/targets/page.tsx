@@ -17,6 +17,7 @@ import {
   Server,
   Check,
   Sparkles,
+  Shield,
 } from "lucide-react";
 import Link from "next/link";
 import { TopHeader } from "@/components/layout/TopHeader";
@@ -86,6 +87,7 @@ function renderTableContent(
   handleRecheckHealth: (id: string) => void,
   handleOpenSubdomainDiscovery: (target: TargetDto) => void,
   handleQuickScan: (id: string) => void,
+  handleDownloadWafBundle: (target: TargetDto) => void,
   setTargetToDelete: (target: { id: string; name: string }) => void
 ) {
   if (isLoading) {
@@ -205,6 +207,16 @@ function renderTableContent(
           >
             <Radar className="w-3 h-3 text-brand-400" />
             <span>Subdomains</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => handleDownloadWafBundle(target)}
+            className="h-7 text-[11px] px-2 gap-1 text-emerald-400 hover:text-emerald-300"
+            title="Download Target-Wide Nginx Virtual Patch Ruleset"
+          >
+            <Shield className="w-3 h-3" />
+            <span>WAF</span>
           </Button>
           <Button
             size="sm"
@@ -517,6 +529,27 @@ export default function TargetsPage() {
     }
   };
 
+  const handleDownloadWafBundle = async (target: TargetDto) => {
+    try {
+      const res = await fetch("/api/remediation/waf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetId: target.id, format: "nginx", download: true }),
+      });
+      if (!res.ok) return;
+      const text = await res.text();
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `veydris-${target.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-waf.conf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Failed to download WAF bundle", err);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!targetToDelete) return;
     try {
@@ -798,6 +831,7 @@ export default function TargetsPage() {
                   handleRecheckHealth,
                   handleOpenSubdomainDiscovery,
                   handleQuickScan,
+                  handleDownloadWafBundle,
                   setTargetToDelete
                 )}
               </tbody>

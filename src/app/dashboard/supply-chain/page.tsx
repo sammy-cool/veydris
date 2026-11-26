@@ -88,6 +88,21 @@ export default function SupplyChainPage() {
   const [manifestInput, setManifestInput] = useState(SAMPLE_MANIFEST);
   const [componentSearch, setComponentSearch] = useState("");
   const [activeView, setActiveView] = useState<"vulnerabilities" | "components">("vulnerabilities");
+  const [targets, setTargets] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedTargetId, setSelectedTargetId] = useState("");
+  const [promotionMsg, setPromotionMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/targets")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list) => {
+        if (Array.isArray(list)) {
+          setTargets(list);
+          if (list.length > 0) setSelectedTargetId(list[0].id);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const loadWorkspaceAudit = useCallback(async () => {
     setIsLoading(true);
@@ -126,6 +141,39 @@ export default function SupplyChainPage() {
       setAudit(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Invalid package.json JSON");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handlePromoteToBacklog = async () => {
+    if (!selectedTargetId || !audit) return;
+    setIsLoading(true);
+    setError(null);
+    setPromotionMsg(null);
+    try {
+      const parsedManifest = JSON.parse(manifestInput);
+      const res = await fetch("/api/supply-chain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          manifestJson: parsedManifest,
+          liveOsvLookup: liveOsv,
+          targetId: selectedTargetId,
+          promoteToBacklog: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to promote CVEs to backlog");
+      setAudit(data);
+      const p = data.promotion;
+      if (p) {
+        setPromotionMsg(
+          `Promoted ${p.promotedCount} OWASP A06 CVEs to target backlog (${p.skippedCount} already tracked).`
+        );
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Promotion failed");
     } finally {
       setIsLoading(false);
     }
@@ -194,6 +242,11 @@ export default function SupplyChainPage() {
         {error && (
           <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-950/40 text-xs text-rose-300">
             {error}
+          </div>
+        )}
+        {promotionMsg && (
+          <div className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-950/40 text-xs text-emerald-300">
+            {promotionMsg}
           </div>
         )}
 
@@ -286,6 +339,32 @@ export default function SupplyChainPage() {
                   <span>SBOM Components ({audit.components.length})</span>
                 </button>
               </div>
+
+              {activeView === "vulnerabilities" && audit.vulnerabilities.length > 0 && targets.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Select target for backlog promotion"
+                    value={selectedTargetId}
+                    onChange={(e) => setSelectedTargetId(e.target.value)}
+                    className="rounded-lg border border-navy-800 bg-navy-950 px-3 py-2 text-xs text-slate-200 min-h-[44px]"
+                  >
+                    {targets.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handlePromoteToBacklog}
+                    disabled={isLoading}
+                    className="min-h-[44px] border-brand-500/40 text-brand-300"
+                  >
+                    Promote CVEs to Backlog
+                  </Button>
+                </div>
+              )}
 
               {activeView === "components" && (
                 <div className="relative w-full sm:w-64">
