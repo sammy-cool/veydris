@@ -14,11 +14,12 @@ import { TopHeader } from "@/components/layout/TopHeader";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { BRAND } from "@/config/brand";
 
 interface ApiEndpoint {
   method: "GET" | "POST" | "DELETE" | "PUT";
   path: string;
-  tag: "System" | "Attack Surface Management" | "DAST Scanner" | "SAST & Code Quality" | "Traffic & Reliability" | "Compliance & Reports" | "DevSecOps CI/CD" | "Remediation";
+  tag: "System" | "Attack Surface Management" | "DAST Scanner" | "SAST & Code Quality" | "Supply Chain & SBOM" | "Traffic & Reliability" | "Compliance & Reports" | "DevSecOps CI/CD" | "Remediation";
   summary: string;
   description: string;
   params?: string;
@@ -33,7 +34,7 @@ const endpoints: ApiEndpoint[] = [
     tag: "System",
     summary: "System Health & Engine Telemetry",
     description: "Returns health status, database latency (WAL mode), active engines, and process memory stats.",
-    curlExample: "curl -s https://veydris.onrender.com/api/health",
+    curlExample: `curl -s ${BRAND.productionUrl}/api/health`,
   },
   {
     method: "GET",
@@ -41,7 +42,7 @@ const endpoints: ApiEndpoint[] = [
     tag: "System",
     summary: "Real-Time System Event Bus (SSE)",
     description: "Server-Sent Events broadcast stream for live scan logs, security alerts, and system state.",
-    curlExample: "curl -N https://veydris.onrender.com/api/events",
+    curlExample: `curl -N -H "Authorization: Bearer <API_KEY>" ${BRAND.productionUrl}/api/events`,
   },
   {
     method: "GET",
@@ -49,7 +50,7 @@ const endpoints: ApiEndpoint[] = [
     tag: "Attack Surface Management",
     summary: "List Monitored Targets",
     description: "Retrieves all perimeter targets with calculated security scores, letter grades, and finding counts.",
-    curlExample: "curl -s https://veydris.onrender.com/api/targets",
+    curlExample: `curl -s -H "Authorization: Bearer <API_KEY>" ${BRAND.productionUrl}/api/targets`,
   },
   {
     method: "POST",
@@ -57,8 +58,8 @@ const endpoints: ApiEndpoint[] = [
     tag: "Attack Surface Management",
     summary: "Register Attack Surface Target",
     description: "Adds a host, web application, or API to continuous monitoring.",
-    requestBody: JSON.stringify({ name: "Core API", url: "https://api.example.com", environment: "PRODUCTION" }, null, 2),
-    curlExample: `curl -X POST https://veydris.onrender.com/api/targets \\\n  -H "Content-Type: application/json" \\\n  -d '{"name":"Core API","url":"https://api.example.com","environment":"PRODUCTION"}'`,
+    requestBody: JSON.stringify({ name: "Core API", url: BRAND.productionUrl, environment: "PRODUCTION" }, null, 2),
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/targets \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"name":"Core API","url":"${BRAND.productionUrl}","environment":"PRODUCTION"}'`,
   },
   {
     method: "GET",
@@ -66,7 +67,7 @@ const endpoints: ApiEndpoint[] = [
     tag: "DAST Scanner",
     summary: "List Active & Historical Scans",
     description: "Retrieves scan execution records, status (COMPLETED, RUNNING, FAILED), and total findings.",
-    curlExample: "curl -s https://veydris.onrender.com/api/scans",
+    curlExample: `curl -s -H "Authorization: Bearer <API_KEY>" ${BRAND.productionUrl}/api/scans`,
   },
   {
     method: "POST",
@@ -75,25 +76,43 @@ const endpoints: ApiEndpoint[] = [
     summary: "Trigger Autonomous DAST Scan",
     description: "Dispatches the crawler spider, Nuclei YAML engine, OWASP probes, and TLS certificate inspector.",
     requestBody: JSON.stringify({ targetId: "target-uuid", profile: "OWASP_TOP_10" }, null, 2),
-    curlExample: `curl -X POST https://veydris.onrender.com/api/scans \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetId":"TARGET_ID","profile":"OWASP_TOP_10"}'`,
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetId":"TARGET_ID","profile":"OWASP_TOP_10"}'`,
   },
   {
     method: "POST",
     path: "/api/code-analysis",
     tag: "SAST & Code Quality",
-    summary: "AST-Based SAST Code Analysis",
-    description: "Traverses TypeScript Compiler AST (ts.createSourceFile) to identify XSS sinks, SQL concatenations, and eval injections.",
+    summary: "AST SAST, Secret & Dockerfile Analysis",
+    description: "Traverses TypeScript Compiler AST, detects hardcoded CWE-798 secrets, and audits Dockerfiles against CIS Benchmark.",
     requestBody: JSON.stringify({ code: "const html = userInput; document.body.innerHTML = html;", fileName: "render.ts" }, null, 2),
-    curlExample: `curl -X POST https://veydris.onrender.com/api/code-analysis \\\n  -H "Content-Type: application/json" \\\n  -d '{"code":"document.body.innerHTML = userInput;","fileName":"render.ts"}'`,
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/code-analysis \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"code":"document.body.innerHTML = userInput;","fileName":"render.ts"}'`,
+  },
+  {
+    method: "GET",
+    path: "/api/supply-chain",
+    tag: "Supply Chain & SBOM",
+    summary: "Workspace SBOM & OWASP A06 Audit",
+    description: "Audits workspace dependencies against offline CVE advisories + CISA KEV + optional OSV.dev, and exports CycloneDX v1.5 JSON.",
+    params: "?format=cyclonedx&liveOsv=true",
+    curlExample: `curl -s -H "Authorization: Bearer <API_KEY>" '${BRAND.productionUrl}/api/supply-chain?format=cyclonedx' -o sbom.cdx.json`,
+  },
+  {
+    method: "POST",
+    path: "/api/supply-chain",
+    tag: "Supply Chain & SBOM",
+    summary: "Polyglot SBOM Audit (npm / PyPI / Go)",
+    description: "Audits package.json, requirements.txt, or go.mod manifests with CISA KEV tagging and optional target backlog promotion.",
+    requestBody: JSON.stringify({ ecosystem: "pypi", rawManifestText: "PyYAML==5.3.1\nurllib3==1.26.15" }, null, 2),
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/supply-chain \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"ecosystem":"pypi","rawManifestText":"PyYAML==5.3.1"}'`,
   },
   {
     method: "POST",
     path: "/api/stress-test",
     tag: "Traffic & Reliability",
-    summary: "Multi-Threaded Concurrency Simulation",
-    description: "Spawns worker threads to simulate high-concurrency traffic and compute P50, P90, P95, and P99 percentiles.",
-    requestBody: JSON.stringify({ targetUrl: "https://api.example.com/health", concurrency: 50, durationSec: 5 }, null, 2),
-    curlExample: `curl -X POST https://veydris.onrender.com/api/stress-test \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl":"https://api.example.com/health","concurrency":50,"durationSec":5}'`,
+    summary: "Cyber Attack & Threat Simulation (BAS)",
+    description: "Executes SQLi, XSS, Brute Force, Port Recon, and L7 DDoS probes with WAF defense scorecards and P50-P99 latency metrics.",
+    requestBody: JSON.stringify({ targetUrl: `${BRAND.productionUrl}/api/health`, concurrency: 25, durationSec: 5 }, null, 2),
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/stress-test \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl":"${BRAND.productionUrl}/api/health","concurrency":25,"durationSec":5}'`,
   },
   {
     method: "GET",
@@ -102,15 +121,15 @@ const endpoints: ApiEndpoint[] = [
     summary: "Export Executive & Compliance Reports",
     description: "Streams reports in JSON, CSV, standalone printable HTML dossier, or OASIS SARIF v2.1.0.",
     params: "?format=sarif|html|csv|json&targetId=ALL",
-    curlExample: "curl -s 'https://veydris.onrender.com/api/reports?format=sarif' -o veydris-findings.sarif",
+    curlExample: `curl -s -H "Authorization: Bearer <API_KEY>" '${BRAND.productionUrl}/api/reports?format=sarif' -o veydris-findings.sarif`,
   },
   {
     method: "POST",
     path: "/api/github/pr-check",
     tag: "DevSecOps CI/CD",
-    summary: "GitHub PR SAST Review Webhook",
-    description: "Validates code changes in pull requests and returns formatted Markdown review tables.",
-    curlExample: `curl -X POST https://veydris.onrender.com/api/github/pr-check \\\n  -H "Content-Type: application/json" \\\n  -d '{"prNumber":42,"files":[{"filename":"app.ts","content":"eval(req.body);"}]}'`,
+    summary: "GitHub PR SAST & Secret Review Webhook",
+    description: "Validates code changes in pull requests (AST + CWE-798 secrets) and returns formatted Markdown review tables.",
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/github/pr-check \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"prNumber":42,"files":[{"filename":"app.ts","content":"eval(req.body);"}]}'`,
   },
   {
     method: "POST",
@@ -119,7 +138,16 @@ const endpoints: ApiEndpoint[] = [
     summary: "Generate Unified Git Hotfix Patch",
     description: "Generates .patch diffs and hotfix branch metadata for discovered vulnerabilities.",
     requestBody: JSON.stringify({ vulnerabilityId: "vuln-uuid" }, null, 2),
-    curlExample: `curl -X POST https://veydris.onrender.com/api/remediation/hotfix \\\n  -H "Content-Type: application/json" \\\n  -d '{"vulnerabilityId":"VULN_ID"}'`,
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/remediation/hotfix \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"vulnerabilityId":"VULN_ID"}'`,
+  },
+  {
+    method: "POST",
+    path: "/api/remediation/waf",
+    tag: "Remediation",
+    summary: "Generate Virtual Patch (WAF Rules)",
+    description: "Synthesizes Nginx, ModSecurity (OWASP CRS), and Cloudflare WAF rules from a finding or targetId.",
+    requestBody: JSON.stringify({ targetId: "target-uuid", format: "nginx", download: true }, null, 2),
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/remediation/waf \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetId":"TARGET_ID","format":"nginx","download":true}' -o veydris-waf.conf`,
   },
 ];
 
