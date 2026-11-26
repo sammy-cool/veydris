@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "[Veydris Pre-Commit] Running Secret/SAST self-scan & TypeScript check..."
+npm run scan:self
+npm run typecheck
+echo "[Veydris Pre-Commit] All pre-commit checks passed."

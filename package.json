@@ -16,7 +16,7 @@
     "test:e2e": "playwright test",
     "verify": "npm run test:coverage && npm run typecheck && npm run lint && npm run build",
     "verify:all": "npm run verify && npm run test:e2e",
-    "setup": "prisma generate && prisma db push && node scripts/seed.mjs",
+    "setup": "prisma generate && prisma db push && node scripts/seed.mjs && git config core.hooksPath .githooks",
     "scan:self": "node bin/veydris.mjs sast --dir src --format table --fail-on BLOCKER",
     "db:push": "prisma db push",
     "db:seed": "node scripts/seed.mjs",
