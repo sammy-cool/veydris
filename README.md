@@ -1,7 +1,7 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Management
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 262/262 Passing](https://img.shields.io/badge/tests-262%2F262%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 265/265 Passing](https://img.shields.io/badge/tests-265%2F265%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![E2E: 12/12 Playwright](https://img.shields.io/badge/E2E-12%2F12%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
@@ -47,9 +47,9 @@
 - **1-Click GitHub Pull Request Bot**: Directly synthesizes unified `.patch` diffs and dispatches secure pull requests (`veydris/security-fix-...`) to linked GitHub repositories.
 - **Automated Patch Sandbox Verification**: Validates AST safety and ensures the generated patch completely remediates the flaw before PR dispatch.
 
-### 3b. SBOM & Supply Chain Security (OWASP A06)
-- **CycloneDX v1.5 SBOM Generator**: Extracts direct and transitive npm dependencies (`package.json` / `package-lock.json`) with `pkg:npm/...` PURLs and exports valid `.cdx.json` SBOMs.
-- **CVE & Advisory Auditing**: Audits dependencies against the offline CVE advisory matrix with optional live **OSV.dev** batch lookup (`/api/supply-chain`).
+### 3b. Polyglot SBOM & Supply Chain Security (OWASP A06)
+- **CycloneDX v1.5 SBOM Generator**: Extracts dependencies across **Node.js (`package.json`/`package-lock.json` → `pkg:npm/...`)**, **Python (`requirements.txt` → `pkg:pypi/...`)**, and **Go (`go.mod` → `pkg:golang/...`)** and exports valid `.cdx.json` SBOMs.
+- **CVE & Advisory Auditing**: Audits dependencies against the offline CVE advisory matrix with optional live **OSV.dev** batch lookup (`/api/supply-chain`) and 1-click backlog promotion.
 
 ### 4. Visual Attack Surface & Exploit Topology Graph
 - **Interactive Blast Radius Topology**: Visualizes the complete 4-tier threat graph (`Subdomain` → `Exposed Port` → `Detected CVE / CWE` → `Data Asset Impact`).
@@ -221,7 +221,7 @@ src/
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 41 Vitest suites (262 tests) + 12 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # 42 Vitest suites (265 tests) + 12 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.

@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 export type SupplyChainSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+export type SbomEcosystem = "npm" | "pypi" | "go";
 
 export interface SbomComponent {
   name: string;
@@ -206,6 +207,104 @@ const KNOWN_NPM_ADVISORIES: KnownAdvisory[] = [
   },
 ];
 
+const KNOWN_PYPI_ADVISORIES: KnownAdvisory[] = [
+  {
+    packageName: "urllib3",
+    cveId: "CVE-2023-45803",
+    fixedVersion: "1.26.18",
+    severity: "MEDIUM",
+    cvssScore: 4.2,
+    cweId: "CWE-200",
+    title: "Request body leak on cross-origin redirect in urllib3",
+    description: "urllib3 < 1.26.18 does not strip the HTTP request body on 301/302/303 redirects.",
+  },
+  {
+    packageName: "cryptography",
+    cveId: "CVE-2023-49083",
+    fixedVersion: "41.0.6",
+    severity: "HIGH",
+    cvssScore: 7.5,
+    cweId: "CWE-476",
+    title: "NULL pointer dereference in cryptography PKCS12 parser",
+    description: "Calling load_pkcs7_certificates with malformed input crashes Python processes.",
+  },
+  {
+    packageName: "pyyaml",
+    cveId: "CVE-2020-14343",
+    fixedVersion: "5.4.0",
+    severity: "CRITICAL",
+    cvssScore: 9.8,
+    cweId: "CWE-502",
+    title: "Arbitrary Code Execution via yaml.load() in PyYAML",
+    description: "PyYAML < 5.4 allows arbitrary Python code execution when parsing untrusted YAML.",
+  },
+  {
+    packageName: "requests",
+    cveId: "CVE-2023-32681",
+    fixedVersion: "2.31.0",
+    severity: "MEDIUM",
+    cvssScore: 6.1,
+    cweId: "CWE-200",
+    title: "Proxy-Authorization header leak in Python requests",
+    description: "requests < 2.31.0 leaks Proxy-Authorization headers to destination servers on redirect.",
+  },
+  {
+    packageName: "django",
+    cveId: "CVE-2023-46695",
+    fixedVersion: "4.2.7",
+    severity: "HIGH",
+    cvssScore: 7.5,
+    cweId: "CWE-400",
+    title: "Denial of Service in Django UsernameField NFKC normalization",
+    description: "Django < 4.2.7 is vulnerable to CPU exhaustion via crafted long username inputs.",
+  },
+];
+
+const KNOWN_GO_ADVISORIES: KnownAdvisory[] = [
+  {
+    packageName: "golang.org/x/net",
+    cveId: "CVE-2023-44487",
+    fixedVersion: "0.17.0",
+    severity: "HIGH",
+    cvssScore: 7.5,
+    cweId: "CWE-400",
+    title: "HTTP/2 Rapid Reset Denial of Service in golang.org/x/net",
+    description: "Malicious HTTP/2 clients can exhaust server resources via rapid RST_STREAM frames.",
+  },
+  {
+    packageName: "golang.org/x/crypto",
+    cveId: "CVE-2023-48795",
+    fixedVersion: "0.17.0",
+    severity: "MEDIUM",
+    cvssScore: 5.9,
+    cweId: "CWE-354",
+    title: "Terrapin Prefix Truncation Attack in golang.org/x/crypto/ssh",
+    description: "SSH transport before v0.17.0 allows extension negotiation downgrade via sequence manipulation.",
+  },
+  {
+    packageName: "github.com/gin-gonic/gin",
+    cveId: "CVE-2023-29401",
+    fixedVersion: "1.9.1",
+    severity: "HIGH",
+    cvssScore: 7.5,
+    cweId: "CWE-20",
+    title: "Improper filename handling in Gin Context.FileAttachment",
+    description: "Gin < v1.9.1 fails to sanitize Content-Disposition filenames properly.",
+  },
+];
+
+const ADVISORIES_BY_ECOSYSTEM: Record<SbomEcosystem, KnownAdvisory[]> = {
+  npm: KNOWN_NPM_ADVISORIES,
+  pypi: KNOWN_PYPI_ADVISORIES,
+  go: KNOWN_GO_ADVISORIES,
+};
+
+const OSV_ECOSYSTEM_NAME: Record<SbomEcosystem, string> = {
+  npm: "npm",
+  pypi: "PyPI",
+  go: "Go",
+};
+
 /**
  * Normalizes a semver string (stripping ^, ~, >=, v) into [major, minor, patch].
  */
@@ -232,9 +331,89 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-function buildPurl(name: string, version: string): string {
+function buildPurl(name: string, version: string, ecosystem: SbomEcosystem = "npm"): string {
+  if (ecosystem === "pypi") {
+    return `pkg:pypi/${name.toLowerCase()}@${version}`;
+  }
+  if (ecosystem === "go") {
+    return `pkg:golang/${name}@${version}`;
+  }
   const encodedName = name.startsWith("@") ? `%40${name.slice(1)}` : name;
   return `pkg:npm/${encodedName}@${version}`;
+}
+
+/**
+ * Extracts SBOM components from Python requirements.txt text.
+ */
+export function extractPypiComponents(requirementsTxt: string): SbomComponent[] {
+  const components: SbomComponent[] = [];
+  const seen = new Set<string>();
+
+  for (const rawLine of requirementsTxt.split(/\r?\n/)) {
+    const line = rawLine.split("#")[0]?.trim() || "";
+    if (!line || line.startsWith("-")) continue;
+
+    const match = /^([A-Za-z0-9_.-]+)\s*(?:==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9.*+-]+)?/.exec(line);
+    if (!match) continue;
+    const name = match[1].toLowerCase();
+    const version = (match[2] || "0.0.0").split(",")[0]?.trim() || "0.0.0";
+    const key = `${name}@${version}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    components.push({
+      name,
+      version,
+      purl: buildPurl(name, version, "pypi"),
+      scope: "required",
+      direct: true,
+    });
+  }
+
+  return components.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Extracts SBOM components from Go go.mod text.
+ */
+export function extractGoComponents(goModText: string): SbomComponent[] {
+  const components: SbomComponent[] = [];
+  const seen = new Set<string>();
+  let inRequireBlock = false;
+
+  for (const rawLine of goModText.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("//")) continue;
+    if (trimmed.startsWith("require (")) {
+      inRequireBlock = true;
+      continue;
+    }
+    if (inRequireBlock && trimmed === ")") {
+      inRequireBlock = false;
+      continue;
+    }
+
+    const body = trimmed.startsWith("require ") ? trimmed.slice("require ".length).trim() : trimmed;
+    if (!inRequireBlock && !trimmed.startsWith("require ")) continue;
+
+    const match = /^([^\s]+)\s+v(\d+\.\d+\.\d+[^\s]*)/.exec(body);
+    if (!match) continue;
+    const name = match[1];
+    const version = match[2];
+    const key = `${name}@${version}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    components.push({
+      name,
+      version,
+      purl: buildPurl(name, version, "go"),
+      scope: trimmed.includes("// indirect") ? "optional" : "required",
+      direct: !trimmed.includes("// indirect"),
+    });
+  }
+
+  return components.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function addOrMergeComponent(
@@ -323,12 +502,16 @@ export function extractNpmComponents(
   return Array.from(componentMap.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function queryOsvBatch(components: SbomComponent[]): Promise<{
+async function queryOsvBatch(
+  components: SbomComponent[],
+  ecosystem: SbomEcosystem = "npm"
+): Promise<{
   queried: boolean;
   findings: SupplyChainVulnerability[];
 }> {
   if (components.length === 0) return { queried: false, findings: [] };
   const sample = components.slice(0, 80);
+  const osvEcosystem = OSV_ECOSYSTEM_NAME[ecosystem];
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -338,8 +521,8 @@ async function queryOsvBatch(components: SbomComponent[]): Promise<{
       signal: controller.signal,
       body: JSON.stringify({
         queries: sample.map((c) => ({
-          package: { name: c.name, ecosystem: "npm" },
-          version: c.version,
+          package: { name: c.name, ecosystem: osvEcosystem },
+          version: ecosystem === "go" ? `v${c.version}` : c.version,
         })),
       }),
     });
@@ -380,27 +563,46 @@ function parseCweNumber(cweId: string): number {
   return digits ? Number.parseInt(digits, 10) : 1104;
 }
 
+function formatUpgradeCommand(ecosystem: SbomEcosystem, pkgName: string, fixedVersion: string): string {
+  if (ecosystem === "pypi") return `pip install "${pkgName}>=${fixedVersion}"`;
+  if (ecosystem === "go") return `go get ${pkgName}@v${fixedVersion}`;
+  return `npm install ${pkgName}@^${fixedVersion}`;
+}
+
 /**
  * Runs full SBOM extraction, OWASP A06 CVE auditing, and CycloneDX v1.5 generation.
  */
 export async function auditSupplyChain(params: {
-  manifestJson: Record<string, unknown>;
+  ecosystem?: SbomEcosystem;
+  manifestJson?: Record<string, unknown>;
+  rawManifestText?: string;
   lockfileJson?: Record<string, unknown> | null;
   projectName?: string;
   liveOsvLookup?: boolean;
 }): Promise<SupplyChainAuditResult> {
+  const ecosystem: SbomEcosystem = params.ecosystem || "npm";
+  const manifest = params.manifestJson || {};
   const projectName =
     params.projectName?.trim() ||
-    (typeof params.manifestJson.name === "string" ? params.manifestJson.name : "veydris-target");
+    (typeof manifest.name === "string" ? manifest.name : `veydris-${ecosystem}-target`);
   const projectVersion =
-    typeof params.manifestJson.version === "string" ? params.manifestJson.version : "1.0.0";
+    typeof manifest.version === "string" ? manifest.version : "1.0.0";
 
-  const components = extractNpmComponents(params.manifestJson, params.lockfileJson);
+  let components: SbomComponent[];
+  if (ecosystem === "pypi") {
+    components = extractPypiComponents(params.rawManifestText || "");
+  } else if (ecosystem === "go") {
+    components = extractGoComponents(params.rawManifestText || "");
+  } else {
+    components = extractNpmComponents(manifest, params.lockfileJson);
+  }
+
   const vulnMap = new Map<string, SupplyChainVulnerability>();
+  const advisories = ADVISORIES_BY_ECOSYSTEM[ecosystem];
 
   // 1. Deterministic offline advisory matching
   for (const comp of components) {
-    for (const adv of KNOWN_NPM_ADVISORIES) {
+    for (const adv of advisories) {
       if (comp.name === adv.packageName && compareSemver(comp.version, adv.fixedVersion) < 0) {
         const key = `${comp.name}:${adv.cveId}`;
         vulnMap.set(key, {
@@ -414,7 +616,7 @@ export async function auditSupplyChain(params: {
           cweId: adv.cweId,
           title: adv.title,
           description: adv.description,
-          upgradeCommand: `npm install ${comp.name}@^${adv.fixedVersion}`,
+          upgradeCommand: formatUpgradeCommand(ecosystem, comp.name, adv.fixedVersion),
           source: "OFFLINE_ADVISORY",
         });
       }
@@ -424,7 +626,7 @@ export async function auditSupplyChain(params: {
   // 2. Optional live OSV.dev enrichment
   let osvLiveQueried = false;
   if (params.liveOsvLookup) {
-    const osv = await queryOsvBatch(components);
+    const osv = await queryOsvBatch(components, ecosystem);
     osvLiveQueried = osv.queried;
     for (const f of osv.findings) {
       const key = `${f.packageName}:${f.cveId}`;
@@ -475,7 +677,7 @@ export async function auditSupplyChain(params: {
       cwes: [parseCweNumber(v.cweId)],
       description: v.description,
       recommendation: `Upgrade ${v.packageName} to ${v.fixedVersion} (${v.upgradeCommand})`,
-      affects: [{ ref: buildPurl(v.packageName, v.installedVersion) }],
+      affects: [{ ref: buildPurl(v.packageName, v.installedVersion, ecosystem) }],
     })),
   };
 

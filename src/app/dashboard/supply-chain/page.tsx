@@ -59,20 +59,26 @@ interface SupplyChainResponse {
   cyclonedxSbom: Record<string, unknown>;
 }
 
-const SAMPLE_MANIFEST = JSON.stringify(
-  {
-    name: "sample-vulnerable-service",
-    version: "1.2.0",
-    dependencies: {
-      lodash: "4.17.19",
-      minimist: "1.2.5",
-      axios: "1.4.0",
-      next: "15.1.0",
+type Ecosystem = "npm" | "pypi" | "go";
+
+const SAMPLE_MANIFESTS: Record<Ecosystem, string> = {
+  npm: JSON.stringify(
+    {
+      name: "sample-vulnerable-service",
+      version: "1.2.0",
+      dependencies: {
+        lodash: "4.17.19",
+        minimist: "1.2.5",
+        axios: "1.4.0",
+        next: "15.1.0",
+      },
     },
-  },
-  null,
-  2
-);
+    null,
+    2
+  ),
+  pypi: `urllib3==1.26.15\ncryptography==39.0.0\nPyYAML==5.3.1\nrequests==2.28.2\n`,
+  go: `module github.com/acme/edge-gateway\n\ngo 1.21\n\nrequire (\n\tgolang.org/x/net v0.15.0\n\tgolang.org/x/crypto v0.14.0\n\tgithub.com/gin-gonic/gin v1.9.0\n)\n`,
+};
 
 function getA06BadgeVariant(status: "PASS" | "WARN" | "FAIL") {
   if (status === "PASS") return "LOW" as const;
@@ -85,7 +91,8 @@ export default function SupplyChainPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [liveOsv, setLiveOsv] = useState(false);
-  const [manifestInput, setManifestInput] = useState(SAMPLE_MANIFEST);
+  const [ecosystem, setEcosystem] = useState<Ecosystem>("npm");
+  const [manifestInput, setManifestInput] = useState(SAMPLE_MANIFESTS.npm);
   const [componentSearch, setComponentSearch] = useState("");
   const [activeView, setActiveView] = useState<"vulnerabilities" | "components">("vulnerabilities");
   const [targets, setTargets] = useState<Array<{ id: string; name: string }>>([]);
@@ -123,24 +130,27 @@ export default function SupplyChainPage() {
     loadWorkspaceAudit();
   }, [loadWorkspaceAudit]);
 
+  const buildAuditPayload = () => {
+    if (ecosystem === "npm") {
+      return { ecosystem, manifestJson: JSON.parse(manifestInput), liveOsvLookup: liveOsv };
+    }
+    return { ecosystem, rawManifestText: manifestInput, liveOsvLookup: liveOsv };
+  };
+
   const handleCustomManifestAudit = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const parsedManifest = JSON.parse(manifestInput);
       const res = await fetch("/api/supply-chain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          manifestJson: parsedManifest,
-          liveOsvLookup: liveOsv,
-        }),
+        body: JSON.stringify(buildAuditPayload()),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Custom manifest audit failed");
       setAudit(data);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Invalid package.json JSON");
+      setError(err instanceof Error ? err.message : "Invalid manifest input");
     } finally {
       setIsLoading(false);
     }
@@ -152,13 +162,11 @@ export default function SupplyChainPage() {
     setError(null);
     setPromotionMsg(null);
     try {
-      const parsedManifest = JSON.parse(manifestInput);
       const res = await fetch("/api/supply-chain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          manifestJson: parsedManifest,
-          liveOsvLookup: liveOsv,
+          ...buildAuditPayload(),
           targetId: selectedTargetId,
           promoteToBacklog: true,
         }),
@@ -290,15 +298,31 @@ export default function SupplyChainPage() {
             <div>
               <h2 className="text-sm font-bold text-white flex items-center gap-2">
                 <Upload className="w-4 h-4 text-brand-400" />
-                <span>Audit Custom package.json Manifest</span>
+                <span>Audit Polyglot Manifest (npm / PyPI / Go)</span>
               </h2>
               <p className="text-xs text-slate-400">
-                Paste any Node.js manifest JSON to detect vulnerable dependencies and generate its CycloneDX v1.5 SBOM.
+                Paste package.json, requirements.txt, or go.mod to detect vulnerable dependencies and export CycloneDX v1.5 SBOMs.
               </p>
             </div>
-            <Button onClick={handleCustomManifestAudit} disabled={isLoading} size="sm" className="min-h-[44px]">
-              Run Manifest Audit
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Select dependency ecosystem"
+                value={ecosystem}
+                onChange={(e) => {
+                  const nextEco = e.target.value as Ecosystem;
+                  setEcosystem(nextEco);
+                  setManifestInput(SAMPLE_MANIFESTS[nextEco]);
+                }}
+                className="rounded-lg border border-navy-800 bg-navy-950 px-3 py-2 text-xs text-slate-200 min-h-[44px]"
+              >
+                <option value="npm">Node.js (package.json)</option>
+                <option value="pypi">Python (requirements.txt)</option>
+                <option value="go">Go (go.mod)</option>
+              </select>
+              <Button onClick={handleCustomManifestAudit} disabled={isLoading} size="sm" className="min-h-[44px]">
+                Run Manifest Audit
+              </Button>
+            </div>
           </div>
           <textarea
             value={manifestInput}

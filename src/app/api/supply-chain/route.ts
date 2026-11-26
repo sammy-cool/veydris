@@ -9,11 +9,13 @@ import {
 import { promoteSupplyChainVulnerabilities } from "@/lib/repositories/vulnerabilityRepository";
 
 const supplyChainPostSchema = z.object({
+  ecosystem: z.enum(["npm", "pypi", "go"]).optional().default("npm"),
   projectName: z.string().min(1).max(120).optional(),
   liveOsvLookup: z.boolean().optional().default(false),
   targetId: z.string().min(1).optional(),
   promoteToBacklog: z.boolean().optional().default(false),
-  manifestJson: z.record(z.unknown()),
+  manifestJson: z.record(z.unknown()).optional(),
+  rawManifestText: z.string().max(200_000).optional(),
   lockfileJson: z.record(z.unknown()).nullable().optional(),
 });
 

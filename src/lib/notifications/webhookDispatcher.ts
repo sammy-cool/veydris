@@ -22,6 +22,80 @@ export interface WebhookPayload {
   }>;
 }
 
+export function buildWebhookRequestBody(
+  webhookUrl: string,
+  payload: WebhookPayload
+): Record<string, unknown> {
+  let hostname = "";
+  try {
+    hostname = new URL(webhookUrl).hostname.toLowerCase();
+  } catch {
+    hostname = "";
+  }
+
+  const topFindingsLines =
+    payload.findings.length > 0
+      ? payload.findings
+          .map((f) => `• [${f.severity}] ${f.title} (CVSS ${f.cvssScore.toFixed(1)})`)
+          .join("\n")
+      : "• No critical/high findings";
+
+  if (hostname.includes("hooks.slack.com")) {
+    return {
+      text: `🚨 *[Veydris Security Alert]* ${payload.criticalCount} Critical & ${payload.highCount} High vulnerabilities detected on *${payload.targetName}* (${payload.targetUrl}). Score: ${payload.newSecurityScore}/100.`,
+      blocks: [
+        {
+          type: "header",
+          text: { type: "plain_text", text: "🚨 Veydris Security Alert", emoji: true },
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: `*Target:*\n${payload.targetName}` },
+            { type: "mrkdwn", text: `*Posture Score:*\n${payload.newSecurityScore}/100` },
+            { type: "mrkdwn", text: `*Critical / High:*\n${payload.criticalCount} / ${payload.highCount}` },
+            { type: "mrkdwn", text: `*Endpoint:*\n${payload.targetUrl}` },
+          ],
+        },
+        {
+          type: "section",
+          text: { type: "mrkdwn", text: `*Top Findings:*\n${topFindingsLines}` },
+        },
+      ],
+    };
+  }
+
+  if (hostname.includes("discord.com") || hostname.includes("discordapp.com")) {
+    return {
+      content: `🚨 **[Veydris Security Alert]** ${payload.criticalCount} Critical & ${payload.highCount} High findings on **${payload.targetName}**`,
+      embeds: [
+        {
+          title: `Security Alert: ${payload.targetName}`,
+          url: payload.targetUrl,
+          color: payload.criticalCount > 0 ? 0xe11d48 : 0xf59e0b,
+          fields: [
+            { name: "Posture Score", value: `${payload.newSecurityScore}/100`, inline: true },
+            { name: "Critical", value: String(payload.criticalCount), inline: true },
+            { name: "High", value: String(payload.highCount), inline: true },
+            { name: "Top Findings", value: topFindingsLines.slice(0, 1000) },
+          ],
+          timestamp: payload.timestamp,
+        },
+      ],
+    };
+  }
+
+  return {
+    text: `🚨 *[Veydris Security Alert]* ${payload.criticalCount} Critical & ${payload.highCount} High vulnerabilities detected on *${payload.targetName}* (${payload.targetUrl}). New Posture Score: ${payload.newSecurityScore}/100.`,
+    content: `🚨 [Veydris Security Alert] Critical vulnerabilities detected on ${payload.targetName} (${targetUrlOrFallback(payload.targetUrl)})`,
+    ...payload,
+  };
+}
+
+function targetUrlOrFallback(url: string): string {
+  return url || "unknown";
+}
+
 /**
  * Dispatches an automated alerting payload to configured Webhook (Slack, Discord, Custom)
  * whenever CRITICAL or HIGH severity findings are detected during scans.
@@ -76,11 +150,7 @@ export async function dispatchScanWebhookAlert(
       })),
     };
 
-    const bodyString = JSON.stringify({
-      text: `🚨 *[Veydris Security Alert]* ${criticalFindings.length} Critical & ${highFindings.length} High vulnerabilities detected on *${targetName}* (${targetUrl}). New Posture Score: ${newSecurityScore}/100.`,
-      content: `🚨 [Veydris Security Alert] Critical vulnerabilities detected on ${targetName} (${targetUrl})`,
-      ...payload,
-    });
+    const bodyString = JSON.stringify(buildWebhookRequestBody(config.url, payload));
 
     // Compute standard HMAC-SHA256 signature for tamper-proof webhook verification
     const signingSecret = process.env.WEBHOOK_SECRET || "veydris_webhook_default_signing_key";
