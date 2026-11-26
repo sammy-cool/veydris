@@ -40,7 +40,7 @@ interface TeamMember {
 }
 
 const defaultTeam: TeamMember[] = [
-  { id: "1", name: "Security Admin", email: "admin@veydris.local", role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
+  { id: "1", name: "Security Admin", email: BRAND.defaultAdminEmail, role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
   { id: "2", name: "DevOps CI Automation", email: "ci-bot@veydris.local", role: "Service Account", roleBadge: "bg-slate-800 text-slate-300 border-slate-700", status: "Active" },
   { id: "3", name: "Lead Security Researcher", email: "research@veydris.local", role: "Security Auditor", roleBadge: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20", status: "Active" },
 ];
@@ -424,7 +424,7 @@ export default function SettingsPage() {
   }, []);
 
   // 2FA / MFA Enrollment State
-  const [currentUserEmail, setCurrentUserEmail] = useState("admin@veydris.local");
+  const [currentUserEmail, setCurrentUserEmail] = useState<string>(BRAND.defaultAdminEmail);
   const [totpSecret, setTotpSecret] = useState<string | null>(null);
   const [totpUri, setTotpUri] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState("");
@@ -825,7 +825,7 @@ export default function SettingsPage() {
     setEnrolling2fa(true);
     setMfaMessage(null);
     try {
-      const email = currentUserEmail || "admin@veydris.local";
+      const email = currentUserEmail || BRAND.defaultAdminEmail;
       const res = await fetch(`/api/auth/2fa?email=${encodeURIComponent(email)}`);
       const data = await res.json();
       if (res.ok && data.secret) {
@@ -847,7 +847,7 @@ export default function SettingsPage() {
     setVerifying2fa(true);
     setMfaMessage(null);
     try {
-      const email = currentUserEmail || "admin@veydris.local";
+      const email = currentUserEmail || BRAND.defaultAdminEmail;
       const res = await fetch("/api/auth/2fa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

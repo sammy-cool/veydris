@@ -38,6 +38,14 @@ const endpoints: ApiEndpoint[] = [
   },
   {
     method: "GET",
+    path: "/api/badge",
+    tag: "System",
+    summary: "Live SVG Security Posture Badge",
+    description: "Returns a public Shields.io-style SVG badge reflecting live fleet or ?targetId= posture grade, score, and DEFCON tier for GitHub READMEs.",
+    curlExample: `curl -s "${BRAND.productionUrl}/api/badge?label=${BRAND.name}"`,
+  },
+  {
+    method: "GET",
     path: "/api/events",
     tag: "System",
     summary: "Real-Time System Event Bus (SSE)",

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
+import { BRAND } from "@/config/brand";
+import { APP_META } from "@/constants";
 import { prisma } from "@/lib/db/prisma";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { enforceRbac } from "@/lib/auth/rbac";
@@ -30,8 +32,8 @@ export async function GET(req: Request) {
     ]);
 
     const backupPayload = {
-      platform: "Veydris Security Operations",
-      version: "1.0.0",
+      platform: `${BRAND.name} Security Operations`,
+      version: APP_META.version,
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       counts: {

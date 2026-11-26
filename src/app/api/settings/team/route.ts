@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { BRAND } from "@/config/brand";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 
 const DEFAULT_TEAM = [
-  { name: "Security Admin", email: "admin@veydris.local", role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
+  { name: "Security Admin", email: BRAND.defaultAdminEmail, role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
   { name: "DevOps CI Automation", email: "ci-bot@veydris.local", role: "Service Account", roleBadge: "bg-slate-800 text-slate-300 border-slate-700", status: "Active" },
   { name: "Lead Security Researcher", email: "research@veydris.local", role: "Security Auditor", roleBadge: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20", status: "Active" },
 ];
@@ -94,7 +95,7 @@ export async function DELETE(req: Request) {
     }
 
     const targetMember = await prisma.teamMember.findUnique({ where: { id } });
-    if (targetMember && (targetMember.role === "Owner / SecOps" || targetMember.email === "admin@veydris.local")) {
+    if (targetMember && (targetMember.role === "Owner / SecOps" || targetMember.email === BRAND.defaultAdminEmail)) {
       return NextResponse.json(
         { error: "Cannot remove the primary workspace owner." },
         { status: 403 }

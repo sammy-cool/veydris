@@ -44,6 +44,23 @@ export async function GET() {
           },
         },
       },
+      "/api/badge": {
+        get: {
+          summary: "Live SVG Security Posture Badge",
+          description: "Public Shields.io-style SVG badge reflecting live fleet or target security posture score, grade, and DEFCON level.",
+          tags: ["System"],
+          responses: {
+            "200": {
+              description: "SVG posture badge image",
+              content: {
+                "image/svg+xml": {
+                  schema: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+      },
       "/api/targets": {
         get: {
           summary: "List Monitored Targets",
@@ -305,7 +322,7 @@ export async function GET() {
           properties: {
             status: { type: "string", example: "healthy" },
             uptimeSec: { type: "integer", example: 124 },
-            version: { type: "string", example: "1.0.0" },
+            version: { type: "string", example: APP_META.version },
             database: {
               type: "object",
               properties: {

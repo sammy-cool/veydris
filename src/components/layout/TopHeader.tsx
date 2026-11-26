@@ -98,6 +98,18 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
           />
         </form>
 
+        {/* Command Palette Trigger */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent("veydris:open-command-palette"))}
+          title="Open Command Palette (Ctrl+K / Cmd+K)"
+          aria-label="Open Command Palette"
+          className="min-h-[44px] min-w-[44px] sm:min-w-0 sm:h-9 sm:px-2.5 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:border-navy-700 transition-colors text-xs"
+        >
+          <Search className="w-3.5 h-3.5 sm:hidden" />
+          <span className="hidden sm:inline font-mono text-[11px] text-slate-300">⌘K</span>
+        </button>
+
         {/* Notifications Popover */}
         <div className="relative" ref={notifRef}>
           <button
