@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server";
+import { BRAND } from "@/config/brand";
+import { APP_META } from "@/constants";
 
 export async function GET() {
   const openApiSpec = {
-    openapi: "3.1.0",
+    openapi: APP_META.apiSpecVersion,
     info: {
-      title: "Veydris Security & ASM API",
-      version: "1.0.0",
+      title: `${BRAND.name} Security & ASM API`,
+      version: APP_META.version,
       description:
         "Autonomous DevSecOps intelligence, continuous dynamic security testing (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat orchestration REST API.",
       contact: {
-        name: "Veydris Security Engineering",
-        url: "https://github.com/sammy-cool/veydris",
+        name: `${BRAND.name} Security Engineering`,
+        url: BRAND.githubRepoUrl,
       },
       license: {
         name: "MIT",

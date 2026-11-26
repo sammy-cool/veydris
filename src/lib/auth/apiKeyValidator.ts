@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
+import { AUTH_CONSTANTS } from "@/constants";
 import { verifySignedSessionToken } from "./sessionToken";
 
 export interface AuthValidationResult {
@@ -21,8 +22,9 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     // 1. Authenticated browser session cookie with cryptographic signature verification
     const cookieHeader = req.headers.get("cookie");
-    if (cookieHeader && cookieHeader.includes("veydris_session=")) {
-      const match = cookieHeader.match(/veydris_session=([^;]+)/);
+    const cookiePrefix = `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=`;
+    if (cookieHeader && cookieHeader.includes(cookiePrefix)) {
+      const match = cookieHeader.match(new RegExp(`${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=([^;]+)`));
       const token = match ? decodeURIComponent(match[1]) : null;
       const verified = await verifySignedSessionToken(token);
       if (verified.valid && verified.user) {

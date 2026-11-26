@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { AUTH_CONSTANTS } from "@/constants";
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
 import { verifyPassword, hashPassword } from "@/lib/auth/password";
 import { verifyTotpToken } from "@/lib/auth/totp";
@@ -17,9 +18,9 @@ export async function POST(req: Request) {
 
     // 1. Handle Registration
     if (action === "register") {
-      if (!password || typeof password !== "string" || password.length < 6) {
+      if (!password || typeof password !== "string" || password.length < AUTH_CONSTANTS.MIN_PASSWORD_LENGTH) {
         return NextResponse.json(
-          { error: "Password must be at least 6 characters long." },
+          { error: `Password must be at least ${AUTH_CONSTANTS.MIN_PASSWORD_LENGTH} characters long.` },
           { status: 400 }
         );
       }
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
 
       const passwordHash = hashPassword(password);
       // First registered user bootstraps as Super-Admin; all subsequent self-registrations strictly receive least-privilege AUDITOR role
-      const effectiveRole = isFirstUser ? "ADMIN" : "AUDITOR";
+      const effectiveRole = isFirstUser ? AUTH_CONSTANTS.DEFAULT_ROLE : AUTH_CONSTANTS.PUBLIC_REGISTRATION_ROLE;
 
       const newUser = await prisma.user.create({
         data: {
@@ -76,9 +77,9 @@ export async function POST(req: Request) {
         },
       });
 
-      response.cookies.set("veydris_session", token, {
+      response.cookies.set(AUTH_CONSTANTS.SESSION_COOKIE_NAME, token, {
         path: "/",
-        maxAge: 7 * 24 * 60 * 60,
+        maxAge: AUTH_CONSTANTS.SESSION_MAX_AGE_SECONDS,
         httpOnly: true,
         sameSite: "lax",
         secure: process.env.NODE_ENV === "production",
@@ -149,9 +150,9 @@ export async function POST(req: Request) {
       },
     });
 
-    response.cookies.set("veydris_session", token, {
+    response.cookies.set(AUTH_CONSTANTS.SESSION_COOKIE_NAME, token, {
       path: "/",
-      maxAge: 7 * 24 * 60 * 60,
+      maxAge: AUTH_CONSTANTS.SESSION_MAX_AGE_SECONDS,
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
@@ -169,7 +170,7 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   try {
     const cookieHeader = req.headers.get("cookie") || "";
-    const match = cookieHeader.match(/veydris_session=([^;]+)/);
+    const match = cookieHeader.match(new RegExp(`${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=([^;]+)`));
     const token = match ? decodeURIComponent(match[1]) : null;
 
     const result = await verifySignedSessionToken(token);
@@ -187,7 +188,7 @@ export async function GET(req: Request) {
 export async function DELETE() {
   try {
     const response = NextResponse.json({ success: true, message: "Logged out successfully" });
-    response.cookies.set("veydris_session", "", {
+    response.cookies.set(AUTH_CONSTANTS.SESSION_COOKIE_NAME, "", {
       path: "/",
       maxAge: 0,
       expires: new Date(0),

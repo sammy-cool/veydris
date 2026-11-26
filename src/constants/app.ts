@@ -1,0 +1,45 @@
+/**
+ * Centralized Single Source of Truth for Immutable App & Project Constants.
+ * Unlike @/config (which handles environment-dependent runtime settings),
+ * these constants represent invariant application rules, protocol defaults, and perimeter policies.
+ */
+
+export const APP_META = {
+  version: "1.0.0",
+  apiSpecVersion: "3.1.0",
+} as const;
+
+export const AUTH_CONSTANTS = {
+  SESSION_COOKIE_NAME: "veydris_session",
+  SESSION_MAX_AGE_SECONDS: 7 * 24 * 60 * 60, // 7 days
+  SESSION_MAX_AGE_MS: 7 * 24 * 60 * 60 * 1000,
+  MIN_PASSWORD_LENGTH: 6,
+  ROLES: ["ADMIN", "OPERATOR", "AUDITOR"] as const,
+  DEFAULT_ROLE: "ADMIN",
+  PUBLIC_REGISTRATION_ROLE: "AUDITOR",
+} as const;
+
+export const PERIMETER_CONSTANTS = {
+  PUBLIC_API_PREFIXES: [
+    "/api/health",
+    "/api/docs",
+    "/api/auth/session",
+    "/api/oast/callback",
+    "/api/sonar/webhook",
+  ] as const,
+  BASELINE_SECURITY_HEADERS: {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+  } as const,
+} as const;
+
+export const RATE_LIMIT_CONSTANTS = {
+  DEFAULT_MAX_REQUESTS: 20,
+  DEFAULT_WINDOW_MS: 60_000,
+  CLEANUP_INTERVAL_MS: 60_000,
+} as const;
+
+export const SCANNER_CONSTANTS = {
+  DEFAULT_MAX_CONCURRENT_SCANS: 2,
+} as const;

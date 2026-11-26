@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { RATE_LIMIT_CONSTANTS } from "@/constants";
 
 interface RateLimitEntry {
   count: number;
@@ -16,7 +17,7 @@ if (typeof setInterval !== "undefined") {
         rateLimitMap.delete(key);
       }
     }
-  }, 60000);
+  }, RATE_LIMIT_CONSTANTS.CLEANUP_INTERVAL_MS);
   if (cleanupInterval.unref) {
     cleanupInterval.unref();
   }
@@ -33,8 +34,8 @@ export interface RateLimitResult {
  */
 export function checkRateLimit(
   identifier: string,
-  maxRequests: number = 20,
-  windowMs: number = 60000
+  maxRequests: number = RATE_LIMIT_CONSTANTS.DEFAULT_MAX_REQUESTS,
+  windowMs: number = RATE_LIMIT_CONSTANTS.DEFAULT_WINDOW_MS
 ): RateLimitResult {
   const now = Date.now();
   let entry = rateLimitMap.get(identifier);
@@ -72,8 +73,8 @@ export function checkRateLimit(
  */
 export async function checkPersistentRateLimit(
   identifier: string,
-  maxRequests: number = 20,
-  windowMs: number = 60000
+  maxRequests: number = RATE_LIMIT_CONSTANTS.DEFAULT_MAX_REQUESTS,
+  windowMs: number = RATE_LIMIT_CONSTANTS.DEFAULT_WINDOW_MS
 ): Promise<RateLimitResult> {
   const now = new Date();
   const resetTime = new Date(now.getTime() + windowMs);

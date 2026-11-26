@@ -1,24 +1,17 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifySignedSessionToken } from "@/lib/auth/sessionToken";
-
-const PUBLIC_API_PREFIXES = [
-  "/api/health",
-  "/api/docs",
-  "/api/auth/session",
-  "/api/oast/callback",
-  "/api/sonar/webhook",
-];
+import { AUTH_CONSTANTS, PERIMETER_CONSTANTS } from "@/constants";
 
 function isPublicApiRoute(pathname: string): boolean {
-  return PUBLIC_API_PREFIXES.some(
+  return PERIMETER_CONSTANTS.PUBLIC_API_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const sessionCookie = request.cookies.get("veydris_session");
+  const sessionCookie = request.cookies.get(AUTH_CONSTANTS.SESSION_COOKIE_NAME);
 
   let isAuthenticated = false;
   if (sessionCookie?.value) {
@@ -49,7 +42,7 @@ export async function middleware(request: NextRequest) {
       loginUrl.searchParams.set("from", pathname);
       const response = NextResponse.redirect(loginUrl);
       if (sessionCookie) {
-        response.cookies.delete("veydris_session");
+        response.cookies.delete(AUTH_CONSTANTS.SESSION_COOKIE_NAME);
       }
       return response;
     }
@@ -63,9 +56,9 @@ export async function middleware(request: NextRequest) {
   const response = NextResponse.next();
 
   // Baseline HTTP Hardening Headers
-  response.headers.set("X-Content-Type-Options", "nosniff");
-  response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  for (const [header, value] of Object.entries(PERIMETER_CONSTANTS.BASELINE_SECURITY_HEADERS)) {
+    response.headers.set(header, value);
+  }
 
   return response;
 }

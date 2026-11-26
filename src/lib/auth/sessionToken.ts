@@ -1,6 +1,9 @@
 import { BRAND } from "@/config/brand";
+import { AUTH_CONSTANTS } from "@/constants";
 
-const SESSION_SECRET = process.env.SESSION_SECRET || "veydris_secure_session_signing_secret_dev_2026";
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  `${BRAND.name.toLowerCase()}_secure_session_signing_secret_dev_2026`;
 const enc = new TextEncoder();
 
 export interface SessionUser {
@@ -22,7 +25,7 @@ export interface SessionVerificationResult {
  */
 export async function createSignedSessionToken(
   user: { email: string; name?: string; role?: string },
-  maxAgeMs = 7 * 24 * 60 * 60 * 1000 // 7 days
+  maxAgeMs = AUTH_CONSTANTS.SESSION_MAX_AGE_MS
 ): Promise<string> {
   const payload: SessionUser = {
     email: user.email.toLowerCase().trim(),

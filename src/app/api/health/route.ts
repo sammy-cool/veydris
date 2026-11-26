@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { APP_META } from "@/constants";
 import { prisma, isTursoActive } from "@/lib/db/prisma";
 import { getHeartbeatStatus } from "@/lib/services/autonomousHeartbeat";
 
@@ -24,7 +25,7 @@ export async function GET() {
       status: "healthy",
       timestamp: new Date().toISOString(),
       uptimeSec: Math.round(process.uptime()),
-      version: "1.0.0",
+      version: APP_META.version,
       environment: process.env.NODE_ENV || "development",
       database: {
         status: "connected",

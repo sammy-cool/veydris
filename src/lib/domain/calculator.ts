@@ -1,4 +1,9 @@
 import { Severity, VulnerabilityStatus } from "@/types";
+import {
+  SEVERITY_PENALTIES,
+  TLS_POSTURE_PENALTIES,
+  SCORE_GRADE_THRESHOLDS,
+} from "@/constants";
 
 export interface VulnSummary {
   severity: Severity;
@@ -23,32 +28,12 @@ export function calculateSecurityScore(vulnerabilities: VulnSummary[], sslStatus
       continue;
     }
 
-    switch (v.severity) {
-      case "CRITICAL":
-        penalty += 25;
-        break;
-      case "HIGH":
-        penalty += 15;
-        break;
-      case "MEDIUM":
-        penalty += 5;
-        break;
-      case "LOW":
-        penalty += 1;
-        break;
-      case "INFO":
-      default:
-        break;
-    }
+    penalty += SEVERITY_PENALTIES[v.severity] ?? 0;
   }
 
   // Apply proportional TLS posture deduction
-  if (sslStatus === "Invalid") {
-    penalty += 20;
-  } else if (sslStatus === "None") {
-    penalty += 35;
-  } else if (sslStatus === "Expiring") {
-    penalty += 10;
+  if (sslStatus && sslStatus in TLS_POSTURE_PENALTIES) {
+    penalty += TLS_POSTURE_PENALTIES[sslStatus as keyof typeof TLS_POSTURE_PENALTIES];
   }
 
   const score = Math.max(0, 100 - penalty);
@@ -59,10 +44,10 @@ export function calculateSecurityScore(vulnerabilities: VulnSummary[], sslStatus
  * Returns a letter grade corresponding to the numeric score.
  */
 export function getScoreGrade(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
+  if (score >= SCORE_GRADE_THRESHOLDS.A) return "A";
+  if (score >= SCORE_GRADE_THRESHOLDS.B) return "B";
+  if (score >= SCORE_GRADE_THRESHOLDS.C) return "C";
+  if (score >= SCORE_GRADE_THRESHOLDS.D) return "D";
   return "F";
 }
 
