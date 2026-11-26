@@ -83,6 +83,15 @@
 
 ---
 
+## Quickstart (1-Command Docker Container)
+
+```bash
+docker run -d -p 3000:3000 --name veydris ghcr.io/sammy-cool/veydris:latest
+```
+Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+---
+
 ## Quickstart (Local Development)
 
 ### Prerequisites
