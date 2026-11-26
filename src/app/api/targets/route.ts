@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createTargetSchema } from "@/schemas";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
@@ -37,10 +38,15 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const { name, url, environment } = await req.json();
-    if (!name || !url) {
-      return NextResponse.json({ error: "Name and URL are required" }, { status: 400 });
+    const rawBody = await req.json();
+    const parsed = createTargetSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Name and URL are required" },
+        { status: 400 }
+      );
     }
+    const { name, url, environment } = parsed.data;
 
     let formattedUrl = url.trim();
     if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {

@@ -39,6 +39,9 @@ jobs:
       - name: Pillar 3 - Lint & Code Formatting
         run: npm run lint
 
+      - name: Pillar 3b - Veydris Self-SAST & Secret Scan
+        run: npm run scan:self
+
       - name: Pillar 4 - Production Build Gate
         run: npm run build
 

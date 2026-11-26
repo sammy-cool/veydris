@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { getEnv } from "@/config";
 import { logger } from "@/lib/logger";
 import { withApiHandler, apiSuccess } from "@/lib/api/apiResponse";
+import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
 describe("Centralized Env Config, Redacting Logger & API Handler", () => {
   afterEach(() => {
@@ -58,5 +59,21 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     const body = await failRes.json();
     expect(body.error).toBe("Safe error message");
     expect(body.requestId).toBeTruthy();
+  });
+
+  it("validates shared Zod schemas from @/schemas barrel", () => {
+    const validTarget = createTargetSchema.safeParse({
+      name: "Edge API",
+      url: "https://api.example.com",
+    });
+    expect(validTarget.success).toBe(true);
+
+    const invalidTarget = createTargetSchema.safeParse({ name: "", url: "" });
+    expect(invalidTarget.success).toBe(false);
+
+    expect(triggerScanSchema.safeParse({ targetId: "t-1" }).success).toBe(true);
+    expect(
+      updateVulnerabilitySchema.safeParse({ id: "v-1", status: "RESOLVED" }).success
+    ).toBe(true);
   });
 });
