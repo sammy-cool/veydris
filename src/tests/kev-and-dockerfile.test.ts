@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { lookupCisaKevOffline, refreshCisaKevCatalog } from "@/lib/scanner/cisaKevCatalog";
-import { auditSupplyChain } from "@/lib/scanner/sbomSupplyChainEngine";
+import { auditSupplyChain, auditWorkspaceDependencies } from "@/lib/scanner/sbomSupplyChainEngine";
 import { analyzeDockerfileSecurity } from "@/lib/sonar/dockerfileAnalyzer";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 
@@ -68,5 +70,15 @@ describe("CISA KEV Intelligence & CIS Dockerfile Security Analyzer", () => {
     const report = CodeQualityAnalyzer.analyzeCode(insecureDockerfile, "Dockerfile", "dockerfile");
     expect(report.qualityGate).toBe("FAILED");
     expect(report.issues.some((i) => i.ruleId === "DOC-003")).toBe(true);
+  });
+
+  it("dogfoods Veydris standards on Veydris own Dockerfile and workspace SBOM", async () => {
+    const df = fs.readFileSync(path.join(process.cwd(), "Dockerfile"), "utf8");
+    const docIssues = analyzeDockerfileSecurity(df, "Dockerfile");
+    expect(docIssues).toEqual([]);
+
+    const sbom = await auditWorkspaceDependencies(process.cwd(), false);
+    expect(sbom.summary.owaspA06Status).toBe("PASS");
+    expect(sbom.summary.totalVulnerabilities).toBe(0);
   });
 });

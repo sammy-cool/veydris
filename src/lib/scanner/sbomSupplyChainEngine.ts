@@ -95,6 +95,7 @@ interface KnownAdvisory {
   cweId: string;
   title: string;
   description: string;
+  isAffected?: (installedVersion: string) => boolean;
 }
 
 const KNOWN_NPM_ADVISORIES: KnownAdvisory[] = [
@@ -156,7 +157,13 @@ const KNOWN_NPM_ADVISORIES: KnownAdvisory[] = [
     cvssScore: 7.5,
     cweId: "CWE-1333",
     title: "Regular Expression Denial of Service (ReDoS) in semver",
-    description: "semver < 7.5.2 is vulnerable to ReDoS via the new Range function on untrusted user input.",
+    description: "semver < 6.3.1 and 7.x < 7.5.2 are vulnerable to ReDoS via the new Range function on untrusted user input.",
+    isAffected: (v: string) => {
+      const tuple = parseSemverTuple(v);
+      if (!tuple) return false;
+      if (tuple[0] === 6) return compareSemver(v, "6.3.1") < 0;
+      return compareSemver(v, "7.5.2") < 0;
+    },
   },
   {
     packageName: "tar",
@@ -606,7 +613,10 @@ export async function auditSupplyChain(params: {
   // 1. Deterministic offline advisory matching
   for (const comp of components) {
     for (const adv of advisories) {
-      if (comp.name === adv.packageName && compareSemver(comp.version, adv.fixedVersion) < 0) {
+      const affected = adv.isAffected
+        ? adv.isAffected(comp.version)
+        : compareSemver(comp.version, adv.fixedVersion) < 0;
+      if (comp.name === adv.packageName && affected) {
         const key = `${comp.name}:${adv.cveId}`;
         vulnMap.set(key, {
           id: `${comp.name}-${adv.cveId}`,

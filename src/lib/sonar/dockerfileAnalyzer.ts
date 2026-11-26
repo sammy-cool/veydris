@@ -16,6 +16,7 @@ export function analyzeDockerfileSecurity(sourceCode: string, fileName = "Docker
   let hasNonRootUser = false;
   let hasHealthcheck = false;
   let lastUserLine = 1;
+  const definedStages = new Set<string>();
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx] || "";
@@ -23,21 +24,30 @@ export function analyzeDockerfileSecurity(sourceCode: string, fileName = "Docker
     const lineNum = idx + 1;
     if (!trimmed || trimmed.startsWith("#")) continue;
 
-    if (/^FROM\s+[^\s:]+(?::latest)?(?:\s|$)/i.test(trimmed)) {
-      issues.push({
-        id: `DOCKER-FROM-L${lineNum}`,
-        ruleId: "DOC-002",
-        category: "VULNERABILITY",
-        severity: "MAJOR",
-        title: "Unpinned Base Image Tag (:latest) in Dockerfile (CWE-1104)",
-        message: "Base image uses ':latest' or omits a pinned version/digest, causing non-deterministic supply chain builds.",
-        line: lineNum,
-        filePath: fileName,
-        snippet: trimmed.slice(0, 120),
-        remediation: "Pin an immutable version tag or SHA256 digest (e.g., FROM node:20.18-alpine@sha256:...).",
-        effortMin: 10,
-        cweId: "CWE-1104",
-      });
+    const fromStageMatch = /^FROM\s+([^\s]+)(?:\s+AS\s+([^\s]+))?/i.exec(trimmed);
+    if (fromStageMatch) {
+      const baseRef = fromStageMatch[1].toLowerCase();
+      const stageAlias = fromStageMatch[2]?.toLowerCase();
+      if (stageAlias) definedStages.add(stageAlias);
+
+      const isInternalStage = definedStages.has(baseRef);
+      const isUnpinned = !baseRef.includes(":") || baseRef.endsWith(":latest");
+      if (!isInternalStage && isUnpinned) {
+        issues.push({
+          id: `DOCKER-FROM-L${lineNum}`,
+          ruleId: "DOC-002",
+          category: "VULNERABILITY",
+          severity: "MAJOR",
+          title: "Unpinned Base Image Tag (:latest) in Dockerfile (CWE-1104)",
+          message: "Base image uses ':latest' or omits a pinned version/digest, causing non-deterministic supply chain builds.",
+          line: lineNum,
+          filePath: fileName,
+          snippet: trimmed.slice(0, 120),
+          remediation: "Pin an immutable version tag or SHA256 digest (e.g., FROM node:20.18-alpine@sha256:...).",
+          effortMin: 10,
+          cweId: "CWE-1104",
+        });
+      }
     }
 
     if (ENV_SECRET_RE.test(trimmed)) {
