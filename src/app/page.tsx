@@ -75,8 +75,19 @@ export default function LandingPage() {
 
       {/* Hero Section */}
       <section className="relative pt-28 pb-16 md:pt-36 md:pb-24 overflow-hidden">
-        {/* Ambient Gradient Glow */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[680px] h-[340px] bg-brand-600/15 blur-[130px] pointer-events-none rounded-full" />
+        {/* Architectural Cyber Grid Backdrop */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none opacity-35 [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_80%)]"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgba(51, 65, 85, 0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(51, 65, 85, 0.35) 1px, transparent 1px)",
+            backgroundSize: "48px 48px",
+          }}
+        />
+        {/* Dual Ambient Indigo & Cyan Glows */}
+        <div className="absolute top-20 left-1/4 w-[520px] h-[300px] bg-brand-600/20 blur-[130px] pointer-events-none rounded-full" />
+        <div className="absolute top-16 right-1/4 w-[420px] h-[280px] bg-cyan-500/15 blur-[130px] pointer-events-none rounded-full" />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">

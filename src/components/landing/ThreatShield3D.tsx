@@ -10,15 +10,14 @@ interface EngineNode {
   label: string;
   tab: HeroTabId;
   angleOffset: number;
-  color: string;
 }
 
 const ENGINE_NODES: EngineNode[] = [
-  { id: "dast", label: "DAST", tab: "dast", angleOffset: 0, color: "#38bdf8" },
-  { id: "sast", label: "SAST", tab: "sast", angleOffset: (Math.PI * 2) / 5, color: "#818cf8" },
-  { id: "waf", label: "WAF", tab: "sast", angleOffset: (Math.PI * 4) / 5, color: "#34d399" },
-  { id: "sbom", label: "SBOM", tab: "sbom", angleOffset: (Math.PI * 6) / 5, color: "#60a5fa" },
-  { id: "bas", label: "BAS", tab: "sbom", angleOffset: (Math.PI * 8) / 5, color: "#a78bfa" },
+  { id: "dast", label: "DAST", tab: "dast", angleOffset: 0 },
+  { id: "sast", label: "SAST", tab: "sast", angleOffset: (Math.PI * 2) / 5 },
+  { id: "waf", label: "WAF", tab: "sast", angleOffset: (Math.PI * 4) / 5 },
+  { id: "sbom", label: "SBOM", tab: "sbom", angleOffset: (Math.PI * 6) / 5 },
+  { id: "bas", label: "BAS", tab: "sbom", angleOffset: (Math.PI * 8) / 5 },
 ];
 
 interface ThreatParticle {
@@ -48,6 +47,42 @@ function drawHexagon(
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
+}
+
+function drawWireframeSphere(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  phase: number
+) {
+  ctx.save();
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.18)";
+  ctx.lineWidth = 1;
+
+  // Outer sphere silhouette
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Latitude rings
+  for (const latFactor of [-0.55, 0, 0.55]) {
+    const ry = radius * 0.22;
+    const rx = Math.sqrt(Math.max(0, 1 - latFactor * latFactor)) * radius;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + latFactor * radius * 0.82, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Rotating longitude meridians
+  for (let i = 0; i < 3; i++) {
+    const angle = phase + (i * Math.PI) / 3;
+    const rx = Math.max(8, Math.abs(Math.cos(angle)) * radius);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, radius, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 export function ThreatShield3D({
@@ -96,30 +131,55 @@ export function ThreatShield3D({
       const tx = tiltRef.current.x;
       const ty = tiltRef.current.y;
 
-      // Outer orbit ellipse
       ctx.save();
-      ctx.strokeStyle = "rgba(99, 102, 241, 0.28)";
+
+      // Core radial aura
+      const aura = ctx.createRadialGradient(cx, cy, 12, cx, cy, 130);
+      aura.addColorStop(0, "rgba(79, 70, 229, 0.28)");
+      aura.addColorStop(0.55, "rgba(56, 189, 248, 0.10)");
+      aura.addColorStop(1, "rgba(2, 6, 23, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 130, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3D Wireframe Globe
+      drawWireframeSphere(ctx, cx, cy, 94, time * 0.55);
+
+      // Dual tilted orbital rings
+      ctx.strokeStyle = "rgba(99, 102, 241, 0.34)";
       ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 128, 104, time * 0.15, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 134, 114, 0.35 + time * 0.12, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Inner defensive shield ring
-      ctx.strokeStyle = "rgba(16, 185, 129, 0.35)";
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.32)";
       ctx.beginPath();
-      ctx.arc(cx, cy, 78, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 126, 98, -0.45 - time * 0.1, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Connector beams from center to engine nodes
+      ctx.strokeStyle = "rgba(129, 140, 248, 0.22)";
+      ctx.setLineDash([3, 4]);
+      for (const node of ENGINE_NODES) {
+        const rad = node.angleOffset - Math.PI / 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(rad) * 124, cy + Math.sin(rad) * 110);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
 
       // Layered 3D wireframe hexagons
-      drawHexagon(ctx, cx + ty * 6, cy + tx * 6, 56, tx, ty);
-      ctx.fillStyle = "rgba(79, 70, 229, 0.14)";
+      drawHexagon(ctx, cx + ty * 6, cy + tx * 6, 58, tx, ty);
+      ctx.fillStyle = "rgba(79, 70, 229, 0.18)";
       ctx.fill();
-      ctx.strokeStyle = "rgba(129, 140, 248, 0.85)";
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = "rgba(129, 140, 248, 0.9)";
+      ctx.lineWidth = 2;
       ctx.stroke();
 
-      drawHexagon(ctx, cx + ty * 12, cy + tx * 12, 34, tx, ty);
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+      drawHexagon(ctx, cx + ty * 12, cy + tx * 12, 36, tx, ty);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.9)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -127,9 +187,9 @@ export function ThreatShield3D({
       for (const p of threats) {
         if (!prefersReduced) {
           p.dist = p.deflected ? p.dist + p.speed * 1.4 : p.dist - p.speed;
-          if (!p.deflected && p.dist <= 82) {
+          if (!p.deflected && p.dist <= 94) {
             p.deflected = true;
-            p.angle += 0.45;
+            p.angle += 0.48;
           } else if (p.deflected && p.dist > 158) {
             p.deflected = false;
             p.dist = 156;
@@ -144,7 +204,7 @@ export function ThreatShield3D({
         ctx.fill();
 
         ctx.font = "600 9px ui-monospace, monospace";
-        ctx.fillStyle = p.deflected ? "rgba(52,211,153,0.9)" : "rgba(248,113,113,0.9)";
+        ctx.fillStyle = p.deflected ? "rgba(52,211,153,0.95)" : "rgba(248,113,113,0.95)";
         ctx.fillText(p.deflected ? "BLOCKED" : p.label, px + 6, py + 3);
       }
       ctx.restore();
@@ -185,7 +245,7 @@ export function ThreatShield3D({
           transform: `rotateX(${tiltStyle.rx}deg) rotateY(${tiltStyle.ry}deg)`,
         }}
       >
-        <div className="absolute inset-6 rounded-full bg-brand-600/15 blur-2xl pointer-events-none" />
+        <div className="absolute inset-6 rounded-full bg-brand-600/20 blur-2xl pointer-events-none" />
         <canvas
           ref={canvasRef}
           aria-label={`${BRAND.name} 3D Threat Shield Animation`}

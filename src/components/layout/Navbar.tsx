@@ -15,7 +15,7 @@ export function Navbar() {
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo */}
           <Link href="/" className="group">
-            <BrandLogo badge="DAST" size="md" />
+            <BrandLogo badge="SecOps" size="md" />
           </Link>
 
           {/* Desktop Nav Links */}
