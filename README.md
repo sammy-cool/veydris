@@ -241,6 +241,9 @@ See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full 
 - **[P1] GitHub OAuth SSO**: One-click GitHub organization authentication and repository permission sync.
 - **[P2] Scheduled Executive Digests**: Automated weekly HTML/PDF security posture and compliance digests delivered via SMTP/webhook.
 - **[P3 — DX & Infra] Formatting Gate & Versioned DB Migrations**: Add `prettier --check` (`format:check`) in CI for external contributors and transition from `prisma db push` to versioned `prisma migrate deploy` migrations alongside multi-tenant rollouts.
+- **[P4 — AI & Agentic Security] Official Veydris MCP Server**: Expose a Model Context Protocol (MCP) server so AI coding assistants (Cursor, Claude, Antigravity) can invoke Veydris SAST, secret scanning, and SBOM audits directly in-editor.
+- **[P5 — Threat Intelligence] Active Secret Validation & EPSS Scoring**: Verify whether detected tokens (AWS, GitHub, Slack) are actively live and enrich CVE triage with Exploit Prediction Scoring System (EPSS) probabilities alongside CISA KEV.
+- **[P6 — Cloud-Native IaC] Terraform & Kubernetes YAML Security Rules**: Extend the CIS Dockerfile analyzer with Infrastructure-as-Code scanning for Terraform (`.tf`) and Kubernetes manifests.
 
 ---
 
