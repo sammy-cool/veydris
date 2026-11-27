@@ -98,9 +98,9 @@ export default function LandingPage() {
                 <span className="truncate">{BRAND.name} v1.0.0 • Autonomous AppSec & DevSecOps • 100% Free</span>
               </div>
 
-              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.12]">
-                Unified AppSec, Code SAST &amp;{" "}
-                <span className="bg-gradient-to-r from-brand-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">
+              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.15]">
+                Unified AppSec, Code SAST &amp;
+                <span className="block bg-gradient-to-r from-sky-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">
                   Attack Surface Defense
                 </span>
               </h1>
