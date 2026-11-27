@@ -9,12 +9,13 @@ import {
   ArrowRight,
   CheckCircle2,
   ChevronDown,
-  Radio,
   FileCheck,
   Copy,
   Check,
 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
+import { ThreatShield3D, HeroTabId } from "@/components/landing/ThreatShield3D";
+import { HeroControlPlane } from "@/components/landing/HeroControlPlane";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -22,8 +23,18 @@ import { BRAND } from "@/config/brand";
 
 export default function LandingPage() {
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
+  const [activeHeroTab, setActiveHeroTab] = useState<HeroTabId>("dast");
+  const [copiedDocker, setCopiedDocker] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [hostUrl, setHostUrl] = useState<string>(BRAND.productionUrl);
+
+  const dockerCommand = `docker run -d -p 3000:3000 --name ${BRAND.name.toLowerCase()} ${BRAND.dockerImage}`;
+
+  const handleCopyDocker = () => {
+    navigator.clipboard.writeText(dockerCommand);
+    setCopiedDocker(true);
+    setTimeout(() => setCopiedDocker(false), 2000);
+  };
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {
@@ -63,99 +74,74 @@ export default function LandingPage() {
       <Navbar />
 
       {/* Hero Section */}
-      <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden">
+      <section className="relative pt-28 pb-16 md:pt-36 md:pb-24 overflow-hidden">
         {/* Ambient Gradient Glow */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[300px] bg-brand-600/15 blur-[120px] pointer-events-none rounded-full" />
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[680px] h-[340px] bg-brand-600/15 blur-[130px] pointer-events-none rounded-full" />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="text-center max-w-3xl mx-auto space-y-6">
-            {/* Pill Badge */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium">
-              <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse" />
-              <span>Next-Gen Web DAST & Vulnerability Scanner • Zero Cost</span>
-            </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            {/* Left: Positioning, CTAs & Copyable Quickstart */}
+            <div className="lg:col-span-7 text-center lg:text-left space-y-6 min-w-0">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium max-w-full">
+                <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse shrink-0" />
+                <span className="truncate">{BRAND.name} v1.0.0 • Autonomous AppSec & DevSecOps • 100% Free</span>
+              </div>
 
-            {/* Headline */}
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.15]">
-              Continuous Web Security & <br />
-              <span className="bg-gradient-to-r from-brand-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">
-                Vulnerability Intelligence
-              </span>
-            </h1>
+              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.12]">
+                Unified AppSec, Code SAST &amp;{" "}
+                <span className="bg-gradient-to-r from-brand-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">
+                  Attack Surface Defense
+                </span>
+              </h1>
 
-            {/* Subtitle */}
-            <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl mx-auto">
-              Continuously discover attack surfaces, execute automated OWASP Top 10 security audits,
-              and remediate critical vulnerabilities with raw HTTP proof-of-concept evidence.
-            </p>
+              <p className="text-sm sm:text-lg text-slate-300 leading-relaxed max-w-2xl mx-auto lg:mx-0">
+                Automate DAST, AST SAST, Secret Detection, CycloneDX SBOM + CISA KEV, WAF Virtual Patching, and Breach &amp; Attack Simulation in one self-hosted console.
+              </p>
 
-            {/* CTAs */}
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
-              <Link href="/dashboard" className="w-full sm:w-auto">
-                <Button size="lg" variant="primary" className="w-full sm:w-auto shadow-lg shadow-brand-500/25">
-                  Start Free Security Audit
-                  <ArrowRight className="w-4 h-4 ml-2" />
-                </Button>
-              </Link>
-              <Link href="#engine" className="w-full sm:w-auto">
-                <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                  Explore Heuristics Engine
-                </Button>
-              </Link>
-            </div>
-          </div>
+              <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1">
+                <Link href="/dashboard" className="w-full sm:w-auto">
+                  <Button size="lg" variant="primary" className="w-full sm:w-auto shadow-lg shadow-brand-500/25">
+                    Open Security Console
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                </Link>
+                <a
+                  href={BRAND.githubRepoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:w-auto"
+                >
+                  <Button size="lg" variant="outline" className="w-full sm:w-auto">
+                    Star on GitHub
+                  </Button>
+                </a>
+              </div>
 
-          {/* Interactive Live Telemetry Hero Preview Card */}
-          <div className="mt-14 max-w-4xl mx-auto">
-            <div className="rounded-2xl bg-navy-900 border border-navy-800 p-2 shadow-2xl shadow-navy-950/80">
-              <div className="bg-navy-950 rounded-xl p-4 sm:p-6 border border-navy-800/80 space-y-4">
-                {/* Console Bar */}
-                <div className="flex items-center justify-between pb-4 border-b border-navy-800">
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full bg-red-500/80 inline-block" />
-                    <span className="w-3 h-3 rounded-full bg-amber-500/80 inline-block" />
-                    <span className="w-3 h-3 rounded-full bg-emerald-500/80 inline-block" />
-                    <span className="text-xs font-mono text-slate-400 ml-2">veydris-telemetry-node-01</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span className="text-xs font-semibold text-emerald-400">Target Monitored: {BRAND.productionHost}</span>
-                  </div>
-                </div>
-
-                {/* KPI Highlights in Preview */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="bg-navy-900/80 p-3 rounded-lg border border-navy-800">
-                    <span className="text-[11px] text-slate-400">Security Score</span>
-                    <div className="text-xl font-bold text-emerald-400 flex items-center gap-1 mt-0.5">
-                      94/100 <span className="text-xs text-emerald-500 font-semibold">(Grade A)</span>
-                    </div>
-                  </div>
-                  <div className="bg-navy-900/80 p-3 rounded-lg border border-navy-800">
-                    <span className="text-[11px] text-slate-400">Active Vulnerabilities</span>
-                    <div className="text-xl font-bold text-amber-400 mt-0.5">2 Open</div>
-                  </div>
-                  <div className="bg-navy-900/80 p-3 rounded-lg border border-navy-800">
-                    <span className="text-[11px] text-slate-400">SSL / TLS Cipher</span>
-                    <div className="text-xl font-bold text-blue-400 mt-0.5">TLS 1.3 Valid</div>
-                  </div>
-                  <div className="bg-navy-900/80 p-3 rounded-lg border border-navy-800">
-                    <span className="text-[11px] text-slate-400">Mean Scan Latency</span>
-                    <div className="text-xl font-bold text-slate-200 mt-0.5">1.4s</div>
-                  </div>
-                </div>
-
-                {/* Live Activity Stream */}
-                <div className="p-3 bg-navy-900/50 rounded-lg border border-navy-800 flex items-center justify-between text-xs font-mono text-slate-300">
-                  <div className="flex items-center gap-2">
-                    <Radio className="w-4 h-4 text-brand-400 animate-pulse" />
-                    <span>[DAST Engine] Continuous audit: Probing CORS policies and sensitive path exposure...</span>
-                  </div>
-                  <Badge variant="success">Passing</Badge>
-                </div>
+              {/* 1-Click Copyable Docker Quickstart Pill */}
+              <div className="max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1.5 py-1.5 text-left">
+                <Terminal className="w-4 h-4 text-brand-400 shrink-0" />
+                <code className="text-[11px] sm:text-xs font-mono text-slate-300 truncate max-w-[210px] xs:max-w-[260px] sm:max-w-md">
+                  {dockerCommand}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyDocker}
+                  aria-label="Copy Docker quickstart command"
+                  className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-200 flex items-center justify-center transition-colors shrink-0"
+                >
+                  {copiedDocker ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
               </div>
             </div>
+
+            {/* Right: Interactive 3D Threat Shield Canvas */}
+            <div className="lg:col-span-5 min-w-0">
+              <ThreatShield3D activeTab={activeHeroTab} onSelectTab={setActiveHeroTab} />
+            </div>
           </div>
+
+          {/* Interactive 3-Tab Control Plane Preview */}
+          <HeroControlPlane activeTab={activeHeroTab} onSelectTab={setActiveHeroTab} />
         </div>
       </section>
 

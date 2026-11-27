@@ -1,0 +1,138 @@
+"use client";
+
+import React from "react";
+import { Radio, ShieldCheck, PackageCheck } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { BRAND } from "@/config/brand";
+import type { HeroTabId } from "./ThreatShield3D";
+
+interface TabMetrics {
+  label: string;
+  kpis: { title: string; value: string; accentClass: string }[];
+  streamText: string;
+  badgeText: string;
+}
+
+const TAB_DATA: Record<HeroTabId, TabMetrics> = {
+  dast: {
+    label: "DAST & ASM",
+    kpis: [
+      { title: "Security Posture", value: "94/100 (Grade A)", accentClass: "text-emerald-400" },
+      { title: "DEFCON Status", value: "DEFCON 5 · Hardened", accentClass: "text-cyan-400" },
+      { title: "SSL / TLS Cipher", value: "TLS 1.3 Valid", accentClass: "text-blue-400" },
+      { title: "Mean Scan Latency", value: "1.4s", accentClass: "text-slate-200" },
+    ],
+    streamText: `[${BRAND.name} DAST] Continuous audit: Probing CORS policies, SSRF OAST & sensitive exposures...`,
+    badgeText: "Passing",
+  },
+  sast: {
+    label: "SAST & WAF Patch",
+    kpis: [
+      { title: "AST SAST & Secrets", value: "0 Blockers", accentClass: "text-emerald-400" },
+      { title: "CIS Docker Audit", value: "Hardened", accentClass: "text-blue-400" },
+      { title: "WAF Virtual Patch", value: "Nginx / Cloudflare", accentClass: "text-indigo-400" },
+      { title: "GitHub PR Bot", value: "SARIF v2.1.0", accentClass: "text-slate-200" },
+    ],
+    streamText: `[${BRAND.name} SAST] Audited AST nodes & secrets; synthesized ModSecurity + Nginx virtual patch rules.`,
+    badgeText: "Zero Leaks",
+  },
+  sbom: {
+    label: "SBOM & BAS",
+    kpis: [
+      { title: "CycloneDX SBOM", value: "v1.5 Polyglot", accentClass: "text-cyan-400" },
+      { title: "CISA KEV Check", value: "0 Active KEVs", accentClass: "text-emerald-400" },
+      { title: "BAS Deflection", value: "98% Deflected", accentClass: "text-indigo-400" },
+      { title: "Compliance Ready", value: "SOC2 · ISO · HIPAA", accentClass: "text-slate-200" },
+    ],
+    streamText: `[${BRAND.name} BAS] Executed SQLi/XSS/L7 DDoS storm & CycloneDX npm/PyPI/Go supply-chain audit.`,
+    badgeText: "Hardened",
+  },
+};
+
+function renderTabIcon(tab: HeroTabId) {
+  if (tab === "sast") return <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />;
+  if (tab === "sbom") return <PackageCheck className="w-4 h-4 text-cyan-400 shrink-0" />;
+  return <Radio className="w-4 h-4 text-brand-400 animate-pulse shrink-0" />;
+}
+
+export function HeroControlPlane({
+  activeTab,
+  onSelectTab,
+}: {
+  activeTab: HeroTabId;
+  onSelectTab: (tab: HeroTabId) => void;
+}) {
+  const current = TAB_DATA[activeTab];
+
+  return (
+    <div className="mt-12 max-w-5xl mx-auto">
+      <div className="rounded-2xl bg-navy-900 border border-navy-800 p-2 shadow-2xl shadow-navy-950/80">
+        <div className="bg-navy-950 rounded-xl p-4 sm:p-6 border border-navy-800/80 space-y-4">
+          {/* Console Header + Interactive Mode Tabs */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-navy-800">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-3 h-3 rounded-full bg-red-500/80 inline-block shrink-0" />
+              <span className="w-3 h-3 rounded-full bg-amber-500/80 inline-block shrink-0" />
+              <span className="w-3 h-3 rounded-full bg-emerald-500/80 inline-block shrink-0" />
+              <span className="text-xs font-mono text-slate-400 ml-2 truncate">
+                {BRAND.name.toLowerCase()}-control-plane-01
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Control Plane Views">
+              {(Object.keys(TAB_DATA) as HeroTabId[]).map((tabId) => {
+                const isActive = activeTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => onSelectTab(tabId)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      isActive
+                        ? "bg-brand-600 text-white shadow-sm shadow-brand-500/30"
+                        : "bg-navy-900 text-slate-300 border border-navy-800 hover:text-white hover:border-navy-700"
+                    }`}
+                  >
+                    {TAB_DATA[tabId].label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="hidden lg:flex items-center gap-2 shrink-0">
+              <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
+              <span className="text-xs font-semibold text-emerald-400">
+                Monitored: {BRAND.productionHost}
+              </span>
+            </div>
+          </div>
+
+          {/* KPI Highlights */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {current.kpis.map((kpi) => (
+              <div key={kpi.title} className="bg-navy-900/80 p-3 rounded-lg border border-navy-800 min-w-0">
+                <span className="text-[11px] text-slate-400 block truncate">{kpi.title}</span>
+                <div className={`text-base sm:text-lg font-bold mt-0.5 truncate ${kpi.accentClass}`}>
+                  {kpi.value}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Live Activity Stream */}
+          <div className="p-3 bg-navy-900/50 rounded-lg border border-navy-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-slate-300">
+            <div className="flex items-center gap-2 min-w-0">
+              {renderTabIcon(activeTab)}
+              <span className="truncate">{current.streamText}</span>
+            </div>
+            <Badge variant="success" className="self-start sm:self-auto shrink-0">
+              {current.badgeText}
+            </Badge>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -44,6 +44,9 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
     await expect(page).toHaveTitle(/AegisOps/i);
     await expect(page.locator("h1").first()).toBeVisible();
+    await expect(page.getByRole("tab", { name: "SAST & WAF Patch" })).toBeVisible();
+    await page.getByRole("tab", { name: "SAST & WAF Patch" }).click();
+    await expect(page.getByText("0 Blockers")).toBeVisible();
 
     await assertNoHorizontalOverflow(page, "/");
     expect(pageErrors).toEqual([]);
