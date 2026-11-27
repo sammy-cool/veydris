@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { logger } from "@/lib/logger";
 
 export async function POST(req: NextRequest) {
   try {
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error: any) {
-    console.error("[Sonar Sync Route Error]:", error);
+    logger.error("Failed to synchronize Sonar project to target", { error });
     return NextResponse.json(
       { error: error.message || "Failed to synchronize Sonar project to target" },
       { status: 500 }

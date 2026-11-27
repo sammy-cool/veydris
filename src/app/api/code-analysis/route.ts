@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { logger } from "@/lib/logger";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 
 export async function POST(req: NextRequest) {
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("[CodeAnalysis API Error]:", error);
+    logger.error("Failed to execute code quality analysis", { error });
     return NextResponse.json(
       { error: "Failed to execute code quality analysis" },
       { status: 500 }
@@ -103,7 +104,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ analyses });
   } catch (error) {
-    console.error("[CodeAnalysis API GET Error]:", error);
+    logger.error("Failed to fetch code quality history", { error });
     return NextResponse.json(
       { error: "Failed to fetch code quality history" },
       { status: 500 }
@@ -129,7 +130,7 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({ success: true, message: "Analysis records cleared" });
   } catch (error) {
-    console.error("[CodeAnalysis API DELETE Error]:", error);
+    logger.error("Failed to delete code analysis record", { error });
     return NextResponse.json(
       { error: "Failed to delete code analysis record" },
       { status: 500 }

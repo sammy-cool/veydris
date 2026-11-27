@@ -190,4 +190,44 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
       expect(a11yAudit.buttonsWithoutName, `Unlabeled buttons found on ${route}`).toBe(0);
     }
   });
+
+  test("6. Live SVG Security Posture Badge (/api/badge) & Ctrl+K Command Palette navigation", async ({
+    page,
+    context,
+    request,
+  }) => {
+    const badgeRes = await request.get("/api/badge");
+    expect(badgeRes.status()).toBe(200);
+    expect(badgeRes.headers()["content-type"]).toContain("image/svg+xml");
+    const svgText = await badgeRes.text();
+    expect(svgText).toContain("<svg");
+
+    const adminToken = await createSignedSessionToken({
+      email: "e2e-admin@veydris.test",
+      name: "E2E Admin",
+      role: "ADMIN",
+    });
+
+    await context.addCookies([
+      {
+        name: "veydris_session",
+        value: adminToken,
+        domain: "127.0.0.1",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+
+    await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Open Command Palette" }).click();
+
+    const searchInput = page.getByLabel("Search commands and routes");
+    await expect(searchInput).toBeVisible();
+    await searchInput.fill("SBOM");
+    await page.getByRole("button", { name: /SBOM & Supply Chain/i }).click();
+
+    await expect(page).toHaveURL(/\/dashboard\/supply-chain/);
+    await assertNoHorizontalOverflow(page, "/dashboard/supply-chain");
+  });
 });

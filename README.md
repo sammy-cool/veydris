@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
 [![Tests: 280/280 Passing](https://img.shields.io/badge/tests-280%2F280%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
-[![E2E: 12/12 Playwright](https://img.shields.io/badge/E2E-12%2F12%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![E2E: 14/14 Playwright](https://img.shields.io/badge/E2E-14%2F14%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![Security Posture](https://veydris.onrender.com/api/badge)](https://veydris.onrender.com/api/badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
@@ -81,6 +81,8 @@
 - **SQLite High Concurrency**: Configured with Write-Ahead Logging (`PRAGMA journal_mode = WAL`), `busy_timeout = 5000ms`, and `synchronous = NORMAL`.
 - **Production Nginx & Docker Compose Stack**: Production reverse proxy configuration (`deploy/nginx/nginx.conf`) with modern TLS ciphers, rate-limiting zones, and multi-service orchestration (`deploy/docker-compose.yml`).
 - **Server-Sent Events (SSE)**: Real-time broadcast channel (`/api/events`) for instant client-side scan logs and system alerts.
+- **Live SVG Security Posture Badge (`GET /api/badge`)**: Public Shields.io-style SVG badge reflecting real fleet or target posture grade and DEFCON tier for GitHub `README.md` embedding.
+- **Global Command Palette (`Ctrl+K` / `Cmd+K`)**: Instant keyboard-accessible quick switcher across all 11 SecOps modules, triage filters, and API endpoints.
 - **Enterprise Architecture**: Complete C4 architectural models, component flowcharts, and UI wireframes available in [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md).
 
 ---
@@ -226,7 +228,7 @@ src/
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 46 Vitest suites (280 tests) + 12 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # 46 Vitest suites (280 tests) + 14 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.

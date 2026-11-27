@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { logger } from "@/lib/logger";
 
 export async function GET(req: Request) {
   try {
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
       },
     });
   } catch (error) {
-    console.error("[Settings Sonar GET Error]:", error);
+    logger.error("Failed to load Sonar configuration", { error });
     return NextResponse.json({ error: "Failed to load Sonar configuration" }, { status: 500 });
   }
 }
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (error) {
-    console.error("[Settings Sonar POST Error]:", error);
+    logger.error("Failed to update Sonar configuration", { error });
     return NextResponse.json({ error: "Failed to update Sonar configuration" }, { status: 500 });
   }
 }
@@ -123,7 +124,7 @@ export async function PUT(req: NextRequest) {
     const result = await SonarQubeClient.testConnection(targetUrl, targetToken || "");
     return NextResponse.json(result);
   } catch (error: any) {
-    console.error("[Settings Sonar PUT Error]:", error);
+    logger.error("Failed to test Sonar server connection", { error });
     return NextResponse.json(
       { success: false, error: error.message || "Failed to test Sonar server connection" },
       { status: 500 }
