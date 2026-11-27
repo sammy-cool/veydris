@@ -30,18 +30,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run Veydris Unified SAST + Secret + SBOM Scan (SARIF v2.1.0)
+      - name: Run Veydris Unified SAST + Secret + SBOM Scan
         id: veydris_scan
         continue-on-error: true
         run: |
+          {
+            echo "## Veydris Security Scan Report"
+            echo ""
+            echo '```text'
+            node bin/veydris.mjs sast --dir src --format table --fail-on BLOCKER || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           node bin/veydris.mjs sast \
             --dir src \
             --format sarif \
             --output veydris.sarif \
             --fail-on BLOCKER
 
-      - name: Upload SARIF to GitHub Code Scanning Alerts
-        if: always()
+      - name: Upload SARIF to GitHub Code Scanning Alerts (Public Repos)
+        if: always() && github.event.repository.private == false
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@v4
         with:
