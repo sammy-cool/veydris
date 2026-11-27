@@ -244,6 +244,7 @@ See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full 
 - **[P4 — AI & Agentic Security] Official Veydris MCP Server**: Expose a Model Context Protocol (MCP) server so AI coding assistants (Cursor, Claude, Antigravity) can invoke Veydris SAST, secret scanning, and SBOM audits directly in-editor.
 - **[P5 — Threat Intelligence] Active Secret Validation & EPSS Scoring**: Verify whether detected tokens (AWS, GitHub, Slack) are actively live and enrich CVE triage with Exploit Prediction Scoring System (EPSS) probabilities alongside CISA KEV.
 - **[P6 — Cloud-Native IaC] Terraform & Kubernetes YAML Security Rules**: Extend the CIS Dockerfile analyzer with Infrastructure-as-Code scanning for Terraform (`.tf`) and Kubernetes manifests.
+- **[P7 — Landing & Brand Showcase] Interactive 3-Tab Control Plane Hero**: Upgrade the landing Hero section with 3 switchable live-preview tabs (`DAST & ASM`, `SAST & WAF Patch`, `SBOM & BAS`), copyable Docker quickstart pill, and interactive 3D threat-shield / attack-surface visualization.
 
 ---
 
