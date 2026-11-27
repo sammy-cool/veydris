@@ -12,6 +12,7 @@ import {
   FileCheck,
   Copy,
   Check,
+  GitBranch,
 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { ThreatShield3D, HeroTabId } from "@/components/landing/ThreatShield3D";
@@ -28,7 +29,7 @@ export default function LandingPage() {
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [hostUrl, setHostUrl] = useState<string>(BRAND.productionUrl);
 
-  const dockerCommand = `docker run -d -p 3000:3000 --name ${BRAND.name.toLowerCase()} ${BRAND.dockerImage}`;
+  const dockerCommand = `docker run -d -p 3000:3000 ${BRAND.dockerImage}`;
 
   const handleCopyDocker = () => {
     navigator.clipboard.writeText(dockerCommand);
@@ -74,7 +75,7 @@ export default function LandingPage() {
       <Navbar />
 
       {/* Hero Section */}
-      <section className="relative pt-28 pb-16 md:pt-36 md:pb-24 overflow-hidden">
+      <section className="relative pt-24 pb-14 md:pt-28 md:pb-20 overflow-hidden">
         {/* Architectural Cyber Grid Backdrop */}
         <div
           aria-hidden="true"
@@ -90,28 +91,28 @@ export default function LandingPage() {
         <div className="absolute top-16 right-1/4 w-[420px] h-[280px] bg-cyan-500/15 blur-[130px] pointer-events-none rounded-full" />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {/* Left: Positioning, CTAs & Copyable Quickstart */}
-            <div className="lg:col-span-7 text-center lg:text-left space-y-6 min-w-0">
+            <div className="lg:col-span-7 text-center lg:text-left space-y-5 min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium max-w-full">
                 <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse shrink-0" />
                 <span className="truncate">{BRAND.name} v1.0.0 • Autonomous AppSec & DevSecOps • 100% Free</span>
               </div>
 
-              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.15]">
-                Unified AppSec, Code SAST &amp;
+              <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-white tracking-tight leading-[1.14]">
+                Unified AppSec, Code SAST
                 <span className="block bg-gradient-to-r from-sky-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">
-                  Attack Surface Defense
+                  &amp; Attack Surface Defense
                 </span>
               </h1>
 
-              <p className="text-sm sm:text-lg text-slate-300 leading-relaxed max-w-2xl mx-auto lg:mx-0">
+              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl mx-auto lg:mx-0">
                 Automate DAST, AST SAST, Secret Detection, CycloneDX SBOM + CISA KEV, WAF Virtual Patching, and Breach &amp; Attack Simulation in one self-hosted console.
               </p>
 
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1">
                 <Link href="/dashboard" className="w-full sm:w-auto">
-                  <Button size="lg" variant="primary" className="w-full sm:w-auto shadow-lg shadow-brand-500/25">
+                  <Button size="lg" variant="primary" className="w-full sm:w-auto min-h-[44px] shadow-lg shadow-brand-500/25">
                     Open Security Console
                     <ArrowRight className="w-4 h-4 ml-2" />
                   </Button>
@@ -122,25 +123,26 @@ export default function LandingPage() {
                   rel="noopener noreferrer"
                   className="w-full sm:w-auto"
                 >
-                  <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                    Star on GitHub
+                  <Button size="lg" variant="outline" className="w-full sm:w-auto min-h-[44px] gap-2">
+                    <GitBranch className="w-4 h-4" />
+                    <span>Star on GitHub</span>
                   </Button>
                 </a>
               </div>
 
               {/* 1-Click Copyable Docker Quickstart Pill */}
-              <div className="max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1.5 py-1.5 text-left">
-                <Terminal className="w-4 h-4 text-brand-400 shrink-0" />
-                <code className="text-[11px] sm:text-xs font-mono text-slate-300 truncate max-w-[210px] xs:max-w-[260px] sm:max-w-md">
+              <div className="max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1 py-1 text-left">
+                <span className="text-brand-400 font-mono text-xs shrink-0">$</span>
+                <code className="text-[11px] sm:text-xs font-mono text-slate-300 overflow-x-auto whitespace-nowrap max-w-[205px] xs:max-w-[260px] sm:max-w-none">
                   {dockerCommand}
                 </code>
                 <button
                   type="button"
                   onClick={handleCopyDocker}
                   aria-label="Copy Docker quickstart command"
-                  className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-200 flex items-center justify-center transition-colors shrink-0"
+                  className="min-h-[44px] min-w-[44px] rounded-lg bg-navy-800/80 hover:bg-navy-700 text-slate-200 flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                 >
-                  {copiedDocker ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedDocker ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 </button>
               </div>
             </div>
