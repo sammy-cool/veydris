@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { BRAND } from "@/config/brand";
 import { GET } from "@/app/api/reports/route";
 import { prisma } from "@/lib/db/prisma";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
@@ -47,7 +48,7 @@ describe("Dynamic Report Generation Engine", () => {
     console.log("[Dynamic Report Output] OWASP Score:", data.frameworks[0]?.complianceScore + "%");
     console.log("[Dynamic Report Output] SOC 2 Score:", data.frameworks[1]?.complianceScore + "%");
 
-    expect(data.platform).toContain("Veydris");
+    expect(data.platform).toContain(BRAND.name);
     expect(data.summary.totalTargets).toBeGreaterThan(0);
     expect(data.frameworks.length).toBe(5);
     expect(data.frameworks.some((f: any) => f.id === "iso27001")).toBe(true);
@@ -142,7 +143,7 @@ describe("Dynamic Report Generation Engine", () => {
     expect(sarif.version).toBe("2.1.0");
     expect(sarif.$schema).toContain("sarif-schema-2.1.0.json");
     expect(sarif.runs.length).toBe(1);
-    expect(sarif.runs[0].tool.driver.name).toBe("Veydris Security Scanner");
+    expect(sarif.runs[0].tool.driver.name).toBe(`${BRAND.name} Security Scanner`);
     expect(sarif.runs[0].results.length).toBeGreaterThan(0);
     expect(sarif.runs[0].results[0].ruleId).toBeDefined();
     expect(sarif.runs[0].results[0].level).toMatch(/error|warning|note/);

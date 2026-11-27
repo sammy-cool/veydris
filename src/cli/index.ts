@@ -89,7 +89,7 @@ export function findSourceFiles(dir: string, baseDir = dir): string[] {
   return results;
 }
 
-export function formatSarifOutput(sastIssues: CodeIssue[], toolName = "Veydris SAST Engine"): any {
+export function formatSarifOutput(sastIssues: CodeIssue[], toolName = `${BRAND.name} SAST Engine`): any {
   const rulesMap = new Map<string, any>();
   const results: any[] = [];
 
@@ -200,15 +200,15 @@ export async function runCli(argv = process.argv.slice(2)): Promise<{ exitCode: 
   const opts = parseCliArgs(argv);
 
   if (opts.command === "version") {
-    return { exitCode: 0, output: "Veydris CLI v1.0.0 (Enterprise SecOps Edition)" };
+    return { exitCode: 0, output: `${BRAND.name} CLI v1.0.0 (Enterprise SecOps Edition)` };
   }
 
   if (opts.command === "help") {
     const helpText = `
-Veydris Headless Security CLI (CI/CD Scanner)
+${BRAND.name} Headless Security CLI (CI/CD Scanner)
 
 USAGE:
-  veydris <command> [options]
+  ${BRAND.name.toLowerCase()} <command> [options]
 
 COMMANDS:
   sast               Execute AST-based Static Application Security Testing on codebase
@@ -222,7 +222,7 @@ OPTIONS:
   --fail-on <sev>    Exit with code 1 if findings reach: BLOCKER | CRITICAL | MAJOR (default: BLOCKER)
   --output <file>    Optional path to write report output
   --help, -h         Show this help manual
-  --version, -v      Show Veydris CLI version
+  --version, -v      Show ${BRAND.name} CLI version
 `;
     return { exitCode: 0, output: helpText.trim() };
   }
@@ -242,8 +242,8 @@ OPTIONS:
       output = JSON.stringify(formatSarifOutput(allIssues), null, 2);
     } else {
       const summaryLines = [
-        `\n[Veydris SAST] Audited ${filesCount} source files across ${scanDir}`,
-        `[Veydris SAST] Total Findings: ${allIssues.length} (Failing threshold [${opts.failOn}]: ${failingIssues.length})`,
+        `\n[${BRAND.name} SAST] Audited ${filesCount} source files across ${scanDir}`,
+        `[${BRAND.name} SAST] Total Findings: ${allIssues.length} (Failing threshold [${opts.failOn}]: ${failingIssues.length})`,
         "--------------------------------------------------------------------------------",
       ];
       for (const issue of allIssues.slice(0, 30)) {
@@ -277,7 +277,7 @@ OPTIONS:
     if (opts.format === "json") {
       output = JSON.stringify(result, null, 2);
     } else {
-      output = `\n[Veydris DAST] Target: ${opts.target} | Findings: ${result.findings.length} | Duration: ${result.totalDurationMs}ms\n` +
+      output = `\n[${BRAND.name} DAST] Target: ${opts.target} | Findings: ${result.findings.length} | Duration: ${result.totalDurationMs}ms\n` +
         result.findings.map((f) => ` - [${f.severity}] ${f.title} (${f.affectedUrl})`).join("\n");
     }
 

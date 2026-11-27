@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { getEnv } from "@/config";
+import { BRAND, getEnv } from "@/config";
 import { logger } from "@/lib/logger";
 import { withApiHandler, apiSuccess } from "@/lib/api/apiResponse";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
@@ -29,7 +29,7 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
 
     expect(spy).toHaveBeenCalledTimes(1);
     const loggedJson = JSON.parse(spy.mock.calls[0][0] as string);
-    expect(loggedJson.service).toBe("veydris");
+    expect(loggedJson.service).toBe(BRAND.name.toLowerCase());
     expect(loggedJson.userEmail).toBe("ops@veydris.local");
     expect(loggedJson.password).toBe("[REDACTED]");
     expect(loggedJson.apiKey).toBe("[REDACTED]");

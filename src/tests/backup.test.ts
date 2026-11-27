@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { BRAND } from "@/config/brand";
 import { GET, POST } from "@/app/api/backup/route";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 
@@ -25,7 +26,7 @@ describe("Database Backup & Disaster Recovery Engine", () => {
     expect(res.headers.get("X-Backup-Checksum")).toBeDefined();
 
     const bundle = await res.json();
-    expect(bundle.platform).toBe("Veydris Security Operations");
+    expect(bundle.platform).toBe(`${BRAND.name} Security Operations`);
     expect(bundle.schemaVersion).toBe(2);
     expect(bundle.checksum).toBeDefined();
     expect(bundle.counts).toBeDefined();

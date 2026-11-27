@@ -325,7 +325,7 @@ export async function GET(req: Request) {
 
     const reportData = {
       generatedAt: new Date().toISOString(),
-      platform: "Veydris Web Security & Vulnerability Platform",
+      platform: `${BRAND.name} Web Security & Vulnerability Platform`,
       summary: {
         totalTargets: targets.length,
         totalVulnerabilities: allVulns.length,

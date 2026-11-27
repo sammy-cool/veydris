@@ -41,19 +41,19 @@ export default function LandingPage() {
 
   const faqs = [
     {
-      q: "Is Veydris really 100% free with no credit card required?",
-      a: "Yes. Veydris is designed to be completely free and open-source. The local scanner engine runs directly in your environment with SQLite and TypeScript, requiring zero cloud dependencies or paid APIs.",
+      q: `Is ${BRAND.name} really 100% free with no credit card required?`,
+      a: `Yes. ${BRAND.name} is designed to be completely free and open-source. The local scanner engine runs directly in your environment with SQLite and TypeScript, requiring zero cloud dependencies or paid APIs.`,
     },
     {
-      q: "What types of security scans does Veydris execute?",
-      a: "Veydris performs automated DAST audits including HTTP Security Headers (HSTS, CSP, X-Frame-Options), CORS wildcard misconfigurations, sensitive file exposures (.git, .env, backups), and OWASP Top 10 heuristics (SQL injection, reflected XSS, SSRF).",
+      q: `What types of security scans does ${BRAND.name} execute?`,
+      a: `${BRAND.name} performs automated DAST audits including HTTP Security Headers (HSTS, CSP, X-Frame-Options), CORS wildcard misconfigurations, sensitive file exposures (.git, .env, backups), and OWASP Top 10 heuristics (SQL injection, reflected XSS, SSRF).`,
     },
     {
-      q: "Can I integrate Veydris into our CI/CD deployment pipelines?",
-      a: "Absolutely. Veydris features a RESTful API and CLI webhook endpoints. You can trigger automated security regression audits on every pull request or deployment.",
+      q: `Can I integrate ${BRAND.name} into our CI/CD deployment pipelines?`,
+      a: `Absolutely. ${BRAND.name} features a RESTful API and CLI webhook endpoints. You can trigger automated security regression audits on every pull request or deployment.`,
     },
     {
-      q: "How does Veydris verify vulnerability findings?",
+      q: `How does ${BRAND.name} verify vulnerability findings?`,
       a: "Every finding comes with raw HTTP request and response proof-of-concept evidence, CVSS v3.1 base metrics, and actionable code patch recommendations to eliminate false positives.",
     },
   ];
@@ -424,7 +424,7 @@ export default function LandingPage() {
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <div className="text-center space-y-2">
             <h2 className="text-2xl sm:text-3xl font-bold text-white">Frequently Asked Questions</h2>
-            <p className="text-xs sm:text-sm text-slate-400">Everything you need to know about the Veydris architecture.</p>
+            <p className="text-xs sm:text-sm text-slate-400">Everything you need to know about the {BRAND.name} architecture.</p>
           </div>
 
           <div className="space-y-3">
@@ -467,7 +467,7 @@ export default function LandingPage() {
           <div className="pt-2">
             <Link href="/dashboard">
               <Button size="lg" className="bg-white text-brand-700 hover:bg-blue-50 font-bold shadow-xl">
-                Open Veydris Security Console
+                Open {BRAND.name} Security Console
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
             </Link>
@@ -480,9 +480,9 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-3">
             <div className="w-7 h-7 rounded bg-brand-600 flex items-center justify-center text-white font-bold text-sm">
-              V
+              {BRAND.shortMark}
             </div>
-            <span className="text-white font-semibold">Veydris Security Platform</span>
+            <span className="text-white font-semibold">{BRAND.name} Security Platform</span>
           </div>
           <div className="flex items-center gap-6">
             <Link href="/dashboard" className="hover:text-white transition-colors">
@@ -498,7 +498,7 @@ export default function LandingPage() {
               Compliance
             </Link>
           </div>
-          <p>© {new Date().getFullYear()} Veydris. Open-source under MIT License.</p>
+          <p>© {new Date().getFullYear()} {BRAND.name}. Open-source under MIT License.</p>
         </div>
       </footer>
     </div>
