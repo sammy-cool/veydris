@@ -82,6 +82,8 @@ model Vulnerability {
   resolvedAt      DateTime?
 
   @@index([targetId])
+  @@index([scanJobId])
+  @@index([targetId, status])
   @@index([severity])
   @@index([status])
   @@index([detectedAt])
@@ -110,6 +112,9 @@ model ApiKey {
   keyHash         String
   lastUsedAt      DateTime?
   createdAt       DateTime        @default(now())
+
+  @@index([keyHash])
+  @@index([prefix])
 }
 
 model CustomRule {

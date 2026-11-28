@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createTargetSchema } from "@/schemas";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
@@ -55,6 +56,15 @@ export async function POST(req: Request) {
       formattedUrl = `https://${formattedUrl}`;
     }
 
+    const ssrfCheck = await validateSsrfTarget(formattedUrl);
+    const isDnsUnresolvable = !ssrfCheck.valid && Boolean(ssrfCheck.error?.startsWith("DNS resolution failed"));
+    if (!ssrfCheck.valid && !isDnsUnresolvable) {
+      return NextResponse.json(
+        { error: `SSRF Security Violation: ${ssrfCheck.error}` },
+        { status: 403 }
+      );
+    }
+
     const existing = await findTargetByUrl(formattedUrl);
     if (existing) {
       return NextResponse.json(
@@ -63,7 +73,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const probe = await inspectTargetTlsAndHealth(formattedUrl);
+    const probe = isDnsUnresolvable
+      ? { securityScore: 50, sslStatus: "Unreachable" as const }
+      : await inspectTargetTlsAndHealth(formattedUrl);
     const target = await createTargetRecord({
       name,
       url: formattedUrl,

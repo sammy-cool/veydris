@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { Severity, VulnerabilityStatus } from "@/types";
 import { resolveTxt } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
@@ -210,6 +211,15 @@ async function verifyHttpFinding(vuln: any, titleLower: string, cwe: string, sta
     let effectiveUrl = vuln.affectedUrl;
     if (effectiveUrl.startsWith("/")) {
       effectiveUrl = new URL(effectiveUrl, vuln.target.url).toString();
+    }
+
+    const ssrfCheck = await validateSsrfTarget(effectiveUrl);
+    if (!ssrfCheck.valid) {
+      return {
+        isResolved: false,
+        verificationNote: `Verification blocked by SSRF policy: ${ssrfCheck.error}`,
+        evidence: "SSRF policy check blocked outbound probe",
+      };
     }
 
     const controller = new AbortController();

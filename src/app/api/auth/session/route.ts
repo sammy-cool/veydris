@@ -5,6 +5,7 @@ import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/s
 import { verifyPassword, hashPassword } from "@/lib/auth/password";
 import { verifyTotpToken } from "@/lib/auth/totp";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 
 export async function POST(req: Request) {
   try {
@@ -17,6 +18,14 @@ export async function POST(req: Request) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    const clientIp = getClientIp(req);
+    const rl = checkRateLimit(`auth_${clientIp}_${normalizedEmail}`, 15, 60000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Too many authentication attempts. Try again in ${rl.resetSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rl.resetSeconds) } }
+      );
+    }
 
     // 1. Handle Registration
     if (action === "register") {
@@ -27,40 +36,40 @@ export async function POST(req: Request) {
         );
       }
 
-      const userCount = await prisma.user.count();
-      const isFirstUser = userCount === 0;
+      const txResult = await prisma.$transaction(async (tx) => {
+        const userCount = await tx.user.count();
+        const first = userCount === 0;
 
-      // In production, lock open public registration by default unless explicitly opted-in
-      if (!isFirstUser && process.env.NODE_ENV === "production" && process.env.ALLOW_PUBLIC_REGISTRATION !== "true") {
-        return NextResponse.json(
-          { error: "Public registration is disabled. Please contact your organization administrator." },
-          { status: 403 }
-        );
-      }
+        if (!first && process.env.NODE_ENV === "production" && process.env.ALLOW_PUBLIC_REGISTRATION !== "true") {
+          return { status: 403 as const, error: "Public registration is disabled. Please contact your organization administrator." };
+        }
 
-      const existingUser = await prisma.user.findUnique({
-        where: { email: normalizedEmail },
+        const existingUser = await tx.user.findUnique({
+          where: { email: normalizedEmail },
+        });
+        if (existingUser) {
+          return { status: 409 as const, error: "A user with this email address already exists." };
+        }
+
+        const passwordHash = hashPassword(password);
+        const effectiveRole = first ? AUTH_CONSTANTS.DEFAULT_ROLE : AUTH_CONSTANTS.PUBLIC_REGISTRATION_ROLE;
+
+        const created = await tx.user.create({
+          data: {
+            email: normalizedEmail,
+            name: (typeof name === "string" && name.trim()) || normalizedEmail.split("@")[0].toUpperCase(),
+            passwordHash,
+            role: effectiveRole,
+          },
+        });
+
+        return { status: 200 as const, newUser: created, isFirstUser: first };
       });
 
-      if (existingUser) {
-        return NextResponse.json(
-          { error: "A user with this email address already exists." },
-          { status: 409 }
-        );
+      if (txResult.status !== 200) {
+        return NextResponse.json({ error: txResult.error }, { status: txResult.status });
       }
-
-      const passwordHash = hashPassword(password);
-      // First registered user bootstraps as Super-Admin; all subsequent self-registrations strictly receive least-privilege AUDITOR role
-      const effectiveRole = isFirstUser ? AUTH_CONSTANTS.DEFAULT_ROLE : AUTH_CONSTANTS.PUBLIC_REGISTRATION_ROLE;
-
-      const newUser = await prisma.user.create({
-        data: {
-          email: normalizedEmail,
-          name: (typeof name === "string" && name.trim()) || normalizedEmail.split("@")[0].toUpperCase(),
-          passwordHash,
-          role: effectiveRole,
-        },
-      });
+      const { newUser, isFirstUser } = txResult;
 
       const token = await createSignedSessionToken({
         email: newUser.email,
@@ -95,14 +104,6 @@ export async function POST(req: Request) {
       where: { email: normalizedEmail },
     });
 
-    if (!user) {
-      return NextResponse.json(
-        { error: "Invalid credentials: user not found" },
-        { status: 401 }
-      );
-    }
-
-    // Enforce password verification
     if (!password || typeof password !== "string") {
       return NextResponse.json(
         { error: "Password is required" },
@@ -110,9 +111,9 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!verifyPassword(password, user.passwordHash)) {
+    if (!user || !verifyPassword(password, user.passwordHash)) {
       return NextResponse.json(
-        { error: "Invalid credentials: password incorrect" },
+        { error: "Invalid credentials: email or password incorrect" },
         { status: 401 }
       );
     }

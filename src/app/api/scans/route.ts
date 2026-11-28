@@ -3,6 +3,7 @@ import { scanOrchestrator } from "@/lib/scanner/orchestrator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
@@ -152,6 +153,16 @@ export async function POST(req: Request) {
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = body;
+
+    if (!mockMode && typeof targetUrl === "string" && targetUrl.trim()) {
+      const ssrfCheck = await validateSsrfTarget(targetUrl.trim());
+      if (!ssrfCheck.valid) {
+        return NextResponse.json(
+          { error: `SSRF Security Violation: ${ssrfCheck.error}` },
+          { status: 403 }
+        );
+      }
+    }
 
     const target = await resolveOrCreateScanTarget({ targetId, targetUrl });
     if (!target) {

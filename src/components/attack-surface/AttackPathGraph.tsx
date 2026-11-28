@@ -137,8 +137,9 @@ export function AttackPathGraph({ targets }: AttackPathGraphProps) {
         </div>
 
         <div className="flex items-center gap-3">
-          <label className="text-xs text-slate-400 whitespace-nowrap">Filter Target:</label>
+          <label htmlFor="attack-target-filter" className="text-xs text-slate-400 whitespace-nowrap">Filter Target:</label>
           <select
+            id="attack-target-filter"
             value={targetFilter}
             onChange={(e) => setTargetFilter(e.target.value)}
             className="h-8 px-2.5 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white focus:outline-none focus:border-brand-500"
@@ -167,6 +168,12 @@ export function AttackPathGraph({ targets }: AttackPathGraphProps) {
           </CardTitle>
         </CardHeader>
         <CardContent className="p-4 sm:p-6 space-y-6">
+          {!activeChain ? (
+            <div className="p-6 rounded-xl bg-navy-950 border border-navy-800 text-center text-xs text-slate-400">
+              No pre-mapped exploit trajectories match this target filter yet. Run a DAST or BAS scan to map multi-hop attack paths.
+            </div>
+          ) : (
+          <>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 relative">
             {/* Step 1: Perimeter Asset */}
             <div className="p-4 rounded-xl bg-navy-950 border border-navy-800 space-y-2 relative group hover:border-brand-500/50 transition-all">
@@ -291,6 +298,8 @@ export function AttackPathGraph({ targets }: AttackPathGraphProps) {
               })}
             </div>
           </div>
+          </>
+          )}
         </CardContent>
       </Card>
     </div>

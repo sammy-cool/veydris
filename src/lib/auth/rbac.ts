@@ -29,15 +29,15 @@ export async function enforceRbac(
     };
   }
 
-  const userRole = auth.userRole || "ADMIN";
+  const userRole = auth.userRole;
 
-  if (!allowedRoles.includes(userRole)) {
+  if (!userRole || !allowedRoles.includes(userRole)) {
     return {
       allowed: false,
       auth,
       errorResponse: NextResponse.json(
         {
-          error: `Forbidden: Role '${userRole}' has insufficient permissions for this operation. Required: ${allowedRoles.join(", ")}`,
+          error: `Forbidden: Role '${userRole || "NONE"}' has insufficient permissions for this operation. Required: ${allowedRoles.join(", ")}`,
         },
         { status: 403 }
       ),

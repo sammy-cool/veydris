@@ -8,6 +8,7 @@ import { WebSocketSecurityPlugin } from "./plugins/websocket";
 import { SsrfOastCanaryPlugin } from "./plugins/ssrfOast";
 import { CorsExploitPocPlugin } from "./plugins/corsPoc";
 import { WebCrawlerSpider, DiscoveredEndpoint } from "./spider";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { ScanProfile } from "@/types";
 
 export interface OrchestrationResult {
@@ -50,6 +51,21 @@ export class SecurityScanOrchestrator {
     const executionLogs: string[] = [];
 
     executionLogs.push(`[Orchestrator] Starting ${profile} security scan against ${targetUrl} at ${new Date().toISOString()}`);
+
+    if (!mockMode) {
+      const ssrfCheck = await validateSsrfTarget(targetUrl);
+      if (!ssrfCheck.valid) {
+        executionLogs.push(`[Orchestrator] SSRF Security Violation: ${ssrfCheck.error}`);
+        return {
+          targetUrl,
+          profile,
+          totalDurationMs: Date.now() - startTime,
+          findings: allFindings,
+          logs: executionLogs,
+          discoveredEndpoints: [],
+        };
+      }
+    }
 
     // Dynamic Endpoint & Form Attack Surface Discovery (Spider)
     executionLogs.push(`[Spider] Launching web crawler spider to discover internal routes & form vectors...`);

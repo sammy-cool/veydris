@@ -131,7 +131,7 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-navy-900 border border-navy-750 shadow-2xl p-4 z-50 space-y-3">
+            <div className="fixed inset-x-4 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 rounded-xl bg-navy-900 border border-navy-750 shadow-2xl p-4 z-50 space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-navy-800">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 text-brand-400" />
@@ -148,14 +148,15 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
               </div>
 
               <div className="space-y-2 text-xs max-h-72 overflow-y-auto">
-                {notifError ? (
+                {notifError && (
                   <div className="p-3 text-center text-red-400 text-xs">{notifError}</div>
-                ) : notifications.length === 0 ? (
+                )}
+                {!notifError && notifications.length === 0 && (
                   <div className="p-3 text-center text-slate-400 text-xs">
                     No active open vulnerabilities. All attack surfaces secure.
                   </div>
-                ) : (
-                  notifications.map((vuln) => (
+                )}
+                {!notifError && notifications.length > 0 && notifications.map((vuln) => (
                     <div
                       key={vuln.id}
                       className={`p-2.5 rounded-lg border space-y-1 ${getNotificationCardClasses(vuln.severity)}`}
@@ -169,8 +170,7 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
                         {vuln.targetName || vuln.affectedUrl}
                       </p>
                     </div>
-                  ))
-                )}
+                  ))}
               </div>
 
               <div className="pt-2 border-t border-navy-800 text-center">
@@ -189,9 +189,9 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
 
         {/* New Scan Action Button */}
         {onNewScanClick && (
-          <Button size="sm" variant="primary" onClick={onNewScanClick} className="gap-1.5 text-xs h-9 px-3">
+          <Button size="sm" variant="primary" onClick={onNewScanClick} aria-label="New Scan" className="gap-1.5 text-xs min-h-[44px] sm:h-9 px-3">
             <Plus className="w-4 h-4" />
-            <span className="hidden xs:inline">New Scan</span>
+            <span className="hidden sm:inline">New Scan</span>
           </Button>
         )}
       </div>

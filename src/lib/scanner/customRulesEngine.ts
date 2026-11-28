@@ -252,30 +252,42 @@ async function fetchCustomRuleTarget(
   rule: CustomSecurityRule,
   ctx: SecurityPluginContext
 ): Promise<{ res: Response; headers: Headers; status: number; bodyText: string | null } | null> {
-  const ruleTargetUrl = rule.path ? new URL(rule.path, ctx.targetUrl).toString() : ctx.targetUrl;
+  const baseUrl = new URL(ctx.targetUrl);
+  const resolvedUrl = rule.path ? new URL(rule.path, baseUrl) : baseUrl;
+  if (
+    (resolvedUrl.protocol !== "http:" && resolvedUrl.protocol !== "https:") ||
+    resolvedUrl.origin !== baseUrl.origin
+  ) {
+    return null;
+  }
+  const ruleTargetUrl = resolvedUrl.toString();
   const ruleMethod = rule.method || "GET";
+  const ruleCtrl = new AbortController();
+  const ruleTid = setTimeout(() => ruleCtrl.abort(), ctx.timeoutMs || 3500);
   try {
-    const ruleCtrl = new AbortController();
-    const ruleTid = setTimeout(() => ruleCtrl.abort(), ctx.timeoutMs || 3500);
     const customRes = await fetch(ruleTargetUrl, {
       method: ruleMethod,
       signal: ruleCtrl.signal,
+      redirect: "manual",
       headers: {
         "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0",
         ...(rule.headers || {}),
       },
       body: rule.body && ["POST", "PUT", "PATCH"].includes(ruleMethod) ? rule.body : undefined,
     });
-    clearTimeout(ruleTid);
     if (customRes) {
       return {
         res: customRes,
         headers: customRes.headers,
         status: customRes.status,
-        bodyText: await customRes.text(),
+        bodyText: (await customRes.text()).slice(0, 1_000_000),
       };
     }
-  } catch {}
+  } catch {
+    // Ignore unreachable custom rule endpoints
+  } finally {
+    clearTimeout(ruleTid);
+  }
   return null;
 }
 
@@ -343,16 +355,25 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
     }
 
     try {
+      const targetParsed = new URL(ctx.targetUrl);
+      if (targetParsed.protocol !== "http:" && targetParsed.protocol !== "https:") {
+        logs.push(`[CustomRules] Invalid target protocol: ${targetParsed.protocol}`);
+        return { pluginName: this.name, findings: [], logs, durationMs: Date.now() - startTime };
+      }
+
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), ctx.timeoutMs || 5000);
-
-      const res = await fetch(ctx.targetUrl, {
-        method: "GET",
-        signal: controller.signal,
-        headers: { "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0" },
-      }).catch(() => null);
-
-      clearTimeout(timeoutId);
+      let res: Response | null = null;
+      try {
+        res = await fetch(ctx.targetUrl, {
+          method: "GET",
+          signal: controller.signal,
+          redirect: "manual",
+          headers: { "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0" },
+        }).catch(() => null);
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!res) {
         logs.push(`[CustomRules] Target ${ctx.targetUrl} unreachable`);

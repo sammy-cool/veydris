@@ -12,6 +12,7 @@ import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher"
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 export async function POST(req: Request) {
   try {
@@ -31,6 +32,15 @@ export async function POST(req: Request) {
       let formattedUrl = targetUrl.trim();
       if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
         formattedUrl = `https://${formattedUrl}`;
+      }
+      if (!mockMode) {
+        const ssrfCheck = await validateSsrfTarget(formattedUrl);
+        if (!ssrfCheck.valid) {
+          return new Response(JSON.stringify({ error: `SSRF Security Violation: ${ssrfCheck.error}` }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
       }
       target = await prisma.target.findFirst({ where: { url: formattedUrl } });
       if (!target) {

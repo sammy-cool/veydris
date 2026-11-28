@@ -89,10 +89,10 @@ export function CommandPalette() {
   }, []);
 
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setTimeout(() => inputRef.current?.focus(), 10);
-    }
+    if (!open) return;
+    setQuery("");
+    const timer = setTimeout(() => inputRef.current?.focus(), 10);
+    return () => clearTimeout(timer);
   }, [open]);
 
   const executeItem = (item: CommandItem) => {
@@ -114,7 +114,10 @@ export function CommandPalette() {
       setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      executeItem(filtered[activeIndex]);
+      const item = filtered[activeIndex];
+      if (item) {
+        executeItem(item);
+      }
     }
   };
 

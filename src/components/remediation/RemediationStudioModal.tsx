@@ -227,11 +227,15 @@ export function RemediationStudioModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/80 backdrop-blur-sm animate-in fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/80 backdrop-blur-sm animate-in fade-in"
+      onClick={onClose}
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Interactive Remediation Studio"
+        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl bg-navy-900 border border-brand-500/30 rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden"
       >
         {/* Header */}
@@ -300,6 +304,8 @@ export function RemediationStudioModal({
                   if (res.ok && data.bundle) {
                     setWafBundle(data.bundle);
                   }
+                } catch (err: unknown) {
+                  console.error("Failed to generate WAF virtual patch bundle", err);
                 } finally {
                   setIsLoadingWaf(false);
                 }

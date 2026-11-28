@@ -2,6 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 3100;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
+const E2E_SESSION_SECRET =
+  process.env.SESSION_SECRET || "veydris_playwright_e2e_session_secret_2026_32bytes";
+process.env.SESSION_SECRET = E2E_SESSION_SECRET;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -44,6 +47,7 @@ export default defineConfig({
       NODE_ENV: "production",
       ALLOW_PUBLIC_REGISTRATION: "true",
       NEXT_PUBLIC_SENTINEL_ENABLED: "false",
+      SESSION_SECRET: E2E_SESSION_SECRET,
     },
   },
 });

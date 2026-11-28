@@ -57,21 +57,28 @@ if (process.env.NODE_ENV !== "production") {
 export async function ensureTursoSchema(): Promise<void> {
   if (globalForPrisma.tursoSchemaInitialized || !isTursoActive()) return;
 
-  try {
-    const tables = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='Target' LIMIT 1;"
-    );
+  const g = globalForPrisma as typeof globalForPrisma & { tursoSchemaPromise?: Promise<void> };
+  if (!g.tursoSchemaPromise) {
+    g.tursoSchemaPromise = (async () => {
+      try {
+        const tables = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='Target' LIMIT 1;"
+        );
 
-    if (!tables || tables.length === 0) {
-      for (const statement of TURSO_SCHEMA_STATEMENTS) {
-        await prisma.$executeRawUnsafe(statement).catch(() => {});
+        if (!tables || tables.length === 0) {
+          for (const statement of TURSO_SCHEMA_STATEMENTS) {
+            await prisma.$executeRawUnsafe(statement);
+          }
+        }
+        globalForPrisma.tursoSchemaInitialized = true;
+      } catch (err: unknown) {
+        console.warn("[DB] Turso schema sync notice:", (err as Error).message);
+      } finally {
+        g.tursoSchemaPromise = undefined;
       }
-    }
-    globalForPrisma.tursoSchemaInitialized = true;
-  } catch (err: unknown) {
-    // Non-fatal logging
-    console.warn("[DB] Turso schema sync notice:", (err as Error).message);
+    })();
   }
+  await g.tursoSchemaPromise;
 }
 
 /**

@@ -15,19 +15,81 @@ function isPrivateIPv4(parts: number[]): boolean {
   return false;
 }
 
+function parseIPv6ToBigInt(rawIp: string): bigint | null {
+  const ip = rawIp.split("%")[0].toLowerCase();
+  if (!ip) return null;
+
+  // Handle embedded IPv4 suffix (e.g. ::ffff:127.0.0.1 or 0:0:0:0:0:ffff:127.0.0.1)
+  const lastColon = ip.lastIndexOf(":");
+  let normalized = ip;
+  if (lastColon !== -1 && ip.slice(lastColon + 1).includes(".")) {
+    const v4Str = ip.slice(lastColon + 1);
+    if (net.isIP(v4Str) !== 4) return null;
+    const v4Parts = v4Str.split(".").map(Number);
+    const hi = ((v4Parts[0] << 8) | v4Parts[1]).toString(16);
+    const lo = ((v4Parts[2] << 8) | v4Parts[3]).toString(16);
+    normalized = `${ip.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const dblParts = normalized.split("::");
+  if (dblParts.length > 2) return null;
+
+  const head = dblParts[0] ? dblParts[0].split(":").filter(Boolean) : [];
+  const tail = dblParts.length === 2 && dblParts[1] ? dblParts[1].split(":").filter(Boolean) : [];
+  const missing = 8 - (head.length + tail.length);
+  if (dblParts.length === 1 && head.length !== 8) return null;
+  if (dblParts.length === 2 && missing < 0) return null;
+
+  const groups = [
+    ...head,
+    ...(dblParts.length === 2 ? Array<string>(missing).fill("0") : []),
+    ...tail,
+  ];
+  if (groups.length !== 8) return null;
+
+  let result = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    result = (result << 16n) | BigInt(Number.parseInt(g, 16));
+  }
+  return result;
+}
+
 function isPrivateIPv6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  const prefixes = ["::1", "::", "fe80:", "fc00:", "fd00:", "ff"];
-  if (prefixes.some((prefix) => lower === prefix || lower.startsWith(prefix))) {
-    return true;
+  const addr = parseIPv6ToBigInt(ip);
+  if (addr === null) return true;
+
+  // ::/128 (unspecified) and ::1/128 (loopback)
+  if (addr === 0n || addr === 1n) return true;
+
+  // ::ffff:0:0/96 (IPv4-mapped IPv6)
+  const v4MappedPrefix = 0x00000000000000000000ffff00000000n;
+  const v4MappedMask = 0xffffffffffffffffffffffff00000000n;
+  if ((addr & v4MappedMask) === v4MappedPrefix) {
+    const v4Val = Number(addr & 0xffffffffn);
+    const parts = [
+      (v4Val >>> 24) & 0xff,
+      (v4Val >>> 16) & 0xff,
+      (v4Val >>> 8) & 0xff,
+      v4Val & 0xff,
+    ];
+    return isPrivateIPv4(parts);
   }
-  // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1)
-  if (lower.startsWith("::ffff:")) {
-    const v4Part = lower.replace("::ffff:", "");
-    if (net.isIP(v4Part) === 4) {
-      return isPrivateOrReservedIp(v4Part);
-    }
-  }
+
+  const top16 = Number((addr >> 112n) & 0xffffn);
+  // fc00::/7 (Unique Local Addresses: fc00..fdff)
+  if ((top16 & 0xfe00) === 0xfc00) return true;
+  // fe80::/10 (Link-Local: fe80..febf)
+  if ((top16 & 0xffc0) === 0xfe80) return true;
+  // ff00::/8 (Multicast)
+  if ((top16 & 0xff00) === 0xff00) return true;
+  // 2001:db8::/32 (Documentation)
+  if (Number((addr >> 96n) & 0xffffffffn) === 0x20010db8) return true;
+  // 100::/64 (Discard-Only)
+  if ((addr >> 64n) === 0x0100000000000000n) return true;
+  // 64:ff9b::/96 (NAT64)
+  if ((addr >> 32n) === 0x0064ff9b0000000000000000n) return true;
+
   return false;
 }
 
@@ -36,12 +98,13 @@ function isPrivateIPv6(ip: string): boolean {
  * If the input is NOT an IP address (e.g. a domain name), returns false.
  */
 export function isPrivateOrReservedIp(ip: string): boolean {
-  const ipVersion = net.isIP(ip);
+  const cleanIp = ip.replace(/^\[|\]$/g, "");
+  const ipVersion = net.isIP(cleanIp);
   if (ipVersion === 4) {
-    return isPrivateIPv4(ip.split(".").map(Number));
+    return isPrivateIPv4(cleanIp.split(".").map(Number));
   }
   if (ipVersion === 6) {
-    return isPrivateIPv6(ip);
+    return isPrivateIPv6(cleanIp);
   }
   return false;
 }
@@ -66,7 +129,7 @@ export async function validateSsrfTarget(urlStr: string): Promise<SsrfValidation
       return { valid: false, error: "Only http and https protocols are permitted." };
     }
 
-    const hostname = parsed.hostname;
+    const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
     if (!hostname) {
       return { valid: false, error: "Missing hostname." };
     }
@@ -91,21 +154,33 @@ export async function validateSsrfTarget(urlStr: string): Promise<SsrfValidation
       return { valid: true, resolvedIp: hostname };
     }
 
-    // Domain name: Resolve DNS and check resulting IP to prevent DNS rebinding
+    // Domain name: Resolve all DNS records with timeout to prevent DNS rebinding / dual-stack bypass
     try {
-      const { address } = await lookup(hostname);
-      if (isPrivateOrReservedIp(address)) {
-        return {
-          valid: false,
-          resolvedIp: address,
-          error: `Domain ${hostname} resolves to private/reserved IP (${address}), which is blocked.`,
-        };
+      const addresses = await Promise.race([
+        lookup(hostname, { all: true }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("DNS lookup timed out")), 3000)
+        ),
+      ]);
+      if (!addresses || addresses.length === 0) {
+        return { valid: false, error: `DNS resolution returned no records for ${hostname}.` };
       }
-      return { valid: true, resolvedIp: address };
-    } catch (dnsErr: any) {
-      return { valid: false, error: `DNS resolution failed for host ${hostname}: ${dnsErr.message}` };
+      for (const entry of addresses) {
+        if (isPrivateOrReservedIp(entry.address)) {
+          return {
+            valid: false,
+            resolvedIp: entry.address,
+            error: `Domain ${hostname} resolves to private/reserved IP (${entry.address}), which is blocked.`,
+          };
+        }
+      }
+      return { valid: true, resolvedIp: addresses[0].address };
+    } catch (dnsErr: unknown) {
+      const msg = dnsErr instanceof Error ? dnsErr.message : String(dnsErr);
+      return { valid: false, error: `DNS resolution failed for host ${hostname}: ${msg}` };
     }
-  } catch (err: any) {
-    return { valid: false, error: `Invalid URL: ${err.message}` };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { valid: false, error: `Invalid URL: ${msg}` };
   }
 }

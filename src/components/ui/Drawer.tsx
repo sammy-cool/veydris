@@ -135,12 +135,12 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
         onClick={onClose}
       />
 
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
+      <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
         <div
           role="dialog"
           aria-modal="true"
           aria-label={vulnerability.title}
-          className="w-screen max-w-2xl bg-navy-900 border-l border-navy-800 shadow-2xl flex flex-col"
+          className="w-full max-w-2xl bg-navy-900 border-l border-navy-800 shadow-2xl flex flex-col"
         >
           {/* Header */}
           <div className="p-6 border-b border-navy-800 flex items-start justify-between bg-navy-950/40">

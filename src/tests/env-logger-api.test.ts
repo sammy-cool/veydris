@@ -9,6 +9,8 @@ import {
   clampPaginationLimit,
 } from "@/lib/api/apiResponse";
 import { parseNucleiStyleTemplate } from "@/lib/scanner/customRulesEngine";
+import { isPrivateOrReservedIp, validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
 import { safeParseJsonArray, safeParseJsonObject } from "@/lib/utils";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
@@ -141,5 +143,27 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
 
   it("throws a descriptive error on malformed Nuclei JSON templates", () => {
     expect(() => parseNucleiStyleTemplate("{bad-json")).toThrow(/Invalid Nuclei JSON template/);
+  });
+
+  it("blocks expanded IPv6, IPv4-mapped IPv6, bracketed IPv6, and ULA/link-local SSRF targets", async () => {
+    expect(isPrivateOrReservedIp("[::1]")).toBe(true);
+    expect(isPrivateOrReservedIp("0:0:0:0:0:0:0:1")).toBe(true);
+    expect(isPrivateOrReservedIp("::ffff:127.0.0.1")).toBe(true);
+    expect(isPrivateOrReservedIp("0:0:0:0:0:ffff:7f00:0001")).toBe(true);
+    expect(isPrivateOrReservedIp("fc01::1")).toBe(true);
+    expect(isPrivateOrReservedIp("fe90::1")).toBe(true);
+    expect(isPrivateOrReservedIp("2606:4700:4700::1111")).toBe(false);
+
+    const v6Loopback = await validateSsrfTarget("https://[::1]:8080/admin");
+    expect(v6Loopback.valid).toBe(false);
+    const v4Mapped = await validateSsrfTarget("https://[::ffff:169.254.169.254]/latest/meta-data/");
+    expect(v4Mapped.valid).toBe(false);
+  });
+
+  it("defaults omitted session token roles to least-privilege AUDITOR", async () => {
+    const token = await createSignedSessionToken({ email: "user@veydris.local" });
+    const verified = await verifySignedSessionToken(token);
+    expect(verified.valid).toBe(true);
+    expect(verified.user?.role).toBe("AUDITOR");
   });
 });

@@ -1,9 +1,25 @@
 import { BRAND } from "@/config/brand";
 import { AUTH_CONSTANTS } from "@/constants";
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET ||
-  `${BRAND.name.toLowerCase()}_secure_session_signing_secret_dev_2026`;
+const globalForSession = globalThis as unknown as {
+  __veydrisEphemeralSessionSecret?: string;
+};
+
+function getSessionSecret(): string {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured.length > 0) {
+    return configured;
+  }
+  if (!globalForSession.__veydrisEphemeralSessionSecret) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    globalForSession.__veydrisEphemeralSessionSecret = Array.from(bytes, (b) =>
+      b.toString(16).padStart(2, "0")
+    ).join("");
+  }
+  return globalForSession.__veydrisEphemeralSessionSecret;
+}
+
 const enc = new TextEncoder();
 
 export interface SessionUser {
@@ -27,19 +43,23 @@ export async function createSignedSessionToken(
   user: { email: string; name?: string; role?: string },
   maxAgeMs = AUTH_CONSTANTS.SESSION_MAX_AGE_MS
 ): Promise<string> {
+  const upperRole = user.role?.toUpperCase();
+  const safeRole: SessionUser["role"] =
+    upperRole === "ADMIN" || upperRole === "OPERATOR" || upperRole === "AUDITOR"
+      ? upperRole
+      : "AUDITOR";
+
   const payload: SessionUser = {
     email: user.email.toLowerCase().trim(),
-    name: user.name?.trim() || user.email.split("@")[0].toUpperCase() || "SecOps Admin",
-    role: (user.role?.toUpperCase() === "AUDITOR" || user.role?.toUpperCase() === "OPERATOR")
-      ? (user.role.toUpperCase() as "OPERATOR" | "AUDITOR")
-      : "ADMIN",
+    name: user.name?.trim() || user.email.split("@")[0].toUpperCase() || "SecOps User",
+    role: safeRole,
     exp: Date.now() + maxAgeMs,
   };
 
   const b64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const key = await crypto.subtle.importKey(
     "raw",
-    enc.encode(SESSION_SECRET),
+    enc.encode(getSessionSecret()),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
@@ -72,7 +92,7 @@ export async function verifySignedSessionToken(
         const [b64, hexSig] = parts;
         const key = await crypto.subtle.importKey(
           "raw",
-          enc.encode(SESSION_SECRET),
+          enc.encode(getSessionSecret()),
           { name: "HMAC", hash: "SHA-256" },
           false,
           ["verify"]
@@ -87,13 +107,13 @@ export async function verifySignedSessionToken(
 
         const data = JSON.parse(Buffer.from(b64, "base64url").toString("utf-8")) as SessionUser;
 
-        if (data.exp && Date.now() > data.exp) {
+        if (typeof data.exp !== "number" || !Number.isFinite(data.exp) || Date.now() > data.exp) {
           return { valid: false, expired: true, error: "Session token expired" };
         }
 
         return { valid: true, user: data };
-      } catch (err: any) {
-        return { valid: false, error: err.message };
+      } catch (err: unknown) {
+        return { valid: false, error: err instanceof Error ? err.message : "Invalid token" };
       }
     }
   }

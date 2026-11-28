@@ -1,5 +1,6 @@
 import http from "node:http";
 import https from "node:https";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import {
   StressTestConfig,
   StressTestResult,
@@ -387,6 +388,11 @@ export class LoadGenerator {
         durationMs,
         concurrency
       );
+    }
+
+    const ssrfCheck = await validateSsrfTarget(config.targetUrl);
+    if (!ssrfCheck.valid) {
+      throw new Error(`SSRF Security Violation: ${ssrfCheck.error}`);
     }
 
     const latencies: number[] = [];
@@ -824,6 +830,10 @@ export class LoadGenerator {
     ];
 
     const results: WafEvasionProbe[] = [];
+    const ssrfCheck = await validateSsrfTarget(targetUrl);
+    if (!ssrfCheck.valid) {
+      return results;
+    }
     const baseParsed = new URL(targetUrl);
 
     for (const p of rawProbes) {

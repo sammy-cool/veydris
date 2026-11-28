@@ -17,9 +17,16 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const requestedEmail = searchParams.get("email")?.toLowerCase().trim();
-    const email = requestedEmail || auth.userEmail || "admin@veydris.io";
+    const email = requestedEmail || auth.userEmail;
 
-    if (auth.userEmail && requestedEmail && requestedEmail !== auth.userEmail.toLowerCase() && auth.userRole !== "ADMIN") {
+    if (!email) {
+      return NextResponse.json(
+        { error: "Email address is required to provision 2FA." },
+        { status: 400 }
+      );
+    }
+
+    if ((!auth.userEmail || email !== auth.userEmail.toLowerCase()) && auth.userRole !== "ADMIN") {
       return NextResponse.json(
         { error: "Forbidden: Cannot provision 2FA secrets for another user." },
         { status: 403 }
@@ -57,11 +64,18 @@ export async function POST(req: Request) {
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { token, secret, email } = parsedBody.data;
-    const targetEmail = (typeof email === "string" && email.trim() ? email : auth.userEmail || "admin@veydris.io")
+    const targetEmail = (typeof email === "string" && email.trim() ? email : auth.userEmail || "")
       .toLowerCase()
       .trim();
 
-    if (auth.userEmail && targetEmail !== auth.userEmail.toLowerCase() && auth.userRole !== "ADMIN") {
+    if (!targetEmail) {
+      return NextResponse.json(
+        { error: "Email address is required to activate 2FA." },
+        { status: 400 }
+      );
+    }
+
+    if ((!auth.userEmail || targetEmail !== auth.userEmail.toLowerCase()) && auth.userRole !== "ADMIN") {
       return NextResponse.json(
         { error: "Forbidden: Cannot modify 2FA settings for another user account." },
         { status: 403 }
