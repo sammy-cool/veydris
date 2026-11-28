@@ -14,7 +14,29 @@ interface VerificationOutcome {
   evidence: string;
 }
 
-async function verifyDnsFinding(vuln: any, titleLower: string): Promise<VerificationOutcome> {
+interface VerifyVulnContext {
+  id: string;
+  targetId: string;
+  title: string;
+  description: string;
+  cweId: string | null;
+  affectedUrl: string;
+  httpMethod: string | null;
+  parameter: string | null;
+  target: {
+    name: string;
+    url: string;
+    sslStatus: string;
+  };
+}
+
+interface SastIssueRecord {
+  ruleId?: string;
+  cweId?: string;
+  title?: string;
+}
+
+async function verifyDnsFinding(vuln: VerifyVulnContext, titleLower: string): Promise<VerificationOutcome> {
   try {
     const hostname = new URL(vuln.target.url).hostname;
     const parts = hostname.split(".");
@@ -25,7 +47,7 @@ async function verifyDnsFinding(vuln: any, titleLower: string): Promise<Verifica
       const records = await resolveTxt(dmarcHost).catch(() => []);
       const flat = records.map((r) => r.join(""));
       const dmarc = flat.find((r) => r.toLowerCase().startsWith("v=dmarc1"));
-      if (dmarc && !dmarc.includes("p=none")) {
+      if (dmarc && !dmarc.toLowerCase().includes("p=none")) {
         return {
           isResolved: true,
           verificationNote: `DMARC policy verified active on ${dmarcHost}: ${dmarc}`,
@@ -54,16 +76,17 @@ async function verifyDnsFinding(vuln: any, titleLower: string): Promise<Verifica
       verificationNote: `No valid SPF record found on apex domain ${domain}`,
       evidence: `DNS TXT query on ${domain}`,
     };
-  } catch (dnsErr: any) {
+  } catch (dnsErr: unknown) {
+    const msg = dnsErr instanceof Error ? dnsErr.message : String(dnsErr);
     return {
       isResolved: false,
-      verificationNote: `DNS verification note: ${dnsErr.message}`,
+      verificationNote: `DNS verification note: ${msg}`,
       evidence: "DNS query error",
     };
   }
 }
 
-async function verifySastFinding(vuln: any, titleLower: string): Promise<VerificationOutcome> {
+async function verifySastFinding(vuln: VerifyVulnContext, titleLower: string): Promise<VerificationOutcome> {
   try {
     const latestAnalysis = await prisma.codeAnalysis.findFirst({
       where: { targetId: vuln.targetId },
@@ -80,16 +103,21 @@ async function verifySastFinding(vuln: any, titleLower: string): Promise<Verific
       };
     }
 
-    let issues: any[] = [];
+    let issues: SastIssueRecord[] = [];
     try {
-      issues = JSON.parse(latestAnalysis.issuesJson || "[]");
-    } catch {}
+      const parsedIssues = JSON.parse(latestAnalysis.issuesJson || "[]");
+      if (Array.isArray(parsedIssues)) {
+        issues = parsedIssues as SastIssueRecord[];
+      }
+    } catch {
+      // Ignore malformed stored JSON
+    }
 
     const ruleMatch = vuln.description.match(/\[Sonar Rule:\s*([A-Za-z0-9_:-]+)\]/);
     const ruleId = ruleMatch ? ruleMatch[1].trim() : null;
 
     const stillPresent = issues.some(
-      (i: any) =>
+      (i) =>
         (ruleId && i.ruleId === ruleId) ||
         (vuln.cweId && i.cweId === vuln.cweId) ||
         (i.title && i.title.toLowerCase() === titleLower)
@@ -108,10 +136,11 @@ async function verifySastFinding(vuln: any, titleLower: string): Promise<Verific
       verificationNote: `SAST violation still present in latest codebase audit (${latestAnalysis.fileName}, Quality Gate: ${latestAnalysis.qualityGate}).`,
       evidence,
     };
-  } catch (sastErr: any) {
+  } catch (sastErr: unknown) {
+    const msg = sastErr instanceof Error ? sastErr.message : String(sastErr);
     return {
       isResolved: false,
-      verificationNote: `SAST verification note: ${sastErr.message}`,
+      verificationNote: `SAST verification note: ${msg}`,
       evidence: "SAST error",
     };
   }
@@ -206,7 +235,7 @@ async function checkActiveExploitRemediation(effectiveUrl: string, titleLower: s
   return null;
 }
 
-async function verifyHttpFinding(vuln: any, titleLower: string, cwe: string, startTime: number): Promise<VerificationOutcome> {
+async function verifyHttpFinding(vuln: VerifyVulnContext, titleLower: string, cwe: string, startTime: number): Promise<VerificationOutcome> {
   try {
     let effectiveUrl = vuln.affectedUrl;
     if (effectiveUrl.startsWith("/")) {
@@ -298,10 +327,11 @@ async function verifyHttpFinding(vuln: any, titleLower: string, cwe: string, sta
       verificationNote: `Endpoint is reachable (HTTP ${res.status}), but automated network probe cannot verify remediation for '${vuln.title}'. Code-level verification required.`,
       evidence,
     };
-  } catch (probeErr: any) {
+  } catch (probeErr: unknown) {
+    const msg = probeErr instanceof Error ? probeErr.message : String(probeErr);
     return {
       isResolved: false,
-      verificationNote: `Endpoint probe error: ${probeErr.message}`,
+      verificationNote: `Endpoint probe error: ${msg}`,
       evidence: "Probe exception",
     };
   }

@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesEngine";
+import { copyTextToClipboard } from "@/lib/utils";
 
 interface TeamMember {
   id: string;
@@ -231,7 +232,7 @@ function TwoFactorAuthCard({
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(totpSecret);
+                    void copyTextToClipboard(totpSecret);
                     setCopiedTotpSecret(true);
                     setTimeout(() => setCopiedTotpSecret(false), 2000);
                   }}
@@ -792,13 +793,13 @@ export default function SettingsPage() {
   };
 
   const handleCopy = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
+    void copyTextToClipboard(text);
     setCopiedKey(id);
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
   const handleCopyNewToken = (token: string) => {
-    navigator.clipboard.writeText(token);
+    void copyTextToClipboard(token);
     setCopiedNewToken(true);
     setTimeout(() => setCopiedNewToken(false), 2500);
   };
@@ -1199,7 +1200,7 @@ export default function SettingsPage() {
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    navigator.clipboard.writeText(getCiSnippet());
+                    void copyTextToClipboard(getCiSnippet());
                     setCopiedCiSnippet(true);
                     setTimeout(() => setCopiedCiSnippet(false), 2000);
                   }}
@@ -1323,7 +1324,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard.writeText(getCronSnippet());
+                      void copyTextToClipboard(getCronSnippet());
                       setCopiedCron(true);
                       setTimeout(() => setCopiedCron(false), 2000);
                     }}
