@@ -273,6 +273,11 @@ export default function CodeAnalysisPage() {
   const [deletingAuditId, setDeletingAuditId] = useState<string | null>(null);
   const [clearingHistory, setClearingHistory] = useState(false);
   const [historyTargetFilter, setHistoryTargetFilter] = useState<string>("");
+  const [appOrigin, setAppOrigin] = useState<string>("");
+
+  useEffect(() => {
+    setAppOrigin(window.location.origin);
+  }, []);
 
   const downloadFile = (content: string, filename: string, mimeType: string = "application/json") => {
     const blob = new Blob([content], { type: mimeType });
@@ -1547,14 +1552,15 @@ export default function CodeAnalysisPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label htmlFor="sonar-webhook-url" className="block text-xs font-semibold text-slate-300 mb-1">
                   Veydris Ingestion Webhook URL
                 </label>
                 <div className="flex items-center gap-2">
                   <input
+                    id="sonar-webhook-url"
                     type="text"
                     readOnly
-                    value={`${typeof window !== "undefined" ? window.location.origin : ""}/api/sonar/webhook`}
+                    value={`${appOrigin}/api/sonar/webhook`}
                     className="flex-1 bg-navy-950 border border-navy-800 rounded-lg px-3 py-2 text-xs font-mono text-brand-400 select-all"
                   />
                   <Button onClick={copyWebhookUrl} variant="outline" className="shrink-0 flex items-center gap-1.5">

@@ -413,6 +413,9 @@ export default function TargetsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetId: target.id }),
       });
+      if (!res.ok) {
+        throw new Error(`Subdomain discovery failed with HTTP ${res.status}`);
+      }
       const data = await res.json();
       setDiscoveredSubdomains(data.subdomains || []);
     } catch (err) {
@@ -499,11 +502,14 @@ export default function TargetsPage() {
   const handleQuickScan = async (targetId: string) => {
     try {
       setScanningTargetId(targetId);
-      await fetch("/api/scans", {
+      const res = await fetch("/api/scans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetId, profile: "OWASP_TOP_10", mockMode: false }),
       });
+      if (!res.ok) {
+        throw new Error(`Quick scan failed with HTTP ${res.status}`);
+      }
       await fetchTargets();
     } catch (err) {
       console.error("Failed to run quick scan", err);
@@ -544,7 +550,9 @@ export default function TargetsPage() {
       const a = document.createElement("a");
       a.href = url;
       a.download = `veydris-${target.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-waf.conf`;
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
       console.error("Failed to download WAF bundle", err);
@@ -555,7 +563,7 @@ export default function TargetsPage() {
     if (!targetToDelete) return;
     try {
       setIsDeleting(true);
-      const res = await fetch(`/api/targets?id=${targetToDelete.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/targets?id=${encodeURIComponent(targetToDelete.id)}`, { method: "DELETE" });
       if (res.ok) {
         setTargetToDelete(null);
         await fetchTargets();

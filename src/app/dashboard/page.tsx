@@ -115,9 +115,13 @@ export default function DashboardOverviewPage() {
           if (["SCAN_PROGRESS", "TARGET_UPDATED", "VULN_STATUS_CHANGED"].includes(parsed.type)) {
             fetchDashboardData();
           }
-        } catch {}
+        } catch (err) {
+          console.warn("Malformed SSE event payload", err);
+        }
       };
-    } catch {}
+    } catch (err) {
+      console.warn("EventSource unavailable for live dashboard updates", err);
+    }
 
     return () => {
       if (eventSource) eventSource.close();

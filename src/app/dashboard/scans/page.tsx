@@ -199,9 +199,13 @@ export default function ScansPage() {
           if (["SCAN_PROGRESS", "TARGET_UPDATED"].includes(parsed.type)) {
             fetchScansAndTargets();
           }
-        } catch {}
+        } catch (err) {
+          console.warn("Malformed SSE event payload", err);
+        }
       };
-    } catch {}
+    } catch (err) {
+      console.warn("EventSource unavailable for live scan updates", err);
+    }
 
     return () => {
       if (eventSource) eventSource.close();
@@ -211,11 +215,15 @@ export default function ScansPage() {
 
   const handleLaunchScan = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedTargetId && !customUrl.trim()) {
+      setLiveLogs((prev) => [...prev, "[Validation Error] Please select a target or provide a custom URL."]);
+      return;
+    }
     setIsScanning(true);
     setIsModalOpen(false);
     setLiveProgress(5);
     const targetObj = targets.find((t) => t.id === selectedTargetId);
-    const targetName = targetObj ? targetObj.name : customUrl || "Target Domain";
+    const targetName = targetObj ? targetObj.name : customUrl.trim() || "Target Domain";
     setLiveLogs([`[SSE Stream] Connecting to heuristic scan engine for ${targetName}...`]);
 
     try {
@@ -224,7 +232,7 @@ export default function ScansPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           targetId: selectedTargetId || undefined,
-          targetUrl: !selectedTargetId ? customUrl : undefined,
+          targetUrl: !selectedTargetId ? customUrl.trim() : undefined,
           profile: selectedProfile,
           mockMode: !isLiveProbe,
         }),
@@ -263,9 +271,10 @@ export default function ScansPage() {
           }
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Unknown streaming error";
       console.error("Error executing streaming scan", err);
-      setLiveLogs((prev) => [...prev, `[Fatal Error] ${err.message}`]);
+      setLiveLogs((prev) => [...prev, `[Fatal Error] ${message}`]);
     } finally {
       setIsScanning(false);
     }
