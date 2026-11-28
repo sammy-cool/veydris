@@ -132,6 +132,15 @@ export function RemediationStudioModal({
   } | null>(null);
   const [isLoadingWaf, setIsLoadingWaf] = useState(false);
   const [copiedWaf, setCopiedWaf] = useState(false);
+  const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wafTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+      if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setPrResult(null);
@@ -147,11 +156,13 @@ export function RemediationStudioModal({
 
   const diffLines = generateDiffLines(vulnerability);
 
-  const handleCopyUnifiedDiff = () => {
+  const handleCopyUnifiedDiff = async () => {
     const patchText = diffLines.map((l) => l.text).join("\n");
-    void copyTextToClipboard(patchText);
+    const ok = await copyTextToClipboard(patchText);
+    if (!ok) return;
     setCopiedPatch(true);
-    setTimeout(() => setCopiedPatch(false), 2000);
+    if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+    patchTimerRef.current = setTimeout(() => setCopiedPatch(false), 2000);
   };
 
   const handleDispatchPr = async (e: React.FormEvent) => {
@@ -256,11 +267,13 @@ export function RemediationStudioModal({
         {/* Modal Body */}
         <div className="p-6 space-y-6 overflow-y-auto flex-1">
           {/* Studio Mode Switcher */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-navy-800 pb-3">
+          <div role="tablist" aria-label="Remediation studio mode" className="flex flex-wrap items-center gap-2 border-b border-navy-800 pb-3">
             <button
               type="button"
+              role="tab"
+              aria-selected={studioTab === "code"}
               onClick={() => setStudioTab("code")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+              className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                 studioTab === "code"
                   ? "bg-brand-500/20 text-brand-300 border border-brand-500/40"
                   : "text-slate-400 hover:text-white bg-navy-950/50 border border-navy-800"
@@ -271,6 +284,8 @@ export function RemediationStudioModal({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={studioTab === "waf"}
               onClick={async () => {
                 setStudioTab("waf");
                 if (wafBundle || isLoadingWaf) return;
@@ -301,7 +316,7 @@ export function RemediationStudioModal({
                   setIsLoadingWaf(false);
                 }
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+              className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                 studioTab === "waf"
                   ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                   : "text-slate-400 hover:text-white bg-navy-950/50 border border-navy-800"
@@ -315,13 +330,15 @@ export function RemediationStudioModal({
           {studioTab === "waf" ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div role="tablist" aria-label="WAF platform" className="flex flex-wrap items-center gap-2">
                   {(["nginx", "modsecurity", "cloudflare"] as const).map((plat) => (
                     <button
                       key={plat}
                       type="button"
+                      role="tab"
+                      aria-selected={wafPlatform === plat}
                       onClick={() => setWafPlatform(plat)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize border transition-colors ${
+                      className={`min-h-[44px] px-3 py-1.5 rounded-md text-xs font-semibold capitalize border transition-colors ${
                         wafPlatform === plat
                           ? "bg-brand-500/20 text-brand-300 border-brand-500/40"
                           : "bg-navy-950 text-slate-400 border-navy-800 hover:text-white"
@@ -336,10 +353,12 @@ export function RemediationStudioModal({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        void copyTextToClipboard(wafBundle[wafPlatform]);
+                      onClick={async () => {
+                        const ok = await copyTextToClipboard(wafBundle[wafPlatform]);
+                        if (!ok) return;
                         setCopiedWaf(true);
-                        setTimeout(() => setCopiedWaf(false), 2000);
+                        if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
+                        wafTimerRef.current = setTimeout(() => setCopiedWaf(false), 2000);
                       }}
                       className="h-8 text-xs gap-1 border-navy-700"
                     >
@@ -487,10 +506,11 @@ export function RemediationStudioModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                <label htmlFor="remediation-repo" className="text-[11px] font-medium text-slate-400 block mb-1">
                   Target Repository (owner/repo)
                 </label>
                 <input
+                  id="remediation-repo"
                   type="text"
                   required
                   value={repo}
@@ -501,10 +521,11 @@ export function RemediationStudioModal({
               </div>
 
               <div>
-                <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                <label htmlFor="remediation-github-token" className="text-[11px] font-medium text-slate-400 block mb-1">
                   GitHub Personal Access Token (Optional for Dry-Run)
                 </label>
                 <input
+                  id="remediation-github-token"
                   type="password"
                   value={githubToken}
                   onChange={(e) => setGithubToken(e.target.value)}
@@ -514,7 +535,7 @@ export function RemediationStudioModal({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"

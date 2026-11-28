@@ -10,6 +10,15 @@ import { BRAND } from "@/config/brand";
 import { generateRemediationPatches } from "@/lib/remediation/patchGenerator";
 import { copyTextToClipboard } from "@/lib/utils";
 
+type FrameworkKey = "nextjs" | "nginx" | "apache" | "express";
+
+const FRAMEWORK_TABS: ReadonlyArray<{ key: FrameworkKey; label: string }> = [
+  { key: "nextjs", label: "Next.js / Node" },
+  { key: "nginx", label: "NGINX (conf)" },
+  { key: "apache", label: "Apache (.htaccess)" },
+  { key: "express", label: "Express.js (Helmet)" },
+];
+
 interface DrawerProps {
   isOpen: boolean;
   onClose: () => void;
@@ -20,9 +29,18 @@ interface DrawerProps {
 }
 
 export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete, onOpenRemediationStudio }: DrawerProps) {
-  const [copied, setCopied] = React.useState(false);
-  const [selectedFramework, setSelectedFramework] = useState<"nextjs" | "nginx" | "apache" | "express">("nextjs");
+  const [copied, setCopied] = useState(false);
+  const [selectedFramework, setSelectedFramework] = useState<FrameworkKey>("nextjs");
   const [copiedPatch, setCopiedPatch] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+    };
+  }, []);
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState<{
     resolved: boolean;
@@ -70,10 +88,12 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
 
   if (!isOpen || !vulnerability) return null;
 
-  const handleCopy = (text: string) => {
-    void copyTextToClipboard(text);
+  const handleCopy = async (text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
   const handleExportAdvisory = () => {
@@ -262,12 +282,14 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                     </h4>
                     <button
                       type="button"
-                      onClick={() => {
-                        void copyTextToClipboard(patches[selectedFramework]);
+                      onClick={async () => {
+                        const ok = await copyTextToClipboard(patches[selectedFramework]);
+                        if (!ok) return;
                         setCopiedPatch(true);
-                        setTimeout(() => setCopiedPatch(false), 2000);
+                        if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+                        patchTimerRef.current = setTimeout(() => setCopiedPatch(false), 2000);
                       }}
-                      className="text-xs flex items-center gap-1.5 px-2.5 py-1 rounded bg-navy-800 text-slate-300 hover:text-white hover:bg-navy-700 transition-colors"
+                      className="min-h-[44px] text-xs flex items-center gap-1.5 px-3 py-1.5 rounded bg-navy-800 text-slate-300 hover:text-white hover:bg-navy-700 transition-colors"
                     >
                       {copiedPatch ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       <span>{copiedPatch ? "Copied Patch!" : "Copy Drop-In Patch"}</span>
@@ -276,17 +298,19 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
 
                   <div className="rounded-lg border border-navy-800 bg-navy-950 overflow-hidden shadow-lg">
                     {/* Framework Selector Tabs */}
-                    <div className="flex items-center border-b border-navy-800 bg-navy-900/90 px-2 pt-2 gap-1 overflow-x-auto">
-                      {[
-                        { key: "nextjs", label: "Next.js / Node" },
-                        { key: "nginx", label: "NGINX (conf)" },
-                        { key: "apache", label: "Apache (.htaccess)" },
-                        { key: "express", label: "Express.js (Helmet)" },
-                      ].map((tab) => (
+                    <div
+                      role="tablist"
+                      aria-label="Patch framework"
+                      className="flex items-center border-b border-navy-800 bg-navy-900/90 px-2 pt-2 gap-1 overflow-x-auto"
+                    >
+                      {FRAMEWORK_TABS.map((tab) => (
                         <button
                           key={tab.key}
-                          onClick={() => setSelectedFramework(tab.key as any)}
-                          className={`px-3 py-1.5 text-xs font-medium rounded-t transition-colors whitespace-nowrap ${
+                          type="button"
+                          role="tab"
+                          aria-selected={selectedFramework === tab.key}
+                          onClick={() => setSelectedFramework(tab.key)}
+                          className={`min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-t transition-colors whitespace-nowrap ${
                             selectedFramework === tab.key
                               ? "bg-navy-950 text-white border-t-2 border-brand-500 font-semibold shadow"
                               : "text-slate-400 hover:text-slate-200"
@@ -344,7 +368,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
           </div>
 
           {/* Drawer Footer / Triage Actions */}
-          <div className="p-4 border-t border-navy-800 bg-navy-950/60 flex items-center justify-between gap-3">
+          <div className="p-4 border-t border-navy-800 bg-navy-950/60 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="text-xs text-slate-400">Current Status:</span>
               <Badge variant={vulnerability.status}>{vulnerability.status}</Badge>

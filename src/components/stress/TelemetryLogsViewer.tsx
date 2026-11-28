@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import { Terminal, Download, Copy, Check, Search, Filter } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { StressTelemetryLogEntry } from "@/lib/stress/types";
+import { copyTextToClipboard } from "@/lib/utils";
 
 interface TelemetryLogsViewerProps {
   logs: StressTelemetryLogEntry[];
@@ -30,6 +31,13 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [phaseFilter, setPhaseFilter] = useState<string>("ALL");
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const filteredLogs = useMemo(() => {
     return logs.filter((log) => {
@@ -58,13 +66,11 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
 
   const handleCopyLogs = async () => {
     const text = logs.map((l) => l.logMessage).join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // ignore
-    }
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
+    setCopied(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
   return (
@@ -109,6 +115,7 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
             <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Filter telemetry logs"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Filter logs by keyword, region, or metric..."
