@@ -38,6 +38,7 @@ import { POST as wafPost } from "@/app/api/remediation/waf/route";
 import { POST as prCheckPost } from "@/app/api/github/pr-check/route";
 import { POST as githubPrPost } from "@/app/api/remediation/github-pr/route";
 import { POST as scansPost } from "@/app/api/scans/route";
+import { POST as scansStreamPost } from "@/app/api/scans/stream/route";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { getClientIp } from "@/lib/security/rateLimiter";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
@@ -500,5 +501,14 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       })
     );
     expect(badScanProfile.status).toBe(400);
+
+    const badStreamProfile = await scansStreamPost(
+      new Request("https://localhost/api/scans/stream", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ targetUrl: "https://example.com", profile: "INVALID_PROFILE", mockMode: true }),
+      })
+    );
+    expect(badStreamProfile.status).toBe(400);
   });
 });

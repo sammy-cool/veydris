@@ -67,7 +67,7 @@ export async function GET(req: Request) {
     // Log the backup operation in the audit trail
     await recordAuditEvent({
       action: "DATABASE_BACKUP_EXPORTED",
-      actor: "Security Administrator",
+      actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Administrator",
       targetId: "SYSTEM",
       severity: "INFO",
       details: {
@@ -88,9 +88,9 @@ export async function GET(req: Request) {
         "X-Backup-Checksum": checksum,
       },
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to generate database backup", details: error.message },
+      { error: "Failed to generate database backup" },
       { status: 500 }
     );
   }
@@ -200,7 +200,7 @@ export async function POST(req: Request) {
 
       await recordAuditEvent({
         action: "DATABASE_RESTORE_EXECUTED",
-        actor: "Security Administrator",
+        actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Administrator",
         targetId: "SYSTEM",
         severity: "WARNING",
         details: {
@@ -228,9 +228,9 @@ export async function POST(req: Request) {
       validatedCounts: body.counts || {},
       exportedAt: body.exportedAt,
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to validate backup bundle", details: error.message },
+      { error: "Failed to validate backup bundle" },
       { status: 500 }
     );
   }

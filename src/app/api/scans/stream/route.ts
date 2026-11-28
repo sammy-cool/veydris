@@ -21,13 +21,30 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = parsedBody.data;
 
+    const VALID_STREAM_PROFILES: ScanProfile[] = ["FAST_RECON", "OWASP_TOP_10", "FULL_DAST", "SSL_AUDIT"];
+    if (typeof profile !== "string" || !VALID_STREAM_PROFILES.includes(profile as ScanProfile)) {
+      return new Response(
+        JSON.stringify({ error: `Invalid scan profile. Must be one of: ${VALID_STREAM_PROFILES.join(", ")}` }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
     let target = null;
-    if (targetId) {
-      target = await prisma.target.findUnique({ where: { id: targetId } });
+    if (typeof targetId === "string" && targetId.trim()) {
+      target = await prisma.target.findUnique({ where: { id: targetId.trim() } });
+      if (target && !mockMode) {
+        const ssrfCheck = await validateSsrfTarget(target.url);
+        if (!ssrfCheck.valid) {
+          return new Response(JSON.stringify({ error: `SSRF Security Violation: ${ssrfCheck.error}` }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
     } else if (targetUrl && typeof targetUrl === "string") {
       let formattedUrl = targetUrl.trim();
       if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
@@ -73,8 +90,14 @@ export async function POST(req: Request) {
 
     const stream = new ReadableStream({
       async start(controller) {
-        function emit(data: Record<string, any>) {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+        let streamClosed = false;
+        function emit(data: Record<string, unknown>) {
+          if (streamClosed) return;
+          try {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+          } catch {
+            streamClosed = true;
+          }
         }
 
         let scanJob: any = null;
@@ -318,7 +341,8 @@ export async function POST(req: Request) {
               newSecurityScore: newScore,
             },
           });
-        } catch (err: any) {
+        } catch (err: unknown) {
+          const errMsg = err instanceof Error ? err.message : "Scan execution failed";
           try {
             if (scanJob?.id) {
               await prisma.scanJob.update({
@@ -326,18 +350,27 @@ export async function POST(req: Request) {
                 data: {
                   status: "FAILED",
                   completedAt: new Date(),
-                  logs: JSON.stringify([`[Orchestrator] Scan execution failed: ${err.message}`]),
+                  logs: JSON.stringify([`[Orchestrator] Scan execution failed: ${errMsg}`]),
                 },
               });
             }
-          } catch {}
+          } catch {
+            // Best-effort job failure status update
+          }
 
           emit({
             type: "ERROR",
-            message: `[Orchestrator] Failure: ${err.message}`,
+            message: `[Orchestrator] Failure: ${errMsg}`,
           });
         } finally {
-          controller.close();
+          if (!streamClosed) {
+            streamClosed = true;
+            try {
+              controller.close();
+            } catch {
+              // Stream controller may already be closed on client abort
+            }
+          }
         }
       },
     });

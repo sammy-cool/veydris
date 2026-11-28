@@ -148,8 +148,7 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
 }
 
 function hasNestedQuantifier(pattern: string): boolean {
-  let depth = 0;
-  let hasInnerQuantifier = false;
+  const groupQuantifierStack: boolean[] = [];
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
     if (ch === "\\") {
@@ -157,17 +156,22 @@ function hasNestedQuantifier(pattern: string): boolean {
       continue;
     }
     if (ch === "(") {
-      depth++;
-      hasInnerQuantifier = false;
-    } else if ((ch === "+" || ch === "*") && depth > 0) {
-      hasInnerQuantifier = true;
-    } else if (ch === ")" && depth > 0) {
-      depth--;
+      groupQuantifierStack.push(false);
+    } else if (
+      (ch === "+" || ch === "*" || ch === "}") &&
+      groupQuantifierStack.length > 0
+    ) {
+      groupQuantifierStack[groupQuantifierStack.length - 1] = true;
+    } else if (ch === ")" && groupQuantifierStack.length > 0) {
+      const innerHadQuantifier = groupQuantifierStack.pop()!;
       const next = pattern[i + 1];
-      if (hasInnerQuantifier && (next === "+" || next === "*" || next === "?" || next === "{")) {
+      const outerHasQuantifier = next === "+" || next === "*" || next === "?" || next === "{";
+      if (innerHadQuantifier && outerHasQuantifier) {
         return true;
       }
-      hasInnerQuantifier = false;
+      if ((innerHadQuantifier || outerHasQuantifier) && groupQuantifierStack.length > 0) {
+        groupQuantifierStack[groupQuantifierStack.length - 1] = true;
+      }
     }
   }
   return false;

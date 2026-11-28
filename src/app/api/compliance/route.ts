@@ -13,13 +13,14 @@ export async function GET(req: Request) {
 
     const rawVulns = await prisma.vulnerability.findMany({
       orderBy: { detectedAt: "desc" },
+      take: 5000,
     });
 
     const vulnerabilities: VulnerabilityDto[] = rawVulns.map((v) => ({
       id: v.id,
       title: v.title,
       description: v.description || "",
-      severity: v.severity as any,
+      severity: v.severity as VulnerabilityDto["severity"],
       cveId: v.cveId || undefined,
       cweId: v.cweId || undefined,
       cvssScore: v.cvssScore,
@@ -27,7 +28,7 @@ export async function GET(req: Request) {
       httpMethod: v.httpMethod,
       proofOfConcept: v.proofOfConcept || undefined,
       remediation: v.remediation || "",
-      status: v.status as any,
+      status: v.status as VulnerabilityDto["status"],
       detectedAt: v.detectedAt.toISOString(),
       targetId: v.targetId,
     }));
@@ -50,8 +51,7 @@ export async function GET(req: Request) {
       evaluatedAt: new Date().toISOString(),
       frameworks,
     });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to evaluate compliance";
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to evaluate compliance" }, { status: 500 });
   }
 }
