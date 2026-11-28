@@ -162,9 +162,9 @@ export async function POST(req: Request) {
     });
 
     return response;
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to generate session", details: error.message },
+      { error: "Failed to generate session" },
       { status: 500 }
     );
   }
@@ -174,7 +174,14 @@ export async function GET(req: Request) {
   try {
     const cookieHeader = req.headers.get("cookie") || "";
     const match = cookieHeader.match(new RegExp(`${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=([^;]+)`));
-    const token = match ? decodeURIComponent(match[1]) : null;
+    let token: string | null = null;
+    if (match?.[1]) {
+      try {
+        token = decodeURIComponent(match[1]);
+      } catch {
+        token = null;
+      }
+    }
 
     const result = await verifySignedSessionToken(token);
     if (!result.valid || !result.user) {
@@ -183,8 +190,8 @@ export async function GET(req: Request) {
     }
 
     return NextResponse.json({ authenticated: true, user: result.user });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to validate session" }, { status: 500 });
   }
 }
 
@@ -200,7 +207,7 @@ export async function DELETE() {
       secure: process.env.NODE_ENV === "production",
     });
     return response;
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to clear session" }, { status: 500 });
   }
 }

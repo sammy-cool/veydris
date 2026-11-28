@@ -400,9 +400,9 @@ export async function POST(req: Request) {
       newStatus: outcome.isResolved ? "RESOLVED" : vuln.status,
       newSecurityScore: newScore,
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to verify remediation", details: error.message },
+      { error: "Failed to verify remediation" },
       { status: 500 }
     );
   }

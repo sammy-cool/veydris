@@ -412,9 +412,9 @@ export async function GET(req: Request) {
     }
 
     return NextResponse.json(reportData);
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to generate report", details: (error as Error).message },
+      { error: "Failed to generate report" },
       { status: 500 }
     );
   }

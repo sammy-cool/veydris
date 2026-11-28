@@ -39,6 +39,7 @@ import { POST as prCheckPost } from "@/app/api/github/pr-check/route";
 import { POST as githubPrPost } from "@/app/api/remediation/github-pr/route";
 import { POST as scansPost } from "@/app/api/scans/route";
 import { POST as scansStreamPost } from "@/app/api/scans/stream/route";
+import { GET as sessionGet } from "@/app/api/auth/session/route";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { getClientIp } from "@/lib/security/rateLimiter";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
@@ -510,5 +511,12 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       })
     );
     expect(badStreamProfile.status).toBe(400);
+
+    const malformedSessionRes = await sessionGet(
+      new Request("https://localhost/api/auth/session", {
+        headers: { cookie: "veydris_session=%E0%A4%A" },
+      })
+    );
+    expect(malformedSessionRes.status).toBe(401);
   });
 });

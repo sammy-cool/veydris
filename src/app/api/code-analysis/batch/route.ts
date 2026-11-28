@@ -94,10 +94,10 @@ export async function POST(req: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error("Failed to execute batch code analysis", { error });
     return NextResponse.json(
-      { error: error.message || "Failed to execute batch code analysis" },
+      { error: "Failed to execute batch code analysis" },
       { status: 500 }
     );
   }
