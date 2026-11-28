@@ -3,38 +3,13 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  ShieldAlert,
-  Globe,
-  Radio,
-  FileText,
-  Settings,
-  LogOut,
-  Zap,
-  Code2,
-  Terminal,
-  Award,
-  PackageCheck,
-  X,
-} from "lucide-react";
+import { LogOut, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BRAND } from "@/config/brand";
+import { DASHBOARD_NAV_ITEMS } from "@/config/navigation";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
-const navigationItems = [
-  { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Vulnerabilities", href: "/dashboard/vulnerabilities", icon: ShieldAlert },
-  { name: "Targets", href: "/dashboard/targets", icon: Globe },
-  { name: "Scans", href: "/dashboard/scans", icon: Radio },
-  { name: "Code Quality & SAST", href: "/dashboard/code-analysis", icon: Code2 },
-  { name: "SBOM & Supply Chain", href: "/dashboard/supply-chain", icon: PackageCheck },
-  { name: "Traffic Simulation", href: "/dashboard/stress-test", icon: Zap },
-  { name: "Compliance & Audits", href: "/dashboard/compliance", icon: Award },
-  { name: "Reports", href: "/dashboard/reports", icon: FileText },
-  { name: "API Reference", href: "/dashboard/api-docs", icon: Terminal },
-  { name: "Settings", href: "/dashboard/settings", icon: Settings },
-];
+const navigationItems = DASHBOARD_NAV_ITEMS;
 
 interface SidebarProps {
   mobileOpen?: boolean;

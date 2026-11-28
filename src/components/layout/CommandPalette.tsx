@@ -3,22 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
 import { useRouter } from "next/navigation";
-import {
-  Search,
-  LayoutDashboard,
-  ShieldAlert,
-  Globe,
-  Radio,
-  Code2,
-  PackageCheck,
-  Zap,
-  Award,
-  FileText,
-  Terminal,
-  Settings,
-  CornerDownLeft,
-  X,
-} from "lucide-react";
+import { Search, ShieldAlert, Terminal, Award, CornerDownLeft, X } from "lucide-react";
+import { DASHBOARD_NAV_ITEMS } from "@/config/navigation";
 
 interface CommandItem {
   id: string;
@@ -31,17 +17,14 @@ interface CommandItem {
 }
 
 const COMMAND_ITEMS: CommandItem[] = [
-  { id: "nav-overview", label: "Overview (DEFCON Command Center)", category: "Navigation", href: "/dashboard", keywords: "home dashboard defcon posture", icon: LayoutDashboard },
-  { id: "nav-vulns", label: "Vulnerabilities Backlog", category: "Navigation", href: "/dashboard/vulnerabilities", keywords: "cwe cve kev triage findings", icon: ShieldAlert },
-  { id: "nav-targets", label: "Targets & Attack Surface", category: "Navigation", href: "/dashboard/targets", keywords: "domains assets subdomains topology", icon: Globe },
-  { id: "nav-scans", label: "Scans & DAST Orchestration", category: "Navigation", href: "/dashboard/scans", keywords: "dast spider nuclei oast", icon: Radio },
-  { id: "nav-sast", label: "Code Quality, SAST & Secrets", category: "Navigation", href: "/dashboard/code-analysis", keywords: "ast dockerfile sonar secrets", icon: Code2 },
-  { id: "nav-sbom", label: "SBOM & Supply Chain (OWASP A06)", category: "Navigation", href: "/dashboard/supply-chain", keywords: "cyclonedx npm pypi go mod kev", icon: PackageCheck },
-  { id: "nav-stress", label: "Traffic & Threat Simulation (BAS)", category: "Navigation", href: "/dashboard/stress-test", keywords: "ddos sqli xss brute force sre", icon: Zap },
-  { id: "nav-compliance", label: "Compliance & Audits Matrix", category: "Navigation", href: "/dashboard/compliance", keywords: "owasp soc2 iso27001 pci hipaa", icon: Award },
-  { id: "nav-reports", label: "Security Reports & SARIF", category: "Navigation", href: "/dashboard/reports", keywords: "sarif csv html pdf export", icon: FileText },
-  { id: "nav-api", label: "API Reference", category: "Navigation", href: "/dashboard/api-docs", keywords: "rest curl bearer endpoints", icon: Terminal },
-  { id: "nav-settings", label: "Settings, RBAC, 2FA & Rules", category: "Navigation", href: "/dashboard/settings", keywords: "totp keys webhooks team", icon: Settings },
+  ...DASHBOARD_NAV_ITEMS.map((item) => ({
+    id: item.id,
+    label: item.commandLabel,
+    category: "Navigation",
+    href: item.href,
+    keywords: item.keywords,
+    icon: item.icon,
+  })),
   { id: "triage-crit", label: "Filter Critical Vulnerabilities", category: "Quick Triage", href: "/dashboard/vulnerabilities?severity=CRITICAL", keywords: "urgent emergency defcon 1", icon: ShieldAlert },
   { id: "triage-high", label: "Filter High Severity Findings", category: "Quick Triage", href: "/dashboard/vulnerabilities?severity=HIGH", keywords: "high risk patch", icon: ShieldAlert },
   { id: "ext-openapi", label: "OpenAPI 3.1 JSON Spec", category: "Endpoints", href: "/api/docs", external: true, keywords: "swagger schema openapi", icon: Terminal },

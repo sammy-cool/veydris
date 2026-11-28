@@ -1,0 +1,117 @@
+import React from "react";
+import {
+  LayoutDashboard,
+  ShieldAlert,
+  Globe,
+  Radio,
+  Code2,
+  PackageCheck,
+  Zap,
+  Award,
+  FileText,
+  Terminal,
+  Settings,
+} from "lucide-react";
+
+export interface DashboardNavItem {
+  id: string;
+  name: string;
+  commandLabel: string;
+  href: string;
+  keywords: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+/**
+ * Single source of truth for dashboard sidebar and command palette navigation.
+ */
+export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
+  {
+    id: "nav-overview",
+    name: "Overview",
+    commandLabel: "Overview (DEFCON Command Center)",
+    href: "/dashboard",
+    keywords: "home dashboard defcon posture",
+    icon: LayoutDashboard,
+  },
+  {
+    id: "nav-vulns",
+    name: "Vulnerabilities",
+    commandLabel: "Vulnerabilities Backlog",
+    href: "/dashboard/vulnerabilities",
+    keywords: "cwe cve kev triage findings",
+    icon: ShieldAlert,
+  },
+  {
+    id: "nav-targets",
+    name: "Targets",
+    commandLabel: "Targets & Attack Surface",
+    href: "/dashboard/targets",
+    keywords: "domains assets subdomains topology",
+    icon: Globe,
+  },
+  {
+    id: "nav-scans",
+    name: "Scans",
+    commandLabel: "Scans & DAST Orchestration",
+    href: "/dashboard/scans",
+    keywords: "dast spider nuclei oast",
+    icon: Radio,
+  },
+  {
+    id: "nav-sast",
+    name: "Code Quality & SAST",
+    commandLabel: "Code Quality, SAST & Secrets",
+    href: "/dashboard/code-analysis",
+    keywords: "ast dockerfile sonar secrets",
+    icon: Code2,
+  },
+  {
+    id: "nav-sbom",
+    name: "SBOM & Supply Chain",
+    commandLabel: "SBOM & Supply Chain (OWASP A06)",
+    href: "/dashboard/supply-chain",
+    keywords: "cyclonedx npm pypi go mod kev",
+    icon: PackageCheck,
+  },
+  {
+    id: "nav-stress",
+    name: "Traffic Simulation",
+    commandLabel: "Traffic & Threat Simulation (BAS)",
+    href: "/dashboard/stress-test",
+    keywords: "ddos sqli xss brute force sre",
+    icon: Zap,
+  },
+  {
+    id: "nav-compliance",
+    name: "Compliance & Audits",
+    commandLabel: "Compliance & Audits Matrix",
+    href: "/dashboard/compliance",
+    keywords: "owasp soc2 iso27001 pci hipaa",
+    icon: Award,
+  },
+  {
+    id: "nav-reports",
+    name: "Reports",
+    commandLabel: "Security Reports & SARIF",
+    href: "/dashboard/reports",
+    keywords: "sarif csv html pdf export",
+    icon: FileText,
+  },
+  {
+    id: "nav-api",
+    name: "API Reference",
+    commandLabel: "API Reference",
+    href: "/dashboard/api-docs",
+    keywords: "rest curl bearer endpoints",
+    icon: Terminal,
+  },
+  {
+    id: "nav-settings",
+    name: "Settings",
+    commandLabel: "Settings, RBAC, 2FA & Rules",
+    href: "/dashboard/settings",
+    keywords: "totp keys webhooks team",
+    icon: Settings,
+  },
+] as const;

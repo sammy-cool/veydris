@@ -216,11 +216,12 @@ export default function DashboardOverviewPage() {
                 </p>
               </div>
               <div className="flex flex-wrap sm:flex-col gap-2.5 w-full sm:w-auto flex-shrink-0">
-                <Link href="/dashboard/targets">
-                  <Button variant="primary" size="sm" className="w-full gap-2">
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Monitored Target
-                  </Button>
+                <Link
+                  href="/dashboard/targets"
+                  className="inline-flex items-center justify-center w-full gap-2 min-h-[44px] sm:min-h-9 px-3 py-1.5 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-lg shadow-brand-600/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Monitored Target</span>
                 </Link>
                 <Button
                   variant="outline"
@@ -472,10 +473,12 @@ export default function DashboardOverviewPage() {
                   {getQualityGateStatusInfo(stats?.codeQuality).text}
                 </div>
               </div>
-              <Link href="/dashboard/code-analysis">
-                <Button size="sm" variant="primary" className="gap-1.5 text-xs">
-                  Launch SAST Workspace <ArrowUpRight className="w-3.5 h-3.5" />
-                </Button>
+              <Link
+                href="/dashboard/code-analysis"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-9 px-3 py-1.5 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-lg shadow-brand-600/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+              >
+                <span>Launch SAST Workspace</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
               </Link>
             </div>
           </CardContent>

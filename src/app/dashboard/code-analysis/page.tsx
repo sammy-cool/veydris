@@ -1088,9 +1088,11 @@ export default function CodeAnalysisPage() {
                           key={issue.id}
                           className="border border-navy-800 rounded-xl bg-navy-950/50 overflow-hidden transition"
                         >
-                          <div
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
                             onClick={() => setExpandedIssue(isExpanded ? null : issue.id)}
-                            className="p-4 flex items-center justify-between cursor-pointer hover:bg-navy-800/40 transition gap-3"
+                            className="w-full text-left p-4 flex items-center justify-between cursor-pointer hover:bg-navy-800/40 transition gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               <span className="shrink-0">{getSeverityBadge(issue.severity)}</span>
@@ -1129,7 +1131,7 @@ export default function CodeAnalysisPage() {
                                 <ChevronRight className="w-4 h-4 text-slate-400" />
                               )}
                             </div>
-                          </div>
+                          </button>
 
                           {isExpanded && (
                             <div className="p-4 border-t border-navy-800 bg-navy-900/60 space-y-3 text-xs">

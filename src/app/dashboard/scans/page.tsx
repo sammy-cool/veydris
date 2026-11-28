@@ -394,10 +394,11 @@ export default function ScansPage() {
               </div>
               <div className="flex items-center gap-2">
                 {selectedScan.findingsCount > 0 && (
-                  <Link href={`/dashboard/vulnerabilities?targetId=${selectedScan.targetId}`}>
-                    <Button size="sm" variant="secondary" className="h-7 text-[11px] px-2.5">
-                      View {selectedScan.findingsCount} Findings
-                    </Button>
+                  <Link
+                    href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(selectedScan.targetId)}`}
+                    className="inline-flex items-center justify-center min-h-[44px] sm:min-h-7 px-2.5 text-[11px] font-medium rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-100 border border-navy-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                  >
+                    View {selectedScan.findingsCount} Findings
                   </Link>
                 )}
                 {selectedScan.logs?.length > 0 && (
