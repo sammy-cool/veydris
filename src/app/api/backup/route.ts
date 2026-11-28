@@ -129,8 +129,14 @@ export async function POST(req: Request) {
       }
     }
 
-    // If action is "restore", perform safe transactional restore of targets and rules
+    // If action is "restore", require and verify integrity checksum before performing transactional restore
     if (body.action === "restore") {
+      if (!body.checksum || typeof body.checksum !== "string") {
+        return NextResponse.json(
+          { error: "Backup integrity violation: SHA-256 checksum is required for restore." },
+          { status: 400 }
+        );
+      }
       const { restoredTargets, restoredRules } = await prisma.$transaction(async (tx) => {
         let targetsCount = 0;
         let rulesCount = 0;

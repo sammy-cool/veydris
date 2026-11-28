@@ -19,6 +19,11 @@ import { enumerateSubdomains } from "@/lib/scanner/subdomainEnumerator";
 import { GET as oastCallbackGet } from "@/app/api/oast/callback/route";
 import { POST as batchAnalysisPost } from "@/app/api/code-analysis/batch/route";
 import { DELETE as keysDelete } from "@/app/api/keys/route";
+import { POST as schedulePost } from "@/app/api/settings/schedule/route";
+import { POST as webhookPost } from "@/app/api/settings/webhook/route";
+import { POST as rulesPost } from "@/app/api/settings/rules/route";
+import { POST as backupPost } from "@/app/api/backup/route";
+import { POST as teamPost } from "@/app/api/settings/team/route";
 import { safeParseJsonArray, safeParseJsonObject } from "@/lib/utils";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
@@ -243,5 +248,55 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     const logged = JSON.parse(spy.mock.calls[0][0] as string);
     expect(logged.occurredAt).toBe("2026-11-28T00:00:00.000Z");
     expect(logged.header).toBe("Bearer [REDACTED]");
+  });
+
+  it("enforces validation on schedule frequency, enabled webhook URL, backup restore checksum, team email, and 404 rule delete", async () => {
+    const adminToken = await createSignedSessionToken({ email: "admin@veydris.local", role: "ADMIN" });
+    const headers = { "Content-Type": "application/json", Cookie: `veydris_session=${adminToken}` };
+
+    const badSchedule = await schedulePost(
+      new Request("https://localhost/api/settings/schedule", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ frequency: "hourly" }),
+      })
+    );
+    expect(badSchedule.status).toBe(400);
+
+    const badWebhook = await webhookPost(
+      new Request("https://localhost/api/settings/webhook", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ enabled: true, url: "" }),
+      })
+    );
+    expect(badWebhook.status).toBe(400);
+
+    const badBackup = await backupPost(
+      new Request("https://localhost/api/backup", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "restore", data: { targets: [], customRules: [] } }),
+      })
+    );
+    expect(badBackup.status).toBe(400);
+
+    const missingRule = await rulesPost(
+      new Request("https://localhost/api/settings/rules", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "delete", ruleId: "nonexistent-rule-id" }),
+      })
+    );
+    expect(missingRule.status).toBe(404);
+
+    const badTeamEmail = await teamPost(
+      new Request("https://localhost/api/settings/team", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: "Test User", email: "not-an-email" }),
+      })
+    );
+    expect(badTeamEmail.status).toBe(400);
   });
 });

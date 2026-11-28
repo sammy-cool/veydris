@@ -26,8 +26,6 @@ export async function POST(req: NextRequest) {
       const hmacHeader = req.headers.get("x-sonar-webhook-hmac-sha256") || "";
       const authHeader = req.headers.get("authorization") || "";
       const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-      const url = new URL(req.url);
-      const secretParam = url.searchParams.get("secret") || "";
 
       let verified = false;
       if (hmacHeader) {
@@ -35,8 +33,6 @@ export async function POST(req: NextRequest) {
         verified = timingSafeMatch(hmacHeader, expected);
       } else if (bearerToken) {
         verified = timingSafeMatch(bearerToken, secret);
-      } else if (secretParam) {
-        verified = timingSafeMatch(secretParam, secret);
       }
 
       if (!verified) {
@@ -122,7 +118,10 @@ export async function POST(req: NextRequest) {
         smellsCount,
         hotspotsCount,
         issuesJson: JSON.stringify(conditions),
-        analyzedAt: analysedAt ? new Date(analysedAt) : new Date(),
+        analyzedAt: (() => {
+          const parsed = analysedAt ? new Date(analysedAt) : null;
+          return parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date();
+        })(),
       },
     });
 

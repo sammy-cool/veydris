@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { triggerScheduledAuditsIfDue } from "@/lib/scheduler/cronEngine";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+
+const frequencySchema = z.enum(["6h", "daily", "weekly"]);
 
 export async function GET(req: Request) {
   try {
@@ -60,7 +63,17 @@ export async function POST(req: Request) {
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { frequency, enabled = true, triggerNow = false } = parsedBody.data;
-    const safeFrequency = typeof frequency === "string" && frequency.trim() ? frequency.trim() : undefined;
+    let safeFrequency: "6h" | "daily" | "weekly" | undefined;
+    if (frequency !== undefined) {
+      const parsedFreq = frequencySchema.safeParse(typeof frequency === "string" ? frequency.trim() : frequency);
+      if (!parsedFreq.success) {
+        return NextResponse.json(
+          { error: "Invalid frequency. Must be one of: 6h, daily, weekly" },
+          { status: 400 }
+        );
+      }
+      safeFrequency = parsedFreq.data;
+    }
     const safeEnabled = typeof enabled === "boolean" ? enabled : Boolean(enabled);
 
     let schedule = await prisma.scanSchedule.findFirst();

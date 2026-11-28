@@ -50,16 +50,27 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   });
 
   useEffect(() => {
+    if (!mobileOpen || !onCloseMobile) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onCloseMobile();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
+  useEffect(() => {
     try {
       const stored = localStorage.getItem("veydris_user");
       if (stored) {
         const u = JSON.parse(stored);
         if (u.name) {
-          const parts = u.name.trim().split(" ");
+          const parts = u.name.trim().split(/\s+/).filter(Boolean);
           const initials =
             parts.length > 1
               ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-              : u.name.slice(0, 2).toUpperCase();
+              : (parts[0] || u.name).slice(0, 2).toUpperCase();
           setCurrentUser({
             name: u.name,
             email: u.email || BRAND.defaultAdminEmail,
@@ -183,7 +194,12 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm transition-opacity"
             onClick={onCloseMobile}
           />
-          <aside className="fixed inset-y-0 left-0 w-64 bg-navy-950 border-r border-navy-800 flex flex-col z-50 shadow-2xl animate-in slide-in-from-left duration-200">
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="fixed inset-y-0 left-0 w-64 bg-navy-950 border-r border-navy-800 flex flex-col z-50 shadow-2xl animate-in slide-in-from-left duration-200"
+          >
             {content}
           </aside>
         </div>

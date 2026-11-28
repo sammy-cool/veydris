@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { describe, it, expect, beforeAll } from "vitest";
 import { BRAND } from "@/config/brand";
 import { GET, POST } from "@/app/api/backup/route";
@@ -106,13 +107,24 @@ describe("Database Backup & Disaster Recovery Engine", () => {
       },
     };
 
+    const checksum = crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify({
+          platform: restorePayload.platform,
+          schemaVersion: restorePayload.schemaVersion,
+          data: restorePayload.data,
+        })
+      )
+      .digest("hex");
+
     const req = new Request("http://localhost:3000/api/backup", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         cookie: `veydris_session=${adminToken}`,
       },
-      body: JSON.stringify(restorePayload),
+      body: JSON.stringify({ ...restorePayload, checksum }),
     });
 
     const res = await POST(req);

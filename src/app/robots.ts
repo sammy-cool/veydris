@@ -8,7 +8,19 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: ["/", "/dashboard/api-docs", "/login", "/.well-known/security.txt"],
-      disallow: ["/api/", "/dashboard/settings", "/dashboard/targets"],
+      disallow: [
+        "/api/",
+        "/dashboard/targets",
+        "/dashboard/scans",
+        "/dashboard/vulnerabilities",
+        "/dashboard/compliance",
+        "/dashboard/analytics",
+        "/dashboard/audit-logs",
+        "/dashboard/code-analysis",
+        "/dashboard/remediation",
+        "/dashboard/reports",
+        "/dashboard/settings",
+      ],
     },
     sitemap: `${baseUrl}/sitemap.xml`,
   };

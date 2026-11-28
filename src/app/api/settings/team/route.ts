@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { BRAND } from "@/config/brand";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
-import { parseJsonBody } from "@/lib/api/apiResponse";
+import { parseJsonBody, isPrismaNotFoundError } from "@/lib/api/apiResponse";
+
+const teamEmailSchema = z.string().trim().toLowerCase().email();
 
 const DEFAULT_TEAM = [
   { name: "Security Admin", email: BRAND.defaultAdminEmail, role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
@@ -53,7 +56,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Name and email strings are required" }, { status: 400 });
     }
 
-    const existing = await prisma.teamMember.findUnique({ where: { email } });
+    const parsedEmail = teamEmailSchema.safeParse(email);
+    if (!parsedEmail.success) {
+      return NextResponse.json({ error: "A valid email address is required" }, { status: 400 });
+    }
+    const normalizedEmail = parsedEmail.data;
+    const trimmedName = name.trim();
+
+    const existing = await prisma.teamMember.findUnique({ where: { email: normalizedEmail } });
     if (existing) {
       return NextResponse.json({ error: "Team member with this email already exists" }, { status: 409 });
     }
@@ -69,8 +79,8 @@ export async function POST(req: Request) {
 
     const newMember = await prisma.teamMember.create({
       data: {
-        name,
-        email,
+        name: trimmedName,
+        email: normalizedEmail,
         role: safeRole,
         roleBadge: roleBadgeMap[safeRole] || "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
         status: "Active",
@@ -78,7 +88,7 @@ export async function POST(req: Request) {
     });
 
     const allMembers = await prisma.teamMember.findMany({ orderBy: { createdAt: "asc" } });
-    return NextResponse.json({ success: true, member: newMember, members: allMembers });
+    return NextResponse.json({ success: true, member: newMember, members: allMembers }, { status: 201 });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
@@ -106,7 +116,14 @@ export async function DELETE(req: Request) {
       );
     }
 
-    await prisma.teamMember.delete({ where: { id } }).catch(() => null);
+    try {
+      await prisma.teamMember.delete({ where: { id } });
+    } catch (err) {
+      if (isPrismaNotFoundError(err)) {
+        return NextResponse.json({ error: "Team member not found" }, { status: 404 });
+      }
+      throw err;
+    }
     const allMembers = await prisma.teamMember.findMany({ orderBy: { createdAt: "asc" } });
     return NextResponse.json({ success: true, members: allMembers });
   } catch (error: any) {

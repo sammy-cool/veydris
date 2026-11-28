@@ -45,9 +45,18 @@ export async function GET(req: Request) {
         }
       }, 20000);
 
+      let closed = false;
       const cleanup = () => {
+        if (closed) return;
+        closed = true;
         clearInterval(heartbeat);
         systemEventBus.off("system_event", onEvent);
+        req.signal.removeEventListener("abort", cleanup);
+        try {
+          controller.close();
+        } catch {
+          // Stream controller may already be closed
+        }
       };
 
       req.signal.addEventListener("abort", cleanup);

@@ -52,12 +52,22 @@ export async function POST(req: Request) {
     }
 
     let config = await prisma.webhookConfig.findFirst();
+    const effectiveUrl = trimmedUrl !== undefined ? trimmedUrl : (config?.url ?? "");
+    const nextEnabled = Boolean(enabled);
+
+    if (nextEnabled && !effectiveUrl) {
+      return NextResponse.json(
+        { error: "Webhook URL is required when webhook notifications are enabled." },
+        { status: 400 }
+      );
+    }
+
     if (config) {
       config = await prisma.webhookConfig.update({
         where: { id: config.id },
         data: {
           url: trimmedUrl !== undefined ? trimmedUrl : config.url,
-          enabled: Boolean(enabled),
+          enabled: nextEnabled,
           notifyOnCritical: Boolean(notifyOnCritical),
           notifyOnHigh: Boolean(notifyOnHigh),
         },
@@ -66,7 +76,7 @@ export async function POST(req: Request) {
       config = await prisma.webhookConfig.create({
         data: {
           url: trimmedUrl ?? "",
-          enabled: Boolean(enabled),
+          enabled: nextEnabled,
           notifyOnCritical: Boolean(notifyOnCritical),
           notifyOnHigh: Boolean(notifyOnHigh),
         },
