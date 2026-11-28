@@ -49,7 +49,7 @@ describe("Roadmap Features Suite: CLI, CSV, OAST, WebSocket, DLQ & WebAuthn", ()
     it("executes CLI version and help commands cleanly", async () => {
       const verRes = await runCli(["--version"]);
       expect(verRes.exitCode).toBe(0);
-      expect(verRes.output).toContain("AegisOps CLI v1.0.0");
+      expect(verRes.output).toContain("Veydris CLI v1.0.0");
 
       const helpRes = await runCli(["--help"]);
       expect(helpRes.exitCode).toBe(0);

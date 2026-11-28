@@ -42,7 +42,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     expect(headers["x-content-type-options"]).toBe("nosniff");
     expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
 
-    await expect(page).toHaveTitle(/AegisOps/i);
+    await expect(page).toHaveTitle(/Veydris/i);
     await expect(page.locator("h1").first()).toBeVisible();
     await expect(page.getByRole("tab", { name: "SAST & WAF Patch" })).toBeVisible();
     await page.getByRole("tab", { name: "SAST & WAF Patch" }).click();

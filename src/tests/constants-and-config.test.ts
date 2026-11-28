@@ -48,7 +48,7 @@ describe("Centralized Constants (@/constants) & Config (@/config)", () => {
   });
 
   it("exposes centralized BRAND & Telemetry config via @/config barrel", () => {
-    expect(BRAND.name).toBe("AegisOps");
+    expect(BRAND.name).toBe("Veydris");
     expect(BRAND.logoPath).toBe("/icon.svg");
     const telemetry = getTelemetryConfig();
     expect(telemetry.serviceName).toBe("veydris");
