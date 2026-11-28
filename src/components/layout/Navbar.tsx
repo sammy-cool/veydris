@@ -6,6 +6,13 @@ import { ArrowRight, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
+const NAV_LINKS = [
+  { href: "#features", label: "Platform Features" },
+  { href: "#engine", label: "Scanning Engine" },
+  { href: "#pricing", label: "Zero-Cost Pricing" },
+  { href: "#faq", label: "FAQ" },
+] as const;
+
 export function Navbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -31,18 +38,11 @@ export function Navbar() {
 
           {/* Desktop Nav Links */}
           <div className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-300">
-            <Link href="#features" className="hover:text-white transition-colors">
-              Platform Features
-            </Link>
-            <Link href="#engine" className="hover:text-white transition-colors">
-              Scanning Engine
-            </Link>
-            <Link href="#pricing" className="hover:text-white transition-colors">
-              Zero-Cost Pricing
-            </Link>
-            <Link href="#faq" className="hover:text-white transition-colors">
-              FAQ
-            </Link>
+            {NAV_LINKS.map((item) => (
+              <Link key={item.href} href={item.href} className="hover:text-white transition-colors">
+                {item.label}
+              </Link>
+            ))}
           </div>
 
           {/* Desktop CTA Actions & Mobile Toggle */}
@@ -77,34 +77,16 @@ export function Navbar() {
       {isMobileMenuOpen && (
         <div className="md:hidden bg-navy-950 border-b border-navy-800 px-4 pt-3 pb-6 space-y-4 animate-in slide-in-from-top duration-200">
           <div className="flex flex-col space-y-2">
-            <Link
-              href="#features"
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white hover:bg-navy-900 transition-colors"
-            >
-              Platform Features
-            </Link>
-            <Link
-              href="#engine"
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white hover:bg-navy-900 transition-colors"
-            >
-              Scanning Engine
-            </Link>
-            <Link
-              href="#pricing"
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white hover:bg-navy-900 transition-colors"
-            >
-              Zero-Cost Pricing
-            </Link>
-            <Link
-              href="#faq"
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white hover:bg-navy-900 transition-colors"
-            >
-              FAQ
-            </Link>
+            {NAV_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white hover:bg-navy-900 transition-colors"
+              >
+                {item.label}
+              </Link>
+            ))}
           </div>
 
           <div className="pt-3 border-t border-navy-800 flex flex-col gap-2.5">

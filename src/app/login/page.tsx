@@ -137,7 +137,10 @@ export default function LoginPage() {
           )}
 
           {error && (
-            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-400">
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-400"
+            >
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
               <span>{error}</span>
             </div>
@@ -147,10 +150,13 @@ export default function LoginPage() {
             {!requires2fa ? (
               <>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">Work Email Address</label>
+                  <label htmlFor="login-email" className="text-xs font-medium text-slate-300">
+                    Work Email Address
+                  </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
+                      id="login-email"
                       type="email"
                       required
                       value={email}
@@ -163,7 +169,9 @@ export default function LoginPage() {
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-slate-300">Password</label>
+                    <label htmlFor="login-password" className="text-xs font-medium text-slate-300">
+                      Password
+                    </label>
                     <Link href="/register" className="text-[11px] text-brand-400 hover:text-brand-300">
                       First-time setup?
                     </Link>
@@ -171,6 +179,7 @@ export default function LoginPage() {
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
+                      id="login-password"
                       type="password"
                       required
                       value={password}
@@ -183,10 +192,13 @@ export default function LoginPage() {
               </>
             ) : (
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Authenticator 6-Digit Code</label>
+                <label htmlFor="login-totp" className="text-xs font-medium text-slate-300">
+                  Authenticator 6-Digit Code
+                </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-brand-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
+                    id="login-totp"
                     type="text"
                     required
                     maxLength={6}

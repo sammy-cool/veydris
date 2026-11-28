@@ -1,4 +1,4 @@
-import { CodeQualityAnalyzer } from "./codeQualityAnalyzer";
+import { CodeQualityAnalyzer, evaluateQualityGate } from "./codeQualityAnalyzer";
 import {
   CodeQualityReport,
   QualityGateCondition,
@@ -112,36 +112,18 @@ export class BatchCodeQualityAnalyzer {
     const maintainabilityRating: SonarRating = computeMaintainabilityRating(projectDebtRatio);
     const hotspotsRating: SonarRating = computeHotspotsRating(totalHotspots);
 
-    const qualityGateConditions: QualityGateCondition[] = [
-      {
-        metric: "Blocker Vulnerabilities",
-        actual: totalBlockers,
-        threshold: 0,
-        passed: totalBlockers === 0,
+    const { qualityGateConditions, qualityGate } = evaluateQualityGate({
+      blockerCount: totalBlockers,
+      criticalCount: totalCriticals,
+      bugsCount: totalBugs,
+      technicalDebtRatio: projectDebtRatio,
+      labels: {
+        blocker: "Blocker Vulnerabilities",
+        critical: "Critical Vulnerabilities",
+        bugs: "Reliability Bugs",
+        debtRatio: "Project Technical Debt Ratio",
       },
-      {
-        metric: "Critical Vulnerabilities",
-        actual: totalCriticals,
-        threshold: 0,
-        passed: totalCriticals === 0,
-      },
-      {
-        metric: "Reliability Bugs",
-        actual: totalBugs,
-        threshold: 0,
-        passed: totalBugs === 0,
-      },
-      {
-        metric: "Project Technical Debt Ratio",
-        actual: `${projectDebtRatio}%`,
-        threshold: "5.0%",
-        passed: projectDebtRatio <= 5.0,
-      },
-    ];
-
-    const qualityGate: QualityGateStatus = qualityGateConditions.every((c) => c.passed)
-      ? "PASSED"
-      : "FAILED";
+    });
 
     return {
       projectName,

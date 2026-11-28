@@ -15,6 +15,66 @@ import { AstQualityAnalyzer } from "./astAnalyzer";
 import { scanForHardcodedSecrets } from "./secretScanner";
 import { analyzeDockerfileSecurity } from "./dockerfileAnalyzer";
 
+export interface QualityGateInput {
+  blockerCount: number;
+  criticalCount: number;
+  bugsCount: number;
+  technicalDebtRatio: number;
+  labels?: {
+    blocker?: string;
+    critical?: string;
+    bugs?: string;
+    debtRatio?: string;
+  };
+}
+
+/**
+ * Evaluates standard Sonar Quality Gate thresholds for a file or project.
+ */
+export function evaluateQualityGate({
+  blockerCount,
+  criticalCount,
+  bugsCount,
+  technicalDebtRatio,
+  labels,
+}: QualityGateInput): {
+  qualityGateConditions: QualityGateCondition[];
+  qualityGate: QualityGateStatus;
+} {
+  const qualityGateConditions: QualityGateCondition[] = [
+    {
+      metric: labels?.blocker ?? "New Blocker Vulnerabilities",
+      actual: blockerCount,
+      threshold: 0,
+      passed: blockerCount === 0,
+    },
+    {
+      metric: labels?.critical ?? "Critical Security Issues",
+      actual: criticalCount,
+      threshold: 0,
+      passed: criticalCount === 0,
+    },
+    {
+      metric: labels?.bugs ?? "Reliability Bugs",
+      actual: bugsCount,
+      threshold: 0,
+      passed: bugsCount === 0,
+    },
+    {
+      metric: labels?.debtRatio ?? "Technical Debt Ratio",
+      actual: `${technicalDebtRatio}%`,
+      threshold: "5.0%",
+      passed: technicalDebtRatio <= 5.0,
+    },
+  ];
+
+  const qualityGate: QualityGateStatus = qualityGateConditions.every((c) => c.passed)
+    ? "PASSED"
+    : "FAILED";
+
+  return { qualityGateConditions, qualityGate };
+}
+
 interface RuleDefinition {
   id: string;
   category: IssueCategory;
@@ -616,36 +676,12 @@ export class CodeQualityAnalyzer {
     const maintainabilityRating: SonarRating = computeMaintainabilityRating(technicalDebtRatio);
     const hotspotsRating: SonarRating = computeHotspotsRating(hotspotsCount);
 
-    const qualityGateConditions: QualityGateCondition[] = [
-      {
-        metric: "New Blocker Vulnerabilities",
-        actual: blockerCount,
-        threshold: 0,
-        passed: blockerCount === 0,
-      },
-      {
-        metric: "Critical Security Issues",
-        actual: criticalCount,
-        threshold: 0,
-        passed: criticalCount === 0,
-      },
-      {
-        metric: "Reliability Bugs",
-        actual: bugsCount,
-        threshold: 0,
-        passed: bugsCount === 0,
-      },
-      {
-        metric: "Technical Debt Ratio",
-        actual: `${technicalDebtRatio}%`,
-        threshold: "5.0%",
-        passed: technicalDebtRatio <= 5.0,
-      },
-    ];
-
-    const qualityGate: QualityGateStatus = qualityGateConditions.every((c) => c.passed)
-      ? "PASSED"
-      : "FAILED";
+    const { qualityGateConditions, qualityGate } = evaluateQualityGate({
+      blockerCount,
+      criticalCount,
+      bugsCount,
+      technicalDebtRatio,
+    });
 
     return {
       fileName,
