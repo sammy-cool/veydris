@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Globe, ArrowUpRight } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { ScanJobDto } from "@/types";
 import { formatDuration, formatDate } from "@/lib/utils";
 
@@ -17,11 +16,12 @@ export function RecentScansTable({ recentScans }: { recentScans: ScanJobDto[] })
           <CardTitle>Recent Scan Audits &amp; Telemetry</CardTitle>
           <p className="text-xs text-slate-400 mt-0.5">Execution logs from continuous heuristic probes</p>
         </div>
-        <Link href="/dashboard/scans">
-          <Button variant="ghost" size="sm" className="text-xs text-brand-400 hover:text-brand-300">
-            View All Scans
-            <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
-          </Button>
+        <Link
+          href="/dashboard/scans"
+          className="inline-flex items-center justify-center min-h-[44px] sm:min-h-0 sm:h-9 px-3 text-xs font-medium rounded-lg text-brand-400 hover:text-brand-300 hover:bg-navy-800 transition-colors"
+        >
+          View All Scans
+          <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
         </Link>
       </CardHeader>
       <CardContent className="p-0 overflow-x-auto">
@@ -47,9 +47,11 @@ export function RecentScansTable({ recentScans }: { recentScans: ScanJobDto[] })
             ) : (
               recentScans.map((scan) => (
                 <tr key={scan.id} className="hover:bg-navy-850/50 transition-colors">
-                  <td className="py-3.5 px-5 font-medium text-white flex items-center gap-2">
-                    <Globe className="w-3.5 h-3.5 text-brand-400" />
-                    <span>{scan.targetName}</span>
+                  <td className="py-3.5 px-5 font-medium text-white">
+                    <div className="flex items-center gap-2">
+                      <Globe className="w-3.5 h-3.5 text-brand-400 shrink-0" />
+                      <span>{scan.targetName}</span>
+                    </div>
                   </td>
                   <td className="py-3.5 px-5 font-mono text-slate-400">{scan.profile}</td>
                   <td className="py-3.5 px-5">
@@ -63,10 +65,11 @@ export function RecentScansTable({ recentScans }: { recentScans: ScanJobDto[] })
                   <td className="py-3.5 px-5 font-mono text-slate-400">{formatDuration(scan.durationSec)}</td>
                   <td className="py-3.5 px-5 text-slate-400">{formatDate(scan.completedAt || scan.createdAt)}</td>
                   <td className="py-3.5 px-5 text-right">
-                    <Link href={`/dashboard/vulnerabilities?targetId=${scan.targetId}`}>
-                      <Button size="sm" variant="outline" className="h-7 text-[11px] px-2.5">
-                        Triage Findings
-                      </Button>
+                    <Link
+                      href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(scan.targetId)}`}
+                      className="inline-flex items-center justify-center min-h-[44px] sm:min-h-0 sm:h-8 px-2.5 text-[11px] font-medium rounded-lg border border-navy-700 text-slate-300 hover:bg-navy-800 hover:text-white transition-colors"
+                    >
+                      Triage Findings
                     </Link>
                   </td>
                 </tr>

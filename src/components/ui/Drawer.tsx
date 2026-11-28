@@ -113,6 +113,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (

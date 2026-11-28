@@ -152,6 +152,9 @@ export function CommandPalette() {
             onKeyDown={handleInputKeyDown}
             placeholder="Jump to module, filter findings, or open endpoint..."
             aria-label="Search commands and routes"
+            aria-activedescendant={
+              filtered[activeIndex] ? `cmd-option-${filtered[activeIndex].id}` : undefined
+            }
             className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />
           <button
@@ -164,7 +167,7 @@ export function CommandPalette() {
           </button>
         </div>
 
-        <ul className="max-h-80 overflow-y-auto p-2 space-y-1">
+        <ul role="listbox" aria-label="Command results" className="max-h-80 overflow-y-auto p-2 space-y-1">
           {filtered.length === 0 ? (
             <li className="px-4 py-6 text-center text-sm text-slate-400">
               No matching routes or actions found.
@@ -174,7 +177,12 @@ export function CommandPalette() {
               const Icon = item.icon;
               const isActive = idx === activeIndex;
               return (
-                <li key={item.id}>
+                <li
+                  key={item.id}
+                  id={`cmd-option-${item.id}`}
+                  role="option"
+                  aria-selected={isActive}
+                >
                   <button
                     type="button"
                     onClick={() => executeItem(item)}
