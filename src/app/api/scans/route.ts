@@ -149,10 +149,19 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = body;
+
+    const VALID_PROFILES: ScanProfile[] = ["FAST_RECON", "OWASP_TOP_10", "FULL_DAST", "SSL_AUDIT"];
+    if (typeof profile !== "string" || !VALID_PROFILES.includes(profile as ScanProfile)) {
+      return NextResponse.json(
+        { error: `Invalid scan profile. Must be one of: ${VALID_PROFILES.join(", ")}` },
+        { status: 400 }
+      );
+    }
+    const validProfile = profile as ScanProfile;
 
     if (!mockMode && typeof targetUrl === "string" && targetUrl.trim()) {
       const ssrfCheck = await validateSsrfTarget(targetUrl.trim());
@@ -164,12 +173,25 @@ export async function POST(req: Request) {
       }
     }
 
-    const target = await resolveOrCreateScanTarget({ targetId, targetUrl });
+    const target = await resolveOrCreateScanTarget({
+      targetId: typeof targetId === "string" ? targetId : undefined,
+      targetUrl: typeof targetUrl === "string" ? targetUrl : undefined,
+    });
     if (!target) {
       return NextResponse.json({ error: "Valid targetId or targetUrl is required" }, { status: 400 });
     }
 
-    const scanJob = await createScanJobRecord(target.id, profile as ScanProfile);
+    if (!mockMode) {
+      const targetSsrfCheck = await validateSsrfTarget(target.url);
+      if (!targetSsrfCheck.valid) {
+        return NextResponse.json(
+          { error: `SSRF Security Violation: ${targetSsrfCheck.error}` },
+          { status: 403 }
+        );
+      }
+    }
+
+    const scanJob = await createScanJobRecord(target.id, validProfile);
 
     const url = new URL(req.url);
     const waitParam = url.searchParams.get("wait");
@@ -179,7 +201,7 @@ export async function POST(req: Request) {
 
     if (shouldWait) {
       try {
-        const scanResult = await executeScanJob(scanJob.id, target.id, target.url, profile as ScanProfile, Boolean(mockMode));
+        const scanResult = await executeScanJob(scanJob.id, target.id, target.url, validProfile, Boolean(mockMode));
         return NextResponse.json(scanResult, { status: 201 });
       } finally {
         releaseScanSlot(scanJob.id);
@@ -190,7 +212,7 @@ export async function POST(req: Request) {
       scanJobId: scanJob.id,
       targetId: target.id,
       targetUrl: target.url,
-      profile: profile as ScanProfile,
+      profile: validProfile,
       mockMode: Boolean(mockMode),
       executeFn: executeScanJob,
     });
@@ -215,9 +237,9 @@ export async function POST(req: Request) {
       },
       { status: 202 }
     );
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to execute scan", details: (error as Error).message },
+      { error: "Failed to execute scan" },
       { status: 500 }
     );
   }

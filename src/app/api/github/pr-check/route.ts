@@ -122,6 +122,22 @@ export async function POST(req: Request) {
       );
     }
 
+    if (files.length > 50) {
+      return NextResponse.json(
+        { error: "Payload exceeds maximum of 50 files per PR review." },
+        { status: 413 }
+      );
+    }
+
+    for (const f of files as FilePayload[]) {
+      if (typeof f?.content === "string" && f.content.length > 500_000) {
+        return NextResponse.json(
+          { error: `File '${String(f.filename || "unknown")}' exceeds 500KB limit.` },
+          { status: 413 }
+        );
+      }
+    }
+
     const fileResults: Array<{
       filename: string;
       language: string;
@@ -202,7 +218,7 @@ export async function POST(req: Request) {
 
     // Record Audit Event
     await recordAuditEvent({
-      actor: "GitHub CI/CD Actions",
+      actor: rbac.auth.userEmail || rbac.auth.keyName || "GitHub CI/CD Actions",
       action: "GITHUB_PR_SAST_CHECK",
       targetName: repo,
       severity: overallGatePassed ? "INFO" : "WARNING",
@@ -233,9 +249,9 @@ export async function POST(req: Request) {
       fileResults,
       prCommentMarkdown: md,
     });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to perform PR SAST review", details: (error as Error).message },
+      { error: "Failed to perform PR SAST review" },
       { status: 500 }
     );
   }

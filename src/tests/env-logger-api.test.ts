@@ -35,6 +35,9 @@ import { safeParseJsonArray, safeParseJsonObject, formatDateTime } from "@/lib/u
 import { analyzeDockerfileSecurity } from "@/lib/sonar/dockerfileAnalyzer";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { POST as wafPost } from "@/app/api/remediation/waf/route";
+import { POST as prCheckPost } from "@/app/api/github/pr-check/route";
+import { POST as githubPrPost } from "@/app/api/remediation/github-pr/route";
+import { POST as scansPost } from "@/app/api/scans/route";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { getClientIp } from "@/lib/security/rateLimiter";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
@@ -464,5 +467,38 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       })
     );
     expect(auditorWafRes.status).toBe(403);
+
+    const adminToken = await createSignedSessionToken({ email: "admin@veydris.local", role: "ADMIN" });
+    const headers = { "Content-Type": "application/json", Cookie: `veydris_session=${adminToken}` };
+
+    const tooManyPrFiles = await prCheckPost(
+      new Request("https://localhost/api/github/pr-check", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          repo: "owner/repo",
+          files: Array.from({ length: 51 }, (_, i) => ({ filename: `f${i}.ts`, content: "const x = 1;" })),
+        }),
+      })
+    );
+    expect(tooManyPrFiles.status).toBe(413);
+
+    const badPrRepo = await githubPrPost(
+      new Request("https://localhost/api/remediation/github-pr", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ repo: "owner/repo/extra" }),
+      })
+    );
+    expect(badPrRepo.status).toBe(400);
+
+    const badScanProfile = await scansPost(
+      new Request("https://localhost/api/scans", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ targetUrl: "https://example.com", profile: "INVALID_PROFILE", mockMode: true }),
+      })
+    );
+    expect(badScanProfile.status).toBe(400);
   });
 });

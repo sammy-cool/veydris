@@ -51,7 +51,7 @@ export async function POST(req: Request) {
       `> Generated autonomously by the ${BRAND.name} Remediation & DevSecOps Engine.`;
 
     await recordAuditEvent({
-      actor: "DevSecOps Engine",
+      actor: rbac.auth.userEmail || rbac.auth.keyName || "DevSecOps Engine",
       action: "HOTFIX_PATCH_GENERATED",
       targetName: repo,
       severity: "INFO",
@@ -67,9 +67,9 @@ export async function POST(req: Request) {
       prTitle,
       prBody,
     });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to generate hotfix patch", details: (error as Error).message },
+      { error: "Failed to generate hotfix patch" },
       { status: 500 }
     );
   }
