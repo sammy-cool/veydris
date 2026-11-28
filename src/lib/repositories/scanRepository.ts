@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { safeParseJsonArray } from "@/lib/utils";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
@@ -40,7 +41,7 @@ export async function queryScans(page: number, limit: number) {
     status: s.status,
     findingsCount: s.findingsCount,
     durationSec: s.durationSec,
-    logs: (JSON.parse(s.logs || "[]") as string[]).slice(-100),
+    logs: safeParseJsonArray<string>(s.logs).slice(-100),
     startedAt: s.startedAt?.toISOString() || null,
     completedAt: s.completedAt?.toISOString() || null,
     createdAt: s.createdAt.toISOString(),

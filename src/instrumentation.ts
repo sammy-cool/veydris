@@ -7,6 +7,28 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs" && process.env.NODE_ENV !== "test") {
     try {
+      const { getEnvAudit } = await import("@/config/env");
+      const audit = getEnvAudit();
+      if (audit.missingCritical.length > 0) {
+        const msg = `[EnvAudit] CRITICAL missing env vars: ${audit.missingCritical.join(", ")}`;
+        if (audit.strictModeEnabled && process.env.NODE_ENV === "production") {
+          throw new Error(msg);
+        }
+        console.warn(msg);
+      }
+      if (audit.missingOptional.length > 0) {
+        console.info(
+          `[EnvAudit] ${audit.configuredCount}/${audit.totalVars} env vars configured. Optional using defaults: ${audit.missingOptional.join(", ")}`
+        );
+      }
+    } catch (err) {
+      console.error("[Instrumentation] Environment audit check failed:", err);
+      if (process.env.STRICT_ENV_CHECK === "true" && process.env.NODE_ENV === "production") {
+        throw err;
+      }
+    }
+
+    try {
       const { startSchedulerDaemon } = await import("@/lib/scheduler/cronEngine");
       const status = startSchedulerDaemon(60000);
       if (status.started) {

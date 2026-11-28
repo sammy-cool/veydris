@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { APP_META } from "@/constants";
+import { getEnvAudit } from "@/config/env";
 import { prisma, isTursoActive } from "@/lib/db/prisma";
 import { getHeartbeatStatus } from "@/lib/services/autonomousHeartbeat";
 
@@ -50,6 +51,7 @@ export async function GET() {
         rssMb: Math.round(memoryUsage.rss / 1024 / 1024),
       },
       heartbeat: getHeartbeatStatus(),
+      environmentAudit: getEnvAudit(),
     });
   } catch (error: any) {
     return NextResponse.json(

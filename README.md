@@ -1,7 +1,7 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Security Platform
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 280/280 Passing](https://img.shields.io/badge/tests-280%2F280%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 282/282 Passing](https://img.shields.io/badge/tests-282%2F282%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![E2E: 14/14 Playwright](https://img.shields.io/badge/E2E-14%2F14%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![Security Posture](https://veydris.onrender.com/api/badge)](https://veydris.onrender.com/api/badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -228,7 +228,7 @@ src/
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 46 Vitest suites (280 tests) + 14 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # 46 Vitest suites (282 tests) + 14 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.

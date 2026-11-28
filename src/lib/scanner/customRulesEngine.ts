@@ -138,6 +138,32 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
   };
 }
 
+function hasNestedQuantifier(pattern: string): boolean {
+  let depth = 0;
+  let hasInnerQuantifier = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === "(") {
+      depth++;
+      hasInnerQuantifier = false;
+    } else if ((ch === "+" || ch === "*") && depth > 0) {
+      hasInnerQuantifier = true;
+    } else if (ch === ")" && depth > 0) {
+      depth--;
+      const next = pattern[i + 1];
+      if (hasInnerQuantifier && (next === "+" || next === "*" || next === "?" || next === "{")) {
+        return true;
+      }
+      hasInnerQuantifier = false;
+    }
+  }
+  return false;
+}
+
 async function evaluateRuleCondition(
   rule: CustomSecurityRule,
   ruleHeaders: Headers,
@@ -195,7 +221,10 @@ async function evaluateRuleCondition(
     }
 
     case "regex": {
-      const body = await getBody();
+      const body = (await getBody()).slice(0, 100_000);
+      if (rule.pattern.length > 256 || hasNestedQuantifier(rule.pattern)) {
+        break;
+      }
       try {
         const rx = new RegExp(rule.pattern, "i");
         const rxMatch = rx.exec(body);

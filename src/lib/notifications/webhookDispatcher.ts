@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { safeParseJsonObject } from "@/lib/utils";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { ScanFindingInput } from "@/lib/domain/ports";
@@ -182,7 +183,12 @@ export async function dispatchScanWebhookAlert(
     });
 
     if (!res.ok) {
-      WebhookDlqManager.enqueue(config.url, JSON.parse(bodyString), `HTTP ${res.status}`);
+      const dlqPayload = safeParseJsonObject(bodyString, {
+        targetName,
+        targetUrl,
+        findingsCount: findings.length,
+      });
+      WebhookDlqManager.enqueue(config.url, dlqPayload, `HTTP ${res.status}`);
     }
 
     return {

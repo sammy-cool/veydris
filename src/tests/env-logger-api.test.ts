@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { BRAND, getEnv } from "@/config";
+import { BRAND, getEnv, getEnvAudit } from "@/config";
 import { logger } from "@/lib/logger";
 import { withApiHandler, apiSuccess } from "@/lib/api/apiResponse";
+import { safeParseJsonArray, safeParseJsonObject } from "@/lib/utils";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
 describe("Centralized Env Config, Redacting Logger & API Handler", () => {
@@ -75,5 +76,23 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     expect(
       updateVulnerabilitySchema.safeParse({ id: "v-1", status: "RESOLVED" }).success
     ).toBe(true);
+  });
+
+  it("audits system environment variables without leaking secret values", () => {
+    const prevSecret = process.env.SESSION_SECRET;
+    delete process.env.SESSION_SECRET;
+    const audit = getEnvAudit();
+    expect(audit.missingCritical).toContain("SESSION_SECRET");
+    expect(audit.totalVars).toBeGreaterThanOrEqual(10);
+    expect(JSON.stringify(audit)).not.toContain("dev_2026");
+
+    if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret;
+  });
+
+  it("safely parses malformed JSON arrays and objects without throwing", () => {
+    expect(safeParseJsonArray("{bad-json")).toEqual([]);
+    expect(safeParseJsonArray('["ok"]')).toEqual(["ok"]);
+    expect(safeParseJsonObject("{bad-json", { fallback: true })).toEqual({ fallback: true });
+    expect(safeParseJsonObject('{"ok":1}', { fallback: true })).toEqual({ ok: 1 });
   });
 });

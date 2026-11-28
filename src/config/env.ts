@@ -32,6 +32,65 @@ export const envSchema = z.object({
 
 export type AppEnv = z.infer<typeof envSchema>;
 
+export interface EnvManifestEntry {
+  key: string;
+  tier: "critical" | "optional";
+  purpose: string;
+}
+
+export const ENV_MANIFEST: readonly EnvManifestEntry[] = [
+  { key: "SESSION_SECRET", tier: "critical", purpose: "HMAC-SHA256 session cookie signing key" },
+  { key: "NEXT_PUBLIC_APP_URL", tier: "optional", purpose: "Public canonical app URL for badges, SEO & callbacks" },
+  { key: "RENDER_EXTERNAL_URL", tier: "optional", purpose: "Render platform external URL for heartbeat & OAST" },
+  { key: "TURSO_DATABASE_URL", tier: "optional", purpose: "Turso libSQL cloud URL (falls back to local SQLite WAL)" },
+  { key: "TURSO_AUTH_TOKEN", tier: "optional", purpose: "Turso libSQL authentication token" },
+  { key: "ALLOW_PUBLIC_REGISTRATION", tier: "optional", purpose: "Allow self-service registration in production" },
+  { key: "MAX_CONCURRENT_SCANS", tier: "optional", purpose: "Max concurrent DAST scan slots" },
+  { key: "NEXT_PUBLIC_SENTINEL_ENABLED", tier: "optional", purpose: "Enable/disable Sentinel browser telemetry SDK" },
+  { key: "NEXT_PUBLIC_SENTINEL_URL", tier: "optional", purpose: "Sentinel telemetry SDK script URL" },
+  { key: "NEXT_PUBLIC_SENTINEL_PROJECT_ID", tier: "optional", purpose: "Sentinel telemetry project identifier" },
+  { key: "NEXT_PUBLIC_SENTINEL_KEY", tier: "optional", purpose: "Sentinel telemetry public ingest key" },
+  { key: "STRICT_ENV_CHECK", tier: "optional", purpose: "Fail server boot if critical production env vars are missing" },
+] as const;
+
+export interface EnvAuditReport {
+  nodeEnv: string;
+  totalVars: number;
+  configuredCount: number;
+  missingCritical: string[];
+  missingOptional: string[];
+  strictModeEnabled: boolean;
+}
+
+/**
+ * Audits all system environment variables without exposing any secret values.
+ */
+export function getEnvAudit(): EnvAuditReport {
+  const missingCritical: string[] = [];
+  const missingOptional: string[] = [];
+  let configuredCount = 0;
+
+  for (const entry of ENV_MANIFEST) {
+    const val = process.env[entry.key];
+    if (val && val.trim().length > 0) {
+      configuredCount++;
+    } else if (entry.tier === "critical") {
+      missingCritical.push(entry.key);
+    } else {
+      missingOptional.push(entry.key);
+    }
+  }
+
+  return {
+    nodeEnv: process.env.NODE_ENV || "development",
+    totalVars: ENV_MANIFEST.length,
+    configuredCount,
+    missingCritical,
+    missingOptional,
+    strictModeEnabled: process.env.STRICT_ENV_CHECK === "true",
+  };
+}
+
 /**
  * Parses and returns validated environment variables.
  * Reads process.env dynamically so runtime overrides in tests take effect immediately.

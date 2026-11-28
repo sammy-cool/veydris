@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { apiError } from "@/lib/api/apiResponse";
+import { safeParseJsonArray } from "@/lib/utils";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
 
@@ -155,16 +157,13 @@ export async function GET(req: Request) {
         status: s.status,
         findingsCount: s.findingsCount,
         durationSec: s.durationSec,
-        logs: JSON.parse(s.logs || "[]"),
+        logs: safeParseJsonArray<string>(s.logs),
         startedAt: s.startedAt?.toISOString() || null,
         completedAt: s.completedAt?.toISOString() || null,
         createdAt: s.createdAt.toISOString(),
       })),
     });
   } catch (error: unknown) {
-    return NextResponse.json(
-      { error: "Failed to fetch stats", details: (error as Error).message },
-      { status: 500 }
-    );
+    return apiError("Failed to fetch stats", 500, (error as Error).message);
   }
 }

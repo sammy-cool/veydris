@@ -36,3 +36,28 @@ export function formatDateTime(date: string | Date | null | undefined): string {
     minute: "2-digit",
   });
 }
+
+export function safeParseJsonArray<T = string>(raw: string | null | undefined): T[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function safeParseJsonObject<T extends Record<string, unknown>>(
+  raw: string | null | undefined,
+  fallback: T
+): T {
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as T)
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
