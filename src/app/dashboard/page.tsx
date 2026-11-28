@@ -80,8 +80,8 @@ export default function DashboardOverviewPage() {
       }
       const safeTargets = Array.isArray(targetsData) ? targetsData : [];
       setTargets(safeTargets);
-      if (safeTargets.length > 0 && !selectedTargetId) {
-        setSelectedTargetId(safeTargets[0].id);
+      if (safeTargets.length > 0) {
+        setSelectedTargetId((prev) => prev || safeTargets[0].id);
       }
     } catch (err) {
       console.error("Failed to load dashboard data", err);

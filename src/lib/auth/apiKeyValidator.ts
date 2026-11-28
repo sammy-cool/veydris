@@ -24,8 +24,18 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
     const cookieHeader = req.headers.get("cookie");
     const cookiePrefix = `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=`;
     if (cookieHeader && cookieHeader.includes(cookiePrefix)) {
-      const match = cookieHeader.match(new RegExp(`${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=([^;]+)`));
-      const token = match ? decodeURIComponent(match[1]) : null;
+      const rawCookie = cookieHeader
+        .split(";")
+        .map((c) => c.trim())
+        .find((c) => c.startsWith(cookiePrefix));
+      let token: string | null = null;
+      if (rawCookie) {
+        try {
+          token = decodeURIComponent(rawCookie.slice(cookiePrefix.length));
+        } catch {
+          token = null;
+        }
+      }
       const verified = await verifySignedSessionToken(token);
       if (verified.valid && verified.user) {
         return {

@@ -545,7 +545,7 @@ export default function CodeAnalysisPage() {
         </div>
 
         {/* View Switcher */}
-        <div className="flex items-center gap-2 bg-navy-900 border border-navy-800 p-1 rounded-lg">
+        <div className="flex flex-wrap items-center gap-2 bg-navy-900 border border-navy-800 p-1 rounded-lg max-w-full">
           <button
             onClick={() => setActiveTab("analysis")}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
@@ -723,8 +723,12 @@ export default function CodeAnalysisPage() {
                 <textarea
                   value={sourceCode}
                   onChange={(e) => setSourceCode(e.target.value)}
+                  onScroll={(e) => {
+                    const gutter = e.currentTarget.previousElementSibling as HTMLDivElement | null;
+                    if (gutter) gutter.scrollTop = e.currentTarget.scrollTop;
+                  }}
                   rows={14}
-                  className="flex-1 font-mono text-xs bg-transparent p-4 text-emerald-400 focus:outline-none leading-relaxed resize-y selection:bg-brand-500/30"
+                  className="flex-1 font-mono text-xs bg-transparent p-4 text-emerald-400 focus:outline-none leading-relaxed max-h-[360px] resize-y selection:bg-brand-500/30"
                   placeholder="// Paste source code here..."
                 />
                 <div className="absolute right-3 bottom-3 text-[10px] text-slate-500 font-mono bg-navy-900/90 px-2 py-1 rounded border border-navy-800 pointer-events-none">
@@ -1277,9 +1281,10 @@ export default function CodeAnalysisPage() {
                           type="text"
                           value={f.path}
                           onChange={(e) => {
-                            const updated = [...batchFiles];
-                            updated[idx].path = e.target.value;
-                            setBatchFiles(updated);
+                            const val = e.target.value;
+                            setBatchFiles((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, path: val } : item))
+                            );
                           }}
                           placeholder="file/path.ts"
                           className="flex-1 bg-navy-900 border border-navy-800 rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-brand-500"
@@ -1289,9 +1294,10 @@ export default function CodeAnalysisPage() {
                       <select
                         value={f.language || "typescript"}
                         onChange={(e) => {
-                          const updated = [...batchFiles];
-                          updated[idx].language = e.target.value;
-                          setBatchFiles(updated);
+                          const val = e.target.value;
+                          setBatchFiles((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, language: val } : item))
+                          );
                         }}
                         className="bg-navy-900 border border-navy-800 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none"
                       >
@@ -1318,9 +1324,10 @@ export default function CodeAnalysisPage() {
                       rows={5}
                       value={f.content}
                       onChange={(e) => {
-                        const updated = [...batchFiles];
-                        updated[idx].content = e.target.value;
-                        setBatchFiles(updated);
+                        const val = e.target.value;
+                        setBatchFiles((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, content: val } : item))
+                        );
                       }}
                       className="w-full font-mono text-xs bg-navy-950 border border-navy-800 rounded p-2.5 text-emerald-400 focus:outline-none focus:border-brand-500"
                     />

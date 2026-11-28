@@ -172,10 +172,12 @@ function getHttpMethodBadgeClasses(method: string): string {
 export default function ApiDocsPage() {
   const [search, setSearch] = useState("");
   const [selectedTag, setSelectedTag] = useState<string>("All");
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(0);
+  const [expandedKey, setExpandedKey] = useState<string | null>(
+    endpoints[0] ? `${endpoints[0].method}-${endpoints[0].path}` : null
+  );
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
-  const tags = ["All", "System", "Attack Surface Management", "DAST Scanner", "SAST & Code Quality", "Traffic & Reliability", "Compliance & Reports", "DevSecOps CI/CD", "Remediation"];
+  const tags = ["All", "System", "Attack Surface Management", "DAST Scanner", "SAST & Code Quality", "Supply Chain & SBOM", "Traffic & Reliability", "Compliance & Reports", "DevSecOps CI/CD", "Remediation"];
 
   const filtered = endpoints.filter((ep) => {
     const matchesTag = selectedTag === "All" || ep.tag === selectedTag;
@@ -277,15 +279,16 @@ export default function ApiDocsPage() {
             </div>
           ) : (
             filtered.map((ep, idx) => {
-              const isExpanded = expandedIndex === idx;
+              const epKey = `${ep.method}-${ep.path}`;
+              const isExpanded = expandedKey === epKey;
 
               return (
                 <Card
-                  key={`${ep.method}-${ep.path}`}
+                  key={epKey}
                   className="border-navy-800 hover:border-navy-700 transition-colors overflow-hidden"
                 >
                   <button
-                    onClick={() => setExpandedIndex(isExpanded ? null : idx)}
+                    onClick={() => setExpandedKey(isExpanded ? null : epKey)}
                     className="w-full p-4 flex items-center justify-between text-left gap-4 bg-navy-900/40 hover:bg-navy-900/80 transition-colors"
                   >
                     <div className="flex items-center gap-3 flex-wrap">

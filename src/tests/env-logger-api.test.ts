@@ -13,6 +13,9 @@ import { isPrivateOrReservedIp, validateSsrfTarget } from "@/lib/security/ssrfVa
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
 import { safeScannerFetch } from "@/lib/scanner/safeFetch";
 import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
+import { verifyTotpToken } from "@/lib/auth/totp";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { enumerateSubdomains } from "@/lib/scanner/subdomainEnumerator";
 import { safeParseJsonArray, safeParseJsonObject } from "@/lib/utils";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
@@ -180,5 +183,24 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     const result = await WebhookDlqManager.processRetries();
     expect(result.deadLettered).toBeGreaterThanOrEqual(1);
     expect(item.status).toBe("DEAD_LETTER");
+  });
+
+  it("rejects multi-byte UTF-8 TOTP tokens and short secrets without throwing", () => {
+    expect(verifyTotpToken("12345é", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")).toBe(false);
+    expect(verifyTotpToken("123456", "SHORT")).toBe(false);
+  });
+
+  it("handles malformed percent-encoded session cookies without throwing URIError", async () => {
+    const req = new Request("https://localhost/api/targets", {
+      headers: { cookie: "veydris_session=%E0%A4%A" },
+    });
+    const auth = await validateRequestAuth(req);
+    expect(auth.authenticated).toBe(false);
+  });
+
+  it("blocks internal .localhost, .lan, and .home.arpa domains in enumerateSubdomains", async () => {
+    await expect(enumerateSubdomains("app.localhost")).resolves.toEqual([]);
+    await expect(enumerateSubdomains("router.lan")).resolves.toEqual([]);
+    await expect(enumerateSubdomains("nas.home.arpa")).resolves.toEqual([]);
   });
 });

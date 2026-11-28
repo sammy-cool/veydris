@@ -172,11 +172,11 @@ export default function ScansPage() {
 
       setScans(safeScans);
       setTargets(safeTargets);
-      if (safeTargets.length > 0 && !selectedTargetId) {
-        setSelectedTargetId(safeTargets[0].id);
+      if (safeTargets.length > 0) {
+        setSelectedTargetId((prev) => prev || safeTargets[0].id);
       }
-      if (safeScans.length > 0 && !selectedScan) {
-        setSelectedScan(safeScans[0]);
+      if (safeScans.length > 0) {
+        setSelectedScan((prev) => prev || safeScans[0]);
       }
     } catch (err) {
       console.error("Failed to load scans", err);

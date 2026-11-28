@@ -7,6 +7,7 @@ interface RateLimitEntry {
 }
 
 const rateLimitMap = new Map<string, RateLimitEntry>();
+const MAX_RATE_LIMIT_ENTRIES = 10_000;
 
 // Evict stale in-memory entries every 60 seconds
 if (typeof setInterval !== "undefined") {
@@ -41,6 +42,16 @@ export function checkRateLimit(
   let entry = rateLimitMap.get(identifier);
 
   if (!entry || entry.resetAt <= now) {
+    if (!entry && rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+      for (const [k, v] of rateLimitMap.entries()) {
+        if (v.resetAt <= now) rateLimitMap.delete(k);
+        if (rateLimitMap.size < MAX_RATE_LIMIT_ENTRIES) break;
+      }
+      if (rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+        const oldest = rateLimitMap.keys().next().value;
+        if (oldest) rateLimitMap.delete(oldest);
+      }
+    }
     entry = { count: 1, resetAt: now + windowMs };
     rateLimitMap.set(identifier, entry);
     return {

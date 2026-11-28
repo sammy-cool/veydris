@@ -583,29 +583,39 @@ export default function SettingsPage() {
   };
 
   const handleToggleRule = async (ruleId: string) => {
+    const prevRules = customRules;
     try {
       setCustomRules((prev) =>
         prev.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r))
       );
-      await fetch("/api/settings/rules", {
+      const res = await fetch("/api/settings/rules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "toggle", ruleId }),
       });
+      if (!res.ok) {
+        setCustomRules(prevRules);
+      }
     } catch (err) {
+      setCustomRules(prevRules);
       console.error("Failed to toggle rule", err);
     }
   };
 
   const handleDeleteRule = async (ruleId: string) => {
+    const prevRules = customRules;
     try {
       setCustomRules((prev) => prev.filter((r) => r.id !== ruleId));
-      await fetch("/api/settings/rules", {
+      const res = await fetch("/api/settings/rules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "delete", ruleId }),
       });
+      if (!res.ok) {
+        setCustomRules(prevRules);
+      }
     } catch (err) {
+      setCustomRules(prevRules);
       console.error("Failed to delete rule", err);
     }
   };
@@ -629,6 +639,7 @@ export default function SettingsPage() {
           },
         }),
       });
+      if (!res.ok) return;
       const data = await res.json();
       if (data.rules) {
         setCustomRules(data.rules);
@@ -745,17 +756,17 @@ export default function SettingsPage() {
           role: inviteRole,
         }),
       });
+      if (!res.ok) return;
       const data = await res.json();
-      if (res.ok && data.members) {
+      if (data.members) {
         setTeamMembers(data.members);
       }
+      setInviteName("");
+      setInviteEmail("");
+      setIsInviteModalOpen(false);
     } catch (err) {
       console.error("Failed to add team member", err);
     }
-
-    setInviteName("");
-    setInviteEmail("");
-    setIsInviteModalOpen(false);
   };
 
   const handleRemoveTeamMember = async (id: string) => {

@@ -96,8 +96,11 @@ export async function enumerateSubdomains(
   if (
     !domain ||
     domain === "localhost" ||
+    domain.endsWith(".localhost") ||
     domain.endsWith(".local") ||
     domain.endsWith(".internal") ||
+    domain.endsWith(".lan") ||
+    domain.endsWith(".home.arpa") ||
     net.isIP(domain) !== 0 ||
     isPrivateOrReservedIp(domain) ||
     domain.includes(":")
@@ -105,13 +108,19 @@ export async function enumerateSubdomains(
     return [];
   }
 
+  const withDnsTimeout = <T>(p: Promise<T>, ms = 3000): Promise<T> =>
+    Promise.race([
+      p,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("DNS timeout")), ms)),
+    ]);
+
   // Baseline Wildcard DNS resolution probe
   const wildcardIps = new Set<string>();
   try {
     const canaryHost = `vyd-wildcard-${randomBytes(3).toString("hex")}.${domain}`;
     const [canaryA, canaryAAAA] = await Promise.allSettled([
-      resolve4(canaryHost),
-      resolve6(canaryHost),
+      withDnsTimeout(resolve4(canaryHost)),
+      withDnsTimeout(resolve6(canaryHost)),
     ]);
     if (canaryA.status === "fulfilled") {
       canaryA.value.forEach((ip) => wildcardIps.add(ip));
@@ -132,9 +141,9 @@ export async function enumerateSubdomains(
 
     // Parallel DNS resolution across IPv4, IPv6 (AAAA), and CNAME
     const [aResult, aaaaResult, cnameResult] = await Promise.allSettled([
-      resolve4(fqdn),
-      resolve6(fqdn),
-      resolveCname(fqdn),
+      withDnsTimeout(resolve4(fqdn)),
+      withDnsTimeout(resolve6(fqdn)),
+      withDnsTimeout(resolveCname(fqdn)),
     ]);
 
     if (aResult.status === "fulfilled" && aResult.value.length > 0) {
@@ -179,28 +188,30 @@ export async function enumerateSubdomains(
     let httpStatus: number | undefined;
     let server: string | undefined;
 
-    try {
+    const fetchSub = async (protocol: "https" | "http"): Promise<Response | null> => {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-      const res = await fetch(`https://${fqdn}`, {
-        method: "GET",
-        signal: controller.signal,
-        headers: { "User-Agent": "Veydris-Asset-Discovery/1.0" },
-      }).catch(async () => {
-        // Fallback to HTTP if HTTPS fails
-        return await fetch(`http://${fqdn}`, {
+      try {
+        return await fetch(`${protocol}://${fqdn}`, {
           method: "GET",
           signal: controller.signal,
+          redirect: "manual",
           headers: { "User-Agent": "Veydris-Asset-Discovery/1.0" },
-        }).catch(() => null);
-      });
+        });
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    };
 
-      clearTimeout(timeoutId);
+    try {
+      const res = (await fetchSub("https")) ?? (await fetchSub("http"));
 
       if (res) {
         httpStatus = res.status;
         server = res.headers.get("server") || undefined;
+        await res.body?.cancel().catch(() => {});
       }
     } catch {
       // DNS resolved but HTTP timed out or refused
@@ -218,11 +229,14 @@ export async function enumerateSubdomains(
     };
   };
 
-  const results = await Promise.allSettled(wordlist.map(probeSubdomain));
-
-  for (const r of results) {
-    if (r.status === "fulfilled" && r.value !== null) {
-      discovered.push(r.value);
+  const CONCURRENCY = 8;
+  for (let i = 0; i < wordlist.length; i += CONCURRENCY) {
+    const batch = wordlist.slice(i, i + CONCURRENCY);
+    const results = await Promise.allSettled(batch.map(probeSubdomain));
+    for (const r of results) {
+      if (r.status === "fulfilled" && r.value !== null) {
+        discovered.push(r.value);
+      }
     }
   }
 

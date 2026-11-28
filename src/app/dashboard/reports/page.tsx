@@ -98,6 +98,31 @@ export default function ReportsPage() {
   const [activeReportTab, setActiveReportTab] = useState<"dossier" | "frameworks">("dossier");
   const [orgName, setOrgName] = useState(`${BRAND.name} Security Operations`);
   const [reportDates, setReportDates] = useState({ long: "", iso: "", year: "2026" });
+  const [reportDigest, setReportDigest] = useState<string>("computing...");
+
+  useEffect(() => {
+    if (!report || !globalThis.crypto?.subtle) {
+      setReportDigest("pending");
+      return;
+    }
+    let cancelled = false;
+    const encoded = new TextEncoder().encode(JSON.stringify(report.summary));
+    globalThis.crypto.subtle
+      .digest("SHA-256", encoded)
+      .then((buf) => {
+        if (cancelled) return;
+        const hex = Array.from(new Uint8Array(buf))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+        setReportDigest(hex.slice(0, 40));
+      })
+      .catch(() => {
+        if (!cancelled) setReportDigest("unavailable");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [report]);
 
   useEffect(() => {
     const now = new Date();
@@ -180,17 +205,24 @@ export default function ReportsPage() {
     try {
       const url =
         selectedTargetId !== "ALL"
-          ? `/api/reports?format=json&targetId=${selectedTargetId}`
+          ? `/api/reports?format=json&targetId=${encodeURIComponent(selectedTargetId)}`
           : "/api/reports?format=json";
       const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = await res.json();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const dlUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = dlUrl;
       a.download = `veydris-compliance-report-${new Date().toISOString().split("T")[0]}.json`;
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
       URL.revokeObjectURL(dlUrl);
+    } catch (err) {
+      console.error("Failed to download JSON compliance report", err);
     } finally {
       setDownloadingFormat(null);
     }
@@ -702,7 +734,7 @@ export default function ReportsPage() {
                 </div>
 
                 <div className="pt-4 border-t border-navy-800 flex items-center justify-between text-[11px] font-mono text-slate-500 flex-wrap gap-2">
-                  <span>Cryptographic Integrity Hash: SHA256: 3c8e4f6a91b2c7e0d3f8a5b1c9e2d4a7f0e3b6a9</span>
+                  <span>Cryptographic Integrity Hash: SHA256: {reportDigest}</span>
                   <span>Autonomous Engine: {BRAND.name} Enterprise DAST</span>
                 </div>
               </CardContent>

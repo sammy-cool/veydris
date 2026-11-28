@@ -93,14 +93,17 @@ export function computeTotpToken(secretBase32: string, timeSec: number = Math.fl
  * Verifies a 6-digit TOTP token allowing +/- 1 window (30 seconds) clock drift.
  */
 export function verifyTotpToken(token: string, secretBase32: string, windowSteps = 1): boolean {
-  if (!token || token.trim().length !== 6) return false;
-  const cleanToken = token.trim();
+  const cleanToken = typeof token === "string" ? token.trim() : "";
+  if (!/^\d{6}$/.test(cleanToken)) return false;
+  if (decodeBase32(secretBase32).length < 10) return false;
   const currentSec = Math.floor(Date.now() / 1000);
+  const tokenBuf = Buffer.from(cleanToken, "utf8");
 
   for (let i = -windowSteps; i <= windowSteps; i++) {
     const testTime = currentSec + i * 30;
     const expected = computeTotpToken(secretBase32, testTime);
-    if (crypto.timingSafeEqual(Buffer.from(cleanToken), Buffer.from(expected))) {
+    const expectedBuf = Buffer.from(expected, "utf8");
+    if (tokenBuf.length === expectedBuf.length && crypto.timingSafeEqual(tokenBuf, expectedBuf)) {
       return true;
     }
   }
