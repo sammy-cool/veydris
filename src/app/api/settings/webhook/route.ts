@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function GET(req: Request) {
   try {
@@ -35,11 +36,13 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { url, enabled = true, notifyOnCritical = true, notifyOnHigh = true } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { url, enabled = true, notifyOnCritical = true, notifyOnHigh = true } = parsedBody.data;
+    const trimmedUrl = typeof url === "string" ? url.trim() : undefined;
 
-    if (url && typeof url === "string" && url.trim().length > 0) {
-      const ssrfCheck = await validateSsrfTarget(url.trim());
+    if (trimmedUrl && trimmedUrl.length > 0) {
+      const ssrfCheck = await validateSsrfTarget(trimmedUrl);
       if (!ssrfCheck.valid) {
         return NextResponse.json(
           { error: `Invalid Webhook URL: ${ssrfCheck.error}` },
@@ -53,19 +56,19 @@ export async function POST(req: Request) {
       config = await prisma.webhookConfig.update({
         where: { id: config.id },
         data: {
-          url: url !== undefined ? url.trim() : config.url,
-          enabled,
-          notifyOnCritical,
-          notifyOnHigh,
+          url: trimmedUrl !== undefined ? trimmedUrl : config.url,
+          enabled: Boolean(enabled),
+          notifyOnCritical: Boolean(notifyOnCritical),
+          notifyOnHigh: Boolean(notifyOnHigh),
         },
       });
     } else {
       config = await prisma.webhookConfig.create({
         data: {
-          url: url ? url.trim() : "",
-          enabled,
-          notifyOnCritical,
-          notifyOnHigh,
+          url: trimmedUrl ?? "",
+          enabled: Boolean(enabled),
+          notifyOnCritical: Boolean(notifyOnCritical),
+          notifyOnHigh: Boolean(notifyOnHigh),
         },
       });
     }

@@ -124,64 +124,79 @@ export async function persistScanCompletion(params: {
 }) {
   const { scanJobId, targetId, findings, durationSec, logs, sslStatus } = params;
 
-  for (const f of findings) {
-    const existingVuln = await prisma.vulnerability.findFirst({
+  const { updatedScan, newScore } = await prisma.$transaction(async (tx) => {
+    const existingActive = await tx.vulnerability.findMany({
       where: {
         targetId,
-        title: f.title,
-        affectedUrl: f.affectedUrl,
         status: { in: ["OPEN", "IN_REVIEW"] },
+      },
+      select: {
+        id: true,
+        title: true,
+        affectedUrl: true,
+        proofOfConcept: true,
+        remediation: true,
       },
     });
 
-    if (existingVuln) {
-      await prisma.vulnerability.update({
-        where: { id: existingVuln.id },
-        data: {
-          scanJobId,
-          detectedAt: new Date(),
-          proofOfConcept: f.proofOfConcept || existingVuln.proofOfConcept,
-          remediation: f.remediation || existingVuln.remediation,
-        },
-      });
-    } else {
-      await prisma.vulnerability.create({
-        data: {
-          targetId,
-          scanJobId,
-          title: f.title,
-          severity: f.severity,
-          cveId: f.cveId || null,
-          cweId: f.cweId || null,
-          cvssScore: f.cvssScore,
-          status: "OPEN",
-          affectedUrl: f.affectedUrl,
-          httpMethod: f.httpMethod,
-          parameter: f.parameter || null,
-          description: f.description,
-          proofOfConcept: f.proofOfConcept || null,
-          remediation: f.remediation || null,
-        },
-      });
+    const existingMap = new Map(
+      existingActive.map((v) => [`${v.title}::${v.affectedUrl}`, v])
+    );
+
+    for (const f of findings) {
+      const key = `${f.title}::${f.affectedUrl}`;
+      const existingVuln = existingMap.get(key);
+
+      if (existingVuln) {
+        await tx.vulnerability.update({
+          where: { id: existingVuln.id },
+          data: {
+            scanJobId,
+            detectedAt: new Date(),
+            proofOfConcept: f.proofOfConcept || existingVuln.proofOfConcept,
+            remediation: f.remediation || existingVuln.remediation,
+          },
+        });
+      } else {
+        await tx.vulnerability.create({
+          data: {
+            targetId,
+            scanJobId,
+            title: f.title,
+            severity: f.severity,
+            cveId: f.cveId || null,
+            cweId: f.cweId || null,
+            cvssScore: f.cvssScore,
+            status: "OPEN",
+            affectedUrl: f.affectedUrl,
+            httpMethod: f.httpMethod,
+            parameter: f.parameter || null,
+            description: f.description,
+            proofOfConcept: f.proofOfConcept || null,
+            remediation: f.remediation || null,
+          },
+        });
+      }
     }
-  }
 
-  const updatedScan = await prisma.scanJob.update({
-    where: { id: scanJobId },
-    data: {
-      status: "COMPLETED",
-      findingsCount: findings.length,
-      durationSec,
-      logs: JSON.stringify(logs),
-      completedAt: new Date(),
-    },
-    include: {
-      target: { select: { name: true, url: true } },
-    },
-  });
+    const scanRecord = await tx.scanJob.update({
+      where: { id: scanJobId },
+      data: {
+        status: "COMPLETED",
+        findingsCount: findings.length,
+        durationSec,
+        logs: JSON.stringify(logs),
+        completedAt: new Date(),
+      },
+      include: {
+        target: { select: { name: true, url: true } },
+      },
+    });
 
-  const { newScore } = await prisma.$transaction(async (tx) => {
-    const targetVulns = await tx.vulnerability.findMany({ where: { targetId } });
+    const targetVulns = await tx.vulnerability.findMany({
+      where: { targetId },
+      select: { severity: true, status: true },
+    });
     const score = calculateSecurityScore(
       targetVulns.map((v) => ({
         severity: v.severity as Severity,
@@ -199,7 +214,7 @@ export async function persistScanCompletion(params: {
       },
     });
 
-    return { newScore: score };
+    return { updatedScan: scanRecord, newScore: score };
   });
 
   return { updatedScan, newScore };

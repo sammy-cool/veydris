@@ -136,7 +136,12 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
       />
 
       <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
-        <div className="w-screen max-w-2xl bg-navy-900 border-l border-navy-800 shadow-2xl flex flex-col">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={vulnerability.title}
+          className="w-screen max-w-2xl bg-navy-900 border-l border-navy-800 shadow-2xl flex flex-col"
+        >
           {/* Header */}
           <div className="p-6 border-b border-navy-800 flex items-start justify-between bg-navy-950/40">
             <div className="space-y-2 pr-6">
@@ -172,8 +177,10 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                 Export .md
               </Button>
               <button
+                type="button"
                 onClick={onClose}
-                className="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-navy-800 transition-colors"
+                aria-label="Close vulnerability details drawer"
+                className="text-slate-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-800 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,18 +12,19 @@ export async function POST(req: NextRequest) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { targetId, projectKey, serverUrl, token } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { targetId, projectKey, serverUrl, token } = parsedBody.data;
 
-    if (!targetId || !projectKey) {
+    if (typeof targetId !== "string" || !targetId.trim() || typeof projectKey !== "string" || !projectKey.trim()) {
       return NextResponse.json(
-        { error: "Both targetId and projectKey are required for synchronization" },
+        { error: "Both targetId and projectKey strings are required for synchronization" },
         { status: 400 }
       );
     }
 
-    let effectiveUrl = serverUrl;
-    let effectiveToken = token;
+    let effectiveUrl = typeof serverUrl === "string" ? serverUrl : "";
+    let effectiveToken = typeof token === "string" ? token : "";
 
     if (!effectiveUrl) {
       const config = await prisma.sonarConfig.findFirst();

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/db/prisma";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import {
   generateBatchWafRules,
@@ -45,8 +46,9 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const rawBody = await req.json();
-    const parsed = wafRequestSchema.safeParse(rawBody);
+    const parsedBody = await parseJsonBody(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const parsed = wafRequestSchema.safeParse(parsedBody.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid WAF virtual patch request", details: parsed.error.flatten() },

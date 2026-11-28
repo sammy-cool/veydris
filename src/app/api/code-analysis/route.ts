@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
+import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,8 +12,9 @@ export async function POST(req: NextRequest) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { code, fileName, language, targetId } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { code, fileName, language, targetId } = parsedBody.data;
 
     if (!code || typeof code !== "string" || code.trim().length === 0) {
       return NextResponse.json(
@@ -28,8 +30,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const effectiveFileName = fileName?.trim() || "source.ts";
-    const effectiveLanguage = language?.trim() || "typescript";
+    const effectiveFileName = (typeof fileName === "string" && fileName.trim()) || "source.ts";
+    const effectiveLanguage = (typeof language === "string" && language.trim()) || "typescript";
 
     const report = CodeQualityAnalyzer.analyzeCode(
       code,
@@ -40,7 +42,7 @@ export async function POST(req: NextRequest) {
     // Persist analysis report to SQLite
     const saved = await prisma.codeAnalysis.create({
       data: {
-        targetId: targetId || null,
+        targetId: typeof targetId === "string" && targetId.trim() ? targetId : null,
         fileName: report.fileName,
         language: report.language,
         linesOfCode: report.linesOfCode,
@@ -130,10 +132,10 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({ success: true, message: "Analysis records cleared" });
   } catch (error) {
+    if (isPrismaNotFoundError(error)) {
+      return apiError("Code analysis record not found", 404);
+    }
     logger.error("Failed to delete code analysis record", { error });
-    return NextResponse.json(
-      { error: "Failed to delete code analysis record" },
-      { status: 500 }
-    );
+    return apiError("Failed to delete code analysis record", 500);
   }
 }

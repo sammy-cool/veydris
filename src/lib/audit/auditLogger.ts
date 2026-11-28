@@ -44,9 +44,10 @@ export async function recordAuditEvent(params: CreateAuditLogParams) {
  */
 export async function getRecentAuditLogs(limit = 50) {
   try {
+    const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 200) : 50;
     return await prisma.auditLog.findMany({
       orderBy: { timestamp: "desc" },
-      take: Math.min(limit, 200),
+      take: safeLimit,
     });
   } catch {
     return [];

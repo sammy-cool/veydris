@@ -11,6 +11,7 @@ import { WebCrawlerSpider } from "@/lib/scanner/spider";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function POST(req: Request) {
   try {
@@ -19,8 +20,9 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = body;
+    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = parsedBody.data;
 
     let target = null;
     if (targetId) {

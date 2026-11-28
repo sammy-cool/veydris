@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 import { Severity, VulnerabilityStatus } from "@/types";
 import { resolveTxt } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
@@ -176,6 +177,7 @@ async function checkActiveExploitRemediation(effectiveUrl: string, titleLower: s
     testUrl.searchParams.set("q", canary);
     const xssRes = await fetch(testUrl.toString(), {
       headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
+      signal: AbortSignal.timeout(10_000),
     });
     const xssBody = await xssRes.text();
     const reflected = xssBody.includes(canary);
@@ -190,6 +192,7 @@ async function checkActiveExploitRemediation(effectiveUrl: string, titleLower: s
     testUrl.searchParams.set("q", "' OR '1'='1");
     const sqlRes = await fetch(testUrl.toString(), {
       headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
+      signal: AbortSignal.timeout(10_000),
     });
     const sqlBody = await sqlRes.text();
     const hasDbError = /SQL syntax|PostgreSQL|ORA-|sqlite3|SQLSTATE|mysqli/i.test(sqlBody);
@@ -268,6 +271,7 @@ async function verifyHttpFinding(vuln: any, titleLower: string, cwe: string, sta
       const optRes = await fetch(effectiveUrl, {
         method: "OPTIONS",
         headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
+        signal: AbortSignal.timeout(10_000),
       });
       const allow = optRes.headers.get("allow") || "";
       const hasTrace = allow.toUpperCase().includes("TRACE");
@@ -301,10 +305,11 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { id } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { id } = parsedBody.data;
 
-    if (!id) {
+    if (typeof id !== "string" || !id.trim()) {
       return NextResponse.json({ error: "Vulnerability id is required" }, { status: 400 });
     }
 
@@ -342,32 +347,37 @@ export async function POST(req: Request) {
 
     const latencyMs = Date.now() - startTime;
 
-    // If resolved, update database record and recalculate target security score
+    // If resolved, update database record and recalculate target security score atomically
     let newScore = vuln.target.securityScore;
     if (outcome.isResolved) {
-      await prisma.vulnerability.update({
-        where: { id: vuln.id },
-        data: {
-          status: "RESOLVED",
-          resolvedAt: new Date(),
-        },
-      });
+      newScore = await prisma.$transaction(async (tx) => {
+        await tx.vulnerability.update({
+          where: { id: vuln.id },
+          data: {
+            status: "RESOLVED",
+            resolvedAt: new Date(),
+          },
+        });
 
-      const allTargetVulns = await prisma.vulnerability.findMany({
-        where: { targetId: vuln.targetId },
-      });
+        const allTargetVulns = await tx.vulnerability.findMany({
+          where: { targetId: vuln.targetId },
+          select: { id: true, severity: true, status: true },
+        });
 
-      newScore = calculateSecurityScore(
-        allTargetVulns.map((v) => ({
-          severity: v.severity as Severity,
-          status: (v.id === vuln.id ? "RESOLVED" : v.status) as VulnerabilityStatus,
-        })),
-        vuln.target.sslStatus
-      );
+        const computedScore = calculateSecurityScore(
+          allTargetVulns.map((v) => ({
+            severity: v.severity as Severity,
+            status: (v.id === vuln.id ? "RESOLVED" : v.status) as VulnerabilityStatus,
+          })),
+          vuln.target.sslStatus
+        );
 
-      await prisma.target.update({
-        where: { id: vuln.targetId },
-        data: { securityScore: newScore },
+        await tx.target.update({
+          where: { id: vuln.targetId },
+          data: { securityScore: computedScore },
+        });
+
+        return computedScore;
       });
     }
 

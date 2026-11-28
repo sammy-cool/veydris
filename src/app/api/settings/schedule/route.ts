@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { triggerScheduledAuditsIfDue } from "@/lib/scheduler/cronEngine";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function GET(req: Request) {
   try {
@@ -56,23 +57,26 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { frequency, enabled = true, triggerNow = false } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { frequency, enabled = true, triggerNow = false } = parsedBody.data;
+    const safeFrequency = typeof frequency === "string" && frequency.trim() ? frequency.trim() : undefined;
+    const safeEnabled = typeof enabled === "boolean" ? enabled : Boolean(enabled);
 
     let schedule = await prisma.scanSchedule.findFirst();
     if (schedule) {
       schedule = await prisma.scanSchedule.update({
         where: { id: schedule.id },
         data: {
-          frequency: frequency || schedule.frequency,
-          enabled,
+          frequency: safeFrequency || schedule.frequency,
+          enabled: safeEnabled,
         },
       });
     } else {
       schedule = await prisma.scanSchedule.create({
         data: {
-          frequency: frequency || "daily",
-          enabled,
+          frequency: safeFrequency || "daily",
+          enabled: safeEnabled,
         },
       });
     }

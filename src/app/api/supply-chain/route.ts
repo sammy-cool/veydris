@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import {
   auditSupplyChain,
@@ -60,8 +61,9 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const rawBody = await req.json();
-    const parsed = supplyChainPostSchema.safeParse(rawBody);
+    const parsedBody = await parseJsonBody(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const parsed = supplyChainPostSchema.safeParse(parsedBody.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid supply chain manifest payload", details: parsed.error.flatten() },

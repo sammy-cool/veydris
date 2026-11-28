@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesEngine";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 async function ensureDefaultRules() {
   const count = await prisma.customRule.count();
@@ -62,8 +63,9 @@ export async function POST(req: Request) {
     }
 
     await ensureDefaultRules();
-    const body = await req.json();
-    const { action, rule, ruleId } = body;
+    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { action, rule, ruleId } = parsedBody.data;
 
     if (action === "toggle" && ruleId) {
       const existing = await prisma.customRule.findUnique({ where: { id: ruleId } });

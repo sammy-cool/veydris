@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function GET(req: Request) {
   try {
@@ -48,19 +49,23 @@ export async function POST(req: NextRequest) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { serverUrl, token, organization, defaultGate, autoSync } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { serverUrl, token, organization, defaultGate, autoSync } = parsedBody.data;
 
-    if (!serverUrl || typeof serverUrl !== "string") {
+    if (!serverUrl || typeof serverUrl !== "string" || !serverUrl.trim()) {
       return NextResponse.json({ error: "Sonar server URL is required" }, { status: 400 });
     }
+
+    const safeOrg = typeof organization === "string" && organization.trim() ? organization.trim() : null;
+    const safeGate = typeof defaultGate === "string" && defaultGate.trim() ? defaultGate.trim() : "Sonar way";
 
     let existing = await prisma.sonarConfig.findFirst();
     if (existing) {
       const updateData: any = {
         serverUrl: serverUrl.trim(),
-        organization: organization?.trim() || null,
-        defaultGate: defaultGate || "Sonar way",
+        organization: safeOrg,
+        defaultGate: safeGate,
         autoSync: Boolean(autoSync),
       };
       if (typeof token === "string" && token.trim().length > 0) {
@@ -75,9 +80,9 @@ export async function POST(req: NextRequest) {
       existing = await prisma.sonarConfig.create({
         data: {
           serverUrl: serverUrl.trim(),
-          token: token?.trim() || "",
-          organization: organization?.trim() || null,
-          defaultGate: defaultGate || "Sonar way",
+          token: typeof token === "string" ? token.trim() : "",
+          organization: safeOrg,
+          defaultGate: safeGate,
           autoSync: Boolean(autoSync),
         },
       });
@@ -106,11 +111,12 @@ export async function PUT(req: NextRequest) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { serverUrl, token } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { serverUrl, token } = parsedBody.data;
 
-    let targetUrl = serverUrl;
-    let targetToken = token;
+    let targetUrl = typeof serverUrl === "string" ? serverUrl : "";
+    let targetToken = typeof token === "string" ? token : "";
 
     if (!targetUrl) {
       const config = await prisma.sonarConfig.findFirst();

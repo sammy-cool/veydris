@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { BRAND } from "@/config/brand";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function POST(req: Request) {
   try {
@@ -10,15 +11,15 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const {
-      vulnTitle = "Security Vulnerability",
-      cweId = "CWE-SECURITY",
-      filePath = "src/index.ts",
-      originalSnippet = "// Vulnerable code",
-      remediationSnippet = "// Remediated secure code",
-      repo = "owner/repository",
-    } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const raw = parsedBody.data;
+    const vulnTitle = typeof raw.vulnTitle === "string" && raw.vulnTitle.trim() ? raw.vulnTitle : "Security Vulnerability";
+    const cweId = typeof raw.cweId === "string" && raw.cweId.trim() ? raw.cweId : "CWE-SECURITY";
+    const filePath = typeof raw.filePath === "string" && raw.filePath.trim() ? raw.filePath : "src/index.ts";
+    const originalSnippet = typeof raw.originalSnippet === "string" ? raw.originalSnippet : "// Vulnerable code";
+    const remediationSnippet = typeof raw.remediationSnippet === "string" ? raw.remediationSnippet : "// Remediated secure code";
+    const repo = typeof raw.repo === "string" && raw.repo.trim() ? raw.repo : "owner/repository";
 
     const timestamp = Date.now();
     const branchName = `veydris/hotfix-${cweId.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${timestamp.toString().slice(-6)}`;

@@ -169,7 +169,9 @@ function VulnerabilitiesContent() {
       if (Array.isArray(data)) {
         setTargetsList(data.map((t: any) => ({ id: t.id, name: t.name })));
       }
-    } catch {}
+    } catch (err) {
+      console.error("Failed to load targets list", err);
+    }
   };
 
   const fetchGlobalCounts = async () => {
@@ -185,8 +187,8 @@ function VulnerabilitiesContent() {
           low: all.filter((v) => v.severity === "LOW").length,
         });
       }
-    } catch (e) {
-      // ignore
+    } catch (err) {
+      console.error("Failed to load global vulnerability counts", err);
     }
   };
 

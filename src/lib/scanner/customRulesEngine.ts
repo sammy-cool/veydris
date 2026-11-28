@@ -83,7 +83,16 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
 
   // 1. JSON Template format
   if (trimmed.startsWith("{")) {
-    const data = JSON.parse(trimmed);
+    let data: Record<string, any>;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Nuclei JSON template must be a JSON object");
+      }
+      data = parsed;
+    } catch (err) {
+      throw new Error(err instanceof Error ? `Invalid Nuclei JSON template: ${err.message}` : "Invalid Nuclei JSON template");
+    }
     const info = data.info || {};
     const matcher = (data.matchers && data.matchers[0]) || {};
 

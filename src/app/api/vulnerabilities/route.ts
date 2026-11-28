@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import { findTargetById } from "@/lib/repositories/targetRepository";
 import {
@@ -98,8 +99,10 @@ export async function PATCH(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const { id, status } = await req.json();
-    if (!id || !status) {
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { id, status } = parsedBody.data;
+    if (typeof id !== "string" || !id || typeof status !== "string" || !status) {
       return NextResponse.json({ error: "id and status are required" }, { status: 400 });
     }
     if (!VALID_STATUSES.includes(status)) {
@@ -142,7 +145,9 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
+    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const {
       targetId,
       title,

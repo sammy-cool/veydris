@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { BRAND } from "@/config/brand";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function POST(req: Request) {
   try {
@@ -10,10 +11,11 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { url } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { url } = parsedBody.data;
 
-    if (!url || !url.startsWith("http")) {
+    if (typeof url !== "string" || !url.startsWith("http")) {
       return NextResponse.json({ success: false, error: "A valid HTTP/HTTPS webhook URL is required" }, { status: 400 });
     }
 

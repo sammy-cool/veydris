@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { BatchCodeQualityAnalyzer, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,8 +12,9 @@ export async function POST(req: NextRequest) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { files, projectName, targetId } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { files, projectName, targetId } = parsedBody.data;
 
     if (!Array.isArray(files) || files.length === 0) {
       return NextResponse.json(
@@ -30,13 +32,13 @@ export async function POST(req: NextRequest) {
 
     const report = BatchCodeQualityAnalyzer.analyzeProject(
       files as SourceFilePayload[],
-      projectName || "Batch Scan"
+      typeof projectName === "string" && projectName.trim() ? projectName.trim() : "Batch Scan"
     );
 
     // Save batch summary in SQLite
     const record = await prisma.codeAnalysis.create({
       data: {
-        targetId: targetId || null,
+        targetId: typeof targetId === "string" && targetId.trim() ? targetId : null,
         fileName: `${report.projectName} (${report.totalFiles} files)`,
         language: "multi-language",
         linesOfCode: report.totalLinesOfCode,

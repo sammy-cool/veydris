@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { BRAND, getEnv, getEnvAudit } from "@/config";
 import { logger } from "@/lib/logger";
-import { withApiHandler, apiSuccess } from "@/lib/api/apiResponse";
+import {
+  withApiHandler,
+  apiSuccess,
+  parseJsonBody,
+  isPrismaNotFoundError,
+  clampPaginationLimit,
+} from "@/lib/api/apiResponse";
+import { parseNucleiStyleTemplate } from "@/lib/scanner/customRulesEngine";
 import { safeParseJsonArray, safeParseJsonObject } from "@/lib/utils";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
@@ -94,5 +101,45 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     expect(safeParseJsonArray('["ok"]')).toEqual(["ok"]);
     expect(safeParseJsonObject("{bad-json", { fallback: true })).toEqual({ fallback: true });
     expect(safeParseJsonObject('{"ok":1}', { fallback: true })).toEqual({ ok: 1 });
+  });
+
+  it("parseJsonBody returns 400 on malformed JSON or non-object payloads", async () => {
+    const badReq = new Request("http://localhost:3000/api/test", {
+      method: "POST",
+      body: "{not-json",
+    });
+    const res1 = await parseJsonBody(badReq);
+    expect(res1.ok).toBe(false);
+    if (!res1.ok) expect(res1.response.status).toBe(400);
+
+    const arrReq = new Request("http://localhost:3000/api/test", {
+      method: "POST",
+      body: "[1, 2, 3]",
+    });
+    const res2 = await parseJsonBody(arrReq);
+    expect(res2.ok).toBe(false);
+    if (!res2.ok) expect(res2.response.status).toBe(400);
+
+    const okReq = new Request("http://localhost:3000/api/test", {
+      method: "POST",
+      body: JSON.stringify({ targetId: "t-1" }),
+    });
+    const res3 = await parseJsonBody<{ targetId: string }>(okReq);
+    expect(res3.ok).toBe(true);
+    if (res3.ok) expect(res3.data.targetId).toBe("t-1");
+  });
+
+  it("clamps pagination limits and detects Prisma P2025 errors", () => {
+    expect(clampPaginationLimit("-10", 50, 200)).toBe(50);
+    expect(clampPaginationLimit("0", 50, 200)).toBe(50);
+    expect(clampPaginationLimit("9999", 50, 200)).toBe(200);
+    expect(clampPaginationLimit("25", 50, 200)).toBe(25);
+    expect(isPrismaNotFoundError({ code: "P2025" })).toBe(true);
+    expect(isPrismaNotFoundError({ code: "P2002" })).toBe(false);
+    expect(isPrismaNotFoundError(null)).toBe(false);
+  });
+
+  it("throws a descriptive error on malformed Nuclei JSON templates", () => {
+    expect(() => parseNucleiStyleTemplate("{bad-json")).toThrow(/Invalid Nuclei JSON template/);
   });
 });

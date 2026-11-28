@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { enumerateSubdomains, extractDomain } from "@/lib/scanner/subdomainEnumerator";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function GET(req: Request) {
   try {
@@ -40,11 +41,12 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { domain, targetId } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { domain, targetId } = parsedBody.data;
 
-    let targetDomain = domain;
-    if (!targetDomain && targetId) {
+    let targetDomain = typeof domain === "string" ? domain : undefined;
+    if (!targetDomain && typeof targetId === "string" && targetId.trim()) {
       const target = await prisma.target.findUnique({ where: { id: targetId } });
       if (target) {
         targetDomain = target.url;

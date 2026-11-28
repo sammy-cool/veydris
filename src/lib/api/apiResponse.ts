@@ -46,6 +46,48 @@ export function apiError(
   return res;
 }
 
+export function isPrismaNotFoundError(err: unknown): boolean {
+  return Boolean(
+    err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: unknown }).code === "P2025"
+  );
+}
+
+export function clampPaginationLimit(
+  raw: string | number | null | undefined,
+  defaultLimit = 50,
+  maxLimit = 200
+): number {
+  const parsed = typeof raw === "number" ? raw : Number.parseInt(String(raw ?? ""), 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return defaultLimit;
+  }
+  return Math.min(parsed, maxLimit);
+}
+
+export async function parseJsonBody<T extends Record<string, unknown> = Record<string, unknown>>(
+  req: Request,
+  requestId?: string
+): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
+  try {
+    const body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return {
+        ok: false,
+        response: apiError("Request body must be a JSON object", 400, undefined, requestId),
+      };
+    }
+    return { ok: true, data: body as T };
+  } catch {
+    return {
+      ok: false,
+      response: apiError("Invalid JSON request body", 400, undefined, requestId),
+    };
+  }
+}
+
 /**
  * Centralized API route wrapper providing:
  * - Request ID correlation (X-Request-Id)

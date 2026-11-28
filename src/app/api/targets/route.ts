@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createTargetSchema } from "@/schemas";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import {
@@ -38,8 +39,9 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const rawBody = await req.json();
-    const parsed = createTargetSchema.safeParse(rawBody);
+    const parsedBody = await parseJsonBody(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const parsed = createTargetSchema.safeParse(parsedBody.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || "Name and URL are required" },
@@ -102,8 +104,10 @@ export async function PATCH(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const { id } = await req.json();
-    if (!id) {
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { id } = parsedBody.data;
+    if (typeof id !== "string" || !id.trim()) {
       return NextResponse.json({ error: "Target id is required for health probe" }, { status: 400 });
     }
 
@@ -160,9 +164,9 @@ export async function DELETE(req: Request) {
 
     return NextResponse.json({ success: true, message: "Target deleted successfully" });
   } catch (error: unknown) {
-    return NextResponse.json(
-      { error: "Failed to delete target", details: (error as Error).message },
-      { status: 500 }
-    );
+    if (isPrismaNotFoundError(error)) {
+      return apiError("Target not found", 404);
+    }
+    return apiError("Failed to delete target", 500, (error as Error).message);
   }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { BRAND } from "@/config/brand";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 const DEFAULT_TEAM = [
   { name: "Security Admin", email: BRAND.defaultAdminEmail, role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
@@ -44,11 +45,12 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { name, email, role } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { name, email, role } = parsedBody.data;
 
-    if (!name || !email) {
-      return NextResponse.json({ error: "Name and email are required" }, { status: 400 });
+    if (typeof name !== "string" || !name.trim() || typeof email !== "string" || !email.trim()) {
+      return NextResponse.json({ error: "Name and email strings are required" }, { status: 400 });
     }
 
     const existing = await prisma.teamMember.findUnique({ where: { email } });
@@ -63,12 +65,14 @@ export async function POST(req: Request) {
       "Service Account": "bg-slate-800 text-slate-300 border-slate-700",
     };
 
+    const safeRole = typeof role === "string" && role.trim() ? role.trim() : "Security Auditor";
+
     const newMember = await prisma.teamMember.create({
       data: {
         name,
         email,
-        role: role || "Security Auditor",
-        roleBadge: roleBadgeMap[role] || "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+        role: safeRole,
+        roleBadge: roleBadgeMap[safeRole] || "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
         status: "Active",
       },
     });

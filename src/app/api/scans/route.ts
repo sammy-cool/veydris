@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { scanOrchestrator } from "@/lib/scanner/orchestrator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
@@ -147,7 +148,9 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
+    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = body;
 
     const target = await resolveOrCreateScanTarget({ targetId, targetUrl });

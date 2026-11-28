@@ -134,7 +134,16 @@ export default function SupplyChainPage() {
 
   const buildAuditPayload = () => {
     if (ecosystem === "npm") {
-      return { ecosystem, manifestJson: JSON.parse(manifestInput), liveOsvLookup: liveOsv };
+      let parsedManifest: unknown;
+      try {
+        parsedManifest = JSON.parse(manifestInput);
+      } catch {
+        throw new Error("Invalid package.json syntax: please provide valid JSON.");
+      }
+      if (!parsedManifest || typeof parsedManifest !== "object" || Array.isArray(parsedManifest)) {
+        throw new Error("Invalid package.json format: expected a JSON object.");
+      }
+      return { ecosystem, manifestJson: parsedManifest, liveOsvLookup: liveOsv };
     }
     return { ecosystem, rawManifestText: manifestInput, liveOsvLookup: liveOsv };
   };

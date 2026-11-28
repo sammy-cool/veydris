@@ -31,18 +31,25 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
   const [searchQuery, setSearchQuery] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifError, setNotifError] = useState<string | null>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (showNotifications) {
+      setNotifError(null);
       fetch("/api/vulnerabilities?status=OPEN")
-        .then((res) => res.json())
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
         .then((data) => {
           if (Array.isArray(data)) {
             setNotifications(data.slice(0, 4));
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          setNotifError("Unable to load notifications right now.");
+        });
     }
   }, [showNotifications]);
 
@@ -131,15 +138,19 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
                   <span className="text-xs font-semibold text-white">Active Security Notifications</span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowNotifications(false)}
-                  className="text-slate-400 hover:text-white"
+                  aria-label="Close notifications"
+                  className="text-slate-400 hover:text-white p-1 rounded"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
 
               <div className="space-y-2 text-xs max-h-72 overflow-y-auto">
-                {notifications.length === 0 ? (
+                {notifError ? (
+                  <div className="p-3 text-center text-red-400 text-xs">{notifError}</div>
+                ) : notifications.length === 0 ? (
                   <div className="p-3 text-center text-slate-400 text-xs">
                     No active open vulnerabilities. All attack surfaces secure.
                   </div>

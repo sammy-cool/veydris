@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 interface FilePayload {
   filename: string;
@@ -106,8 +107,13 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json();
-    const { repo = "repository", pullRequest = 1, commitSha = "HEAD", files } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const raw = parsedBody.data;
+    const repo = typeof raw.repo === "string" && raw.repo.trim() ? raw.repo : "repository";
+    const pullRequest = typeof raw.pullRequest === "number" ? raw.pullRequest : 1;
+    const commitSha = typeof raw.commitSha === "string" && raw.commitSha.trim() ? raw.commitSha : "HEAD";
+    const files = raw.files;
 
     if (!Array.isArray(files) || files.length === 0) {
       return NextResponse.json(

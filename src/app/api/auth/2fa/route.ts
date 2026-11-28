@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { generateTotpSecret, generateTotpUri, verifyTotpToken } from "@/lib/auth/totp";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function GET(req: Request) {
   try {
@@ -53,8 +54,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
-    const { token, secret, email } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { token, secret, email } = parsedBody.data;
     const targetEmail = (typeof email === "string" && email.trim() ? email : auth.userEmail || "admin@veydris.io")
       .toLowerCase()
       .trim();
@@ -66,9 +68,9 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!token || !secret) {
+    if (typeof token !== "string" || !token.trim() || typeof secret !== "string" || !secret.trim()) {
       return NextResponse.json(
-        { error: "Token and secret are required for 2FA verification" },
+        { error: "Token and secret strings are required for 2FA verification" },
         { status: 400 }
       );
     }

@@ -3,6 +3,7 @@ import { loadGenerator } from "@/lib/stress/loadGenerator";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function POST(req: Request) {
   try {
@@ -20,7 +21,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
+    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.data;
     const {
       targetUrl,
       concurrency = 20,

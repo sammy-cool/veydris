@@ -116,7 +116,9 @@ export default function ReportsPage() {
         setAllTargets(data);
         setTargetsList(data.map((t: any) => ({ id: t.id, name: t.name })));
       }
-    } catch {}
+    } catch (err) {
+      console.error("Failed to load targets list", err);
+    }
   };
 
   const fetchDynamicReport = async (targetId = selectedTargetId) => {

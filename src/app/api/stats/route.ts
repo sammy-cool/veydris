@@ -25,15 +25,18 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const targets = await prisma.target.findMany({
-      include: {
-        _count: {
-          select: { vulnerabilities: true, scanJobs: true },
-        },
-      },
-    });
+    const totalTargets = await prisma.target.count();
 
-    const allVulns = await prisma.vulnerability.findMany();
+    const allVulns = await prisma.vulnerability.findMany({
+      select: {
+        severity: true,
+        status: true,
+        detectedAt: true,
+        resolvedAt: true,
+      },
+      orderBy: { detectedAt: "desc" },
+      take: 5000,
+    });
 
     const activeVulns = allVulns.filter(
       (v) => v.status === "OPEN" || v.status === "IN_REVIEW"
@@ -103,7 +106,19 @@ export async function GET(req: Request) {
       },
     });
 
-    const codeAnalyses = await prisma.codeAnalysis.findMany();
+    const codeAnalyses = await prisma.codeAnalysis.findMany({
+      select: {
+        qualityGate: true,
+        linesOfCode: true,
+        technicalDebtMin: true,
+        vulnsCount: true,
+        bugsCount: true,
+        smellsCount: true,
+        hotspotsCount: true,
+      },
+      orderBy: { analyzedAt: "desc" },
+      take: 1000,
+    });
     const totalAudits = codeAnalyses.length;
     const passedGates = codeAnalyses.filter((a) => a.qualityGate === "PASSED").length;
     const failedGates = codeAnalyses.filter((a) => a.qualityGate === "FAILED").length;
@@ -131,7 +146,7 @@ export async function GET(req: Request) {
     };
 
     return NextResponse.json({
-      totalTargets: targets.length,
+      totalTargets,
       activeVulnerabilities: activeVulns.length,
       criticalVulnerabilities: criticalCount,
       highVulnerabilities: highCount,

@@ -4,11 +4,13 @@ import { AUTH_CONSTANTS } from "@/constants";
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
 import { verifyPassword, hashPassword } from "@/lib/auth/password";
 import { verifyTotpToken } from "@/lib/auth/totp";
+import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const { email, password, name, action, totpCode } = body;
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { email, password, name, action, totpCode } = parsedBody.data;
 
     if (!email || typeof email !== "string" || !email.includes("@")) {
       return NextResponse.json({ error: "A valid email address is required" }, { status: 400 });
@@ -54,7 +56,7 @@ export async function POST(req: Request) {
       const newUser = await prisma.user.create({
         data: {
           email: normalizedEmail,
-          name: name?.trim() || normalizedEmail.split("@")[0].toUpperCase(),
+          name: (typeof name === "string" && name.trim()) || normalizedEmail.split("@")[0].toUpperCase(),
           passwordHash,
           role: effectiveRole,
         },
@@ -117,7 +119,7 @@ export async function POST(req: Request) {
 
     // 2FA Verification check if user has 2FA enabled
     if (user.totpEnabled && user.totpSecret) {
-      if (!totpCode) {
+      if (typeof totpCode !== "string" || !totpCode.trim()) {
         return NextResponse.json({
           requires2fa: true,
           email: user.email,
