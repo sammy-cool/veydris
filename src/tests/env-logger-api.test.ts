@@ -31,7 +31,7 @@ import { POST as subdomainsPost } from "@/app/api/targets/subdomains/route";
 import { POST as sonarSyncPost } from "@/app/api/sonar/sync/route";
 import { POST as totpPost } from "@/app/api/auth/2fa/route";
 import { generateTotpSecret, computeTotpToken } from "@/lib/auth/totp";
-import { safeParseJsonArray, safeParseJsonObject, formatDateTime } from "@/lib/utils";
+import { safeParseJsonArray, safeParseJsonObject, formatDateTime, copyTextToClipboard } from "@/lib/utils";
 import { analyzeDockerfileSecurity } from "@/lib/sonar/dockerfileAnalyzer";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { POST as wafPost } from "@/app/api/remediation/waf/route";
@@ -538,5 +538,7 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       }) as unknown as import("next/server").NextRequest
     );
     expect(ssrfSonarRes.status).toBe(403);
+
+    await expect(copyTextToClipboard("test-token")).resolves.toBe(false);
   });
 });

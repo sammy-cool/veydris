@@ -43,9 +43,25 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    let payload: any;
+    interface SonarWebhookPayload {
+      project?: { key?: string; name?: string };
+      qualityGate?: {
+        status?: string;
+        conditions?: Array<{
+          metric?: string;
+          status?: string;
+          value?: string;
+          errorThreshold?: string;
+        }>;
+      };
+      branch?: { name?: string };
+      analysedAt?: string;
+      properties?: Record<string, string>;
+    }
+
+    let payload: SonarWebhookPayload;
     try {
-      payload = JSON.parse(rawBody);
+      payload = JSON.parse(rawBody) as SonarWebhookPayload;
     } catch {
       return NextResponse.json({ error: "Malformed JSON payload" }, { status: 400 });
     }
@@ -90,7 +106,7 @@ export async function POST(req: NextRequest) {
 
     for (const cond of conditions) {
       const metric = (cond.metric || "").toLowerCase();
-      const val = parseInt(cond.value, 10) || 0;
+      const val = parseInt(cond.value || "0", 10) || 0;
       if (metric.includes("bug")) bugsCount += val;
       if (metric.includes("vulnerabilit")) vulnsCount += val;
       if (metric.includes("code_smell")) smellsCount += val;

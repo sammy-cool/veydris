@@ -8,6 +8,7 @@ import { Button } from "./Button";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
 import { BRAND } from "@/config/brand";
 import { generateRemediationPatches } from "@/lib/remediation/patchGenerator";
+import { copyTextToClipboard } from "@/lib/utils";
 
 interface DrawerProps {
   isOpen: boolean;
@@ -70,7 +71,7 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
   if (!isOpen || !vulnerability) return null;
 
   const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
+    void copyTextToClipboard(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -260,8 +261,9 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                       One-Click Framework Patch Diffs
                     </h4>
                     <button
+                      type="button"
                       onClick={() => {
-                        navigator.clipboard.writeText(patches[selectedFramework]);
+                        void copyTextToClipboard(patches[selectedFramework]);
                         setCopiedPatch(true);
                         setTimeout(() => setCopiedPatch(false), 2000);
                       }}

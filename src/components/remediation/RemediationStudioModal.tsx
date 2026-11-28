@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
+import { copyTextToClipboard } from "@/lib/utils";
 import {
   X,
   GitPullRequest,
@@ -148,7 +149,7 @@ export function RemediationStudioModal({
 
   const handleCopyUnifiedDiff = () => {
     const patchText = diffLines.map((l) => l.text).join("\n");
-    navigator.clipboard.writeText(patchText);
+    void copyTextToClipboard(patchText);
     setCopiedPatch(true);
     setTimeout(() => setCopiedPatch(false), 2000);
   };
@@ -336,7 +337,7 @@ export function RemediationStudioModal({
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        navigator.clipboard.writeText(wafBundle[wafPlatform]);
+                        void copyTextToClipboard(wafBundle[wafPlatform]);
                         setCopiedWaf(true);
                         setTimeout(() => setCopiedWaf(false), 2000);
                       }}

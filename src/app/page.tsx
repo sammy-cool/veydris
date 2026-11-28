@@ -15,6 +15,7 @@ import {
   GitBranch,
 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
+import { copyTextToClipboard } from "@/lib/utils";
 import { ThreatShield3D, HeroTabId } from "@/components/landing/ThreatShield3D";
 import { HeroControlPlane } from "@/components/landing/HeroControlPlane";
 import { Button } from "@/components/ui/Button";
@@ -32,7 +33,7 @@ export default function LandingPage() {
   const dockerCommand = `docker run -d -p 3000:3000 ${BRAND.dockerImage}`;
 
   const handleCopyDocker = () => {
-    navigator.clipboard.writeText(dockerCommand);
+    void copyTextToClipboard(dockerCommand);
     setCopiedDocker(true);
     setTimeout(() => setCopiedDocker(false), 2000);
   };
@@ -44,7 +45,7 @@ export default function LandingPage() {
   }, []);
 
   const handleCopyCurl = () => {
-    navigator.clipboard.writeText(
+    void copyTextToClipboard(
       `curl -X POST ${hostUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "${BRAND.productionUrl}", "profile": "OWASP_TOP_10"}'`
     );
     setCopiedCurl(true);
@@ -483,7 +484,7 @@ export default function LandingPage() {
             </div>
             <span className="text-white font-semibold">{BRAND.name} Security Platform</span>
           </div>
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap justify-center items-center gap-6">
             <Link href="/dashboard" className="hover:text-white transition-colors">
               Console
             </Link>
