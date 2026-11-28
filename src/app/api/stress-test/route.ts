@@ -4,6 +4,7 @@ import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { TrafficPattern, AdvancedAttackVector, GeoRegion, StressTestResult } from "@/lib/stress/types";
 
 export async function POST(req: Request) {
   try {
@@ -90,27 +91,36 @@ export async function POST(req: Request) {
       ? (String(httpMethod).toUpperCase() as "GET" | "POST" | "HEAD")
       : "GET";
 
+    const sanitizedHeaders =
+      typeof headers === "object" && headers !== null && !Array.isArray(headers)
+        ? (headers as Record<string, string>)
+        : undefined;
+    const sanitizedBaseline =
+      typeof baselineResult === "object" && baselineResult !== null && !Array.isArray(baselineResult)
+        ? (baselineResult as StressTestResult)
+        : undefined;
+
     const result = await loadGenerator.execute({
       targetUrl: normalizedTarget,
       concurrency: safeConcurrency,
       durationSec: safeDurationSec,
-      trafficPattern: safePattern as any,
-      attackVector: safeVector as any,
-      geoRegion: safeGeo as any,
+      trafficPattern: safePattern as TrafficPattern,
+      attackVector: safeVector as AdvancedAttackVector,
+      geoRegion: safeGeo as GeoRegion,
       targetSla: safeSla,
       enableCacheBusting: Boolean(enableCacheBusting || safeVector === "CACHE_BUST_ORIGIN"),
       httpMethod: safeMethod,
-      headers: typeof headers === "object" && headers !== null ? headers : undefined,
+      headers: sanitizedHeaders,
       payload: typeof payload === "string" ? payload : undefined,
       mockMode: Boolean(mockMode),
       wafEvasion: Boolean(wafEvasion),
-      baselineResult: typeof baselineResult === "object" && baselineResult !== null ? baselineResult : undefined,
+      baselineResult: sanitizedBaseline,
     });
 
     return NextResponse.json(result);
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Stress test execution failed", details: (error as Error).message },
+      { error: "Stress test execution failed" },
       { status: 500 }
     );
   }

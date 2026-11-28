@@ -154,7 +154,7 @@ export function HeroControlPlane({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => onSelectTab(tabId)}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
+                    className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
                       isActive
                         ? "bg-brand-600/90 text-white border-brand-400 shadow-sm shadow-brand-500/30"
                         : "bg-navy-900 text-slate-300 border-navy-800 hover:text-white hover:border-navy-700"

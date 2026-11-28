@@ -438,7 +438,7 @@ export function ThreatShield3D({
               onClick={() => onSelectTab(node.tab)}
               aria-label={`Inspect ${node.label} engine`}
               style={{ left: `${node.xPct}%`, top: `${node.yPct}%`, transform: "translate(-50%, -50%)" }}
-              className={`absolute min-h-[36px] px-3 py-1 rounded-full text-[11px] font-mono font-semibold border transition-all backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
+              className={`absolute min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-full text-[11px] font-mono font-semibold border transition-all backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
                 isSelected
                   ? "bg-brand-600/90 text-white border-brand-400 shadow-lg shadow-brand-500/30 scale-105"
                   : "bg-navy-900/90 text-slate-200 border-navy-700 hover:border-brand-400 hover:text-white"

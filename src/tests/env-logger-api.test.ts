@@ -34,6 +34,7 @@ import { generateTotpSecret, computeTotpToken } from "@/lib/auth/totp";
 import { safeParseJsonArray, safeParseJsonObject, formatDateTime } from "@/lib/utils";
 import { analyzeDockerfileSecurity } from "@/lib/sonar/dockerfileAnalyzer";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
+import { POST as wafPost } from "@/app/api/remediation/waf/route";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { getClientIp } from "@/lib/security/rateLimiter";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
@@ -428,7 +429,7 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     expect(verified.interactionCount).toBe(100);
   });
 
-  it("validates IP headers in getClientIp and applies Unreachable TLS penalty in calculateSecurityScore", () => {
+  it("validates IP headers in getClientIp and applies Unreachable TLS penalty in calculateSecurityScore", async () => {
     const spoofedReq = new Request("https://localhost/api/health", {
       headers: { "x-forwarded-for": "not-an-ip, 10.0.0.1", "x-real-ip": "invalid" },
     });
@@ -453,5 +454,15 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       "python"
     );
     expect(pyStripped).not.toContain("secret comment");
+
+    const auditorToken = await createSignedSessionToken({ email: "auditor@veydris.local", role: "AUDITOR" });
+    const auditorWafRes = await wafPost(
+      new Request("https://localhost/api/remediation/waf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: `veydris_session=${auditorToken}` },
+        body: JSON.stringify({ format: "nginx" }),
+      })
+    );
+    expect(auditorWafRes.status).toBe(403);
   });
 });

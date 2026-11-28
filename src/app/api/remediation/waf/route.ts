@@ -41,7 +41,7 @@ function getDownloadMetadata(format: WafFormat): { filename: string; contentType
 
 export async function POST(req: Request) {
   try {
-    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
     if (!rbac.allowed) {
       return rbac.errorResponse!;
     }
@@ -120,9 +120,9 @@ export async function POST(req: Request) {
       bundle: bundles[0] || null,
       bundles,
     });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to generate WAF virtual patch", details: (error as Error).message },
+      { error: "Failed to generate WAF virtual patch" },
       { status: 500 }
     );
   }

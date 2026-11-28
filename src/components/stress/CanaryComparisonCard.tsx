@@ -67,7 +67,7 @@ export function CanaryComparisonCard({ comparison, onClearBaseline }: CanaryComp
             <button
               type="button"
               onClick={onClearBaseline}
-              className="text-[11px] text-slate-400 hover:text-white px-2 py-1 rounded border border-navy-700 bg-navy-800"
+              className="text-[11px] text-slate-400 hover:text-white min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded border border-navy-700 bg-navy-800"
             >
               Reset Baseline
             </button>

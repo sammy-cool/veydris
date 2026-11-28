@@ -123,7 +123,7 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
                 key={phase}
                 type="button"
                 onClick={() => setPhaseFilter(phase)}
-                className={`text-[10px] font-semibold px-2 py-1 rounded border transition-colors ${
+                className={`text-[10px] font-semibold min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded border transition-colors ${
                   phaseFilter === phase
                     ? "bg-brand-600 border-brand-500 text-white"
                     : "bg-navy-900 border-navy-800 text-slate-400 hover:text-white"
