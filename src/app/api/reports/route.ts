@@ -159,7 +159,66 @@ function buildHipaaFramework(
   };
 }
 
-function generateCsvResponse(reportData: any, reportType: string | null): Response {
+interface ReportControl {
+  id: string;
+  name: string;
+  status: string;
+  note: string;
+}
+
+interface ReportFramework {
+  name: string;
+  controls: ReportControl[];
+}
+
+interface ReportVulnerability {
+  title: string;
+  severity: string;
+  cveId?: string | null;
+  cvssScore: number;
+  status: string;
+  affectedUrl?: string | null;
+}
+
+interface ReportTarget {
+  name: string;
+  url: string;
+  vulnerabilities: ReportVulnerability[];
+}
+
+interface ReportExportPayload {
+  frameworks: ReportFramework[];
+  targets: ReportTarget[];
+}
+
+interface SarifRuleDescriptor {
+  id: string;
+  name: string;
+  shortDescription: { text: string };
+  fullDescription: { text: string };
+  defaultConfiguration: { level: string };
+  properties: { cvssScore: number; severity: string };
+}
+
+interface SarifResultEntry {
+  ruleId: string;
+  level: string;
+  message: { text: string };
+  locations: Array<{
+    physicalLocation: {
+      artifactLocation: { uri: string };
+      region: { startLine: number; startColumn: number };
+    };
+  }>;
+  properties: {
+    targetName: string;
+    targetUrl: string;
+    status: string;
+    cvssScore: number;
+  };
+}
+
+function generateCsvResponse(reportData: ReportExportPayload, reportType: string | null): Response {
   if (reportType === "compliance" || reportType === "matrix") {
     const rows: string[] = [["Framework", "Control ID", "Control Name", "Status", "Audit Notes"].join(",")];
     for (const fw of reportData.frameworks) {
@@ -195,9 +254,9 @@ function generateCsvResponse(reportData: any, reportType: string | null): Respon
   });
 }
 
-function generateSarifResponse(reportData: any): Response {
-  const sarifResults: any[] = [];
-  const rulesMap = new Map<string, any>();
+function generateSarifResponse(reportData: ReportExportPayload): Response {
+  const sarifResults: SarifResultEntry[] = [];
+  const rulesMap = new Map<string, SarifRuleDescriptor>();
 
   for (const t of reportData.targets) {
     for (const v of t.vulnerabilities) {
