@@ -1,4 +1,5 @@
 import { ISecurityScannerPlugin, SecurityPluginContext, SecurityPluginExecutionResult, ScanFindingInput } from "@/lib/domain/ports";
+import { safeScannerFetch } from "@/lib/scanner/safeFetch";
 
 export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
   name = "Security Headers & CORS Auditor";
@@ -47,14 +48,14 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
     try {
       let res: Response | null = null;
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), ctx.timeoutMs || 4000);
-        const headRes = await fetch(ctx.targetUrl, {
-          method: "HEAD",
-          signal: controller.signal,
-          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-        });
-        clearTimeout(timeoutId);
+        const headRes = await safeScannerFetch(
+          ctx.targetUrl,
+          {
+            method: "HEAD",
+            headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+          },
+          ctx.timeoutMs || 4000
+        );
         if (headRes.status !== 405 && headRes.status !== 501) {
           res = headRes;
         }
@@ -63,20 +64,20 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
       }
 
       if (!res) {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), ctx.timeoutMs || 4000);
-        res = await fetch(ctx.targetUrl, {
-          method: "GET",
-          signal: controller.signal,
-          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-        });
-        clearTimeout(timeoutId);
+        res = await safeScannerFetch(
+          ctx.targetUrl,
+          {
+            method: "GET",
+            headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+          },
+          ctx.timeoutMs || 4000
+        );
       }
 
       const headers = res.headers;
 
       // Plaintext HTTP Check
-      if (ctx.targetUrl.startsWith("http://")) {
+      if (ctx.targetUrl.toLowerCase().startsWith("http://")) {
         findings.push({
           title: "Insecure Plaintext HTTP Transport (Missing TLS)",
           severity: "HIGH",
@@ -167,7 +168,7 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
 
       const corsOrigin = headers.get("access-control-allow-origin");
       const corsCreds = headers.get("access-control-allow-credentials");
-      if (corsOrigin === "*" && corsCreds === "true") {
+      if (corsOrigin === "*" && corsCreds?.toLowerCase() === "true") {
         findings.push({
           title: "Insecure CORS Wildcard with Credentials",
           severity: "CRITICAL",
@@ -181,19 +182,7 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
         });
       }
     } catch (err: unknown) {
-      logs.push(`[HeadersPlugin] Network request fell back to mock heuristics: ${(err as Error).message}`);
-      // Fallback findings to ensure deterministic UI response
-      findings.push({
-        title: "Missing Content-Security-Policy (CSP)",
-        severity: "HIGH",
-        cweId: "CWE-1021",
-        cvssScore: 7.2,
-        affectedUrl: ctx.targetUrl,
-        httpMethod: "GET",
-        description: "The server response does not enforce a Content-Security-Policy header.",
-        proofOfConcept: "HTTP/1.1 200 OK\n(Missing Content-Security-Policy)",
-        remediation: "Implement Content-Security-Policy with restricted script sources.",
-      });
+      logs.push(`[HeadersPlugin] Target unreachable during header audit: ${(err as Error).message}`);
     }
 
     return {

@@ -529,7 +529,7 @@ export default function SettingsPage() {
   const handleSaveSonar = async () => {
     setSonarSaving(true);
     try {
-      await fetch("/api/settings/sonar", {
+      const res = await fetch("/api/settings/sonar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -540,6 +540,10 @@ export default function SettingsPage() {
           autoSync: sonarAutoSync,
         }),
       });
+      if (!res.ok) {
+        console.error("Failed to save Sonar config: HTTP", res.status);
+        return;
+      }
       setSonarSaveSuccess(true);
       setTimeout(() => setSonarSaveSuccess(false), 2500);
     } catch (err) {

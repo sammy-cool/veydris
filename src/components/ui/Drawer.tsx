@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
 import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, Download, Code2, AlertTriangle, ShieldCheck, Zap, Trash2, Sparkles } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -63,21 +64,8 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
     }
   };
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    } else {
-      document.body.style.overflow = "auto";
-    }
-    return () => {
-      document.body.style.overflow = "auto";
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useDialogLifecycle(isOpen && Boolean(vulnerability), onClose, drawerRef);
 
   if (!isOpen || !vulnerability) return null;
 
@@ -137,6 +125,8 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
 
       <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
         <div
+          ref={drawerRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={vulnerability.title}

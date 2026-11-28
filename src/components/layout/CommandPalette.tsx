@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -88,6 +89,10 @@ export function CommandPalette() {
     };
   }, []);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closePalette = useCallback(() => setOpen(false), []);
+  useDialogLifecycle(open, closePalette, dialogRef);
+
   useEffect(() => {
     if (!open) return;
     setQuery("");
@@ -132,6 +137,8 @@ export function CommandPalette() {
       aria-label="Quick Command Palette"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="w-full max-w-xl bg-navy-900 border border-navy-700 rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >

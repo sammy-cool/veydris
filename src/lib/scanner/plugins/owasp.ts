@@ -1,5 +1,6 @@
 import { ISecurityScannerPlugin, SecurityPluginContext, SecurityPluginExecutionResult, ScanFindingInput } from "@/lib/domain/ports";
 import { randomBytes } from "node:crypto";
+import { safeScannerFetch, readBoundedText } from "@/lib/scanner/safeFetch";
 
 export class OwaspTop10Plugin implements ISecurityScannerPlugin {
   name = "OWASP Top 10 Core Vulnerability Auditor";
@@ -84,17 +85,16 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
         testXssUrl.searchParams.set(targetItem.param, canaryToken);
 
         logs.push(`[OwaspPlugin] Probing reflected input sanitization at ${testXssUrl.pathname} (param: ${targetItem.param})...`);
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        const resXss = await safeScannerFetch(
+          testXssUrl.toString(),
+          {
+            method: "GET",
+            headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+          },
+          3500
+        );
 
-        const resXss = await fetch(testXssUrl.toString(), {
-          method: "GET",
-          signal: controller.signal,
-          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-        });
-        clearTimeout(timeoutId);
-
-        const bodyText = await resXss.text();
+        const bodyText = await readBoundedText(resXss, 512_000);
         if (bodyText.includes(canaryToken)) {
           findings.push({
             title: `Reflected Cross-Site Scripting (XSS) in ${targetItem.param}`,
@@ -125,17 +125,16 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
         sqlUrl.searchParams.set(targetItem.param, "' OR '1'='1");
         logs.push(`[OwaspPlugin] Probing database error leakage via injection canaries at ${sqlUrl.pathname}...`);
 
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        const resSql = await safeScannerFetch(
+          sqlUrl.toString(),
+          {
+            method: "GET",
+            headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+          },
+          3500
+        );
 
-        const resSql = await fetch(sqlUrl.toString(), {
-          method: "GET",
-          signal: controller.signal,
-          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-        });
-        clearTimeout(timeoutId);
-
-        const sqlText = await resSql.text();
+        const sqlText = await readBoundedText(resSql, 512_000);
       const dbErrorPatterns = [
         /SQL syntax.*?MySQL/i,
         /Warning.*?\Wmysqli?_/i,
@@ -175,15 +174,14 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
     // 3. Insecure HTTP Method & Server Version Fingerprinting
     try {
       logs.push(`[OwaspPlugin] Probing allowed HTTP methods & server banner disclosure...`);
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
-
-      const resOptions = await fetch(ctx.targetUrl, {
-        method: "OPTIONS",
-        signal: controller.signal,
-        headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-      });
-      clearTimeout(timeoutId);
+      const resOptions = await safeScannerFetch(
+        ctx.targetUrl,
+        {
+          method: "OPTIONS",
+          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+        },
+        3500
+      );
 
       const allowHeader = resOptions.headers.get("allow") || "";
       const serverHeader = resOptions.headers.get("server") || "";

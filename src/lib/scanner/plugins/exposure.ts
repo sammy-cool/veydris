@@ -1,4 +1,5 @@
 import { ISecurityScannerPlugin, SecurityPluginContext, SecurityPluginExecutionResult, ScanFindingInput } from "@/lib/domain/ports";
+import { safeScannerFetch, readBoundedText } from "@/lib/scanner/safeFetch";
 
 export class ExposureScannerPlugin implements ISecurityScannerPlugin {
   name = "Sensitive Exposure & Secret Leakage Auditor";
@@ -55,20 +56,19 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
     for (const item of testPaths) {
       try {
         const fullUrl = new URL(item.path, ctx.targetUrl).toString();
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 2000);
-
-        const res = await fetch(fullUrl, {
-          method: "GET",
-          signal: controller.signal,
-          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-        });
-        clearTimeout(timeoutId);
+        const res = await safeScannerFetch(
+          fullUrl,
+          {
+            method: "GET",
+            headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+          },
+          2000
+        );
         logs.push(`[ExposurePlugin] Probed ${item.path} (HTTP ${res.status})`);
 
         if (res.status === 200) {
           const contentType = (res.headers.get("content-type") || "").toLowerCase();
-          const text = await res.text();
+          const text = await readBoundedText(res, 65_536);
           const isHtml = contentType.includes("text/html") || /^\s*<(!doctype|html|head|body)/i.test(text);
 
           const isGit = !isHtml && item.path.includes(".git") && text.includes("ref: refs/");

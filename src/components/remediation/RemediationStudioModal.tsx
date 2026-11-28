@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
 import {
   X,
   GitPullRequest,
@@ -138,21 +139,8 @@ export function RemediationStudioModal({
     setStudioTab("code");
   }, [vulnerability?.id]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    } else {
-      document.body.style.overflow = "auto";
-    }
-    return () => {
-      document.body.style.overflow = "auto";
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogLifecycle(isOpen && Boolean(vulnerability), onClose, dialogRef);
 
   if (!isOpen || !vulnerability) return null;
 
@@ -232,6 +220,8 @@ export function RemediationStudioModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Interactive Remediation Studio"

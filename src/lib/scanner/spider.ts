@@ -1,4 +1,5 @@
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { safeScannerFetch, readBoundedText } from "@/lib/scanner/safeFetch";
 
 /**
  * Autonomous In-Process Web Crawler & Endpoint Spider
@@ -52,8 +53,9 @@ function extractForms(html: string, currentUrl: string, baseOrigin: string, disc
     const paramNames = extractFormInputs(formBody);
 
     try {
-      const resolvedAction = new URL(rawAction, currentUrl).toString();
-      if (resolvedAction.startsWith(baseOrigin)) {
+      const resolvedUrl = new URL(rawAction, currentUrl);
+      const resolvedAction = resolvedUrl.toString();
+      if (resolvedUrl.origin === baseOrigin) {
         discovered.set(`${method}:${resolvedAction}`, {
           url: resolvedAction,
           method,
@@ -100,8 +102,9 @@ function extractScripts(html: string, currentUrl: string, baseOrigin: string, di
 
   while ((scriptMatch = scriptRegex.exec(html)) !== null) {
     try {
-      const resolved = new URL(scriptMatch[1], currentUrl).toString();
-      if (resolved.startsWith(baseOrigin) && !discovered.has(resolved)) {
+      const resolvedUrl = new URL(scriptMatch[1], currentUrl);
+      const resolved = resolvedUrl.toString();
+      if (resolvedUrl.origin === baseOrigin && !discovered.has(resolved)) {
         discovered.set(resolved, {
           url: resolved,
           method: "GET",
@@ -182,18 +185,17 @@ export class WebCrawlerSpider {
       if (!ssrfCheck.valid) continue;
 
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-        const res = await fetch(currentUrl, {
-          method: "GET",
-          signal: controller.signal,
-          headers: {
-            "User-Agent": "Veydris-Security-Spider/1.0",
-            Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+        const res = await safeScannerFetch(
+          currentUrl,
+          {
+            method: "GET",
+            headers: {
+              "User-Agent": "Veydris-Security-Spider/1.0",
+              Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+            },
           },
-        });
-        clearTimeout(timeoutId);
+          timeoutMs
+        );
 
         const contentType = res.headers.get("content-type") || "";
         discovered.set(currentUrl, {
@@ -207,7 +209,7 @@ export class WebCrawlerSpider {
 
         // Only parse HTML responses for links and forms
         if (contentType.includes("text/html") || contentType.includes("application/xhtml")) {
-          const html = await res.text();
+          const html = await readBoundedText(res, 1_000_000);
           formsCount += extractForms(html, currentUrl, baseOrigin, discovered);
           extractAnchors(html, currentUrl, baseOrigin, visited, queue, maxPages);
           extractScripts(html, currentUrl, baseOrigin, discovered);

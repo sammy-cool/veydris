@@ -5,6 +5,7 @@ import {
   ScanFindingInput,
 } from "@/lib/domain/ports";
 import { OastManager } from "@/lib/scanner/oastManager";
+import { safeScannerFetch } from "@/lib/scanner/safeFetch";
 
 /**
  * Autonomous Out-of-Band SSRF Canary Detection Plugin
@@ -78,16 +79,15 @@ export class SsrfOastCanaryPlugin implements ISecurityScannerPlugin {
         probeUrl.searchParams.set(targetItem.param, canary.callbackUrl);
 
         logs.push(`[SsrfOastPlugin] Dispatching OAST canary probe to ${probeUrl.pathname} (param: ${targetItem.param})...`);
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
-
-        await fetch(probeUrl.toString(), {
-          method: "GET",
-          signal: controller.signal,
-          headers: { "User-Agent": "Veydris-OAST-Auditor/1.0" },
-        }).catch(() => null);
-
-        clearTimeout(timeoutId);
+        const probeRes = await safeScannerFetch(
+          probeUrl.toString(),
+          {
+            method: "GET",
+            headers: { "User-Agent": "Veydris-OAST-Auditor/1.0" },
+          },
+          3500
+        ).catch(() => null);
+        await probeRes?.body?.cancel().catch(() => {});
 
         // Check if an interaction occurred
         const callbackStatus = OastManager.verifyCallback(canary.tokenId);

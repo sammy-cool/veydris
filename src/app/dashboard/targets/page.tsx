@@ -611,7 +611,11 @@ export default function TargetsPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <span className="text-xs text-slate-400">Perimeter TLS Cipher Health</span>
-                <div className="text-2xl font-bold text-blue-400 mt-1">100% Valid</div>
+                <div className="text-2xl font-bold text-blue-400 mt-1">
+                  {targets.length === 0
+                    ? "—"
+                    : `${Math.round((targets.filter((t) => t.sslStatus === "Valid").length / targets.length) * 100)}% Valid`}
+                </div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center text-blue-400">
                 <Lock className="w-5 h-5" />
@@ -626,8 +630,8 @@ export default function TargetsPage() {
             <h3 className="text-base font-semibold text-white">Target Inventory &amp; Attack Surface</h3>
             <p className="text-xs text-slate-400">Configured hostnames and continuous API endpoints</p>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-lg bg-navy-950 p-1 border border-navy-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-lg bg-navy-950 p-1 border border-navy-800 overflow-x-auto max-w-full">
               <button
                 type="button"
                 onClick={() => setViewMode("table")}

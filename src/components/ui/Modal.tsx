@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useId, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
 
 interface ModalProps {
   isOpen: boolean;
@@ -14,21 +15,9 @@ interface ModalProps {
 }
 
 export function Modal({ isOpen, onClose, title, description, children, className }: ModalProps) {
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    } else {
-      document.body.style.overflow = "auto";
-    }
-    return () => {
-      document.body.style.overflow = "auto";
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogLifecycle(isOpen, onClose, dialogRef);
 
   if (!isOpen) return null;
 
@@ -42,17 +31,19 @@ export function Modal({ isOpen, onClose, title, description, children, className
 
       {/* Modal Dialog */}
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
         className={cn(
-          "relative w-full max-w-lg bg-navy-900 border border-navy-800 rounded-xl shadow-2xl p-6 overflow-hidden z-10 transition-all",
+          "relative w-full max-w-lg max-h-[90vh] flex flex-col bg-navy-900 border border-navy-800 rounded-xl shadow-2xl p-6 overflow-hidden z-10 transition-all",
           className
         )}
       >
-        <div className="flex items-start justify-between pb-4 border-b border-navy-800">
+        <div className="flex items-start justify-between pb-4 border-b border-navy-800 shrink-0">
           <div>
-            <h3 className="text-lg font-semibold text-white">{title}</h3>
+            <h2 id={titleId} className="text-lg font-semibold text-white">{title}</h2>
             {description && <p className="text-xs text-slate-400 mt-1">{description}</p>}
           </div>
           <button
@@ -65,7 +56,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
           </button>
         </div>
 
-        <div className="mt-4">{children}</div>
+        <div className="mt-4 flex-1 overflow-y-auto">{children}</div>
       </div>
     </div>
   );

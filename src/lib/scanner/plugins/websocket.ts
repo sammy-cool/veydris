@@ -5,6 +5,7 @@ import {
   ScanFindingInput,
 } from "@/lib/domain/ports";
 import crypto from "node:crypto";
+import { safeScannerFetch } from "@/lib/scanner/safeFetch";
 
 export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
   public name = "WebSocket Security & CSWSH Auditor";
@@ -38,15 +39,19 @@ export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
       };
     }
 
+    const rawTarget = ctx.targetUrl.trim();
+    const isPlaintextWs = rawTarget.toLowerCase().startsWith("ws://");
+    const httpNormalized = rawTarget.replace(/^ws(s?):\/\//i, "http$1://");
+
     let parsedTarget: URL;
     try {
-      parsedTarget = new URL(ctx.targetUrl.startsWith("http") ? ctx.targetUrl : `https://${ctx.targetUrl}`);
+      parsedTarget = new URL(httpNormalized.startsWith("http") ? httpNormalized : `https://${httpNormalized}`);
     } catch {
       return { pluginName: this.name, durationMs: 0, findings: [], logs };
     }
 
     // 1. Unencrypted ws:// protocol warning if target uses plaintext ws
-    if (parsedTarget.protocol === "http:" && ctx.targetUrl.startsWith("ws://")) {
+    if (isPlaintextWs) {
       findings.push({
         title: "Insecure Cleartext WebSocket Transport (ws://)",
         severity: "MEDIUM",
@@ -65,23 +70,21 @@ export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
       try {
         const testUrl = new URL(wsPath, parsedTarget.origin).toString();
         const wsKey = crypto.randomBytes(16).toString("base64");
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-        const res = await fetch(testUrl, {
-          method: "GET",
-          signal: controller.signal,
-          headers: {
-            "Upgrade": "websocket",
-            "Connection": "Upgrade",
-            "Sec-WebSocket-Key": wsKey,
-            "Sec-WebSocket-Version": "13",
-            "Origin": "https://attacker-origin.veydris.test",
-            "User-Agent": "Veydris-WebSocket-Audit/1.0",
+        const res = await safeScannerFetch(
+          testUrl,
+          {
+            method: "GET",
+            headers: {
+              "Upgrade": "websocket",
+              "Connection": "Upgrade",
+              "Sec-WebSocket-Key": wsKey,
+              "Sec-WebSocket-Version": "13",
+              "Origin": "https://attacker-origin.veydris.test",
+              "User-Agent": "Veydris-WebSocket-Audit/1.0",
+            },
           },
-        }).catch(() => null);
-
-        clearTimeout(timeoutId);
+          2500
+        ).catch(() => null);
 
         if (res && res.status === 101) {
           findings.push({

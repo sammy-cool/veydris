@@ -24,6 +24,8 @@ const globalDlq = globalThis as unknown as {
 };
 
 const dlqStore = globalDlq.__veydris_webhook_dlq ?? new Map<string, DlqItem>();
+const MAX_DLQ_ENTRIES = 1000;
+let isProcessingRetries = false;
 
 if (process.env.NODE_ENV !== "production") {
   globalDlq.__veydris_webhook_dlq = dlqStore;
@@ -58,6 +60,19 @@ export class WebhookDlqManager {
       status: "PENDING",
     };
 
+    if (dlqStore.size >= MAX_DLQ_ENTRIES) {
+      for (const [key, existing] of dlqStore.entries()) {
+        if (existing.status !== "PENDING") {
+          dlqStore.delete(key);
+        }
+        if (dlqStore.size < MAX_DLQ_ENTRIES) break;
+      }
+      if (dlqStore.size >= MAX_DLQ_ENTRIES) {
+        const oldestKey = dlqStore.keys().next().value;
+        if (oldestKey) dlqStore.delete(oldestKey);
+      }
+    }
+
     dlqStore.set(id, item);
     return item;
   }
@@ -83,6 +98,11 @@ export class WebhookDlqManager {
     delivered: number;
     deadLettered: number;
   }> {
+    if (isProcessingRetries) {
+      return { processed: 0, delivered: 0, deadLettered: 0 };
+    }
+    isProcessingRetries = true;
+    try {
     const due = this.getDueItems();
     let delivered = 0;
     let deadLettered = 0;
@@ -97,23 +117,27 @@ export class WebhookDlqManager {
         continue;
       }
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 4000);
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4000);
         const bodyStr = JSON.stringify(item.payload);
+        const secret = process.env.WEBHOOK_SECRET || "";
+        const signature = secret
+          ? crypto.createHmac("sha256", secret).update(bodyStr).digest("hex")
+          : undefined;
 
         const res = await fetch(item.url, {
           method: "POST",
           signal: controller.signal,
+          redirect: "manual",
           headers: {
             "Content-Type": "application/json",
             "User-Agent": "Veydris-DLQ-Worker/1.0",
             "X-Veydris-Delivery-Attempt": String(item.attempts + 1),
+            ...(signature ? { "X-Veydris-Signature": `sha256=${signature}` } : {}),
           },
           body: bodyStr,
         }).catch(() => null);
-
-        clearTimeout(timeoutId);
 
         if (res && res.ok) {
           item.status = "DELIVERED";
@@ -125,26 +149,33 @@ export class WebhookDlqManager {
             item.lastError = res ? `HTTP ${res.status}` : "Connection timeout / network unreachable";
             deadLettered++;
           } else {
-            const delay = RETRY_DELAYS_MS[item.attempts] || 15 * 60 * 1000;
+            const delay = RETRY_DELAYS_MS[Math.max(0, item.attempts - 1)] || 15 * 60 * 1000;
             item.nextRetryAt = Date.now() + delay;
             item.lastError = res ? `HTTP ${res.status}` : "Temporary connection failure";
           }
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
         item.attempts++;
         if (item.attempts >= item.maxAttempts) {
           item.status = "DEAD_LETTER";
-          item.lastError = err.message;
+          item.lastError = msg;
           deadLettered++;
         } else {
-          const delay = RETRY_DELAYS_MS[item.attempts] || 15 * 60 * 1000;
+          const delay = RETRY_DELAYS_MS[Math.max(0, item.attempts - 1)] || 15 * 60 * 1000;
           item.nextRetryAt = Date.now() + delay;
-          item.lastError = err.message;
+          item.lastError = msg;
         }
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 
+    this.purgeOldRecords();
     return { processed: due.length, delivered, deadLettered };
+    } finally {
+      isProcessingRetries = false;
+    }
   }
 
   /**

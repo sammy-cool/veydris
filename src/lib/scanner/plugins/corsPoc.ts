@@ -4,6 +4,7 @@ import {
   SecurityPluginExecutionResult,
   ScanFindingInput,
 } from "@/lib/domain/ports";
+import { safeScannerFetch } from "@/lib/scanner/safeFetch";
 
 /**
  * Autonomous Cross-Origin Resource Sharing (CORS) Exploit PoC Generator Plugin
@@ -68,19 +69,17 @@ export class CorsExploitPocPlugin implements ISecurityScannerPlugin {
     const testOrigin = "https://evil-attacker.example.com";
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-      const res = await fetch(parsedTarget.toString(), {
-        method: "GET",
-        signal: controller.signal,
-        headers: {
-          Origin: testOrigin,
-          "User-Agent": "Veydris-CORS-Auditor/1.0",
+      const res = await safeScannerFetch(
+        parsedTarget.toString(),
+        {
+          method: "GET",
+          headers: {
+            Origin: testOrigin,
+            "User-Agent": "Veydris-CORS-Auditor/1.0",
+          },
         },
-      });
-
-      clearTimeout(timeoutId);
+        4000
+      );
 
       const acao = res.headers.get("access-control-allow-origin");
       const acac = res.headers.get("access-control-allow-credentials");

@@ -1,6 +1,7 @@
 import tls from "node:tls";
 import http from "node:http";
 import https from "node:https";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 export interface TargetHealthProbeResult {
   sslStatus: "Valid" | "Expiring" | "Invalid" | "None" | "Unreachable";
@@ -50,6 +51,15 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
       sslStatus: "Unreachable",
       securityScore: 40,
       responseTimeMs: 0,
+    };
+  }
+
+  const ssrfCheck = await validateSsrfTarget(formattedUrl);
+  if (!ssrfCheck.valid) {
+    return {
+      sslStatus: "Unreachable",
+      securityScore: 40,
+      responseTimeMs: Date.now() - startTime,
     };
   }
 

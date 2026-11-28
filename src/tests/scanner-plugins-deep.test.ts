@@ -30,6 +30,7 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
 
   it("detects insecure plaintext HTTP and all missing security headers", async () => {
     const plugin = new SecurityHeadersPlugin();
+    vi.spyOn(ssrfModule, "validateSsrfTarget").mockResolvedValue({ valid: true, resolvedIp: "93.184.216.34" });
 
     global.fetch = vi.fn().mockImplementation(() => {
       return Promise.resolve(
@@ -55,6 +56,7 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
 
   it("detects X-Powered-By and Insecure CORS Wildcard with Credentials", async () => {
     const plugin = new SecurityHeadersPlugin();
+    vi.spyOn(ssrfModule, "validateSsrfTarget").mockResolvedValue({ valid: true, resolvedIp: "93.184.216.34" });
 
     global.fetch = vi.fn().mockResolvedValue(
       new Response("OK", {
@@ -80,8 +82,9 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
     expect(result.findings.some((f) => f.title.includes("Insecure CORS Wildcard with Credentials"))).toBe(true);
   });
 
-  it("falls back gracefully when HEAD and GET fetch reject", async () => {
+  it("handles unreachable targets without fabricating false-positive findings when HEAD and GET fetch reject", async () => {
     const plugin = new SecurityHeadersPlugin();
+    vi.spyOn(ssrfModule, "validateSsrfTarget").mockResolvedValue({ valid: true, resolvedIp: "93.184.216.34" });
 
     global.fetch = vi.fn().mockRejectedValue(new Error("Connection refused ECONNREFUSED"));
 
@@ -90,8 +93,8 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
       mockMode: false,
     });
 
-    expect(result.findings.length).toBeGreaterThan(0);
-    expect(result.logs.some((l) => l.includes("fell back to mock heuristics"))).toBe(true);
+    expect(result.findings.length).toBe(0);
+    expect(result.logs.some((l) => l.includes("Target unreachable during header audit"))).toBe(true);
   });
 });
 
