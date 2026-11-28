@@ -184,7 +184,7 @@ export default function ReportsPage() {
     setDownloadingFormat("csv");
     const url =
       selectedTargetId !== "ALL"
-        ? `/api/reports?format=csv&targetId=${selectedTargetId}`
+        ? `/api/reports?format=csv&targetId=${encodeURIComponent(selectedTargetId)}`
         : "/api/reports?format=csv";
     window.location.href = url;
     setTimeout(() => setDownloadingFormat(null), 1000);
@@ -194,7 +194,7 @@ export default function ReportsPage() {
     setDownloadingFormat("sarif");
     const url =
       selectedTargetId !== "ALL"
-        ? `/api/reports?format=sarif&targetId=${selectedTargetId}`
+        ? `/api/reports?format=sarif&targetId=${encodeURIComponent(selectedTargetId)}`
         : "/api/reports?format=sarif";
     window.location.href = url;
     setTimeout(() => setDownloadingFormat(null), 1000);
@@ -231,7 +231,7 @@ export default function ReportsPage() {
   const handleExportDossierHtml = () => {
     const url =
       selectedTargetId !== "ALL"
-        ? `/api/reports?format=html&targetId=${selectedTargetId}`
+        ? `/api/reports?format=html&targetId=${encodeURIComponent(selectedTargetId)}`
         : "/api/reports?format=html";
     window.open(url, "_blank");
   };

@@ -160,7 +160,9 @@ export default function DashboardOverviewPage() {
       const a = document.createElement("a");
       a.href = url;
       a.download = `veydris-executive-brief-${new Date().toISOString().slice(0, 10)}.html`;
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
       console.error("Failed to export executive brief", err);

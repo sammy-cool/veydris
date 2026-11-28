@@ -18,14 +18,18 @@ export default function LoginPage() {
   const [setupRequired, setSetupRequired] = useState(false);
 
   useEffect(() => {
-    fetch("/api/auth/session")
-      .then((res) => res.json())
+    const controller = new AbortController();
+    fetch("/api/auth/session", { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data.setupRequired) {
+        if (data?.setupRequired) {
           setSetupRequired(true);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (err instanceof Error && err.name === "AbortError") return;
+      });
+    return () => controller.abort();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {

@@ -113,15 +113,16 @@ export default function SupplyChainPage() {
       .catch(() => {});
   }, []);
 
-  const loadWorkspaceAudit = useCallback(async () => {
+  const loadWorkspaceAudit = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/supply-chain?liveOsv=${liveOsv ? "true" : "false"}`);
+      const res = await fetch(`/api/supply-chain?liveOsv=${liveOsv ? "true" : "false"}`, { signal });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load supply chain audit");
       setAudit(data);
     } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Failed to load audit");
     } finally {
       setIsLoading(false);
@@ -129,7 +130,9 @@ export default function SupplyChainPage() {
   }, [liveOsv]);
 
   useEffect(() => {
-    loadWorkspaceAudit();
+    const controller = new AbortController();
+    loadWorkspaceAudit(controller.signal);
+    return () => controller.abort();
   }, [loadWorkspaceAudit]);
 
   const buildAuditPayload = () => {
@@ -229,7 +232,7 @@ export default function SupplyChainPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <Button
-              onClick={loadWorkspaceAudit}
+              onClick={() => loadWorkspaceAudit()}
               disabled={isLoading}
               className="gap-2 min-h-[44px]"
             >
@@ -339,7 +342,9 @@ export default function SupplyChainPage() {
             value={manifestInput}
             onChange={(e) => setManifestInput(e.target.value)}
             rows={6}
-            aria-label="Custom package.json manifest JSON"
+            aria-label={`Custom ${
+              ecosystem === "npm" ? "package.json" : ecosystem === "pypi" ? "requirements.txt" : "go.mod"
+            } manifest`}
             className="w-full rounded-xl border border-navy-800 bg-navy-950 p-3 font-mono text-xs text-slate-200 focus:outline-none focus:border-brand-500"
           />
         </Card>

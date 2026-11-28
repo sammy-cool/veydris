@@ -203,6 +203,9 @@ function VulnerabilitiesContent() {
       if (activeQ) params.append("q", activeQ);
 
       const res = await fetch(`/api/vulnerabilities?${params.toString()}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = await res.json();
       setVulnerabilities(Array.isArray(data) ? data : []);
     } catch (err) {
