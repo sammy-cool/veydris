@@ -40,6 +40,7 @@ import { POST as githubPrPost } from "@/app/api/remediation/github-pr/route";
 import { POST as scansPost } from "@/app/api/scans/route";
 import { POST as scansStreamPost } from "@/app/api/scans/stream/route";
 import { GET as sessionGet } from "@/app/api/auth/session/route";
+import { PATCH as vulnPatch } from "@/app/api/vulnerabilities/route";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { getClientIp } from "@/lib/security/rateLimiter";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
@@ -518,5 +519,14 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       })
     );
     expect(malformedSessionRes.status).toBe(401);
+
+    const missingVulnPatch = await vulnPatch(
+      new Request("https://localhost/api/vulnerabilities", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ id: "nonexistent-vuln-id", status: "RESOLVED" }),
+      })
+    );
+    expect(missingVulnPatch.status).toBe(404);
   });
 });

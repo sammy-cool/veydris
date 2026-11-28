@@ -24,8 +24,8 @@ export async function GET(req: Request) {
     }
 
     return NextResponse.json(config);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to load webhook configuration" }, { status: 500 });
   }
 }
 
@@ -51,29 +51,33 @@ export async function POST(req: Request) {
       }
     }
 
-    let config = await prisma.webhookConfig.findFirst();
-    const effectiveUrl = trimmedUrl !== undefined ? trimmedUrl : (config?.url ?? "");
-    const nextEnabled = Boolean(enabled);
+    const result = await prisma.$transaction(async (tx) => {
+      const current = await tx.webhookConfig.findFirst();
+      const effectiveUrl = trimmedUrl !== undefined ? trimmedUrl : (current?.url ?? "");
+      const nextEnabled = Boolean(enabled);
 
-    if (nextEnabled && !effectiveUrl) {
-      return NextResponse.json(
-        { error: "Webhook URL is required when webhook notifications are enabled." },
-        { status: 400 }
-      );
-    }
+      if (nextEnabled && !effectiveUrl) {
+        return {
+          errorResponse: NextResponse.json(
+            { error: "Webhook URL is required when webhook notifications are enabled." },
+            { status: 400 }
+          ),
+        };
+      }
 
-    if (config) {
-      config = await prisma.webhookConfig.update({
-        where: { id: config.id },
-        data: {
-          url: trimmedUrl !== undefined ? trimmedUrl : config.url,
-          enabled: nextEnabled,
-          notifyOnCritical: Boolean(notifyOnCritical),
-          notifyOnHigh: Boolean(notifyOnHigh),
-        },
-      });
-    } else {
-      config = await prisma.webhookConfig.create({
+      if (current) {
+        const updated = await tx.webhookConfig.update({
+          where: { id: current.id },
+          data: {
+            url: trimmedUrl !== undefined ? trimmedUrl : current.url,
+            enabled: nextEnabled,
+            notifyOnCritical: Boolean(notifyOnCritical),
+            notifyOnHigh: Boolean(notifyOnHigh),
+          },
+        });
+        return { config: updated };
+      }
+      const created = await tx.webhookConfig.create({
         data: {
           url: trimmedUrl ?? "",
           enabled: nextEnabled,
@@ -81,10 +85,15 @@ export async function POST(req: Request) {
           notifyOnHigh: Boolean(notifyOnHigh),
         },
       });
+      return { config: created };
+    });
+
+    if ("errorResponse" in result && result.errorResponse) {
+      return result.errorResponse;
     }
 
-    return NextResponse.json(config);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(result.config);
+  } catch {
+    return NextResponse.json({ error: "Failed to update webhook configuration" }, { status: 500 });
   }
 }

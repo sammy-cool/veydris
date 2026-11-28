@@ -86,9 +86,9 @@ export async function GET(req: Request) {
         "X-Limit": String(limit),
       },
     });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to fetch vulnerabilities", details: (error as Error).message },
+      { error: "Failed to fetch vulnerabilities" },
       { status: 500 }
     );
   }
@@ -133,8 +133,12 @@ export async function PATCH(req: Request) {
 
     return NextResponse.json(updated);
   } catch (error: unknown) {
+    const code = (error as { code?: string })?.code;
+    if (code === "P2025") {
+      return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
+    }
     return NextResponse.json(
-      { error: "Failed to update vulnerability status", details: (error as Error).message },
+      { error: "Failed to update vulnerability status" },
       { status: 500 }
     );
   }
@@ -219,9 +223,9 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json(created, { status: 201 });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to create vulnerability", details: (error as Error).message },
+      { error: "Failed to create vulnerability" },
       { status: 500 }
     );
   }
@@ -246,9 +250,9 @@ export async function DELETE(req: Request) {
     }
 
     return NextResponse.json({ success: true, message: "Vulnerability deleted successfully" });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to delete vulnerability", details: (error as Error).message },
+      { error: "Failed to delete vulnerability" },
       { status: 500 }
     );
   }

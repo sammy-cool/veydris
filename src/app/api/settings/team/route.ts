@@ -36,8 +36,8 @@ export async function GET(req: Request) {
       orderBy: { createdAt: "asc" },
     });
     return NextResponse.json(members);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to load team members" }, { status: 500 });
   }
 }
 
@@ -89,8 +89,8 @@ export async function POST(req: Request) {
 
     const allMembers = await prisma.teamMember.findMany({ orderBy: { createdAt: "asc" } });
     return NextResponse.json({ success: true, member: newMember, members: allMembers }, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to invite team member" }, { status: 500 });
   }
 }
 
@@ -126,7 +126,7 @@ export async function DELETE(req: Request) {
     }
     const allMembers = await prisma.teamMember.findMany({ orderBy: { createdAt: "asc" } });
     return NextResponse.json({ success: true, members: allMembers });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to remove team member" }, { status: 500 });
   }
 }

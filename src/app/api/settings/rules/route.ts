@@ -62,8 +62,8 @@ export async function GET(req: Request) {
       })),
       totalRules: rules.length,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to load custom rules" }, { status: 500 });
   }
 }
 
@@ -146,7 +146,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to update custom rules" }, { status: 500 });
   }
 }

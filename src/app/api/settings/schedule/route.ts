@@ -48,8 +48,8 @@ export async function GET(req: Request) {
       lastRunAt: schedule.lastRunAt?.toISOString() || null,
       targetsDueCount,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to load scan schedule" }, { status: 500 });
   }
 }
 
@@ -105,7 +105,7 @@ export async function POST(req: Request) {
       schedule,
       auditExecution,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Failed to update scan schedule" }, { status: 500 });
   }
 }
