@@ -310,16 +310,18 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
     const findings: ScanFindingInput[] = [];
     const logs: string[] = [];
 
+    let activeRules = this.rules;
+
     // Attempt to load live rules persisted in SQLite
     try {
       const dbRules = await prisma.customRule.findMany({ where: { enabled: true } });
       if (dbRules && dbRules.length > 0) {
-        this.rules = dbRules.map((r) => ({
+        activeRules = dbRules.map((r) => ({
           id: r.id,
           name: r.name,
           description: r.description,
-          severity: r.severity as any,
-          matchType: r.matchType as any,
+          severity: r.severity as CustomSecurityRule["severity"],
+          matchType: r.matchType as CustomSecurityRule["matchType"],
           targetHeader: r.targetHeader || undefined,
           pattern: r.pattern,
           remediation: r.remediation,
@@ -330,7 +332,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
       // Fallback to constructor rules if DB inaccessible during isolated unit testing
     }
 
-    logs.push(`[CustomRules] Running ${this.rules.filter((r) => r.enabled).length} enabled enterprise security rules`);
+    logs.push(`[CustomRules] Running ${activeRules.filter((r) => r.enabled).length} enabled enterprise security rules`);
 
     if (ctx.mockMode) {
       logs.push("[CustomRules] Running in simulated mock mode");
@@ -384,7 +386,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
       const status = res.status;
       const cachedDefaultBody = { text: null as string | null };
 
-      for (const rule of this.rules) {
+      for (const rule of activeRules) {
         if (!rule.enabled) continue;
 
         let ruleRes = res;

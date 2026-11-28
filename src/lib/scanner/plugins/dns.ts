@@ -102,13 +102,28 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
     }
 
     // Live DNS Inspection
+    const resolveTxtWithTimeout = async (host: string, timeoutMs = 4000): Promise<string[][]> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          resolveTxt(host),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("DNS_TIMEOUT")), timeoutMs);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
     try {
       logs.push(`[DnsPlugin] Querying TXT records for ${domain}...`);
       let apexTxtRecords: string[][] = [];
       try {
-        apexTxtRecords = await resolveTxt(domain);
-      } catch (err: any) {
-        logs.push(`[DnsPlugin] Apex TXT lookup note: ${err.code || err.message}`);
+        apexTxtRecords = await resolveTxtWithTimeout(domain);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Lookup failed";
+        logs.push(`[DnsPlugin] Apex TXT lookup note: ${msg}`);
       }
 
       const flatApex = apexTxtRecords.map((r) => r.join(""));
@@ -136,9 +151,10 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
       logs.push(`[DnsPlugin] Querying DMARC TXT record for ${dmarcHost}...`);
       let dmarcTxtRecords: string[][] = [];
       try {
-        dmarcTxtRecords = await resolveTxt(dmarcHost);
-      } catch (err: any) {
-        logs.push(`[DnsPlugin] DMARC TXT lookup note: ${err.code || err.message}`);
+        dmarcTxtRecords = await resolveTxtWithTimeout(dmarcHost);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Lookup failed";
+        logs.push(`[DnsPlugin] DMARC TXT lookup note: ${msg}`);
       }
 
       const flatDmarc = dmarcTxtRecords.map((r) => r.join(""));
@@ -157,7 +173,7 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
           remediation: `Publish a DMARC policy TXT record at ${dmarcHost}: "v=DMARC1; p=quarantine; pct=100"`,
         });
         logs.push(`[DnsPlugin] [WARN] Missing DMARC record on ${dmarcHost}`);
-      } else if (dmarcRecord.includes("p=none")) {
+      } else if (dmarcRecord.toLowerCase().includes("p=none")) {
         findings.push({
           title: "Permissive DMARC Policy (p=none)",
           severity: "LOW",
@@ -173,8 +189,9 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
       } else {
         logs.push(`[DnsPlugin] [OK] Enforced DMARC policy active: ${dmarcRecord.slice(0, 40)}...`);
       }
-    } catch (err: any) {
-      logs.push(`[DnsPlugin] DNS audit completed with notice: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      logs.push(`[DnsPlugin] DNS audit completed with notice: ${msg}`);
     }
 
     return {

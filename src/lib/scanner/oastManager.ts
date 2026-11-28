@@ -36,6 +36,9 @@ if (process.env.NODE_ENV !== "production") {
  * Generates unique correlation tokens to verify blind SSRF and blind injection vectors
  * without relying on paid external services.
  */
+const MAX_OAST_TOKENS = 5000;
+const MAX_INTERACTIONS_PER_TOKEN = 100;
+
 export class OastManager {
   /**
    * Generates a one-time canary correlation token.
@@ -46,6 +49,15 @@ export class OastManager {
     ttlSeconds = 300,
     baseUrl = process.env.RENDER_EXTERNAL_URL || BRAND.productionUrl
   ): OastCanaryToken {
+    OastManager.pruneExpiredTokens();
+    if (tokens.size >= MAX_OAST_TOKENS) {
+      const oldestKey = tokens.keys().next().value;
+      if (oldestKey) {
+        tokens.delete(oldestKey);
+        interactions.delete(oldestKey);
+      }
+    }
+
     const rawId = crypto.randomBytes(16).toString("hex");
     const tokenId = `vyd-oast-${rawId}`;
     const now = Date.now();
@@ -77,10 +89,14 @@ export class OastManager {
 
     if (Date.now() > token.expiresAt) {
       tokens.delete(tokenId);
+      interactions.delete(tokenId);
       return false;
     }
 
     const current = interactions.get(tokenId) || [];
+    if (current.length >= MAX_INTERACTIONS_PER_TOKEN) {
+      current.shift();
+    }
     current.push({
       tokenId,
       interactionType,

@@ -522,9 +522,9 @@ async function queryOsvBatch(
   if (components.length === 0) return { queried: false, findings: [] };
   const sample = components.slice(0, 80);
   const osvEcosystem = OSV_ECOSYSTEM_NAME[ecosystem];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch("https://api.osv.dev/v1/querybatch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -536,12 +536,16 @@ async function queryOsvBatch(
         })),
       }),
     });
-    clearTimeout(timer);
     if (!res.ok) return { queried: false, findings: [] };
     const data = (await res.json()) as {
       results?: Array<{ vulns?: Array<{ id: string; modified?: string }> }>;
     };
     const findings: SupplyChainVulnerability[] = [];
+    const buildOsvUpgrade = (pkg: string) => {
+      if (ecosystem === "pypi") return `pip install --upgrade ${pkg}`;
+      if (ecosystem === "go") return `go get -u ${pkg}`;
+      return `npm update ${pkg}`;
+    };
     (data.results || []).forEach((entry, idx) => {
       const comp = sample[idx];
       if (!comp || !entry.vulns?.length) return;
@@ -557,7 +561,7 @@ async function queryOsvBatch(
           cweId: "CWE-1104",
           title: `${v.id} in ${comp.name}@${comp.version}`,
           description: `Live OSV.dev advisory ${v.id} affects ${comp.name} version ${comp.version}.`,
-          upgradeCommand: `npm update ${comp.name}`,
+          upgradeCommand: buildOsvUpgrade(comp.name),
           source: "OSV_LIVE",
         });
       }
@@ -565,6 +569,8 @@ async function queryOsvBatch(
     return { queried: true, findings };
   } catch {
     return { queried: false, findings: [] };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

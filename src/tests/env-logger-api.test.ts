@@ -33,6 +33,7 @@ import { POST as totpPost } from "@/app/api/auth/2fa/route";
 import { generateTotpSecret, computeTotpToken } from "@/lib/auth/totp";
 import { safeParseJsonArray, safeParseJsonObject, formatDateTime } from "@/lib/utils";
 import { analyzeDockerfileSecurity } from "@/lib/sonar/dockerfileAnalyzer";
+import { OastManager } from "@/lib/scanner/oastManager";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
 describe("Centralized Env Config, Redacting Logger & API Handler", () => {
@@ -408,5 +409,19 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       url: "javascript:alert(1)",
     });
     expect(badProtocol.success).toBe(false);
+  });
+
+  it("caps OastManager interactions per canary token and prunes expired tokens", () => {
+    const expired = OastManager.createCanaryToken("SSRF", "https://example.com", -1);
+    const active = OastManager.createCanaryToken("SSRF", "https://example.com", 300);
+
+    expect(OastManager.recordInteraction(expired.tokenId, "HTTP")).toBe(false);
+
+    for (let i = 0; i < 110; i++) {
+      expect(OastManager.recordInteraction(active.tokenId, "HTTP", "198.51.100.10")).toBe(true);
+    }
+    const verified = OastManager.verifyCallback(active.tokenId);
+    expect(verified.verified).toBe(true);
+    expect(verified.interactionCount).toBe(100);
   });
 });

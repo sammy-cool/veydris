@@ -78,14 +78,13 @@ export async function refreshCisaKevCatalog(): Promise<{ loaded: boolean; count:
   if (liveKevCache && Date.now() - liveKevCache.loadedAt < KEV_CACHE_TTL_MS) {
     return { loaded: true, count: liveKevCache.entries.size };
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(
       "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
       { signal: controller.signal }
     );
-    clearTimeout(timer);
     if (!res.ok) {
       return { loaded: false, count: Object.keys(OFFLINE_KEV_CATALOG).length };
     }
@@ -98,5 +97,7 @@ export async function refreshCisaKevCatalog(): Promise<{ loaded: boolean; count:
     return { loaded: true, count: map.size };
   } catch {
     return { loaded: false, count: Object.keys(OFFLINE_KEV_CATALOG).length };
+  } finally {
+    clearTimeout(timer);
   }
 }
