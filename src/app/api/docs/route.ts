@@ -163,7 +163,7 @@ export async function GET() {
             },
           },
           responses: {
-            "200": { description: "Quality gate status, AST findings, and remediation advice" },
+            "201": { description: "Quality gate status, AST findings, and saved analysis record" },
           },
         },
       },
@@ -282,14 +282,18 @@ export async function GET() {
               "application/json": {
                 schema: {
                   type: "object",
-                  required: ["vulnerabilityId", "owner", "repo"],
+                  required: ["repo"],
                   properties: {
-                    vulnerabilityId: { type: "string", description: "ID of the vulnerability to remediate" },
-                    owner: { type: "string", description: "GitHub repository owner/organization" },
-                    repo: { type: "string", description: "GitHub repository name" },
+                    repo: { type: "string", example: "owner/repository", description: "GitHub repository in 'owner/repo' format" },
                     baseBranch: { type: "string", default: "main", description: "Target base branch" },
+                    branchName: { type: "string", description: "Optional remediation branch name" },
+                    commitMessage: { type: "string", description: "Optional commit message" },
+                    filePath: { type: "string", default: "src/security.ts", description: "Target file path for remediation commit" },
+                    remediatedContent: { type: "string", description: "Patched file content to commit" },
+                    prTitle: { type: "string", description: "Pull request title" },
+                    prBody: { type: "string", description: "Pull request body markdown" },
                     githubToken: { type: "string", description: "Optional GitHub personal access token with repo scope" },
-                    dryRun: { type: "boolean", default: true, description: "Whether to simulate branch and PR creation without writing to GitHub" },
+                    dryRun: { type: "boolean", default: false, description: "Whether to simulate branch and PR creation without writing to GitHub" },
                   },
                 },
               },

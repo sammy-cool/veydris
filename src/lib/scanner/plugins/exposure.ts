@@ -94,8 +94,8 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
             });
           }
         }
-      } catch (e: any) {
-        logs.push(`[ExposurePlugin] Path ${item.path} unreachable: ${e.message}`);
+      } catch (e: unknown) {
+        logs.push(`[ExposurePlugin] Path ${item.path} unreachable: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
 

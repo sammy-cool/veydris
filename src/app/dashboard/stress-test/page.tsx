@@ -650,6 +650,7 @@ function StressTestContent() {
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
                     type="checkbox"
+                    aria-label="Toggle WAF Evasion and Payload Encoding Mutations"
                     checked={wafEvasion}
                     onChange={(e) => setWafEvasion(e.target.checked)}
                     className="sr-only peer"

@@ -113,8 +113,8 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
         } else {
           logs.push(`[OwaspPlugin] [PASS] Reflected canary was safely sanitized on ${targetItem.param}.`);
         }
-      } catch (err: any) {
-        logs.push(`[OwaspPlugin] XSS canary probe note: ${err.message}`);
+      } catch (err: unknown) {
+        logs.push(`[OwaspPlugin] XSS canary probe note: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
@@ -166,8 +166,8 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
         } else {
           logs.push(`[OwaspPlugin] [PASS] No database syntax errors disclosed.`);
         }
-      } catch (err: any) {
-        logs.push(`[OwaspPlugin] SQL error canary probe note: ${err.message}`);
+      } catch (err: unknown) {
+        logs.push(`[OwaspPlugin] SQL error canary probe note: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
@@ -215,8 +215,8 @@ export class OwaspTop10Plugin implements ISecurityScannerPlugin {
         });
         logs.push(`[OwaspPlugin] [INFO] Server banner discloses version: ${serverHeader}`);
       }
-    } catch (err: any) {
-      logs.push(`[OwaspPlugin] Method options probe note: ${err.message}`);
+    } catch (err: unknown) {
+      logs.push(`[OwaspPlugin] Method options probe note: ${err instanceof Error ? err.message : String(err)}`);
     }
 
     logs.push(`[OwaspPlugin] Live OWASP Top 10 evaluation completed with ${findings.length} findings.`);

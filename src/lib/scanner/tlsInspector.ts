@@ -186,18 +186,18 @@ function performTlsHandshake(
               subject: typeof cert.subject === "object" ? extractCertString(cert.subject?.CN) : undefined,
             },
           });
-        } catch (e: any) {
+        } catch (e: unknown) {
           socket.destroy();
           resolve({
             sslStatus: "Invalid",
             securityScore: 45,
-            certInfo: { error: e.message },
+            certInfo: { error: e instanceof Error ? e.message : String(e) },
           });
         }
       }
     );
 
-    socket.on("error", (err: any) => {
+    socket.on("error", (err: NodeJS.ErrnoException) => {
       if (resolved) return;
       resolved = true;
       socket.destroy();

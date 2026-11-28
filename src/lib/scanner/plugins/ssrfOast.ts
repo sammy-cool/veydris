@@ -107,8 +107,8 @@ export class SsrfOastCanaryPlugin implements ISecurityScannerPlugin {
           });
           logs.push(`[SsrfOastPlugin] [CRITICAL] Out-of-band SSRF callback verified for token ${canary.tokenId}!`);
         }
-      } catch (err: any) {
-        logs.push(`[SsrfOastPlugin] Probe note: ${err.message}`);
+      } catch (err: unknown) {
+        logs.push(`[SsrfOastPlugin] Probe note: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 

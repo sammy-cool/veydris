@@ -117,7 +117,7 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
       id: data.id || `nuclei-${Date.now()}`,
       name: info.name || data.id || "Nuclei Policy Rule",
       description: info.description || "Community-defined vulnerability template rule",
-      severity: (info.severity?.toUpperCase() as any) || "HIGH",
+      severity: (info.severity?.toUpperCase() as CustomSecurityRule["severity"]) || "HIGH",
       matchType,
       targetHeader: matcher.header,
       pattern,
@@ -138,7 +138,7 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
     name: nameMatch ? nameMatch[1].trim() : "Custom Imported Rule",
     description: descMatch ? descMatch[1].trim() : "Imported vulnerability template rule",
     severity: severityMatch
-      ? (severityMatch[1].trim().toUpperCase() as any)
+      ? (severityMatch[1].trim().toUpperCase() as CustomSecurityRule["severity"])
       : "HIGH",
     matchType: "body_contains",
     pattern: wordMatch ? wordMatch[1].trim() : "",
@@ -434,8 +434,8 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
           });
         }
       }
-    } catch (err: any) {
-      logs.push(`[CustomRules] Error evaluating rules: ${err.message}`);
+    } catch (err: unknown) {
+      logs.push(`[CustomRules] Error evaluating rules: ${err instanceof Error ? err.message : String(err)}`);
     }
 
     return {

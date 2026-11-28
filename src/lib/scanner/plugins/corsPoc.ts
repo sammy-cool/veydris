@@ -128,8 +128,8 @@ export class CorsExploitPocPlugin implements ISecurityScannerPlugin {
           remediation: "Wildcard origins cannot be combined with credentials in compliant user agents. Define explicit trusted origins.",
         });
       }
-    } catch (err: any) {
-      logs.push(`[CorsPocPlugin] Origin probe error: ${err.message}`);
+    } catch (err: unknown) {
+      logs.push(`[CorsPocPlugin] Origin probe error: ${err instanceof Error ? err.message : String(err)}`);
     }
 
     return {
