@@ -1,6 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { logger } from "@/lib/logger";
 import {
   StressTestConfig,
   StressTestResult,
@@ -455,7 +456,9 @@ export class LoadGenerator {
             const bucket = secondBuckets.get(sec);
             if (bucket) {
               bucket.count++;
-              bucket.latencies.push(totalDuration);
+              if (bucket.latencies.length < 500) {
+                bucket.latencies.push(totalDuration);
+              }
             }
 
             if (probeRes.vercelMitigated) observedWafHeader = "Vercel Edge Bot Mitigation";
@@ -544,9 +547,13 @@ export class LoadGenerator {
       };
     });
 
-    const threatAudits = await executeLiveThreatProbes(config.targetUrl, vector).catch(() =>
-      buildThreatPayloadAudits(vector, rateLimitEnforced, statusCodes.wafMitigated403)
-    );
+    const threatAudits = await executeLiveThreatProbes(config.targetUrl, vector).catch((err: unknown) => {
+      logger.warn("Live threat probe failed during stress test; falling back to baseline scorecard", {
+        targetUrl: config.targetUrl,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return buildThreatPayloadAudits(vector, rateLimitEnforced, statusCodes.wafMitigated403);
+    });
     const threatScorecard = calculateThreatScorecard(threatAudits);
 
     const result: StressTestResult = {

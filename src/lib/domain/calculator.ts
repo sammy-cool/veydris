@@ -51,17 +51,7 @@ export function getScoreGrade(score: number): "A" | "B" | "C" | "D" | "F" {
   return "F";
 }
 
-/**
- * Formats duration in seconds into human-readable strings (e.g., "1m 45s" or "32s").
- */
-export function formatDuration(seconds: number): string {
-  if (seconds < 60) {
-    return `${seconds}s`;
-  }
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}m ${secs}s`;
-}
+export { formatDuration } from "@/lib/utils";
 
 /**
  * Official FIRST.org CVSS v3.1 Rounding Helper

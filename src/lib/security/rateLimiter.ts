@@ -1,3 +1,4 @@
+import net from "node:net";
 import { prisma } from "@/lib/db/prisma";
 import { RATE_LIMIT_CONSTANTS } from "@/constants";
 
@@ -150,12 +151,19 @@ export async function checkPersistentRateLimit(
 }
 
 /**
- * Extracts client IP identifier from standard proxy headers
+ * Extracts and validates client IP identifier from standard proxy headers.
  */
 export function getClientIp(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-for");
   if (forwarded) {
-    return forwarded.split(",")[0].trim();
+    const candidate = forwarded.split(",")[0].trim();
+    if (net.isIP(candidate)) {
+      return candidate;
+    }
   }
-  return req.headers.get("x-real-ip") || "127.0.0.1";
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp && net.isIP(realIp)) {
+    return realIp;
+  }
+  return "127.0.0.1";
 }

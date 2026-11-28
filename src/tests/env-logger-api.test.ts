@@ -34,6 +34,8 @@ import { generateTotpSecret, computeTotpToken } from "@/lib/auth/totp";
 import { safeParseJsonArray, safeParseJsonObject, formatDateTime } from "@/lib/utils";
 import { analyzeDockerfileSecurity } from "@/lib/sonar/dockerfileAnalyzer";
 import { OastManager } from "@/lib/scanner/oastManager";
+import { getClientIp } from "@/lib/security/rateLimiter";
+import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
 describe("Centralized Env Config, Redacting Logger & API Handler", () => {
@@ -423,5 +425,19 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     const verified = OastManager.verifyCallback(active.tokenId);
     expect(verified.verified).toBe(true);
     expect(verified.interactionCount).toBe(100);
+  });
+
+  it("validates IP headers in getClientIp and applies Unreachable TLS penalty in calculateSecurityScore", () => {
+    const spoofedReq = new Request("https://localhost/api/health", {
+      headers: { "x-forwarded-for": "not-an-ip, 10.0.0.1", "x-real-ip": "invalid" },
+    });
+    expect(getClientIp(spoofedReq)).toBe("127.0.0.1");
+
+    const validReq = new Request("https://localhost/api/health", {
+      headers: { "x-forwarded-for": "203.0.113.45, 10.0.0.1" },
+    });
+    expect(getClientIp(validReq)).toBe("203.0.113.45");
+
+    expect(calculateSecurityScore([], "Unreachable")).toBe(85);
   });
 });

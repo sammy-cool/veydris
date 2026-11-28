@@ -6,6 +6,7 @@
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs" && process.env.NODE_ENV !== "test") {
+    const { logger } = await import("@/lib/logger");
     try {
       const { getEnvAudit } = await import("@/config/env");
       const audit = getEnvAudit();
@@ -14,15 +15,15 @@ export async function register() {
         if (audit.strictModeEnabled && process.env.NODE_ENV === "production") {
           throw new Error(msg);
         }
-        console.warn(msg);
+        logger.warn(msg);
       }
       if (audit.missingOptional.length > 0) {
-        console.info(
+        logger.info(
           `[EnvAudit] ${audit.configuredCount}/${audit.totalVars} env vars configured. Optional using defaults: ${audit.missingOptional.join(", ")}`
         );
       }
     } catch (err) {
-      console.error("[Instrumentation] Environment audit check failed:", err);
+      logger.error("[Instrumentation] Environment audit check failed", { error: err });
       if (process.env.STRICT_ENV_CHECK === "true" && process.env.NODE_ENV === "production") {
         throw err;
       }
@@ -32,29 +33,29 @@ export async function register() {
       const { startSchedulerDaemon } = await import("@/lib/scheduler/cronEngine");
       const status = startSchedulerDaemon(60000);
       if (status.started) {
-        console.log("[Instrumentation] Veydris Continuous Audit Scheduler Daemon initialized.");
+        logger.info("[Instrumentation] Veydris Continuous Audit Scheduler Daemon initialized.");
       }
     } catch (err) {
-      console.error("[Instrumentation] Failed to start scheduler daemon:", err);
+      logger.error("[Instrumentation] Failed to start scheduler daemon", { error: err });
     }
 
     try {
       const { startAutonomousHeartbeat } = await import("@/lib/services/autonomousHeartbeat");
       const heartbeatStatus = startAutonomousHeartbeat();
       if (heartbeatStatus.started) {
-        console.log("[Instrumentation] Veydris Autonomous Heartbeat Daemon initialized.");
+        logger.info("[Instrumentation] Veydris Autonomous Heartbeat Daemon initialized.");
       }
     } catch (err) {
-      console.error("[Instrumentation] Failed to start autonomous heartbeat daemon:", err);
+      logger.error("[Instrumentation] Failed to start autonomous heartbeat daemon", { error: err });
     }
 
     try {
       const { reconcileOrphanedScanJobs, registerGracefulShutdown } = await import("@/lib/services/lifecycleManager");
       await reconcileOrphanedScanJobs();
       registerGracefulShutdown();
-      console.log("[Instrumentation] Veydris Lifecycle & Graceful Shutdown hooks initialized.");
+      logger.info("[Instrumentation] Veydris Lifecycle & Graceful Shutdown hooks initialized.");
     } catch (err) {
-      console.error("[Instrumentation] Failed to initialize lifecycle hooks:", err);
+      logger.error("[Instrumentation] Failed to initialize lifecycle hooks", { error: err });
     }
   }
 }

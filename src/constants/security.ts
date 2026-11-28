@@ -15,6 +15,7 @@ export const TLS_POSTURE_PENALTIES = {
   Invalid: 20,
   None: 35,
   Expiring: 10,
+  Unreachable: 15,
 } as const;
 
 export const SCORE_GRADE_THRESHOLDS = {
