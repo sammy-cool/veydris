@@ -96,6 +96,16 @@ export default function ReportsPage() {
   const [allTargets, setAllTargets] = useState<any[]>([]);
   const [activeReportTab, setActiveReportTab] = useState<"dossier" | "frameworks">("dossier");
   const [orgName, setOrgName] = useState("Veydris Security Operations");
+  const [reportDates, setReportDates] = useState({ long: "", iso: "", year: "2026" });
+
+  useEffect(() => {
+    const now = new Date();
+    setReportDates({
+      long: now.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
+      iso: now.toISOString().split("T")[0],
+      year: String(now.getFullYear()),
+    });
+  }, []);
 
   const fetchTargetsList = async () => {
     try {
@@ -234,8 +244,8 @@ export default function ReportsPage() {
             </div>
             <div className="text-right text-[11px] text-slate-600">
               <p className="font-bold text-slate-900 uppercase">CLASSIFICATION: CONFIDENTIAL</p>
-              <p>Generated: {new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</p>
-              <p className="font-mono text-[10px]">Doc Ref: AUD-VEYDRIS-{new Date().getFullYear()}-001</p>
+              <p>Generated: {reportDates.long}</p>
+              <p className="font-mono text-[10px]">Doc Ref: AUD-VEYDRIS-{reportDates.year}-001</p>
             </div>
           </div>
           <div className="mt-3 grid grid-cols-4 gap-2 text-xs border border-slate-300 p-2.5 rounded bg-slate-50">
@@ -663,7 +673,7 @@ export default function ReportsPage() {
                       <div className="text-[11px] text-slate-400 mt-1">Signature: __________________________</div>
                     </div>
                     <div className="text-[10px] font-mono text-slate-500">
-                      Date: {new Date().toISOString().split("T")[0]}
+                      Date: {reportDates.iso}
                     </div>
                   </div>
 
@@ -673,7 +683,7 @@ export default function ReportsPage() {
                       <div className="text-[11px] text-slate-400 mt-1">Signature: __________________________</div>
                     </div>
                     <div className="text-[10px] font-mono text-slate-500">
-                      Date: {new Date().toISOString().split("T")[0]}
+                      Date: {reportDates.iso}
                     </div>
                   </div>
 
@@ -683,7 +693,7 @@ export default function ReportsPage() {
                       <div className="text-[11px] text-slate-400 mt-1">Signature: __________________________</div>
                     </div>
                     <div className="text-[10px] font-mono text-slate-500">
-                      Date: {new Date().toISOString().split("T")[0]}
+                      Date: {reportDates.iso}
                     </div>
                   </div>
                 </div>

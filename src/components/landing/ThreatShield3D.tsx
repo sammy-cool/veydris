@@ -13,14 +13,228 @@ interface EngineNode {
   yPct: number;
 }
 
-// Positioned cleanly on the right/outer orbit so incoming left-side threats never collide
 const ENGINE_NODES: EngineNode[] = [
-  { id: "dast", label: "DAST", tab: "dast", xPct: 78, yPct: 16 },
-  { id: "sast", label: "SAST", tab: "sast", xPct: 91, yPct: 40 },
-  { id: "sbom", label: "SBOM", tab: "sbom", xPct: 84, yPct: 68 },
-  { id: "waf", label: "WAF", tab: "sast", xPct: 58, yPct: 87 },
-  { id: "bas", label: "BAS", tab: "sbom", xPct: 24, yPct: 80 },
+  { id: "dast", label: "DAST", tab: "dast", xPct: 79, yPct: 14 },
+  { id: "sast", label: "SAST", tab: "sast", xPct: 92, yPct: 40 },
+  { id: "sbom", label: "SBOM", tab: "sbom", xPct: 85, yPct: 68 },
+  { id: "waf", label: "WAF", tab: "sast", xPct: 58, yPct: 88 },
+  { id: "bas", label: "BAS", tab: "sbom", xPct: 24, yPct: 81 },
 ];
+
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface Edge {
+  a: number;
+  b: number;
+}
+
+// Build a real 3D geodesic sphere (subdivided icosahedron) for true 3D depth & hex/tri facets
+function buildGeodesicMesh(subdivisions = 2): { vertices: Vec3[]; edges: Edge[] } {
+  const t = (1 + Math.sqrt(5)) / 2;
+  const rawVerts: Vec3[] = [
+    { x: -1, y: t, z: 0 }, { x: 1, y: t, z: 0 }, { x: -1, y: -t, z: 0 }, { x: 1, y: -t, z: 0 },
+    { x: 0, y: -1, z: t }, { x: 0, y: 1, z: t }, { x: 0, y: -1, z: -t }, { x: 0, y: 1, z: -t },
+    { x: t, y: 0, z: -1 }, { x: t, y: 0, z: 1 }, { x: -t, y: 0, z: -1 }, { x: -t, y: 0, z: 1 },
+  ];
+
+  const normalize = (v: Vec3): Vec3 => {
+    const len = Math.hypot(v.x, v.y, v.z) || 1;
+    return { x: v.x / len, y: v.y / len, z: v.z / len };
+  };
+
+  const vertices = rawVerts.map(normalize);
+  let faces: [number, number, number][] = [
+    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+    [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+    [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+  ];
+
+  const midCache = new Map<string, number>();
+  const getMid = (i1: number, i2: number): number => {
+    const key = i1 < i2 ? `${i1}_${i2}` : `${i2}_${i1}`;
+    const cached = midCache.get(key);
+    if (cached !== undefined) return cached;
+    const v1 = vertices[i1];
+    const v2 = vertices[i2];
+    const idx = vertices.length;
+    vertices.push(normalize({ x: (v1.x + v2.x) / 2, y: (v1.y + v2.y) / 2, z: (v1.z + v2.z) / 2 }));
+    midCache.set(key, idx);
+    return idx;
+  };
+
+  for (let s = 0; s < subdivisions; s++) {
+    const nextFaces: [number, number, number][] = [];
+    for (const [a, b, c] of faces) {
+      const ab = getMid(a, b);
+      const bc = getMid(b, c);
+      const ca = getMid(c, a);
+      nextFaces.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+    }
+    faces = nextFaces;
+  }
+
+  const edgeSet = new Set<string>();
+  const edges: Edge[] = [];
+  const addEdge = (a: number, b: number) => {
+    const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+    if (!edgeSet.has(key)) {
+      edgeSet.add(key);
+      edges.push({ a, b });
+    }
+  };
+  for (const [a, b, c] of faces) {
+    addEdge(a, b);
+    addEdge(b, c);
+    addEdge(c, a);
+  }
+
+  return { vertices, edges };
+}
+
+const GEODESIC = buildGeodesicMesh(2);
+
+function rotatePoint(v: Vec3, rx: number, ry: number): Vec3 {
+  // Rotate around Y
+  const cosY = Math.cos(ry);
+  const sinY = Math.sin(ry);
+  const x1 = v.x * cosY + v.z * sinY;
+  const z1 = -v.x * sinY + v.z * cosY;
+
+  // Rotate around X
+  const cosX = Math.cos(rx);
+  const sinX = Math.sin(rx);
+  const y2 = v.y * cosX - z1 * sinX;
+  const z2 = v.y * sinX + z1 * cosX;
+
+  return { x: x1, y: y2, z: z2 };
+}
+
+function drawGlowingGeodesicSphere(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  rx: number,
+  ry: number
+) {
+  // 1. Volumetric 3D sphere shading (inner dark-indigo to bright cyan/violet rim)
+  const sphereGrad = ctx.createRadialGradient(cx - 22, cy - 26, 8, cx, cy, radius);
+  sphereGrad.addColorStop(0, "rgba(30, 41, 102, 0.35)");
+  sphereGrad.addColorStop(0.55, "rgba(79, 70, 229, 0.28)");
+  sphereGrad.addColorStop(0.88, "rgba(56, 189, 248, 0.34)");
+  sphereGrad.addColorStop(1, "rgba(139, 92, 246, 0.45)");
+  ctx.fillStyle = sphereGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Project all 3D vertices with perspective
+  const fov = 340;
+  const projected = GEODESIC.vertices.map((v) => {
+    const r = rotatePoint(v, rx, ry);
+    const scale = fov / (fov - r.z * radius * 0.48);
+    return {
+      px: cx + r.x * radius * scale,
+      py: cy + r.y * radius * scale,
+      z: r.z,
+    };
+  });
+
+  // 3. Draw back-facing edges dimly, then front-facing edges with neon glow
+  ctx.save();
+  ctx.lineWidth = 0.85;
+  ctx.strokeStyle = "rgba(99, 102, 241, 0.14)";
+  ctx.beginPath();
+  for (const e of GEODESIC.edges) {
+    const p1 = projected[e.a];
+    const p2 = projected[e.b];
+    if ((p1.z + p2.z) * 0.5 < 0.05) {
+      ctx.moveTo(p1.px, p1.py);
+      ctx.lineTo(p2.px, p2.py);
+    }
+  }
+  ctx.stroke();
+
+  ctx.shadowColor = "rgba(56, 189, 248, 0.75)";
+  ctx.shadowBlur = 7;
+  ctx.lineWidth = 1.15;
+  ctx.strokeStyle = "rgba(103, 232, 249, 0.62)";
+  ctx.beginPath();
+  for (const e of GEODESIC.edges) {
+    const p1 = projected[e.a];
+    const p2 = projected[e.b];
+    if ((p1.z + p2.z) * 0.5 >= 0.05) {
+      ctx.moveTo(p1.px, p1.py);
+      ctx.lineTo(p2.px, p2.py);
+    }
+  }
+  ctx.stroke();
+
+  // Glowing vertices on front hemisphere
+  ctx.fillStyle = "rgba(186, 230, 253, 0.85)";
+  for (const p of projected) {
+    if (p.z > 0.25) {
+      ctx.beginPath();
+      ctx.arc(p.px, p.py, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Outer crisp Fresnel rim
+  ctx.shadowColor = "rgba(99, 102, 241, 0.9)";
+  ctx.shadowBlur = 16;
+  ctx.strokeStyle = "rgba(165, 180, 252, 0.78)";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawShieldEmblem(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+  ctx.save();
+  ctx.shadowColor = "rgba(56, 189, 248, 0.9)";
+  ctx.shadowBlur = 18;
+
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 36);
+  ctx.lineTo(cx + 30, cy - 23);
+  ctx.lineTo(cx + 30, cy + 4);
+  ctx.quadraticCurveTo(cx + 30, cy + 28, cx, cy + 40);
+  ctx.quadraticCurveTo(cx - 30, cy + 28, cx - 30, cy + 4);
+  ctx.lineTo(cx - 30, cy - 23);
+  ctx.closePath();
+
+  const grad = ctx.createLinearGradient(cx - 30, cy - 36, cx + 30, cy + 40);
+  grad.addColorStop(0, "rgba(79, 70, 229, 0.85)");
+  grad.addColorStop(0.5, "rgba(59, 130, 246, 0.65)");
+  grad.addColorStop(1, "rgba(34, 211, 238, 0.45)");
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = "#93c5fd";
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Inner bright shield bevel
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 24);
+  ctx.lineTo(cx + 18, cy - 15);
+  ctx.lineTo(cx + 18, cy + 2);
+  ctx.quadraticCurveTo(cx + 18, cy + 17, cx, cy + 25);
+  ctx.quadraticCurveTo(cx - 18, cy + 17, cx - 18, cy + 2);
+  ctx.lineTo(cx - 18, cy - 15);
+  ctx.closePath();
+  ctx.strokeStyle = "rgba(224, 242, 254, 0.85)";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.restore();
+}
 
 interface ThreatVector {
   startX: number;
@@ -33,78 +247,10 @@ interface ThreatVector {
 }
 
 const INITIAL_THREATS: ThreatVector[] = [
-  { startX: 34, startY: 52, hitX: 112, hitY: 112, progress: 0.15, speed: 0.011, label: "SQLi" },
-  { startX: 16, startY: 118, hitX: 96, hitY: 150, progress: 0.52, speed: 0.01, label: "XSS" },
-  { startX: 26, startY: 192, hitX: 102, hitY: 194, progress: 0.82, speed: 0.012, label: "SSRF" },
+  { startX: 44, startY: 50, hitX: 120, hitY: 112, progress: 0.92, speed: 0.011, label: "SQLi" },
+  { startX: 18, startY: 118, hitX: 102, hitY: 148, progress: 0.65, speed: 0.01, label: "XSS" },
+  { startX: 28, startY: 188, hitX: 108, hitY: 194, progress: 0.98, speed: 0.012, label: "SSRF" },
 ];
-
-function drawWireframeSphere(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  radius: number,
-  phase: number
-) {
-  ctx.save();
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
-  ctx.lineWidth = 1.1;
-
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  for (const latFactor of [-0.62, -0.25, 0.25, 0.62]) {
-    const ry = radius * 0.18;
-    const rx = Math.sqrt(Math.max(0, 1 - latFactor * latFactor)) * radius;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + latFactor * radius * 0.86, rx, ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  for (let i = 0; i < 4; i++) {
-    const angle = phase + (i * Math.PI) / 4;
-    const rx = Math.max(10, Math.abs(Math.cos(angle)) * radius);
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, radius, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawShieldEmblem(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 34);
-  ctx.lineTo(cx + 28, cy - 22);
-  ctx.lineTo(cx + 28, cy + 4);
-  ctx.quadraticCurveTo(cx + 28, cy + 26, cx, cy + 38);
-  ctx.quadraticCurveTo(cx - 28, cy + 26, cx - 28, cy + 4);
-  ctx.lineTo(cx - 28, cy - 22);
-  ctx.closePath();
-
-  const grad = ctx.createLinearGradient(cx - 28, cy - 34, cx + 28, cy + 38);
-  grad.addColorStop(0, "rgba(99, 102, 241, 0.55)");
-  grad.addColorStop(1, "rgba(56, 189, 248, 0.28)");
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(129, 140, 248, 0.95)";
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-
-  // Inner smaller shield line
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 22);
-  ctx.lineTo(cx + 17, cy - 14);
-  ctx.lineTo(cx + 17, cy + 2);
-  ctx.quadraticCurveTo(cx + 17, cy + 16, cx, cy + 24);
-  ctx.quadraticCurveTo(cx - 17, cy + 16, cx - 17, cy + 2);
-  ctx.lineTo(cx - 17, cy - 14);
-  ctx.closePath();
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
-  ctx.lineWidth = 1.25;
-  ctx.stroke();
-  ctx.restore();
-}
 
 function drawThreats(
   ctx: CanvasRenderingContext2D,
@@ -114,36 +260,53 @@ function drawThreats(
   for (const t of threats) {
     if (!prefersReduced) {
       t.progress += t.speed;
-      if (t.progress > 1.35) t.progress = 0;
+      if (t.progress > 1.38) t.progress = 0.15;
     }
 
     const impactT = Math.min(t.progress, 1);
     const curX = t.startX + (t.hitX - t.startX) * impactT;
     const curY = t.startY + (t.hitY - t.startY) * impactT;
 
-    // Incoming red vector trail
     ctx.save();
-    ctx.strokeStyle = "rgba(248, 113, 113, 0.85)";
-    ctx.lineWidth = 1.6;
+    ctx.shadowColor = "rgba(239, 68, 68, 0.9)";
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = "#f87171";
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(t.startX, t.startY);
     ctx.lineTo(curX, curY);
     ctx.stroke();
 
+    // Sharp arrowhead
+    const angle = Math.atan2(curY - t.startY, curX - t.startX);
+    ctx.fillStyle = "#fca5a5";
+    ctx.beginPath();
+    ctx.moveTo(curX, curY);
+    ctx.lineTo(curX - 7 * Math.cos(angle - 0.4), curY - 7 * Math.sin(angle - 0.4));
+    ctx.lineTo(curX - 7 * Math.cos(angle + 0.4), curY - 7 * Math.sin(angle + 0.4));
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
     ctx.font = "700 10px ui-monospace, monospace";
     ctx.fillStyle = "#fca5a5";
-    ctx.fillText(t.label, t.startX, t.startY - 6);
+    ctx.fillText(t.label, t.startX, t.startY - 7);
 
-    // Emerald impact spark burst on shield deflection
+    // Bright radial emerald deflection burst
     if (t.progress >= 0.85) {
-      const burstAlpha = Math.max(0, 1 - (t.progress - 0.85) / 0.5);
-      ctx.fillStyle = `rgba(52, 211, 153, ${burstAlpha})`;
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI * 2 * i) / 6 + t.progress * 3;
-        const r = 4 + (t.progress - 0.85) * 28;
+      const alpha = Math.max(0, 1 - (t.progress - 0.85) / 0.53);
+      ctx.shadowColor = "rgba(52, 211, 153, 0.95)";
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = `rgba(110, 231, 183, ${alpha})`;
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8 + t.progress * 2;
+        const innerR = 3;
+        const outerR = 10 + (t.progress - 0.85) * 32;
         ctx.beginPath();
-        ctx.arc(t.hitX + Math.cos(a) * r, t.hitY + Math.sin(a) * r, 2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(t.hitX + Math.cos(a) * innerR, t.hitY + Math.sin(a) * innerR);
+        ctx.lineTo(t.hitX + Math.cos(a) * outerR, t.hitY + Math.sin(a) * outerR);
+        ctx.stroke();
       }
     }
     ctx.restore();
@@ -158,6 +321,7 @@ export function ThreatShield3D({
   onSelectTab: (tab: HeroTabId) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pointerRef = useRef({ rx: 0.25, ry: 0 });
   const [tiltStyle, setTiltStyle] = useState({ rx: 0, ry: 0 });
 
   useEffect(() => {
@@ -175,7 +339,7 @@ export function ThreatShield3D({
     const threats = INITIAL_THREATS.map((t) => ({ ...t }));
 
     const renderFrame = () => {
-      const w = 380;
+      const w = 390;
       const h = 340;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (canvas.width !== w * dpr) {
@@ -188,36 +352,43 @@ export function ThreatShield3D({
       const cx = 205;
       const cy = 165;
 
-      // Ambient sphere aura
-      const aura = ctx.createRadialGradient(cx, cy, 16, cx, cy, 136);
-      aura.addColorStop(0, "rgba(79, 70, 229, 0.35)");
-      aura.addColorStop(0.55, "rgba(56, 189, 248, 0.14)");
+      // Deep ambient glow behind 3D sphere
+      const aura = ctx.createRadialGradient(cx, cy, 18, cx, cy, 152);
+      aura.addColorStop(0, "rgba(56, 189, 248, 0.28)");
+      aura.addColorStop(0.5, "rgba(99, 102, 241, 0.16)");
       aura.addColorStop(1, "rgba(2, 6, 23, 0)");
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(cx, cy, 136, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 152, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tilted orbital rings
+      // Tilted 3D orbital rings
       ctx.save();
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.32)";
-      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.36)";
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 152, 92, -0.22 + time * 0.08, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 160, 88, -0.24, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = "rgba(129, 140, 248, 0.3)";
+      ctx.strokeStyle = "rgba(129, 140, 248, 0.28)";
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 138, 114, 0.28 - time * 0.06, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 146, 114, 0.22, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
-      drawWireframeSphere(ctx, cx, cy, 98, time * 0.55);
+      drawGlowingGeodesicSphere(
+        ctx,
+        cx,
+        cy,
+        102,
+        pointerRef.current.rx + Math.sin(time * 0.4) * 0.08,
+        time * 0.32 + pointerRef.current.ry
+      );
       drawShieldEmblem(ctx, cx, cy);
       drawThreats(ctx, threats, prefersReduced);
 
       if (!prefersReduced) {
-        time += 0.015;
+        time += 0.016;
         animId = requestAnimationFrame(renderFrame);
       }
     };
@@ -230,16 +401,20 @@ export function ThreatShield3D({
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width - 0.5;
     const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    setTiltStyle({ rx: -ny * 8, ry: nx * 8 });
+    pointerRef.current = { rx: 0.25 + ny * 0.6, ry: nx * 0.8 };
+    setTiltStyle({ rx: -ny * 7, ry: nx * 7 });
   };
 
-  const resetTilt = () => setTiltStyle({ rx: 0, ry: 0 });
+  const resetTilt = () => {
+    pointerRef.current = { rx: 0.25, ry: 0 };
+    setTiltStyle({ rx: 0, ry: 0 });
+  };
 
   return (
     <div
       onPointerMove={handlePointerMove}
       onPointerLeave={resetTilt}
-      className="relative w-full max-w-[400px] mx-auto aspect-[380/340] flex items-center justify-center select-none"
+      className="relative w-full max-w-[420px] mx-auto aspect-[390/340] flex items-center justify-center select-none"
       style={{ perspective: "900px" }}
     >
       <div
@@ -248,14 +423,12 @@ export function ThreatShield3D({
           transform: `rotateX(${tiltStyle.rx}deg) rotateY(${tiltStyle.ry}deg)`,
         }}
       >
-        <div className="absolute inset-6 rounded-full bg-brand-600/20 blur-2xl pointer-events-none" />
         <canvas
           ref={canvasRef}
           aria-label={`${BRAND.name} 3D Threat Shield Animation`}
           className="w-full h-full"
         />
 
-        {/* Interactive Orbiting Engine Pills */}
         {ENGINE_NODES.map((node) => {
           const isSelected = activeTab === node.tab;
           return (
