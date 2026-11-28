@@ -33,6 +33,17 @@ export async function POST(req: NextRequest) {
     const effectiveFileName = (typeof fileName === "string" && fileName.trim()) || "source.ts";
     const effectiveLanguage = (typeof language === "string" && language.trim()) || "typescript";
 
+    const cleanTargetId = typeof targetId === "string" && targetId.trim() ? targetId.trim() : null;
+    if (cleanTargetId) {
+      const targetExists = await prisma.target.findUnique({
+        where: { id: cleanTargetId },
+        select: { id: true },
+      });
+      if (!targetExists) {
+        return apiError("Target not found", 404);
+      }
+    }
+
     const report = CodeQualityAnalyzer.analyzeCode(
       code,
       effectiveFileName,
@@ -42,7 +53,7 @@ export async function POST(req: NextRequest) {
     // Persist analysis report to SQLite
     const saved = await prisma.codeAnalysis.create({
       data: {
-        targetId: typeof targetId === "string" && targetId.trim() ? targetId : null,
+        targetId: cleanTargetId,
         fileName: report.fileName,
         language: report.language,
         linesOfCode: report.linesOfCode,

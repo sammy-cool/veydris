@@ -4,6 +4,7 @@ import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 export async function GET(req: Request) {
   try {
@@ -55,6 +56,11 @@ export async function POST(req: NextRequest) {
 
     if (!serverUrl || typeof serverUrl !== "string" || !serverUrl.trim()) {
       return NextResponse.json({ error: "Sonar server URL is required" }, { status: 400 });
+    }
+
+    const ssrfCheck = await validateSsrfTarget(serverUrl.trim());
+    if (!ssrfCheck.valid) {
+      return NextResponse.json({ error: `SSRF Security Violation: ${ssrfCheck.error}` }, { status: 403 });
     }
 
     const safeOrg = typeof organization === "string" && organization.trim() ? organization.trim() : null;

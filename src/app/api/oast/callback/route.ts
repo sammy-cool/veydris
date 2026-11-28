@@ -1,26 +1,40 @@
 import { NextResponse } from "next/server";
 import { OastManager } from "@/lib/scanner/oastManager";
+import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const token = url.searchParams.get("token") || "";
+  try {
+    const clientIp = getClientIp(req);
+    const rl = checkRateLimit(`oast_${clientIp}`, 60, 60000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Rate limit exceeded. Retry in ${rl.resetSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rl.resetSeconds) } }
+      );
+    }
 
-  if (!token) {
-    return NextResponse.json({ error: "Missing OAST token" }, { status: 400 });
+    const url = new URL(req.url);
+    const token = (url.searchParams.get("token") || "").trim();
+
+    if (!token || token.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(token)) {
+      return NextResponse.json({ error: "Missing or invalid OAST token" }, { status: 400 });
+    }
+
+    const recorded = OastManager.recordInteraction(
+      token,
+      "HTTP",
+      req.headers.get("x-forwarded-for") || undefined,
+      Object.fromEntries(req.headers.entries())
+    );
+
+    return NextResponse.json({
+      status: recorded ? "ACK" : "TOKEN_UNKNOWN_OR_EXPIRED",
+      tokenId: token,
+      timestamp: new Date().toISOString(),
+    });
+  } catch {
+    return NextResponse.json({ error: "Failed to record OAST callback" }, { status: 500 });
   }
-
-  const recorded = OastManager.recordInteraction(
-    token,
-    "HTTP",
-    req.headers.get("x-forwarded-for") || undefined,
-    Object.fromEntries(req.headers.entries())
-  );
-
-  return NextResponse.json({
-    status: recorded ? "ACK" : "TOKEN_UNKNOWN_OR_EXPIRED",
-    tokenId: token,
-    timestamp: new Date().toISOString(),
-  });
 }
 
 export async function POST(req: Request) {

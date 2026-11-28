@@ -12,7 +12,9 @@ function mapSarifLevel(severity: string): "error" | "warning" | "note" {
 }
 
 function escapeCsv(val: string | number | null | undefined): string {
-  return `"${String(val ?? "").replace(/"/g, '""')}"`;
+  const raw = String(val ?? "");
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 interface ComplianceControl {
@@ -274,11 +276,36 @@ export async function GET(req: Request) {
 
     const targets = await prisma.target.findMany({
       where: targetId && targetId !== "ALL" ? { id: targetId } : {},
+      take: 500,
       include: {
-        vulnerabilities: true,
-        complianceAudits: true,
+        vulnerabilities: {
+          select: {
+            id: true,
+            title: true,
+            severity: true,
+            status: true,
+            cvssScore: true,
+            cweId: true,
+            cveId: true,
+            affectedUrl: true,
+            httpMethod: true,
+            detectedAt: true,
+          },
+          take: 2000,
+        },
+        complianceAudits: {
+          select: {
+            framework: true,
+            scorePercentage: true,
+            auditedAt: true,
+          },
+        },
       },
     });
+
+    if (targetId && targetId !== "ALL" && targets.length === 0) {
+      return NextResponse.json({ error: "Target not found" }, { status: 404 });
+    }
 
     const allVulns = targets.flatMap((t) => t.vulnerabilities);
     const activeVulns = allVulns.filter((v) => v.status === "OPEN" || v.status === "IN_REVIEW");
@@ -312,7 +339,13 @@ export async function GET(req: Request) {
 
     const codeAnalyses = await prisma.codeAnalysis.findMany({
       where: targetId && targetId !== "ALL" ? { targetId } : {},
+      select: {
+        qualityGate: true,
+        linesOfCode: true,
+        technicalDebtMin: true,
+      },
       orderBy: { analyzedAt: "desc" },
+      take: 1000,
     });
 
     const totalAudits = codeAnalyses.length;

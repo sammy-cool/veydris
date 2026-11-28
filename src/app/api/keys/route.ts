@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
 import crypto from "node:crypto";
 
 export async function GET(req: Request) {
@@ -41,8 +42,13 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const body = await req.json().catch(() => ({}));
-    const name = body.name || "Headless CI/CD Runner Token";
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const rawName = parsedBody.data.name;
+    const name =
+      typeof rawName === "string" && rawName.trim().length > 0
+        ? rawName.trim().slice(0, 100)
+        : "Headless CI/CD Runner Token";
 
     // Generate random secure token
     const randomBytes = crypto.randomBytes(16).toString("hex");
@@ -65,19 +71,19 @@ export async function POST(req: Request) {
       details: { keyId: created.id, name: created.name, prefix: created.prefix },
     });
 
-    return NextResponse.json({
-      id: created.id,
-      name: created.name,
-      prefix: created.prefix,
-      token: fullToken,
-      createdAt: "Just now",
-      lastUsed: "Never",
-    });
-  } catch (error: any) {
     return NextResponse.json(
-      { error: "Failed to generate API key", details: error.message },
-      { status: 500 }
+      {
+        id: created.id,
+        name: created.name,
+        prefix: created.prefix,
+        token: fullToken,
+        createdAt: "Just now",
+        lastUsed: "Never",
+      },
+      { status: 201 }
     );
+  } catch (error: unknown) {
+    return apiError("Failed to generate API key", 500, error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -107,10 +113,10 @@ export async function DELETE(req: Request) {
     });
 
     return NextResponse.json({ success: true, message: "API token revoked" });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: "Failed to revoke key", details: error.message },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    if (isPrismaNotFoundError(error)) {
+      return apiError("API key not found", 404);
+    }
+    return apiError("Failed to revoke key", 500, error instanceof Error ? error.message : String(error));
   }
 }

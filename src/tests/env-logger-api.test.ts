@@ -16,6 +16,9 @@ import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { verifyTotpToken } from "@/lib/auth/totp";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { enumerateSubdomains } from "@/lib/scanner/subdomainEnumerator";
+import { GET as oastCallbackGet } from "@/app/api/oast/callback/route";
+import { POST as batchAnalysisPost } from "@/app/api/code-analysis/batch/route";
+import { DELETE as keysDelete } from "@/app/api/keys/route";
 import { safeParseJsonArray, safeParseJsonObject } from "@/lib/utils";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
@@ -202,5 +205,30 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     await expect(enumerateSubdomains("app.localhost")).resolves.toEqual([]);
     await expect(enumerateSubdomains("router.lan")).resolves.toEqual([]);
     await expect(enumerateSubdomains("nas.home.arpa")).resolves.toEqual([]);
+  });
+
+  it("validates OAST callback tokens, batch code-analysis schemas, and 404 key revocations", async () => {
+    const badOast = await oastCallbackGet(
+      new Request("https://localhost/api/oast/callback?token=../bad!")
+    );
+    expect(badOast.status).toBe(400);
+
+    const adminToken = await createSignedSessionToken({ email: "admin@veydris.local", role: "ADMIN" });
+    const badBatch = await batchAnalysisPost(
+      new Request("https://localhost/api/code-analysis/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: `veydris_session=${adminToken}` },
+        body: JSON.stringify({ files: [{ path: 123, content: "const x = 1;" }] }),
+      }) as unknown as import("next/server").NextRequest
+    );
+    expect(badBatch.status).toBe(400);
+
+    const missingKey = await keysDelete(
+      new Request("https://localhost/api/keys?id=nonexistent-key-id", {
+        method: "DELETE",
+        headers: { Cookie: `veydris_session=${adminToken}` },
+      })
+    );
+    expect(missingKey.status).toBe(404);
   });
 });

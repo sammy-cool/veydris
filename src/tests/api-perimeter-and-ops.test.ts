@@ -60,7 +60,7 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
         body: JSON.stringify({ name: "E2E CI Runner Key" }),
       })
     );
-    expect(createRes.status).toBe(200);
+    expect(createRes.status).toBe(201);
     const created = await createRes.json();
     expect(created.token).toMatch(/^vyd_/);
 

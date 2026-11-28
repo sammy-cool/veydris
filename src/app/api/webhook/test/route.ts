@@ -36,6 +36,7 @@ export async function POST(req: Request) {
     try {
       res = await fetch(url, {
         method: "POST",
+        redirect: "manual",
         headers: {
           "Content-Type": "application/json",
           "User-Agent": `${BRAND.name}-Webhook-Dispatcher/1.0`,

@@ -16,7 +16,9 @@ const VALID_SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
 function toCsvCell(val: string | number | null | undefined): string {
   if (val === null || val === undefined) return '""';
-  return `"${String(val).replace(/"/g, '""')}"`;
+  const raw = String(val);
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 export async function GET(req: Request) {
@@ -163,9 +165,17 @@ export async function POST(req: Request) {
       remediation,
     } = body;
 
-    if (!targetId || !title || !description) {
+    if (typeof targetId !== "string" || !targetId.trim() || typeof title !== "string" || !title.trim() || typeof description !== "string" || !description.trim()) {
       return NextResponse.json(
-        { error: "targetId, title, and description are required" },
+        { error: "targetId, title, and description strings are required" },
+        { status: 400 }
+      );
+    }
+
+    const numericCvss = typeof cvssScore === "number" ? cvssScore : Number(cvssScore ?? 7.0);
+    if (!Number.isFinite(numericCvss) || numericCvss < 0 || numericCvss > 10) {
+      return NextResponse.json(
+        { error: "cvssScore must be a number between 0.0 and 10.0" },
         { status: 400 }
       );
     }
@@ -187,17 +197,25 @@ export async function POST(req: Request) {
       targetId,
       targetUrl: target.url,
       targetSslStatus: target.sslStatus,
-      title,
+      title: title.trim(),
       severity: normalizedSeverity,
       cveId,
       cweId,
-      cvssScore,
+      cvssScore: numericCvss,
       affectedUrl,
       httpMethod,
       parameter,
-      description,
+      description: description.trim(),
       proofOfConcept,
       remediation,
+    });
+
+    await recordAuditEvent({
+      actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Operator",
+      action: "VULNERABILITY_CREATED",
+      targetId,
+      severity: normalizedSeverity === "CRITICAL" ? "CRITICAL" : "WARNING",
+      details: { vulnId: created.id, title: created.title, cvssScore: numericCvss },
     });
 
     return NextResponse.json(created, { status: 201 });

@@ -1,9 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { BatchCodeQualityAnalyzer, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+
+const batchAnalysisSchema = z.object({
+  files: z
+    .array(
+      z.object({
+        path: z.string().min(1).max(500),
+        content: z.string().max(500_000),
+        language: z.string().max(50).optional(),
+      })
+    )
+    .min(1, "Array of files is required for batch project analysis"),
+  projectName: z.string().max(200).optional(),
+  targetId: z.string().min(1).optional().nullable(),
+});
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,31 +29,44 @@ export async function POST(req: NextRequest) {
 
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
-    const { files, projectName, targetId } = parsedBody.data;
 
-    if (!Array.isArray(files) || files.length === 0) {
-      return NextResponse.json(
-        { error: "Array of files is required for batch project analysis" },
-        { status: 400 }
-      );
-    }
-
-    if (files.length > 50) {
+    const rawFiles = parsedBody.data.files;
+    if (Array.isArray(rawFiles) && rawFiles.length > 50) {
       return NextResponse.json(
         { error: "Batch analysis capped at 50 files per request" },
         { status: 413 }
       );
     }
 
+    const parsed = batchAnalysisSchema.safeParse(parsedBody.data);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid batch analysis payload" },
+        { status: 400 }
+      );
+    }
+
+    const { files, projectName, targetId } = parsed.data;
+    const cleanTargetId = targetId?.trim() || null;
+    if (cleanTargetId) {
+      const targetExists = await prisma.target.findUnique({
+        where: { id: cleanTargetId },
+        select: { id: true },
+      });
+      if (!targetExists) {
+        return NextResponse.json({ error: "Target not found" }, { status: 404 });
+      }
+    }
+
     const report = BatchCodeQualityAnalyzer.analyzeProject(
       files as SourceFilePayload[],
-      typeof projectName === "string" && projectName.trim() ? projectName.trim() : "Batch Scan"
+      projectName?.trim() || "Batch Scan"
     );
 
     // Save batch summary in SQLite
     const record = await prisma.codeAnalysis.create({
       data: {
-        targetId: typeof targetId === "string" && targetId.trim() ? targetId : null,
+        targetId: cleanTargetId,
         fileName: `${report.projectName} (${report.totalFiles} files)`,
         language: "multi-language",
         linesOfCode: report.totalLinesOfCode,
