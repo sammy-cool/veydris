@@ -57,11 +57,12 @@ export async function POST(req: Request) {
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
-    } catch (fetchErr: any) {
+    } catch (fetchErr: unknown) {
       clearTimeout(timeoutId);
+      const msg = fetchErr instanceof Error ? fetchErr.message : "Connection timed out";
       return NextResponse.json({
         success: false,
-        error: `Network dispatch failed: ${fetchErr.message || "Connection timed out"}`,
+        error: `Network dispatch failed: ${msg}`,
       }, { status: 502 });
     }
 
@@ -76,9 +77,9 @@ export async function POST(req: Request) {
         ? `Delivered test webhook payload with HTTP ${res.status} OK in ${latencyMs}ms!`
         : `Webhook server responded with HTTP ${res.status} ${res.statusText}`,
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to test webhook" },
+      { success: false, error: "Failed to test webhook" },
       { status: 500 }
     );
   }

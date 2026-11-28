@@ -3,12 +3,26 @@ import { enumerateSubdomains, extractDomain } from "@/lib/scanner/subdomainEnume
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { checkRateLimit } from "@/lib/security/rateLimiter";
+import { logger } from "@/lib/logger";
 
 export async function GET(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
     if (!rbac.allowed) {
       return rbac.errorResponse!;
+    }
+
+    const rl = await checkRateLimit(
+      `subdomains:${rbac.auth.userEmail || rbac.auth.keyId || "anonymous"}`,
+      15,
+      60_000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Rate limit exceeded for subdomain discovery. Please retry shortly." },
+        { status: 429 }
+      );
     }
 
     const { searchParams } = new URL(req.url);
@@ -26,9 +40,10 @@ export async function GET(req: Request) {
       totalDiscovered: discovered.length,
       subdomains: discovered,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    logger.error("Subdomain discovery failed", { error });
     return NextResponse.json(
-      { error: "Subdomain discovery failed", details: error.message },
+      { error: "Subdomain discovery failed" },
       { status: 500 }
     );
   }
@@ -41,16 +56,29 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
+    const rl = await checkRateLimit(
+      `subdomains:${rbac.auth.userEmail || rbac.auth.keyId || "anonymous"}`,
+      15,
+      60_000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Rate limit exceeded for subdomain discovery. Please retry shortly." },
+        { status: 429 }
+      );
+    }
+
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { domain, targetId } = parsedBody.data;
 
-    let targetDomain = typeof domain === "string" ? domain : undefined;
+    let targetDomain = typeof domain === "string" ? domain.trim() : undefined;
     if (!targetDomain && typeof targetId === "string" && targetId.trim()) {
-      const target = await prisma.target.findUnique({ where: { id: targetId } });
-      if (target) {
-        targetDomain = target.url;
+      const target = await prisma.target.findUnique({ where: { id: targetId.trim() } });
+      if (!target) {
+        return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }
+      targetDomain = target.url;
     }
 
     if (!targetDomain) {
@@ -65,9 +93,10 @@ export async function POST(req: Request) {
       totalDiscovered: discovered.length,
       subdomains: discovered,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    logger.error("Subdomain discovery failed", { error });
     return NextResponse.json(
-      { error: "Subdomain discovery failed", details: error.message },
+      { error: "Subdomain discovery failed" },
       { status: 500 }
     );
   }

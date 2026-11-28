@@ -43,9 +43,9 @@ export async function GET(req: Request) {
       otpauthUri: uri,
       instructions: "Scan the QR code or enter the secret in your authenticator app (Google Authenticator, Authy, 1Password).",
     });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to generate 2FA credentials", details: (error as Error).message },
+      { error: "Failed to generate 2FA credentials" },
       { status: 500 }
     );
   }
@@ -98,15 +98,8 @@ export async function POST(req: Request) {
       );
     }
 
-    await recordAuditEvent({
-      actor: auth.userEmail || targetEmail,
-      action: "MFA_VERIFIED",
-      severity: "INFO",
-      details: { email: targetEmail, method: "TOTP_RFC6238", verifiedAt: new Date().toISOString() },
-    });
-
     // Persist TOTP secret and activation to user record
-    await prisma.user.updateMany({
+    const updated = await prisma.user.updateMany({
       where: { email: targetEmail },
       data: {
         totpSecret: secret,
@@ -114,14 +107,28 @@ export async function POST(req: Request) {
       },
     });
 
+    if (updated.count === 0) {
+      return NextResponse.json(
+        { error: "User account not found" },
+        { status: 404 }
+      );
+    }
+
+    await recordAuditEvent({
+      actor: auth.userEmail || targetEmail,
+      action: "MFA_VERIFIED",
+      severity: "INFO",
+      details: { email: targetEmail, method: "TOTP_RFC6238", verifiedAt: new Date().toISOString() },
+    });
+
     return NextResponse.json({
       success: true,
       message: "Two-Factor Authentication (2FA) verified successfully.",
       status: "ACTIVE",
     });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to verify 2FA token", details: (error as Error).message },
+      { error: "Failed to verify 2FA token" },
       { status: 500 }
     );
   }

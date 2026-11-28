@@ -24,6 +24,13 @@ import { POST as webhookPost } from "@/app/api/settings/webhook/route";
 import { POST as rulesPost } from "@/app/api/settings/rules/route";
 import { POST as backupPost } from "@/app/api/backup/route";
 import { POST as teamPost } from "@/app/api/settings/team/route";
+import { GET as healthGet } from "@/app/api/health/route";
+import { DELETE as codeAnalysisDelete } from "@/app/api/code-analysis/route";
+import { POST as supplyChainPost } from "@/app/api/supply-chain/route";
+import { POST as subdomainsPost } from "@/app/api/targets/subdomains/route";
+import { POST as sonarSyncPost } from "@/app/api/sonar/sync/route";
+import { POST as totpPost } from "@/app/api/auth/2fa/route";
+import { generateTotpSecret, computeTotpToken } from "@/lib/auth/totp";
 import { safeParseJsonArray, safeParseJsonObject } from "@/lib/utils";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
@@ -298,5 +305,83 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       })
     );
     expect(badTeamEmail.status).toBe(400);
+  });
+
+  it("gates detailed /api/health telemetry to ADMIN and enforces 400/403/404 guards on bulk delete, supply-chain, subdomains, sonar sync, and 2FA", async () => {
+    const publicHealthRes = await healthGet(new Request("https://localhost/api/health"));
+    expect(publicHealthRes.status).toBe(200);
+    const publicHealthData = await publicHealthRes.json();
+    expect(publicHealthData.status).toBe("healthy");
+    expect(publicHealthData.environmentAudit).toBeUndefined();
+    expect(publicHealthData.system).toBeUndefined();
+
+    const adminToken = await createSignedSessionToken({ email: "admin@veydris.local", role: "ADMIN" });
+    const headers = { "Content-Type": "application/json", Cookie: `veydris_session=${adminToken}` };
+
+    const adminHealthRes = await healthGet(
+      new Request("https://localhost/api/health", { headers: { Cookie: `veydris_session=${adminToken}` } })
+    );
+    expect(adminHealthRes.status).toBe(200);
+    const adminHealthData = await adminHealthRes.json();
+    expect(adminHealthData.environmentAudit).toBeDefined();
+    expect(adminHealthData.system).toBeDefined();
+
+    const unconfirmedDelete = await codeAnalysisDelete(
+      new Request("https://localhost/api/code-analysis", {
+        method: "DELETE",
+        headers: { Cookie: `veydris_session=${adminToken}` },
+      }) as unknown as import("next/server").NextRequest
+    );
+    expect(unconfirmedDelete.status).toBe(400);
+
+    const missingSubdomainTarget = await subdomainsPost(
+      new Request("https://localhost/api/targets/subdomains", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ targetId: "nonexistent-target-id" }),
+      })
+    );
+    expect(missingSubdomainTarget.status).toBe(404);
+
+    const missingSonarTarget = await sonarSyncPost(
+      new Request("https://localhost/api/sonar/sync", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ targetId: "nonexistent-target-id", projectKey: "demo" }),
+      }) as unknown as import("next/server").NextRequest
+    );
+    expect(missingSonarTarget.status).toBe(404);
+
+    const missingSupplyTarget = await supplyChainPost(
+      new Request("https://localhost/api/supply-chain", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          projectName: "demo",
+          manifestContent: JSON.stringify({
+            name: "demo",
+            dependencies: { lodash: "4.17.15" },
+          }),
+          promoteToBacklog: true,
+          targetId: "nonexistent-target-id",
+        }),
+      })
+    );
+    expect(missingSupplyTarget.status).toBe(404);
+
+    const secret = generateTotpSecret();
+    const token = computeTotpToken(secret);
+    const missing2faUser = await totpPost(
+      new Request("https://localhost/api/auth/2fa", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          email: "does-not-exist@veydris.local",
+          secret,
+          token,
+        }),
+      })
+    );
+    expect(missing2faUser.status).toBe(404);
   });
 });

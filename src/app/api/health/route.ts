@@ -3,6 +3,8 @@ import { APP_META } from "@/constants";
 import { getEnvAudit } from "@/config/env";
 import { prisma, isTursoActive } from "@/lib/db/prisma";
 import { getHeartbeatStatus } from "@/lib/services/autonomousHeartbeat";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { logger } from "@/lib/logger";
 
 export async function HEAD() {
   try {
@@ -13,25 +15,25 @@ export async function HEAD() {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const startTime = Date.now();
     // Probe database connectivity & measure latency
     await prisma.$queryRaw`SELECT 1`;
     const dbLatencyMs = Date.now() - startTime;
 
-    const memoryUsage = process.memoryUsage();
+    const auth = req ? await validateRequestAuth(req) : null;
+    const isAdmin = Boolean(auth?.authenticated && auth.userRole === "ADMIN");
 
-    return NextResponse.json({
+    const basePayload = {
       status: "healthy",
       timestamp: new Date().toISOString(),
       uptimeSec: Math.round(process.uptime()),
       version: APP_META.version,
-      environment: process.env.NODE_ENV || "development",
       database: {
         status: "connected",
-        driver: isTursoActive() ? "Turso (libSQL Cloud)" : "SQLite (WAL mode)",
         latencyMs: dbLatencyMs,
+        ...(isAdmin ? { driver: isTursoActive() ? "Turso (libSQL Cloud)" : "SQLite (WAL mode)" } : {}),
       },
       engines: {
         dastScanner: "active",
@@ -45,6 +47,16 @@ export async function GET() {
         sseEventBus: "active",
         hotfixPatchGenerator: "active",
       },
+    };
+
+    if (!isAdmin) {
+      return NextResponse.json(basePayload);
+    }
+
+    const memoryUsage = process.memoryUsage();
+    return NextResponse.json({
+      ...basePayload,
+      environment: process.env.NODE_ENV || "development",
       system: {
         heapUsedMb: Math.round(memoryUsage.heapUsed / 1024 / 1024),
         heapTotalMb: Math.round(memoryUsage.heapTotal / 1024 / 1024),
@@ -53,12 +65,13 @@ export async function GET() {
       heartbeat: getHeartbeatStatus(),
       environmentAudit: getEnvAudit(),
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    logger.error("Health check database probe failed", { error });
     return NextResponse.json(
       {
         status: "unhealthy",
         timestamp: new Date().toISOString(),
-        error: error.message || "Database connection failure",
+        error: "Database connection failure",
       },
       { status: 503 }
     );

@@ -40,7 +40,7 @@ describe("Robots & Sitemap Metadata Generation", () => {
     const headRes = await headHealth();
     expect(headRes.status).toBe(200);
 
-    const getRes = await getHealth();
+    const getRes = await getHealth(new Request("http://localhost:3000/api/health"));
     expect(getRes.status).toBe(200);
   });
 });

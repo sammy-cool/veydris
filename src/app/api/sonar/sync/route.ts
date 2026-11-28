@@ -4,6 +4,7 @@ import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 export async function POST(req: NextRequest) {
   try {
@@ -23,7 +24,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let effectiveUrl = typeof serverUrl === "string" ? serverUrl : "";
+    const targetExists = await prisma.target.findUnique({
+      where: { id: targetId.trim() },
+      select: { id: true },
+    });
+    if (!targetExists) {
+      return NextResponse.json({ error: "Target not found" }, { status: 404 });
+    }
+
+    let effectiveUrl = typeof serverUrl === "string" ? serverUrl.trim() : "";
     let effectiveToken = typeof token === "string" ? token : "";
 
     if (!effectiveUrl) {
@@ -38,18 +47,26 @@ export async function POST(req: NextRequest) {
       effectiveToken = config.token;
     }
 
+    const ssrfCheck = await validateSsrfTarget(effectiveUrl);
+    if (!ssrfCheck.valid) {
+      return NextResponse.json(
+        { error: `SSRF Security Violation: ${ssrfCheck.error}` },
+        { status: 403 }
+      );
+    }
+
     const result = await SonarQubeClient.syncProjectToTarget(
       effectiveUrl,
       effectiveToken || "",
       projectKey.trim(),
-      targetId
+      targetId.trim()
     );
 
     return NextResponse.json(result);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error("Failed to synchronize Sonar project to target", { error });
     return NextResponse.json(
-      { error: error.message || "Failed to synchronize Sonar project to target" },
+      { error: "Failed to synchronize Sonar project to target" },
       { status: 500 }
     );
   }

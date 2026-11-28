@@ -4,6 +4,7 @@ import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
+import { recordAuditEvent } from "@/lib/audit/auditLogger";
 
 export async function POST(req: NextRequest) {
   try {
@@ -134,11 +135,31 @@ export async function DELETE(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
+    const confirm = searchParams.get("confirm");
 
     if (id) {
       await prisma.codeAnalysis.delete({ where: { id } });
+      await recordAuditEvent({
+        actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
+        action: "CODE_ANALYSIS_DELETED",
+        targetId: id,
+        severity: "WARNING",
+        details: { analysisId: id },
+      });
     } else {
-      await prisma.codeAnalysis.deleteMany({});
+      if (confirm !== "true") {
+        return apiError(
+          "Confirmation query parameter ?confirm=true is required to purge all code analysis records",
+          400
+        );
+      }
+      const deleted = await prisma.codeAnalysis.deleteMany({});
+      await recordAuditEvent({
+        actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
+        action: "CODE_ANALYSIS_PURGED",
+        severity: "CRITICAL",
+        details: { deletedCount: deleted.count },
+      });
     }
 
     return NextResponse.json({ success: true, message: "Analysis records cleared" });

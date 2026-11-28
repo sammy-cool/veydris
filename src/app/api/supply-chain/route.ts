@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
@@ -71,6 +72,16 @@ export async function POST(req: Request) {
       );
     }
 
+    if (parsed.data.targetId) {
+      const targetExists = await prisma.target.findUnique({
+        where: { id: parsed.data.targetId },
+        select: { id: true },
+      });
+      if (!targetExists) {
+        return NextResponse.json({ error: "Target not found" }, { status: 404 });
+      }
+    }
+
     const result = await auditSupplyChain(parsed.data);
 
     let promotion: { promotedCount: number; skippedCount: number } | undefined;
@@ -94,7 +105,7 @@ export async function POST(req: Request) {
   } catch (error: unknown) {
     logger.error("Failed to execute supply chain audit", { error });
     return NextResponse.json(
-      { error: "Failed to execute supply chain audit", details: (error as Error).message },
+      { error: "Failed to execute supply chain audit" },
       { status: 500 }
     );
   }
