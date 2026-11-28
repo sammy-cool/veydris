@@ -73,8 +73,10 @@ git push origin ${branchName}
     }
 
     // 2. Live GitHub REST API Execution
-    const [owner, repoName] = repo.split("/");
-    if (!owner || !repoName) {
+    const repoParts = repo.split("/");
+    const owner = repoParts[0]?.trim();
+    const repoName = repoParts[1]?.trim();
+    if (repoParts.length !== 2 || !owner || !repoName) {
       return {
         success: false,
         mode: "LIVE",
@@ -82,6 +84,10 @@ git push origin ${branchName}
         error: `Invalid repository format '${repo}'. Expected 'owner/repo'.`,
       };
     }
+
+    const encodedBaseBranch = encodeURIComponent(baseBranch);
+    const encodedBranchName = encodeURIComponent(branchName);
+    const encodedFilePath = filePath.split("/").map(encodeURIComponent).join("/");
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${githubToken.trim()}`,
@@ -91,7 +97,7 @@ git push origin ${branchName}
 
     try {
       // Step A: Get base branch commit SHA
-      const branchRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/ref/heads/${baseBranch}`, {
+      const branchRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/ref/heads/${encodedBaseBranch}`, {
         headers,
         signal: AbortSignal.timeout(6000),
       });
@@ -139,7 +145,7 @@ git push origin ${branchName}
 
       // Step C: Check if file already exists to get its blob SHA (required for update)
       let fileSha: string | undefined;
-      const fileRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/contents/${filePath}?ref=${branchName}`, {
+      const fileRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodedFilePath}?ref=${encodedBranchName}`, {
         headers,
         signal: AbortSignal.timeout(6000),
       }).catch(() => null);
@@ -151,7 +157,7 @@ git push origin ${branchName}
 
       // Step D: Commit remediated content
       const base64Content = Buffer.from(remediatedContent).toString("base64");
-      const commitRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/contents/${filePath}`, {
+      const commitRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodedFilePath}`, {
         method: "PUT",
         headers,
         body: JSON.stringify({
@@ -216,12 +222,13 @@ git push origin ${branchName}
         branchName,
         commitSha: newSha,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Network timeout";
       return {
         success: false,
         mode: "LIVE",
         branchName,
-        error: `GitHub API communication failed: ${err.message || "Network timeout"}`,
+        error: `GitHub API communication failed: ${msg}`,
       };
     }
   }

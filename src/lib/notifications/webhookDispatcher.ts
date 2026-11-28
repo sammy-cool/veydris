@@ -161,28 +161,30 @@ export async function dispatchScanWebhookAlert(
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);
 
-    const res = await fetch(config.url, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "Veydris-Autonomous-Alerting/1.0",
-        "X-Veydris-Event": payload.event,
-        "X-Veydris-Timestamp": timestamp,
-        "X-Veydris-Signature": `sha256=${signature}`,
-      },
-      body: bodyString,
-    });
+    let res: Response;
+    try {
+      res = await fetch(config.url, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "Veydris-Autonomous-Alerting/1.0",
+          "X-Veydris-Event": payload.event,
+          "X-Veydris-Timestamp": timestamp,
+          "X-Veydris-Signature": `sha256=${signature}`,
+        },
+        body: bodyString,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
-    clearTimeout(timeoutId);
-
-    // Update dispatch timestamp
-    await prisma.webhookConfig.update({
-      where: { id: config.id },
-      data: { lastDispatchedAt: new Date() },
-    });
-
-    if (!res.ok) {
+    if (res.ok) {
+      await prisma.webhookConfig.update({
+        where: { id: config.id },
+        data: { lastDispatchedAt: new Date() },
+      });
+    } else {
       const dlqPayload = safeParseJsonObject(bodyString, {
         targetName,
         targetUrl,
@@ -197,14 +199,17 @@ export async function dispatchScanWebhookAlert(
         ? `Alert dispatched to ${config.url} (HTTP ${res.status})`
         : `Webhook server responded with HTTP ${res.status} (enqueued to DLQ for exponential retry)`,
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const errMessage = err instanceof Error ? err.message : "Unknown dispatch error";
     try {
       const config = await prisma.webhookConfig.findFirst({ where: { enabled: true } });
       if (config?.url) {
-        WebhookDlqManager.enqueue(config.url, { targetName, targetUrl, findingsCount: findings.length }, err.message);
+        WebhookDlqManager.enqueue(config.url, { targetName, targetUrl, findingsCount: findings.length }, errMessage);
       }
-    } catch {}
+    } catch {
+      // DLQ persistence fallback failed
+    }
 
-    return { dispatched: false, message: `Webhook dispatch failed: ${err.message} (enqueued to DLQ)` };
+    return { dispatched: false, message: `Webhook dispatch failed: ${errMessage} (enqueued to DLQ)` };
   }
 }

@@ -15,9 +15,15 @@ export interface WorkerBatchTask {
  */
 if (!isMainThread && parentPort) {
   const task: WorkerBatchTask = workerData;
-  runWorkerBatch(task).then((res) => {
-    parentPort!.postMessage(res);
-  });
+  runWorkerBatch(task)
+    .then((res) => {
+      parentPort!.postMessage(res);
+    })
+    .catch((err: unknown) => {
+      parentPort?.postMessage({
+        error: err instanceof Error ? err.message : "Worker batch failed",
+      });
+    });
 }
 
 async function runWorkerBatch(task: WorkerBatchTask): Promise<{

@@ -98,10 +98,11 @@ export class SonarQubeClient {
       }
 
       return { success: true, serverVersion: "SonarCloud / Remote", status: "ONLINE" };
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Connection timed out";
       return {
         success: false,
-        error: `Could not connect to Sonar server: ${err.message || "Connection timed out"}`,
+        error: `Could not connect to Sonar server: ${msg}`,
       };
     }
   }
@@ -180,47 +181,51 @@ export class SonarQubeClient {
 
     const measures = await this.fetchMeasures(serverUrl, token, projectKey);
 
+    const safeInt = (val: string | undefined) => Number.parseInt(val || "0", 10) || 0;
     const alertStatus = measures.get("alert_status") || "ERROR";
     const qualityGate = alertStatus === "OK" ? "PASSED" : "FAILED";
-    const bugsCount = parseInt(measures.get("bugs") || "0", 10);
-    const vulnsCount = parseInt(measures.get("vulnerabilities") || "0", 10);
-    const smellsCount = parseInt(measures.get("code_smells") || "0", 10);
-    const hotspotsCount = parseInt(measures.get("security_hotspots") || "0", 10);
-    const technicalDebtMin = parseInt(measures.get("sqale_index") || "0", 10);
-    const linesOfCode = parseInt(measures.get("ncloc") || "0", 10);
+    const bugsCount = safeInt(measures.get("bugs"));
+    const vulnsCount = safeInt(measures.get("vulnerabilities"));
+    const smellsCount = safeInt(measures.get("code_smells"));
+    const hotspotsCount = safeInt(measures.get("security_hotspots"));
+    const technicalDebtMin = safeInt(measures.get("sqale_index"));
+    const linesOfCode = safeInt(measures.get("ncloc"));
 
     const securityRating = parseSonarRatingScore(measures.get("security_rating"));
     const reliabilityRating = parseSonarRatingScore(measures.get("reliability_rating"));
     const maintainabilityRating = parseSonarRatingScore(measures.get("sqale_rating"));
 
-    // Persist to CodeAnalysis table in SQLite
-    const record = await prisma.codeAnalysis.create({
-      data: {
-        targetId: target.id,
-        fileName: projectKey,
-        language: "sonar-synced",
-        linesOfCode,
-        cyclomaticComplexity: 0,
-        cognitiveComplexity: 0,
-        technicalDebtMin,
-        qualityGate,
-        securityRating,
-        reliabilityRating,
-        maintainabilityRating,
-        hotspotsRating: hotspotsCount === 0 ? "A" : "C",
-        bugsCount,
-        vulnsCount,
-        smellsCount,
-        hotspotsCount,
-        issuesJson: JSON.stringify(Array.from(measures.entries())),
-        analyzedAt: new Date(),
-      },
-    });
+    // Persist to CodeAnalysis table and update target timestamp atomically
+    const record = await prisma.$transaction(async (tx) => {
+      const created = await tx.codeAnalysis.create({
+        data: {
+          targetId: target.id,
+          fileName: projectKey,
+          language: "sonar-synced",
+          linesOfCode,
+          cyclomaticComplexity: 0,
+          cognitiveComplexity: 0,
+          technicalDebtMin,
+          qualityGate,
+          securityRating,
+          reliabilityRating,
+          maintainabilityRating,
+          hotspotsRating: hotspotsCount === 0 ? "A" : "C",
+          bugsCount,
+          vulnsCount,
+          smellsCount,
+          hotspotsCount,
+          issuesJson: JSON.stringify(Array.from(measures.entries())),
+          analyzedAt: new Date(),
+        },
+      });
 
-    // Update target last scanned timestamp
-    await prisma.target.update({
-      where: { id: target.id },
-      data: { lastScannedAt: new Date() },
+      await tx.target.update({
+        where: { id: target.id },
+        data: { lastScannedAt: new Date() },
+      });
+
+      return created;
     });
 
     return {

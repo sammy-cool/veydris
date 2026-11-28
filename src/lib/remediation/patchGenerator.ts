@@ -12,7 +12,7 @@ export function generateRemediationPatches(title: string, cweId?: string | null)
   const cwe = cweId?.toUpperCase() || "";
 
   // 1. Content-Security-Policy
-  if (lowerTitle.includes("content-security-policy") || lowerTitle.includes("csp") || cwe === "CWE-1021" && lowerTitle.includes("csp")) {
+  if (lowerTitle.includes("content-security-policy") || lowerTitle.includes("csp")) {
     return {
       nextjs: `// next.config.js
 module.exports = {

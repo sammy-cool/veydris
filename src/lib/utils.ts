@@ -29,7 +29,7 @@ export function formatDateTime(date: string | Date | null | undefined): string {
   if (!date) return "Never";
   const d = typeof date === "string" ? new Date(date) : date;
   if (isNaN(d.getTime())) return "Never";
-  return d.toLocaleDateString("en-US", {
+  return d.toLocaleString("en-US", {
     month: "short",
     day: "numeric",
     hour: "2-digit",

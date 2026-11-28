@@ -31,7 +31,8 @@ import { POST as subdomainsPost } from "@/app/api/targets/subdomains/route";
 import { POST as sonarSyncPost } from "@/app/api/sonar/sync/route";
 import { POST as totpPost } from "@/app/api/auth/2fa/route";
 import { generateTotpSecret, computeTotpToken } from "@/lib/auth/totp";
-import { safeParseJsonArray, safeParseJsonObject } from "@/lib/utils";
+import { safeParseJsonArray, safeParseJsonObject, formatDateTime } from "@/lib/utils";
+import { analyzeDockerfileSecurity } from "@/lib/sonar/dockerfileAnalyzer";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
 
 describe("Centralized Env Config, Redacting Logger & API Handler", () => {
@@ -383,5 +384,29 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       })
     );
     expect(missing2faUser.status).toBe(404);
+  });
+
+  it("detects USER 0 in Dockerfile analyzer, formats date+time in formatDateTime, and normalizes target environment", () => {
+    const dockerIssues = analyzeDockerfileSecurity("FROM node:20-alpine\nUSER 0\nRUN echo ok\n");
+    expect(dockerIssues.some((i) => i.id === "DOCKER-ROOT-USER")).toBe(true);
+
+    const formatted = formatDateTime("2026-11-28T14:35:00.000Z");
+    expect(formatted).toMatch(/\d{1,2}:\d{2}/);
+
+    const normalized = createTargetSchema.safeParse({
+      name: "Prod API",
+      url: "https://api.example.com",
+      environment: "PRODUCTION",
+    });
+    expect(normalized.success).toBe(true);
+    if (normalized.success) {
+      expect(normalized.data.environment).toBe("production");
+    }
+
+    const badProtocol = createTargetSchema.safeParse({
+      name: "Bad",
+      url: "javascript:alert(1)",
+    });
+    expect(badProtocol.success).toBe(false);
   });
 });

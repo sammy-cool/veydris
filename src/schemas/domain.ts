@@ -7,8 +7,25 @@ import { AUTH_CONSTANTS } from "@/constants";
 
 export const createTargetSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(120),
-  url: z.string().trim().min(1, "URL is required").max(500),
-  environment: z.enum(["production", "staging", "development", "PRODUCTION", "STAGING", "DEVELOPMENT"]).optional().default("production"),
+  url: z
+    .string()
+    .trim()
+    .min(1, "URL is required")
+    .max(500)
+    .refine((val) => {
+      try {
+        const candidate = /^https?:\/\//i.test(val) ? val : `https://${val}`;
+        const parsed = new URL(candidate);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    }, "URL must be a valid HTTP or HTTPS endpoint"),
+  environment: z
+    .enum(["production", "staging", "development", "PRODUCTION", "STAGING", "DEVELOPMENT"])
+    .optional()
+    .default("production")
+    .transform((v) => v.toLowerCase() as "production" | "staging" | "development"),
 });
 
 export const triggerScanSchema = z.object({
@@ -27,7 +44,11 @@ export const authSessionSchema = z.object({
   password: z.string().min(AUTH_CONSTANTS.MIN_PASSWORD_LENGTH, `Password must be at least ${AUTH_CONSTANTS.MIN_PASSWORD_LENGTH} characters long.`),
   name: z.string().trim().max(100).optional(),
   action: z.enum(["login", "register"]).optional(),
-  totpCode: z.string().trim().optional(),
+  totpCode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "TOTP code must be a 6-digit numeric token")
+    .optional(),
 });
 
 export type CreateTargetInput = z.infer<typeof createTargetSchema>;

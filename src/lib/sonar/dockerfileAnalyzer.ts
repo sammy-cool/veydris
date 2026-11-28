@@ -101,7 +101,7 @@ export function analyzeDockerfileSecurity(sourceCode: string, fileName = "Docker
       });
     }
 
-    if (/^USER\s+root\b/i.test(trimmed)) {
+    if (/^USER\s+(?:root|0(?::0)?)(?:\s|$)/i.test(trimmed)) {
       hasNonRootUser = false;
       lastUserLine = lineNum;
     } else if (/^USER\s+\S+/i.test(trimmed)) {
