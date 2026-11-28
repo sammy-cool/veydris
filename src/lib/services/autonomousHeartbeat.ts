@@ -9,6 +9,8 @@
 
 interface HeartbeatGlobalState {
   __veydris_heartbeat_timer: NodeJS.Timeout | null;
+  __veydris_heartbeat_initial_timer: NodeJS.Timeout | null;
+  __veydris_heartbeat_interval_ms: number | null;
   __veydris_heartbeat_last_ping: string | null;
   __veydris_heartbeat_last_status: number | null;
 }
@@ -106,14 +108,17 @@ export function startAutonomousHeartbeat(config: HeartbeatConfig = {}): { starte
   }
 
   const intervalMs = config.intervalMs ?? 8 * 60 * 1000; // 8 minutes default
+  heartbeatGlobal.__veydris_heartbeat_interval_ms = intervalMs;
 
   // Execute initial async ping shortly after startup (after 10s grace period)
   const initialTimer = setTimeout(() => {
+    heartbeatGlobal.__veydris_heartbeat_initial_timer = null;
     void executeHeartbeatPing(targetUrl);
   }, 10000);
   if (typeof initialTimer.unref === "function") {
     initialTimer.unref();
   }
+  heartbeatGlobal.__veydris_heartbeat_initial_timer = initialTimer;
 
   heartbeatGlobal.__veydris_heartbeat_timer = setInterval(() => {
     void executeHeartbeatPing(targetUrl);
@@ -131,12 +136,18 @@ export function startAutonomousHeartbeat(config: HeartbeatConfig = {}): { starte
  * Stops the autonomous heartbeat daemon.
  */
 export function stopAutonomousHeartbeat(): boolean {
+  let stopped = false;
+  if (heartbeatGlobal.__veydris_heartbeat_initial_timer) {
+    clearTimeout(heartbeatGlobal.__veydris_heartbeat_initial_timer);
+    heartbeatGlobal.__veydris_heartbeat_initial_timer = null;
+    stopped = true;
+  }
   if (heartbeatGlobal.__veydris_heartbeat_timer) {
     clearInterval(heartbeatGlobal.__veydris_heartbeat_timer);
     heartbeatGlobal.__veydris_heartbeat_timer = null;
-    return true;
+    stopped = true;
   }
-  return false;
+  return stopped;
 }
 
 /**
@@ -146,7 +157,7 @@ export function getHeartbeatStatus(): HeartbeatStatus {
   return {
     active: !!heartbeatGlobal.__veydris_heartbeat_timer,
     targetUrl: resolvePublicExternalUrl(),
-    intervalMs: 8 * 60 * 1000,
+    intervalMs: heartbeatGlobal.__veydris_heartbeat_interval_ms ?? 8 * 60 * 1000,
     lastPingAt: heartbeatGlobal.__veydris_heartbeat_last_ping ?? null,
     lastStatusCode: heartbeatGlobal.__veydris_heartbeat_last_status ?? null,
   };

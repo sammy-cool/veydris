@@ -76,23 +76,24 @@ export async function POST(req: Request) {
     }
     const safeEnabled = typeof enabled === "boolean" ? enabled : Boolean(enabled);
 
-    let schedule = await prisma.scanSchedule.findFirst();
-    if (schedule) {
-      schedule = await prisma.scanSchedule.update({
-        where: { id: schedule.id },
-        data: {
-          frequency: safeFrequency || schedule.frequency,
-          enabled: safeEnabled,
-        },
-      });
-    } else {
-      schedule = await prisma.scanSchedule.create({
+    const schedule = await prisma.$transaction(async (tx) => {
+      const existing = await tx.scanSchedule.findFirst();
+      if (existing) {
+        return tx.scanSchedule.update({
+          where: { id: existing.id },
+          data: {
+            frequency: safeFrequency || existing.frequency,
+            enabled: safeEnabled,
+          },
+        });
+      }
+      return tx.scanSchedule.create({
         data: {
           frequency: safeFrequency || "daily",
           enabled: safeEnabled,
         },
       });
-    }
+    });
 
     let auditExecution = null;
     if (triggerNow) {

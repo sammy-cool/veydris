@@ -66,24 +66,30 @@ export async function POST(req: NextRequest) {
     const safeOrg = typeof organization === "string" && organization.trim() ? organization.trim() : null;
     const safeGate = typeof defaultGate === "string" && defaultGate.trim() ? defaultGate.trim() : "Sonar way";
 
-    let existing = await prisma.sonarConfig.findFirst();
-    if (existing) {
-      const updateData: any = {
-        serverUrl: serverUrl.trim(),
-        organization: safeOrg,
-        defaultGate: safeGate,
-        autoSync: Boolean(autoSync),
-      };
-      if (typeof token === "string" && token.trim().length > 0) {
-        updateData.token = token.trim();
+    const existing = await prisma.$transaction(async (tx) => {
+      const current = await tx.sonarConfig.findFirst();
+      if (current) {
+        const updateData: {
+          serverUrl: string;
+          organization: string | null;
+          defaultGate: string;
+          autoSync: boolean;
+          token?: string;
+        } = {
+          serverUrl: serverUrl.trim(),
+          organization: safeOrg,
+          defaultGate: safeGate,
+          autoSync: Boolean(autoSync),
+        };
+        if (typeof token === "string" && token.trim().length > 0) {
+          updateData.token = token.trim();
+        }
+        return tx.sonarConfig.update({
+          where: { id: current.id },
+          data: updateData,
+        });
       }
-
-      existing = await prisma.sonarConfig.update({
-        where: { id: existing.id },
-        data: updateData,
-      });
-    } else {
-      existing = await prisma.sonarConfig.create({
+      return tx.sonarConfig.create({
         data: {
           serverUrl: serverUrl.trim(),
           token: typeof token === "string" ? token.trim() : "",
@@ -92,7 +98,7 @@ export async function POST(req: NextRequest) {
           autoSync: Boolean(autoSync),
         },
       });
-    }
+    });
 
     return NextResponse.json({
       success: true,

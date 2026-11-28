@@ -153,9 +153,11 @@ export async function dispatchScanWebhookAlert(
 
     const bodyString = JSON.stringify(buildWebhookRequestBody(config.url, payload));
 
-    // Compute standard HMAC-SHA256 signature for tamper-proof webhook verification
-    const signingSecret = process.env.WEBHOOK_SECRET || "veydris_webhook_default_signing_key";
-    const signature = crypto.createHmac("sha256", signingSecret).update(bodyString).digest("hex");
+    // Compute HMAC-SHA256 signature only when WEBHOOK_SECRET is explicitly configured
+    const signingSecret = process.env.WEBHOOK_SECRET?.trim();
+    const signature = signingSecret
+      ? crypto.createHmac("sha256", signingSecret).update(bodyString).digest("hex")
+      : undefined;
     const timestamp = Math.floor(Date.now() / 1000).toString();
 
     const controller = new AbortController();
@@ -171,7 +173,7 @@ export async function dispatchScanWebhookAlert(
           "User-Agent": "Veydris-Autonomous-Alerting/1.0",
           "X-Veydris-Event": payload.event,
           "X-Veydris-Timestamp": timestamp,
-          "X-Veydris-Signature": `sha256=${signature}`,
+          ...(signature ? { "X-Veydris-Signature": `sha256=${signature}` } : {}),
         },
         body: bodyString,
       });

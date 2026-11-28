@@ -101,9 +101,9 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ ...target, probeDetails: probe }, { status: 201 });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to create target", details: (error as Error).message },
+      { error: "Failed to create target" },
       { status: 500 }
     );
   }
@@ -133,9 +133,9 @@ export async function PATCH(req: Request) {
     const updated = await updateTargetHealthAndScore(id, probe.sslStatus, recalculatedScore);
 
     return NextResponse.json({ ...updated, probeDetails: probe });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to update target health", details: (error as Error).message },
+      { error: "Failed to update target health" },
       { status: 500 }
     );
   }

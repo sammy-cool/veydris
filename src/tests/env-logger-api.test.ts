@@ -33,6 +33,7 @@ import { POST as totpPost } from "@/app/api/auth/2fa/route";
 import { generateTotpSecret, computeTotpToken } from "@/lib/auth/totp";
 import { safeParseJsonArray, safeParseJsonObject, formatDateTime } from "@/lib/utils";
 import { analyzeDockerfileSecurity } from "@/lib/sonar/dockerfileAnalyzer";
+import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { getClientIp } from "@/lib/security/rateLimiter";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
@@ -439,5 +440,18 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     expect(getClientIp(validReq)).toBe("203.0.113.45");
 
     expect(calculateSecurityScore([], "Unreachable")).toBe(85);
+
+    const tsStripped = CodeQualityAnalyzer.stripCommentsPreservingLayout(
+      "class Vault { #token = 1; } // comment",
+      "typescript"
+    );
+    expect(tsStripped).toContain("#token = 1;");
+    expect(tsStripped).not.toContain("comment");
+
+    const pyStripped = CodeQualityAnalyzer.stripCommentsPreservingLayout(
+      "x = 1 # secret comment",
+      "python"
+    );
+    expect(pyStripped).not.toContain("secret comment");
   });
 });

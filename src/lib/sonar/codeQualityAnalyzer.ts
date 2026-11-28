@@ -315,7 +315,7 @@ const SAST_RULES: RuleDefinition[] = [
   },
 ];
 
-function cleanCommentsPreservingLayout(source: string): string {
+function cleanCommentsPreservingLayout(source: string, allowHashComments = false): string {
   const chars = source.split("");
   let inBlock = false;
   let inString: string | null = null;
@@ -363,7 +363,7 @@ function cleanCommentsPreservingLayout(source: string): string {
       continue;
     }
 
-    if ((c === "/" && next === "/") || c === "#") {
+    if ((c === "/" && next === "/") || (allowHashComments && c === "#")) {
       while (i < chars.length && chars[i] !== "\n" && chars[i] !== "\r") {
         chars[i] = " ";
         i++;
@@ -539,8 +539,11 @@ function summarizeIssueCounts(issues: CodeIssue[]): IssueSummary {
 }
 
 export class CodeQualityAnalyzer {
-  public static stripCommentsPreservingLayout(source: string): string {
-    return cleanCommentsPreservingLayout(source);
+  public static stripCommentsPreservingLayout(source: string, language = "typescript"): string {
+    const allowHash = ["python", "ruby", "shell", "bash", "yaml", "yml", "dockerfile", "toml"].includes(
+      language.toLowerCase()
+    );
+    return cleanCommentsPreservingLayout(source, allowHash);
   }
 
   public static analyzeCode(
@@ -552,7 +555,10 @@ export class CodeQualityAnalyzer {
     const { linesOfCode, commentLines, blankLines } = computeLineCounts(rawLines);
     const { cyclomaticComplexity, cognitiveComplexity } = computeComplexity(rawLines);
 
-    const strippedCode = cleanCommentsPreservingLayout(sourceCode);
+    const allowHash = ["python", "ruby", "shell", "bash", "yaml", "yml", "dockerfile", "toml"].includes(
+      language.toLowerCase()
+    );
+    const strippedCode = cleanCommentsPreservingLayout(sourceCode, allowHash);
     const strippedLines = strippedCode.split(/\r?\n/);
 
     const issues = runSastRules(rawLines, strippedLines, fileName);
