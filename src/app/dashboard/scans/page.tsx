@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { ScanJobDto, TargetDto, ScanProfile } from "@/types";
-import { formatDuration, formatDate } from "@/lib/utils";
+import { formatDuration, formatDate, copyTextToClipboard } from "@/lib/utils";
 
 function getLogLineClasses(line: string): string {
   if (line.includes("CRITICAL") || line.includes("ERROR")) return "text-red-400 font-semibold";
@@ -152,7 +152,7 @@ export default function ScansPage() {
   const [copiedLogs, setCopiedLogs] = useState(false);
 
   const handleCopyLogs = (logs: string[]) => {
-    navigator.clipboard.writeText(logs.join("\n"));
+    void copyTextToClipboard(logs.join("\n"));
     setCopiedLogs(true);
     setTimeout(() => setCopiedLogs(false), 2000);
   };

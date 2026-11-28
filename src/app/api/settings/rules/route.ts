@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
-import { DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesEngine";
+import { DEFAULT_ENTERPRISE_RULES, CustomSecurityRule } from "@/lib/scanner/customRulesEngine";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody, isPrismaNotFoundError } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
@@ -53,8 +53,8 @@ export async function GET(req: Request) {
         id: r.id,
         name: r.name,
         description: r.description,
-        severity: r.severity as any,
-        matchType: r.matchType as any,
+        severity: r.severity as CustomSecurityRule["severity"],
+        matchType: r.matchType as CustomSecurityRule["matchType"],
         targetHeader: r.targetHeader || undefined,
         pattern: r.pattern,
         remediation: r.remediation,

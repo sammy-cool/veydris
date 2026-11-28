@@ -15,6 +15,7 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { BRAND } from "@/config/brand";
+import { copyTextToClipboard } from "@/lib/utils";
 
 interface ApiEndpoint {
   method: "GET" | "POST" | "DELETE" | "PUT";
@@ -189,7 +190,7 @@ export default function ApiDocsPage() {
   });
 
   const handleCopy = (text: string, index: number) => {
-    navigator.clipboard.writeText(text);
+    void copyTextToClipboard(text);
     setCopiedIndex(index);
     setTimeout(() => setCopiedIndex(null), 2000);
   };

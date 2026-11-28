@@ -100,7 +100,7 @@ export async function POST(req: Request) {
           }
         }
 
-        let scanJob: any = null;
+        let scanJob: { id: string } | null = null;
         try {
           const startTime = Date.now();
           const allFindings: ScanFindingInput[] = [];

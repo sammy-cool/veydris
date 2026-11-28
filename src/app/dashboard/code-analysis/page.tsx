@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { copyTextToClipboard } from "@/lib/utils";
 import {
   Code2,
   ShieldCheck,
@@ -483,7 +484,7 @@ export default function CodeAnalysisPage() {
 
   const copyWebhookUrl = () => {
     const url = `${window.location.origin}/api/sonar/webhook`;
-    navigator.clipboard.writeText(url);
+    void copyTextToClipboard(url);
     setCopiedWebhook(true);
     setTimeout(() => setCopiedWebhook(false), 2000);
   };
