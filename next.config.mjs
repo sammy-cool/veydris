@@ -39,19 +39,9 @@ const cspDirectives = [
   ...(isProd ? ['upgrade-insecure-requests'] : []),
 ];
 
-const isRenderBuild = process.env.RENDER === 'true';
-
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  eslint: {
-    // GitHub Actions CI & local builds enforce ESLint; Render 512MB free tier skips duplicate in-build worker to prevent OOM
-    ignoreDuringBuilds: isRenderBuild,
-  },
-  typescript: {
-    // GitHub Actions CI & local builds enforce tsc --noEmit; Render 512MB free tier skips duplicate in-build worker to prevent OOM
-    ignoreBuildErrors: isRenderBuild,
-  },
   async headers() {
     return [
       {
@@ -65,10 +55,14 @@ const nextConfig = {
             key: 'X-DNS-Prefetch-Control',
             value: 'on',
           },
-          {
-            key: 'Strict-Transport-Security',
-            value: 'max-age=31536000; includeSubDomains',
-          },
+          ...(isProd
+            ? [
+                {
+                  key: 'Strict-Transport-Security',
+                  value: 'max-age=31536000; includeSubDomains',
+                },
+              ]
+            : []),
           {
             key: 'X-Frame-Options',
             value: 'DENY',

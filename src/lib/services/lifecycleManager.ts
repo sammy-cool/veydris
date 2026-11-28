@@ -33,25 +33,23 @@ export async function reconcileOrphanedScanJobs(): Promise<{ reconciledCount: nu
     }
 
     const now = new Date();
-    for (const job of runningJobs) {
-      let existingLogs: string[] = [];
-      try {
-        existingLogs = JSON.parse(job.logs || "[]");
-      } catch {
-        existingLogs = [];
-      }
-
-      existingLogs.push(`[System Recovery ${now.toISOString()}] Scan job interrupted by container restart, cold shutdown, or new deployment.`);
-
-      await prisma.scanJob.update({
-        where: { id: job.id },
-        data: {
-          status: "FAILED",
-          completedAt: now,
-          logs: JSON.stringify(existingLogs),
-        },
-      });
-    }
+    const { safeParseJsonArray } = await import("@/lib/utils");
+    await prisma.$transaction(
+      runningJobs.map((job) => {
+        const existingLogs = safeParseJsonArray<string>(job.logs);
+        existingLogs.push(
+          `[System Recovery ${now.toISOString()}] Scan job interrupted by container restart, cold shutdown, or new deployment.`
+        );
+        return prisma.scanJob.update({
+          where: { id: job.id },
+          data: {
+            status: "FAILED",
+            completedAt: now,
+            logs: JSON.stringify(existingLogs),
+          },
+        });
+      })
+    );
 
     console.log(`[LifecycleManager] Reconciled ${runningJobs.length} orphaned scan job(s) from previous container instance.`);
     return { reconciledCount: runningJobs.length };

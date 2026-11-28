@@ -231,4 +231,17 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     );
     expect(missingKey.status).toBe(404);
   });
+
+  it("serializes Date metadata as ISO strings and redacts Bearer tokens in logger", () => {
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const ts = new Date("2026-11-28T00:00:00.000Z");
+    logger.warn("Audit event", {
+      occurredAt: ts,
+      header: "Bearer secret_jwt_token_123",
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const logged = JSON.parse(spy.mock.calls[0][0] as string);
+    expect(logged.occurredAt).toBe("2026-11-28T00:00:00.000Z");
+    expect(logged.header).toBe("Bearer [REDACTED]");
+  });
 });

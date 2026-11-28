@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
@@ -55,32 +56,37 @@ export async function createTargetRecord(data: {
  */
 export async function recalculateTargetSecurityScore(
   targetId: string,
-  sslStatusOverride?: string | null
+  sslStatusOverride?: string | null,
+  txClient?: Prisma.TransactionClient
 ): Promise<number> {
-  const [targetVulns, target] = await Promise.all([
-    prisma.vulnerability.findMany({
-      where: { targetId },
-      select: { severity: true, status: true },
-    }),
-    sslStatusOverride === undefined
-      ? prisma.target.findUnique({ where: { id: targetId }, select: { sslStatus: true } })
-      : Promise.resolve({ sslStatus: sslStatusOverride }),
-  ]);
+  const run = async (tx: Prisma.TransactionClient): Promise<number> => {
+    const [targetVulns, target] = await Promise.all([
+      tx.vulnerability.findMany({
+        where: { targetId },
+        select: { severity: true, status: true },
+      }),
+      sslStatusOverride === undefined
+        ? tx.target.findUnique({ where: { id: targetId }, select: { sslStatus: true } })
+        : Promise.resolve({ sslStatus: sslStatusOverride }),
+    ]);
 
-  const newScore = calculateSecurityScore(
-    targetVulns.map((v) => ({
-      severity: v.severity as Severity,
-      status: v.status as VulnerabilityStatus,
-    })),
-    target?.sslStatus ?? undefined
-  );
+    const newScore = calculateSecurityScore(
+      targetVulns.map((v) => ({
+        severity: v.severity as Severity,
+        status: v.status as VulnerabilityStatus,
+      })),
+      target?.sslStatus ?? undefined
+    );
 
-  await prisma.target.update({
-    where: { id: targetId },
-    data: { securityScore: newScore },
-  });
+    await tx.target.update({
+      where: { id: targetId },
+      data: { securityScore: newScore },
+    });
 
-  return newScore;
+    return newScore;
+  };
+
+  return txClient ? run(txClient) : prisma.$transaction(run);
 }
 
 export async function updateTargetHealthAndScore(

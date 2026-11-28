@@ -3,16 +3,23 @@ import { BRAND } from "@/config/brand";
 export type LogLevel = "info" | "warn" | "error";
 
 const SENSITIVE_KEY_PATTERN =
-  /password|secret|token|apikey|api_key|authorization|cookie|totpsecret|passwordhash/i;
+  /password|secret|token|apikey|api_key|keyhash|jwt|session|credential|privatekey|authorization|cookie|totpsecret|passwordhash/i;
 
 function sanitizeMeta(value: unknown, depth = 0): unknown {
   if (depth > 4 || value === null || value === undefined) {
     return value;
   }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value === "string") {
+    return value.replace(/Bearer\s+[a-z0-9._-]+/gi, "Bearer [REDACTED]");
+  }
   if (value instanceof Error) {
     return {
       name: value.name,
       message: value.message,
+      ...(process.env.NODE_ENV !== "production" && value.stack ? { stack: value.stack } : {}),
     };
   }
   if (Array.isArray(value)) {

@@ -225,7 +225,7 @@ describe("Live Wire BAS Probes, CSP Headers & Telemetry Configuration", () => {
     expect(csp?.value).toContain("object-src 'none'");
 
     const telemetry = getTelemetryConfig();
-    expect(telemetry.origin).toBe("https://sentinel-e73v.onrender.com");
+    expect(telemetry.enabled).toBe(false);
     expect(telemetry.serviceName).toBe("veydris");
   });
 });

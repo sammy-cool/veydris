@@ -106,8 +106,10 @@ export function withApiHandler(
       if (options.allowedRoles && options.allowedRoles.length > 0) {
         const rbac = await enforceRbac(req, options.allowedRoles);
         if (!rbac.allowed) {
-          rbac.errorResponse!.headers.set("X-Request-Id", requestId);
-          return rbac.errorResponse!;
+          const errRes =
+            rbac.errorResponse ?? apiError("Forbidden", 403, undefined, requestId);
+          errRes.headers.set("X-Request-Id", requestId);
+          return errRes;
         }
         auth = rbac.auth;
       }
@@ -117,9 +119,15 @@ export function withApiHandler(
       return response;
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error));
+      let safePath = req.url;
+      try {
+        safePath = new URL(req.url).pathname;
+      } catch {
+        // Fallback to raw URL string when req.url is relative
+      }
       logger.error(options.errorMessage || "Unhandled API route error", {
         requestId,
-        path: new URL(req.url).pathname,
+        path: safePath,
         method: req.method,
         error: err,
       });
