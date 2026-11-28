@@ -47,9 +47,9 @@ export async function GET(req: Request) {
         "X-Limit": String(limit),
       },
     });
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to fetch scans", details: (error as Error).message },
+      { error: "Failed to fetch scans" },
       { status: 500 }
     );
   }

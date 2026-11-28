@@ -25,9 +25,9 @@ export async function GET(req: Request) {
 
     const targets = await listTargetsWithSummary();
     return NextResponse.json(targets);
-  } catch (error: unknown) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to fetch targets", details: (error as Error).message },
+      { error: "Failed to fetch targets" },
       { status: 500 }
     );
   }
@@ -179,6 +179,6 @@ export async function DELETE(req: Request) {
     if (isPrismaNotFoundError(error)) {
       return apiError("Target not found", 404);
     }
-    return apiError("Failed to delete target", 500, (error as Error).message);
+    return apiError("Failed to delete target", 500);
   }
 }

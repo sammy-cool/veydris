@@ -27,9 +27,9 @@ export async function GET(req: Request) {
     }));
 
     return NextResponse.json(mapped);
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { error: "Failed to fetch API keys", details: error.message },
+      { error: "Failed to fetch API keys" },
       { status: 500 }
     );
   }
@@ -82,8 +82,8 @@ export async function POST(req: Request) {
       },
       { status: 201 }
     );
-  } catch (error: unknown) {
-    return apiError("Failed to generate API key", 500, error instanceof Error ? error.message : String(error));
+  } catch {
+    return apiError("Failed to generate API key", 500);
   }
 }
 
@@ -117,6 +117,6 @@ export async function DELETE(req: Request) {
     if (isPrismaNotFoundError(error)) {
       return apiError("API key not found", 404);
     }
-    return apiError("Failed to revoke key", 500, error instanceof Error ? error.message : String(error));
+    return apiError("Failed to revoke key", 500);
   }
 }

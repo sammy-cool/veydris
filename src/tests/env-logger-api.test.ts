@@ -41,6 +41,7 @@ import { POST as scansPost } from "@/app/api/scans/route";
 import { POST as scansStreamPost } from "@/app/api/scans/stream/route";
 import { GET as sessionGet } from "@/app/api/auth/session/route";
 import { PATCH as vulnPatch } from "@/app/api/vulnerabilities/route";
+import { PUT as sonarSettingsPut } from "@/app/api/settings/sonar/route";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { getClientIp } from "@/lib/security/rateLimiter";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
@@ -528,5 +529,14 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       })
     );
     expect(missingVulnPatch.status).toBe(404);
+
+    const ssrfSonarRes = await sonarSettingsPut(
+      new Request("https://localhost/api/settings/sonar", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ serverUrl: "http://127.0.0.1:9000", token: "tok" }),
+      }) as unknown as import("next/server").NextRequest
+    );
+    expect(ssrfSonarRes.status).toBe(403);
   });
 });

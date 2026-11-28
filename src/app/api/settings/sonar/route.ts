@@ -139,12 +139,20 @@ export async function PUT(req: NextRequest) {
       targetToken = config.token;
     }
 
+    const ssrfCheck = await validateSsrfTarget(targetUrl);
+    if (!ssrfCheck.valid) {
+      return NextResponse.json(
+        { success: false, error: `SSRF Security Violation: ${ssrfCheck.error}` },
+        { status: 403 }
+      );
+    }
+
     const result = await SonarQubeClient.testConnection(targetUrl, targetToken || "");
     return NextResponse.json(result);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error("Failed to test Sonar server connection", { error });
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to test Sonar server connection" },
+      { success: false, error: "Failed to test Sonar server connection" },
       { status: 500 }
     );
   }

@@ -382,9 +382,9 @@ export async function POST(req: Request) {
         "Connection": "keep-alive",
       },
     });
-  } catch (error: any) {
+  } catch {
     return new Response(
-      JSON.stringify({ error: "Failed to initiate stream", details: error.message }),
+      JSON.stringify({ error: "Failed to initiate stream" }),
       { status: 500, headers: { "Content-Type": "application/json" } }
     );
   }
