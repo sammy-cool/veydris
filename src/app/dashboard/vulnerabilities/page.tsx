@@ -131,6 +131,8 @@ function VulnerabilitiesContent() {
   const [remediationVuln, setRemediationVuln] = useState<VulnerabilityDto | null>(null);
   const [isRemediationOpen, setIsRemediationOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const activeFetchRef = React.useRef<AbortController | null>(null);
 
   const handleOpenRemediation = (vuln: VulnerabilityDto) => {
     setRemediationVuln(vuln);
@@ -192,9 +194,15 @@ function VulnerabilitiesContent() {
     }
   };
 
-  const fetchVulnerabilities = async (queryOverride?: string) => {
+  const fetchVulnerabilities = async (queryOverride?: string, externalSignal?: AbortSignal) => {
+    activeFetchRef.current?.abort();
+    const controller = new AbortController();
+    activeFetchRef.current = controller;
+    const signal = externalSignal ?? controller.signal;
+
     try {
       setIsLoading(true);
+      setLoadError(null);
       const params = new URLSearchParams();
       if (selectedSeverity !== "ALL") params.append("severity", selectedSeverity);
       if (selectedStatus !== "ALL") params.append("status", selectedStatus);
@@ -202,14 +210,16 @@ function VulnerabilitiesContent() {
       const activeQ = queryOverride !== undefined ? queryOverride : searchQuery;
       if (activeQ) params.append("q", activeQ);
 
-      const res = await fetch(`/api/vulnerabilities?${params.toString()}`);
+      const res = await fetch(`/api/vulnerabilities?${params.toString()}`, { signal });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
       const data = await res.json();
       setVulnerabilities(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
       console.error("Failed to load vulnerabilities", err);
+      setLoadError(err instanceof Error ? err.message : "Failed to load vulnerabilities");
     } finally {
       setIsLoading(false);
     }
@@ -221,6 +231,7 @@ function VulnerabilitiesContent() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     const qFromUrl = searchParams.get("q") || "";
     const targetFromUrl = searchParams.get("targetId") || "ALL";
 
@@ -230,10 +241,11 @@ function VulnerabilitiesContent() {
 
     if (qFromUrl !== searchQuery) {
       setSearchQuery(qFromUrl);
-      fetchVulnerabilities(qFromUrl);
+      fetchVulnerabilities(qFromUrl, controller.signal);
     } else {
-      fetchVulnerabilities();
+      fetchVulnerabilities(undefined, controller.signal);
     }
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, selectedSeverity, selectedStatus, selectedTargetId]);
 
@@ -292,6 +304,15 @@ function VulnerabilitiesContent() {
       />
 
       <div className="p-6 space-y-6 flex-1">
+        {loadError && (
+          <div
+            role="alert"
+            className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300"
+          >
+            Failed to load vulnerabilities: {loadError}
+          </div>
+        )}
+
         {/* Severity Summary Filter Pills (Figma dash_2.png) */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button

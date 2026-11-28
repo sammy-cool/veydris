@@ -102,7 +102,8 @@ export default function SupplyChainPage() {
   const [promotionMsg, setPromotionMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/targets")
+    const controller = new AbortController();
+    fetch("/api/targets", { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : []))
       .then((list) => {
         if (Array.isArray(list)) {
@@ -110,7 +111,11 @@ export default function SupplyChainPage() {
           if (list.length > 0) setSelectedTargetId(list[0].id);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (err instanceof Error && err.name === "AbortError") return;
+        console.error("Failed to load targets", err);
+      });
+    return () => controller.abort();
   }, []);
 
   const loadWorkspaceAudit = useCallback(async (signal?: AbortSignal) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   Terminal,
   Download,
@@ -177,6 +177,13 @@ export default function ApiDocsPage() {
     endpoints[0] ? `${endpoints[0].method}-${endpoints[0].path}` : null
   );
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const tags = ["All", "System", "Attack Surface Management", "DAST Scanner", "SAST & Code Quality", "Supply Chain & SBOM", "Traffic & Reliability", "Compliance & Reports", "DevSecOps CI/CD", "Remediation"];
 
@@ -189,10 +196,12 @@ export default function ApiDocsPage() {
     return matchesTag && matchesSearch;
   });
 
-  const handleCopy = (text: string, index: number) => {
-    void copyTextToClipboard(text);
+  const handleCopy = async (text: string, index: number) => {
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
     setCopiedIndex(index);
-    setTimeout(() => setCopiedIndex(null), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedIndex(null), 2000);
   };
 
   const handleDownloadSpec = () => {
@@ -264,6 +273,7 @@ export default function ApiDocsPage() {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
+              aria-label="Search API endpoints"
               placeholder="Search endpoints..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
