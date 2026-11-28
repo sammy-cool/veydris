@@ -25,6 +25,7 @@ import {
   Cell,
 } from "recharts";
 import { TopHeader } from "@/components/layout/TopHeader";
+import { BRAND } from "@/config/brand";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -206,7 +207,7 @@ export default function DashboardOverviewPage() {
                   <span className="text-[11px] text-slate-400">Production Hardened</span>
                 </div>
                 <h3 className="text-xl font-bold text-white tracking-tight">
-                  Welcome to Veydris Security Center
+                  Welcome to {BRAND.name} Security Center
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                   Your deployment is in an authentic, unpolluted state with zero targets under surveillance. Add your production domain or API gateway to begin autonomous vulnerability triage and CVSS threat intelligence.

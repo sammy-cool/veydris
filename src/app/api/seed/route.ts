@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { logger } from "@/lib/logger";
 
 export async function POST(req: Request) {
   try {
@@ -244,7 +245,7 @@ export async function POST(req: Request) {
       findingsCount: 5,
     });
   } catch (error: any) {
-    console.error("Re-seeding error:", error);
+    logger.error("Database re-seeding error", { error });
     return NextResponse.json(
       { success: false, error: error.message || "Failed to re-seed database" },
       { status: 500 }

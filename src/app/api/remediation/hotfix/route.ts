@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { BRAND } from "@/config/brand";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
     }
 
     const prTitle = `[Security Hotfix] Remediate ${vulnTitle} (${cweId})`;
-    const prBody = `## 🛡️ Veydris Automated Security Hotfix\n\n` +
+    const prBody = `## 🛡️ ${BRAND.name} Automated Security Hotfix\n\n` +
       `### Vulnerability Details\n` +
       `- **Title:** ${vulnTitle}\n` +
       `- **CWE:** ${cweId}\n` +
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
       `### Remediation Patch\n` +
       `\`\`\`diff\n${patch}\`\`\`\n\n` +
       `> [!NOTE]\n` +
-      `> Generated autonomously by the Veydris Remediation & DevSecOps Engine.`;
+      `> Generated autonomously by the ${BRAND.name} Remediation & DevSecOps Engine.`;
 
     await recordAuditEvent({
       actor: "DevSecOps Engine",

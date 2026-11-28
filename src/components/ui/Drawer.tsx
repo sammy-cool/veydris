@@ -5,6 +5,7 @@ import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, Download, Code2, A
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
+import { BRAND } from "@/config/brand";
 import { generateRemediationPatches } from "@/lib/remediation/patchGenerator";
 
 interface DrawerProps {
@@ -113,7 +114,7 @@ ${vulnerability.proofOfConcept || "No raw payload recorded"}
 ${vulnerability.remediation || "Apply standard secure coding practices and patch dependencies."}
 
 ---
-*Reported automatically by Veydris Continuous Security Testing & Vulnerability Management Platform*
+*Reported automatically by ${BRAND.name} Continuous Security Testing & Vulnerability Management Platform*
 `;
 
     const blob = new Blob([mdContent], { type: "text/markdown;charset=utf-8;" });

@@ -15,6 +15,7 @@ import {
   Code2,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
+import { BRAND } from "@/config/brand";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
@@ -95,7 +96,7 @@ export default function ReportsPage() {
   const [targetsList, setTargetsList] = useState<{ id: string; name: string }[]>([]);
   const [allTargets, setAllTargets] = useState<any[]>([]);
   const [activeReportTab, setActiveReportTab] = useState<"dossier" | "frameworks">("dossier");
-  const [orgName, setOrgName] = useState("Veydris Security Operations");
+  const [orgName, setOrgName] = useState(`${BRAND.name} Security Operations`);
   const [reportDates, setReportDates] = useState({ long: "", iso: "", year: "2026" });
 
   useEffect(() => {
@@ -245,7 +246,7 @@ export default function ReportsPage() {
             <div className="text-right text-[11px] text-slate-600">
               <p className="font-bold text-slate-900 uppercase">CLASSIFICATION: CONFIDENTIAL</p>
               <p>Generated: {reportDates.long}</p>
-              <p className="font-mono text-[10px]">Doc Ref: AUD-VEYDRIS-{reportDates.year}-001</p>
+              <p className="font-mono text-[10px]">Doc Ref: AUD-{BRAND.name.toUpperCase()}-{reportDates.year}-001</p>
             </div>
           </div>
           <div className="mt-3 grid grid-cols-4 gap-2 text-xs border border-slate-300 p-2.5 rounded bg-slate-50">
@@ -471,7 +472,7 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent className="p-6 space-y-4 text-xs text-slate-300 leading-relaxed">
                 <p>
-                  During the continuous testing window, Veydris Autonomous Security Platform conducted non-disruptive dynamic probes across <strong>{report?.summary?.totalTargets ?? 0} monitored target domains</strong>. The global perimeter posture score stands at <strong>{avgScore}/100 (Letter Grade {grade})</strong>, reflecting rigorous adherence to secure transmission baselines and perimeter hygiene.
+                  During the continuous testing window, {BRAND.name} Autonomous Security Platform conducted non-disruptive dynamic probes across <strong>{report?.summary?.totalTargets ?? 0} monitored target domains</strong>. The global perimeter posture score stands at <strong>{avgScore}/100 (Letter Grade {grade})</strong>, reflecting rigorous adherence to secure transmission baselines and perimeter hygiene.
                 </p>
                 <p>
                   A cumulative total of <strong>{report?.summary?.totalVulnerabilities ?? 0} findings</strong> were evaluated. Through automated regression verification and targeted remediation patch deployments, <strong>{report?.summary?.resolvedVulnerabilities ?? 0} issues have been successfully remediated and verified live</strong>, yielding an overall resolution efficacy rate of <strong>{remediationRate}%</strong>.
@@ -663,7 +664,7 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent className="p-6 space-y-6">
                 <div className="p-4 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 leading-relaxed italic">
-                  &quot;I hereby attest that the risk metrics, dynamic application tests, and vulnerability disclosures documented within this CISO Executive Dossier reflect live empirical observations from the Veydris security testing suite. Deficiencies have been evaluated against OWASP Top 10 and applicable compliance frameworks.&quot;
+                  &quot;I hereby attest that the risk metrics, dynamic application tests, and vulnerability disclosures documented within this CISO Executive Dossier reflect live empirical observations from the {BRAND.name} security testing suite. Deficiencies have been evaluated against OWASP Top 10 and applicable compliance frameworks.&quot;
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-2">
@@ -700,7 +701,7 @@ export default function ReportsPage() {
 
                 <div className="pt-4 border-t border-navy-800 flex items-center justify-between text-[11px] font-mono text-slate-500 flex-wrap gap-2">
                   <span>Cryptographic Integrity Hash: SHA256: 3c8e4f6a91b2c7e0d3f8a5b1c9e2d4a7f0e3b6a9</span>
-                  <span>Autonomous Engine: Veydris Enterprise DAST v2.4</span>
+                  <span>Autonomous Engine: {BRAND.name} Enterprise DAST</span>
                 </div>
               </CardContent>
             </Card>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { logger } from "@/lib/logger";
 import crypto from "node:crypto";
 
 function timingSafeMatch(received: string, expected: string): boolean {
@@ -134,7 +135,7 @@ export async function POST(req: NextRequest) {
       conditionsChecked: conditions.length,
     });
   } catch (error) {
-    console.error("[Sonar Webhook Error]:", error);
+    logger.error("Failed to process SonarQube webhook", { error });
     return NextResponse.json(
       { error: "Failed to process SonarQube webhook" },
       { status: 500 }

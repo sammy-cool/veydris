@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { BRAND } from "@/config/brand";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
@@ -35,14 +36,14 @@ export async function POST(req: Request) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": "Veydris-Webhook-Dispatcher/1.0",
+          "User-Agent": `${BRAND.name}-Webhook-Dispatcher/1.0`,
         },
         body: JSON.stringify({
-          text: "🔔 [Veydris SecOps] Test alert payload delivery verification.",
-          content: "🔔 [Veydris SecOps] Test alert payload delivery verification.",
-          event: "veydris.test_ping",
+          text: `🔔 [${BRAND.name} SecOps] Test alert payload delivery verification.`,
+          content: `🔔 [${BRAND.name} SecOps] Test alert payload delivery verification.`,
+          event: `${BRAND.name.toLowerCase()}.test_ping`,
           timestamp: new Date().toISOString(),
-          platform: "Veydris Security Operations Platform",
+          platform: `${BRAND.name} Security Operations Platform`,
           message: "Test alert payload delivery verification.",
           sampleFinding: {
             title: "Sample Security Notification (Test Ping)",

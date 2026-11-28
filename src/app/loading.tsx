@@ -1,5 +1,6 @@
 import React from "react";
 import { Shield } from "lucide-react";
+import { BRAND } from "@/config/brand";
 
 export default function GlobalLoading() {
   return (
@@ -12,7 +13,7 @@ export default function GlobalLoading() {
         </div>
       </div>
       <p className="text-xs font-mono uppercase tracking-widest text-slate-400 animate-pulse">
-        Initializing Veydris Security Engine...
+        Initializing {BRAND.name} Security Engine...
       </p>
     </div>
   );
