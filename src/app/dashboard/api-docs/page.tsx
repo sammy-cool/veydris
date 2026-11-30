@@ -299,8 +299,10 @@ export default function ApiDocsPage() {
                   className="border-navy-800 hover:border-navy-700 transition-colors overflow-hidden"
                 >
                   <button
+                    type="button"
+                    aria-expanded={isExpanded}
                     onClick={() => setExpandedKey(isExpanded ? null : epKey)}
-                    className="w-full p-4 flex items-center justify-between text-left gap-4 bg-navy-900/40 hover:bg-navy-900/80 transition-colors"
+                    className="w-full p-4 min-h-[44px] flex items-center justify-between text-left gap-4 bg-navy-900/40 hover:bg-navy-900/80 transition-colors"
                   >
                     <div className="flex items-center gap-3 flex-wrap">
                       <span

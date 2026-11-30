@@ -639,11 +639,13 @@ export default function TargetsPage() {
             <p className="text-xs text-slate-400">Configured hostnames and continuous API endpoints</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-lg bg-navy-950 p-1 border border-navy-800 overflow-x-auto max-w-full">
+            <div role="tablist" aria-label="Target view modes" className="flex rounded-lg bg-navy-950 p-1 border border-navy-800 overflow-x-auto max-w-full">
               <button
+                role="tab"
+                aria-selected={viewMode === "table"}
                 type="button"
                 onClick={() => setViewMode("table")}
-                className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
+                className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
                   viewMode === "table" ? "bg-navy-850 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
                 }`}
               >
@@ -651,9 +653,11 @@ export default function TargetsPage() {
                 <span>Table</span>
               </button>
               <button
+                role="tab"
+                aria-selected={viewMode === "matrix"}
                 type="button"
                 onClick={() => setViewMode("matrix")}
-                className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
+                className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
                   viewMode === "matrix" ? "bg-navy-850 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
                 }`}
               >
@@ -661,9 +665,11 @@ export default function TargetsPage() {
                 <span>Surface Heatmap</span>
               </button>
               <button
+                role="tab"
+                aria-selected={viewMode === "topology"}
                 type="button"
                 onClick={() => setViewMode("topology")}
-                className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
+                className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
                   viewMode === "topology" ? "bg-brand-600 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
                 }`}
               >

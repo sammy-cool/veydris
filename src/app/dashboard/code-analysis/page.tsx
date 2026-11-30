@@ -551,10 +551,12 @@ export default function CodeAnalysisPage() {
         </div>
 
         {/* View Switcher */}
-        <div className="flex flex-wrap items-center gap-2 bg-navy-900 border border-navy-800 p-1 rounded-lg max-w-full">
+        <div role="tablist" aria-label="Code analysis views" className="flex flex-wrap items-center gap-2 bg-navy-900 border border-navy-800 p-1 rounded-lg max-w-full">
           <button
+            role="tab"
+            aria-selected={activeTab === "analysis"}
             onClick={() => setActiveTab("analysis")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+            className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
               activeTab === "analysis"
                 ? "bg-brand-500 text-white shadow-sm"
                 : "text-slate-400 hover:text-white"
@@ -563,8 +565,10 @@ export default function CodeAnalysisPage() {
             Code Analyzer
           </button>
           <button
+            role="tab"
+            aria-selected={activeTab === "batch"}
             onClick={() => setActiveTab("batch")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+            className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
               activeTab === "batch"
                 ? "bg-brand-500 text-white shadow-sm"
                 : "text-slate-400 hover:text-white"
@@ -573,8 +577,10 @@ export default function CodeAnalysisPage() {
             Multi-File Project ({batchFiles.length})
           </button>
           <button
+            role="tab"
+            aria-selected={activeTab === "webhook"}
             onClick={() => setActiveTab("webhook")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+            className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
               activeTab === "webhook"
                 ? "bg-brand-500 text-white shadow-sm"
                 : "text-slate-400 hover:text-white"
@@ -583,8 +589,10 @@ export default function CodeAnalysisPage() {
             SonarQube CI/CD
           </button>
           <button
+            role="tab"
+            aria-selected={activeTab === "history"}
             onClick={() => setActiveTab("history")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
+            className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
               activeTab === "history"
                 ? "bg-brand-500 text-white shadow-sm"
                 : "text-slate-400 hover:text-white"
@@ -1279,7 +1287,7 @@ export default function CodeAnalysisPage() {
 
                 {batchFiles.map((f, idx) => (
                   <div
-                    key={idx}
+                    key={f.path || idx}
                     className="p-3 rounded-lg bg-navy-950/60 border border-navy-800 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
