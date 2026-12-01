@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && prisma db push && node scripts/seed.mjs --if-empty && next build",
+    "build": "prisma generate && prisma db push && node scripts/seed.mjs --if-empty && npm run typecheck && npm run lint && NEXT_BUILD_PRECHECKED=1 next build",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
