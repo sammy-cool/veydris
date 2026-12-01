@@ -1,7 +1,5 @@
-import { prisma } from "@/lib/db/prisma";
-import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
-import { SecurityPluginContext, ScanFindingInput } from "@/lib/domain/ports";
+import { SecurityPluginContext, ScanFindingInput, ISecurityScannerPlugin } from "@/lib/domain/ports";
 import { SecurityHeadersPlugin } from "@/lib/scanner/plugins/headers";
 import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
 import { ExposureScannerPlugin } from "@/lib/scanner/plugins/exposure";
@@ -9,10 +7,51 @@ import { OwaspTop10Plugin } from "@/lib/scanner/plugins/owasp";
 import { CustomRulesScannerPlugin } from "@/lib/scanner/customRulesEngine";
 import { WebCrawlerSpider } from "@/lib/scanner/spider";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
-import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
+import { ScanProfile } from "@/types";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
+import { findTargetById } from "@/lib/repositories/targetRepository";
+import {
+  createScanJobRecord,
+  persistScanCompletion,
+  resolveOrCreateScanTarget,
+  updateScanJobStatus,
+} from "@/lib/repositories/scanRepository";
+
+const VALID_STREAM_PROFILES: readonly ScanProfile[] = [
+  "FAST_RECON",
+  "OWASP_TOP_10",
+  "FULL_DAST",
+  "SSL_AUDIT",
+];
+
+function jsonStreamError(error: string, status: number, extraHeaders?: Record<string, string>) {
+  return new Response(JSON.stringify({ error }), {
+    status,
+    headers: { "Content-Type": "application/json", ...extraHeaders },
+  });
+}
+
+async function runStreamPluginStep(params: {
+  plugin: ISecurityScannerPlugin;
+  ctx: SecurityPluginContext;
+  startMessage: string;
+  progress: number;
+  emit: (data: Record<string, unknown>) => void;
+  allFindings: ScanFindingInput[];
+  allLogs: string[];
+}): Promise<void> {
+  const { plugin, ctx, startMessage, progress, emit, allFindings, allLogs } = params;
+  emit({ type: "LOG", message: startMessage, progress });
+  const res = await plugin.execute(ctx);
+  allFindings.push(...res.findings);
+  allLogs.push(...res.logs);
+  for (const f of res.findings) {
+    emit({ type: "FINDING", finding: f });
+  }
+}
 
 export async function POST(req: Request) {
   try {
@@ -21,28 +60,35 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
+    const clientIp = getClientIp(req);
+    const rl = checkRateLimit(`scan_stream_${clientIp}`, 15, 60000);
+    if (!rl.allowed) {
+      return jsonStreamError(
+        `Scan stream rate limit exceeded. Try again in ${rl.resetSeconds}s.`,
+        429,
+        { "Retry-After": String(rl.resetSeconds) }
+      );
+    }
+
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = parsedBody.data;
 
-    const VALID_STREAM_PROFILES: ScanProfile[] = ["FAST_RECON", "OWASP_TOP_10", "FULL_DAST", "SSL_AUDIT"];
     if (typeof profile !== "string" || !VALID_STREAM_PROFILES.includes(profile as ScanProfile)) {
-      return new Response(
-        JSON.stringify({ error: `Invalid scan profile. Must be one of: ${VALID_STREAM_PROFILES.join(", ")}` }),
-        { status: 400, headers: { "Content-Type": "application/json" } }
+      return jsonStreamError(
+        `Invalid scan profile. Must be one of: ${VALID_STREAM_PROFILES.join(", ")}`,
+        400
       );
     }
+    const safeProfile = profile as ScanProfile;
 
     let target = null;
     if (typeof targetId === "string" && targetId.trim()) {
-      target = await prisma.target.findUnique({ where: { id: targetId.trim() } });
+      target = await findTargetById(targetId.trim());
       if (target && !mockMode) {
         const ssrfCheck = await validateSsrfTarget(target.url);
         if (!ssrfCheck.valid) {
-          return new Response(JSON.stringify({ error: `SSRF Security Violation: ${ssrfCheck.error}` }), {
-            status: 403,
-            headers: { "Content-Type": "application/json" },
-          });
+          return jsonStreamError(`SSRF Security Violation: ${ssrfCheck.error}`, 403);
         }
       }
     } else if (targetUrl && typeof targetUrl === "string") {
@@ -53,36 +99,14 @@ export async function POST(req: Request) {
       if (!mockMode) {
         const ssrfCheck = await validateSsrfTarget(formattedUrl);
         if (!ssrfCheck.valid) {
-          return new Response(JSON.stringify({ error: `SSRF Security Violation: ${ssrfCheck.error}` }), {
-            status: 403,
-            headers: { "Content-Type": "application/json" },
-          });
+          return jsonStreamError(`SSRF Security Violation: ${ssrfCheck.error}`, 403);
         }
       }
-      target = await prisma.target.findFirst({ where: { url: formattedUrl } });
-      if (!target) {
-        const probe = await inspectTargetTlsAndHealth(formattedUrl);
-        let parsedHost = formattedUrl;
-        try {
-          parsedHost = new URL(formattedUrl).hostname || formattedUrl;
-        } catch {}
-        target = await prisma.target.create({
-          data: {
-            name: parsedHost,
-            url: formattedUrl,
-            environment: "production",
-            securityScore: probe.securityScore,
-            sslStatus: probe.sslStatus,
-          },
-        });
-      }
+      target = await resolveOrCreateScanTarget({ targetUrl: formattedUrl });
     }
 
     if (!target) {
-      return new Response(JSON.stringify({ error: "Target not found" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+      return jsonStreamError("Target not found", 400);
     }
 
     const encoder = new TextEncoder();
@@ -108,20 +132,13 @@ export async function POST(req: Request) {
 
           emit({
             type: "START",
-            message: `[Orchestrator] Launching ${profile} against ${resolvedTarget.url}`,
+            message: `[Orchestrator] Launching ${safeProfile} against ${resolvedTarget.url}`,
             progress: 5,
             targetName: resolvedTarget.name,
           });
 
           // Create initial database ScanJob
-          scanJob = await prisma.scanJob.create({
-            data: {
-              targetId: resolvedTarget.id,
-              profile: profile as ScanProfile,
-              status: "RUNNING",
-              startedAt: new Date(),
-            },
-          });
+          scanJob = await createScanJobRecord(resolvedTarget.id, safeProfile);
 
           // Dynamic Spider Crawl
           emit({
@@ -131,7 +148,7 @@ export async function POST(req: Request) {
           });
           const crawlResult = await WebCrawlerSpider.crawl(resolvedTarget.url, {
             mockMode: Boolean(mockMode),
-            maxPages: profile === "FULL_DAST" ? 20 : 8,
+            maxPages: safeProfile === "FULL_DAST" ? 20 : 8,
           });
           emit({
             type: "LOG",
@@ -153,171 +170,85 @@ export async function POST(req: Request) {
           };
 
           // Step 1: Security Headers & CORS
-          emit({
-            type: "LOG",
-            message: "[HeadersPlugin] Probing HTTP response headers, CORS & TLS downgrade defense...",
+          await runStreamPluginStep({
+            plugin: new SecurityHeadersPlugin(),
+            ctx,
+            startMessage: "[HeadersPlugin] Probing HTTP response headers, CORS & TLS downgrade defense...",
             progress: 20,
+            emit,
+            allFindings,
+            allLogs,
           });
-          const headersPlugin = new SecurityHeadersPlugin();
-          const headersRes = await headersPlugin.execute(ctx);
-          allFindings.push(...headersRes.findings);
-          allLogs.push(...headersRes.logs);
-          for (const f of headersRes.findings) {
-            emit({ type: "FINDING", finding: f });
-          }
 
           // Step 2: DNS Security & Spoofing
-          emit({
-            type: "LOG",
-            message: "[DnsPlugin] Resolving SPF / DMARC records for domain security posture...",
+          await runStreamPluginStep({
+            plugin: new DnsSecurityPlugin(),
+            ctx,
+            startMessage: "[DnsPlugin] Resolving SPF / DMARC records for domain security posture...",
             progress: 45,
+            emit,
+            allFindings,
+            allLogs,
           });
-          const dnsPlugin = new DnsSecurityPlugin();
-          const dnsRes = await dnsPlugin.execute(ctx);
-          allFindings.push(...dnsRes.findings);
-          allLogs.push(...dnsRes.logs);
-          for (const f of dnsRes.findings) {
-            emit({ type: "FINDING", finding: f });
-          }
 
           // Step 3: Sensitive Exposure Check
-          if (profile !== "FAST_RECON") {
-            emit({
-              type: "LOG",
-              message: "[ExposurePlugin] Scanning sensitive paths (/.env, /.git/HEAD, backups)...",
+          if (safeProfile !== "FAST_RECON") {
+            await runStreamPluginStep({
+              plugin: new ExposureScannerPlugin(),
+              ctx,
+              startMessage: "[ExposurePlugin] Scanning sensitive paths (/.env, /.git/HEAD, backups)...",
               progress: 70,
+              emit,
+              allFindings,
+              allLogs,
             });
-            const exposurePlugin = new ExposureScannerPlugin();
-            const exposureRes = await exposurePlugin.execute(ctx);
-            allFindings.push(...exposureRes.findings);
-            allLogs.push(...exposureRes.logs);
-            for (const f of exposureRes.findings) {
-              emit({ type: "FINDING", finding: f });
-            }
           }
 
           // Step 4: OWASP Top 10 Injection
-          if (profile === "OWASP_TOP_10" || profile === "FULL_DAST") {
-            emit({
-              type: "LOG",
-              message: "[OwaspPlugin] Simulating SQL injection & reflected XSS input reflection...",
+          if (safeProfile === "OWASP_TOP_10" || safeProfile === "FULL_DAST") {
+            await runStreamPluginStep({
+              plugin: new OwaspTop10Plugin(),
+              ctx,
+              startMessage: "[OwaspPlugin] Simulating SQL injection & reflected XSS input reflection...",
               progress: 88,
+              emit,
+              allFindings,
+              allLogs,
             });
-            const owaspPlugin = new OwaspTop10Plugin();
-            const owaspRes = await owaspPlugin.execute(ctx);
-            allFindings.push(...owaspRes.findings);
-            allLogs.push(...owaspRes.logs);
-            for (const f of owaspRes.findings) {
-              emit({ type: "FINDING", finding: f });
-            }
           }
 
           // Step 4b: Custom Enterprise Security Rules
-          emit({
-            type: "LOG",
-            message: "[CustomRules] Evaluating custom enterprise security policies and data matchers...",
+          await runStreamPluginStep({
+            plugin: new CustomRulesScannerPlugin(),
+            ctx,
+            startMessage: "[CustomRules] Evaluating custom enterprise security policies and data matchers...",
             progress: 92,
+            emit,
+            allFindings,
+            allLogs,
           });
-          const customPlugin = new CustomRulesScannerPlugin();
-          const customRes = await customPlugin.execute(ctx);
-          allFindings.push(...customRes.findings);
-          allLogs.push(...customRes.logs);
-          for (const f of customRes.findings) {
-            emit({ type: "FINDING", finding: f });
-          }
 
-          // Step 5: Save findings to database
+          // Step 5: Perform TLS probe BEFORE opening database transaction (API-10)
           emit({
             type: "LOG",
             message: `[Orchestrator] Persisting ${allFindings.length} findings to SQLite database...`,
             progress: 95,
           });
 
-          // Save findings with de-duplication to prevent duplicate score penalties
-          for (const f of allFindings) {
-            const existingVuln = await prisma.vulnerability.findFirst({
-              where: {
-                targetId: resolvedTarget.id,
-                title: f.title,
-                affectedUrl: f.affectedUrl,
-                status: { in: ["OPEN", "IN_REVIEW"] },
-              },
-            });
-
-            if (existingVuln) {
-              await prisma.vulnerability.update({
-                where: { id: existingVuln.id },
-                data: {
-                  scanJobId: scanJob.id,
-                  detectedAt: new Date(),
-                  proofOfConcept: f.proofOfConcept || existingVuln.proofOfConcept,
-                  remediation: f.remediation || existingVuln.remediation,
-                },
-              });
-            } else {
-              await prisma.vulnerability.create({
-                data: {
-                  targetId: resolvedTarget.id,
-                  scanJobId: scanJob.id,
-                  title: f.title,
-                  severity: f.severity,
-                  cveId: f.cveId || null,
-                  cweId: f.cweId || null,
-                  cvssScore: f.cvssScore,
-                  status: "OPEN",
-                  affectedUrl: f.affectedUrl,
-                  httpMethod: f.httpMethod,
-                  parameter: f.parameter || null,
-                  description: f.description,
-                  proofOfConcept: f.proofOfConcept || null,
-                  remediation: f.remediation || null,
-                },
-              });
-            }
-          }
-
           const durationSec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
           allLogs.push(`[Orchestrator] Scan execution finished with ${allFindings.length} findings in ${durationSec}s`);
 
-          // Update scanJob record
-          const completedScan = await prisma.scanJob.update({
-            where: { id: scanJob.id },
-            data: {
-              status: "COMPLETED",
-              findingsCount: allFindings.length,
-              durationSec,
-              logs: JSON.stringify(allLogs),
-              completedAt: new Date(),
-            },
-            include: {
-              target: { select: { name: true, url: true } },
-            },
-          });
+          const sslProbe = mockMode
+            ? { sslStatus: resolvedTarget.sslStatus || "Valid" }
+            : await inspectTargetTlsAndHealth(resolvedTarget.url);
 
-          // Recalculate target score and re-verify SSL atomically
-          const { newScore } = await prisma.$transaction(async (tx) => {
-            const targetVulns = await tx.vulnerability.findMany({
-              where: { targetId: resolvedTarget.id },
-            });
-            const sslProbe = await inspectTargetTlsAndHealth(resolvedTarget.url);
-            const score = calculateSecurityScore(
-              targetVulns.map((v) => ({
-                severity: v.severity as Severity,
-                status: v.status as VulnerabilityStatus,
-              })),
-              sslProbe.sslStatus
-            );
-
-            await tx.target.update({
-              where: { id: resolvedTarget.id },
-              data: {
-                securityScore: score,
-                sslStatus: sslProbe.sslStatus,
-                lastScannedAt: new Date(),
-              },
-            });
-
-            return { newScore: score };
+          const { updatedScan: completedScan, newScore } = await persistScanCompletion({
+            scanJobId: scanJob.id,
+            targetId: resolvedTarget.id,
+            findings: allFindings,
+            durationSec,
+            logs: allLogs,
+            sslStatus: sslProbe.sslStatus,
           });
 
           // Dispatch real-time webhook alert if critical/high vulnerabilities discovered
@@ -345,13 +276,9 @@ export async function POST(req: Request) {
           const errMsg = err instanceof Error ? err.message : "Scan execution failed";
           try {
             if (scanJob?.id) {
-              await prisma.scanJob.update({
-                where: { id: scanJob.id },
-                data: {
-                  status: "FAILED",
-                  completedAt: new Date(),
-                  logs: JSON.stringify([`[Orchestrator] Scan execution failed: ${errMsg}`]),
-                },
+              await updateScanJobStatus(scanJob.id, "FAILED", {
+                completedAt: new Date(),
+                logs: [`[Orchestrator] Scan execution failed: ${errMsg}`],
               });
             }
           } catch {
@@ -383,9 +310,6 @@ export async function POST(req: Request) {
       },
     });
   } catch {
-    return new Response(
-      JSON.stringify({ error: "Failed to initiate stream" }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
-    );
+    return jsonStreamError("Failed to initiate stream", 500);
   }
 }
