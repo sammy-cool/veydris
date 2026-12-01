@@ -12,7 +12,6 @@ import {
   findTargetById,
   findTargetByUrl,
   listTargetsWithSummary,
-  recalculateTargetSecurityScore,
   updateTargetHealthAndScore,
 } from "@/lib/repositories/targetRepository";
 
@@ -129,8 +128,7 @@ export async function PATCH(req: Request) {
     }
 
     const probe = await inspectTargetTlsAndHealth(existing.url);
-    const recalculatedScore = await recalculateTargetSecurityScore(id, probe.sslStatus);
-    const updated = await updateTargetHealthAndScore(id, probe.sslStatus, recalculatedScore);
+    const updated = await updateTargetHealthAndScore(id, probe.sslStatus);
 
     return NextResponse.json({ ...updated, probeDetails: probe });
   } catch {
@@ -154,13 +152,15 @@ export async function DELETE(req: Request) {
     if (!targetId) {
       try {
         const body = await req.json();
-        targetId = body.id;
+        if (typeof body?.id === "string") {
+          targetId = body.id;
+        }
       } catch {
         // Body might be empty if query param used
       }
     }
 
-    if (!targetId) {
+    if (typeof targetId !== "string" || !targetId.trim()) {
       return NextResponse.json({ error: "Target id is required for deletion" }, { status: 400 });
     }
 

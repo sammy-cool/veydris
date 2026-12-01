@@ -92,12 +92,19 @@ export async function recalculateTargetSecurityScore(
 export async function updateTargetHealthAndScore(
   id: string,
   sslStatus: string,
-  securityScore: number
+  securityScore?: number
 ) {
-  return prisma.target.update({
-    where: { id },
-    data: { sslStatus, securityScore },
-    include: TARGET_SUMMARY_INCLUDE,
+  return prisma.$transaction(async (tx) => {
+    const finalScore =
+      securityScore !== undefined
+        ? securityScore
+        : await recalculateTargetSecurityScore(id, sslStatus, tx);
+
+    return tx.target.update({
+      where: { id },
+      data: { sslStatus, securityScore: finalScore },
+      include: TARGET_SUMMARY_INCLUDE,
+    });
   });
 }
 

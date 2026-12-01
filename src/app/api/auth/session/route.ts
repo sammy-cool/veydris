@@ -111,7 +111,14 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    const DUMMY_PASSWORD_HASH =
+      "00000000000000000000000000000000:" + "0".repeat(128);
+    const isPasswordValid = verifyPassword(
+      password,
+      user?.passwordHash || DUMMY_PASSWORD_HASH
+    );
+
+    if (!user || !isPasswordValid) {
       return NextResponse.json(
         { error: "Invalid credentials: email or password incorrect" },
         { status: 401 }
