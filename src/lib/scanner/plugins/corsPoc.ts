@@ -83,6 +83,7 @@ export class CorsExploitPocPlugin implements ISecurityScannerPlugin {
 
       const acao = res.headers.get("access-control-allow-origin");
       const acac = res.headers.get("access-control-allow-credentials");
+      await res.body?.cancel().catch(() => {});
 
       const reflectsOrigin = acao === testOrigin;
       const allowsCredentials = acac?.toLowerCase() === "true";

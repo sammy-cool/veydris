@@ -181,6 +181,7 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
           remediation: "Never combine wildcard origins with credentials. Explicitly whitelist trusted origins.",
         });
       }
+      await res.body?.cancel().catch(() => {});
     } catch (err: unknown) {
       logs.push(`[HeadersPlugin] Target unreachable during header audit: ${err instanceof Error ? err.message : String(err)}`);
     }

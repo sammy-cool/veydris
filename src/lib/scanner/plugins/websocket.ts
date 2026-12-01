@@ -99,9 +99,15 @@ export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
             remediation: "Check and reject unexpected Origin headers during the HTTP upgrade handshake before switching protocols.",
           });
           logs.push(`[WebSocketAuditor] [ALERT] CSWSH origin vulnerability confirmed on ${wsPath}`);
+          await res.body?.cancel().catch(() => {});
           break;
         }
-      } catch {}
+        await res?.body?.cancel().catch(() => {});
+      } catch (err: unknown) {
+        logs.push(
+          `[WebSocketAuditor] Probe error on ${wsPath}: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     }
 
     logs.push(`[WebSocketAuditor] Completed audit with ${findings.length} findings.`);

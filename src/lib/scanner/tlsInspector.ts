@@ -241,9 +241,8 @@ async function probeHttpStatus(
       },
       (res) => {
         const hsts = Boolean(res.headers["strict-transport-security"]);
-        const server = (Array.isArray(res.headers["server"])
-          ? res.headers["server"][0]
-          : res.headers["server"]) as string | undefined;
+        const rawServer = res.headers["server"];
+        const server = Array.isArray(rawServer) ? rawServer[0] : rawServer;
         res.resume();
         resolve({ status: res.statusCode, server, hsts });
       }
