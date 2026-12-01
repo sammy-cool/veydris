@@ -520,8 +520,8 @@ export default function SettingsPage() {
           message: data.error || "Connection test failed",
         });
       }
-    } catch (err: any) {
-      setSonarTestResult({ success: false, message: err.message || "Network error" });
+    } catch (err: unknown) {
+      setSonarTestResult({ success: false, message: err instanceof Error ? err.message : "Network error" });
     } finally {
       setSonarTesting(false);
     }
@@ -850,8 +850,8 @@ export default function SettingsPage() {
       } else {
         setMfaMessage(data.error || "Failed to generate 2FA credentials");
       }
-    } catch (err: any) {
-      setMfaMessage(err.message || "Network error generating 2FA credentials");
+    } catch (err: unknown) {
+      setMfaMessage(err instanceof Error ? err.message : "Network error generating 2FA credentials");
     } finally {
       setEnrolling2fa(false);
     }
@@ -877,8 +877,8 @@ export default function SettingsPage() {
       } else {
         setMfaMessage(data.error || "Invalid 2FA verification code.");
       }
-    } catch (err: any) {
-      setMfaMessage(err.message || "Failed to verify 2FA code.");
+    } catch (err: unknown) {
+      setMfaMessage(err instanceof Error ? err.message : "Failed to verify 2FA code.");
     } finally {
       setVerifying2fa(false);
     }
@@ -905,8 +905,8 @@ export default function SettingsPage() {
       } else {
         setRestoreResult(`Error: ${data.error || "Failed to restore backup."}`);
       }
-    } catch (err: any) {
-      setRestoreResult(`Error: ${err.message || "Failed to parse backup JSON file."}`);
+    } catch (err: unknown) {
+      setRestoreResult(`Error: ${err instanceof Error ? err.message : "Failed to parse backup JSON file."}`);
     } finally {
       setRestoring(false);
       e.target.value = "";
@@ -934,10 +934,10 @@ export default function SettingsPage() {
         success: data.success,
         message: data.message || data.error || "Webhook test complete",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setWebhookResult({
         success: false,
-        message: `Network error: ${err.message}`,
+        message: `Network error: ${err instanceof Error ? err.message : "Unknown error"}`,
       });
     } finally {
       setTestingWebhook(false);
@@ -959,8 +959,8 @@ export default function SettingsPage() {
       } else {
         setSeedResult(`Error: ${data.error || "Failed to reset database"}`);
       }
-    } catch (err: any) {
-      setSeedResult(`Error: ${err.message}`);
+    } catch (err: unknown) {
+      setSeedResult(`Error: ${err instanceof Error ? err.message : "Unknown error"}`);
     } finally {
       setSeeding(false);
     }
@@ -1181,7 +1181,7 @@ export default function SettingsPage() {
                 <label className="text-xs font-medium text-slate-300">Fail Pipeline On</label>
                 <select
                   value={ciFailOn}
-                  onChange={(e) => setCiFailOn(e.target.value as any)}
+                  onChange={(e) => setCiFailOn(e.target.value as "CRITICAL" | "HIGH")}
                   className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
                 >
                   <option value="CRITICAL">Critical Severity Findings Only</option>
@@ -1544,7 +1544,7 @@ export default function SettingsPage() {
                 <label className="text-xs font-medium text-slate-300">Severity</label>
                 <select
                   value={newRuleSeverity}
-                  onChange={(e) => setNewRuleSeverity(e.target.value as any)}
+                  onChange={(e) => setNewRuleSeverity(e.target.value as "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO")}
                   className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
                 >
                   <option value="CRITICAL">CRITICAL</option>
@@ -1559,7 +1559,7 @@ export default function SettingsPage() {
                 <label className="text-xs font-medium text-slate-300">Condition / Matcher</label>
                 <select
                   value={newRuleMatchType}
-                  onChange={(e) => setNewRuleMatchType(e.target.value as any)}
+                  onChange={(e) => setNewRuleMatchType(e.target.value as "header_missing" | "header_contains" | "header_not_contains" | "body_contains" | "status_code_equals")}
                   className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
                 >
                   <option value="header_missing">Header is Missing</option>

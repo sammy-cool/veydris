@@ -26,6 +26,29 @@ const SEVERITY_WEIGHTS: Record<IssueSeverity, number> = {
   BLOCKER: 4,
 };
 
+const VALID_CLI_PROFILES: readonly NonNullable<CliOptions["profile"]>[] = [
+  "FAST_RECON",
+  "OWASP_TOP_10",
+  "FULL_DAST",
+  "SSL_AUDIT",
+];
+const VALID_CLI_FORMATS: readonly NonNullable<CliOptions["format"]>[] = [
+  "table",
+  "json",
+  "sarif",
+];
+const VALID_CLI_SEVERITIES: readonly IssueSeverity[] = [
+  "INFO",
+  "MINOR",
+  "MAJOR",
+  "CRITICAL",
+  "BLOCKER",
+];
+
+function matchEnumOption<T extends string>(value: string, allowed: readonly T[]): T | undefined {
+  return allowed.find((item) => item === value);
+}
+
 export function parseCliArgs(args: string[]): CliOptions {
   const options: CliOptions = {
     command: "help",
@@ -55,11 +78,14 @@ export function parseCliArgs(args: string[]): CliOptions {
     } else if (arg === "--target" && args[i + 1]) {
       options.target = args[++i];
     } else if (arg === "--profile" && args[i + 1]) {
-      options.profile = args[++i] as any;
+      const parsedProfile = matchEnumOption(args[++i], VALID_CLI_PROFILES);
+      if (parsedProfile) options.profile = parsedProfile;
     } else if (arg === "--format" && args[i + 1]) {
-      options.format = args[++i] as any;
+      const parsedFormat = matchEnumOption(args[++i], VALID_CLI_FORMATS);
+      if (parsedFormat) options.format = parsedFormat;
     } else if (arg === "--fail-on" && args[i + 1]) {
-      options.failOn = args[++i].toUpperCase() as any;
+      const parsedFailOn = matchEnumOption(args[++i].toUpperCase(), VALID_CLI_SEVERITIES);
+      if (parsedFailOn) options.failOn = parsedFailOn;
     } else if (arg === "--output" && args[i + 1]) {
       options.output = args[++i];
     }

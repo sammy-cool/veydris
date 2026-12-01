@@ -143,8 +143,32 @@ export async function persistScanCompletion(params: {
       existingActive.map((v) => [`${v.title}::${v.affectedUrl}`, v])
     );
 
+    const uniqueFindingsMap = new Map<string, ScanFindingRecord>();
     for (const f of findings) {
       const key = `${f.title}::${f.affectedUrl}`;
+      if (!uniqueFindingsMap.has(key)) {
+        uniqueFindingsMap.set(key, f);
+      }
+    }
+
+    const toCreate: Array<{
+      targetId: string;
+      scanJobId: string;
+      title: string;
+      severity: string;
+      cveId: string | null;
+      cweId: string | null;
+      cvssScore: number;
+      status: string;
+      affectedUrl: string;
+      httpMethod: string;
+      parameter: string | null;
+      description: string;
+      proofOfConcept: string | null;
+      remediation: string | null;
+    }> = [];
+
+    for (const [key, f] of uniqueFindingsMap.entries()) {
       const existingVuln = existingMap.get(key);
 
       if (existingVuln) {
@@ -158,25 +182,27 @@ export async function persistScanCompletion(params: {
           },
         });
       } else {
-        await tx.vulnerability.create({
-          data: {
-            targetId,
-            scanJobId,
-            title: f.title,
-            severity: f.severity,
-            cveId: f.cveId || null,
-            cweId: f.cweId || null,
-            cvssScore: f.cvssScore,
-            status: "OPEN",
-            affectedUrl: f.affectedUrl,
-            httpMethod: f.httpMethod,
-            parameter: f.parameter || null,
-            description: f.description,
-            proofOfConcept: f.proofOfConcept || null,
-            remediation: f.remediation || null,
-          },
+        toCreate.push({
+          targetId,
+          scanJobId,
+          title: f.title,
+          severity: f.severity,
+          cveId: f.cveId || null,
+          cweId: f.cweId || null,
+          cvssScore: f.cvssScore,
+          status: "OPEN",
+          affectedUrl: f.affectedUrl,
+          httpMethod: f.httpMethod,
+          parameter: f.parameter || null,
+          description: f.description,
+          proofOfConcept: f.proofOfConcept || null,
+          remediation: f.remediation || null,
         });
       }
+    }
+
+    if (toCreate.length > 0) {
+      await tx.vulnerability.createMany({ data: toCreate });
     }
 
     const scanRecord = await tx.scanJob.update({

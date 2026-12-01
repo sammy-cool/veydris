@@ -492,8 +492,8 @@ export default function TargetsPage() {
         const data = await res.json().catch(() => ({}));
         setAddError(data.error || "Failed to register target.");
       }
-    } catch (err: any) {
-      setAddError(err.message || "Network error registering target.");
+    } catch (err: unknown) {
+      setAddError(err instanceof Error ? err.message : "Network error registering target.");
     } finally {
       setIsSubmitting(false);
     }

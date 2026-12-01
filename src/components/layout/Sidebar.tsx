@@ -40,27 +40,31 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
       const stored = localStorage.getItem("veydris_user");
       if (stored) {
         const u = JSON.parse(stored);
-        if (u.name) {
+        if (typeof u?.name === "string" && u.name.trim()) {
           const parts = u.name.trim().split(/\s+/).filter(Boolean);
           const initials =
             parts.length > 1
               ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-              : (parts[0] || u.name).slice(0, 2).toUpperCase();
+              : parts[0].slice(0, 2).toUpperCase();
           setCurrentUser({
             name: u.name,
-            email: u.email || BRAND.defaultAdminEmail,
+            email: typeof u.email === "string" && u.email ? u.email : BRAND.defaultAdminEmail,
             initials,
           });
         }
       }
-    } catch {}
+    } catch (err: unknown) {
+      console.warn("Unable to read stored user profile in sidebar", err);
+    }
   }, []);
 
   const handleLogout = async () => {
     try {
       localStorage.removeItem("veydris_user");
-      await fetch("/api/auth/session", { method: "DELETE" }).catch(() => null);
-    } catch {}
+      await fetch("/api/auth/session", { method: "DELETE" });
+    } catch (err: unknown) {
+      console.warn("Session cleanup encountered an error during logout", err);
+    }
     window.location.href = "/login";
   };
 
