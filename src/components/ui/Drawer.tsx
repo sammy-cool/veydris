@@ -72,11 +72,11 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
       if (data.resolved && onStatusChange) {
         onStatusChange(vulnerability.id, "RESOLVED");
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setVerifyResult({
         resolved: false,
         latencyMs: 0,
-        message: err.message || "Failed to execute live probe",
+        message: err instanceof Error ? err.message : "Failed to execute live probe",
       });
     } finally {
       setVerifying(false);

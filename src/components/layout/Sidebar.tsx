@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut, X } from "lucide-react";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { BRAND } from "@/config/brand";
 import { DASHBOARD_NAV_ITEMS } from "@/config/navigation";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
 
 const navigationItems = DASHBOARD_NAV_ITEMS;
 
@@ -18,22 +19,17 @@ interface SidebarProps {
 
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
+  const mobileDrawerRef = useRef<HTMLElement>(null);
+  const handleCloseMobile = useCallback(() => {
+    onCloseMobile?.();
+  }, [onCloseMobile]);
+  useDialogLifecycle(Boolean(mobileOpen && onCloseMobile), handleCloseMobile, mobileDrawerRef);
+
   const [currentUser, setCurrentUser] = useState({
     name: "Security Admin",
     email: BRAND.defaultAdminEmail,
     initials: "SA",
   });
-
-  useEffect(() => {
-    if (!mobileOpen || !onCloseMobile) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onCloseMobile();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mobileOpen, onCloseMobile]);
 
   useEffect(() => {
     try {
@@ -174,6 +170,8 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             onClick={onCloseMobile}
           />
           <aside
+            ref={mobileDrawerRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
