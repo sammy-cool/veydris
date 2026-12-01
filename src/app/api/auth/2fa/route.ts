@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { generateTotpSecret, generateTotpUri, verifyTotpToken } from "@/lib/auth/totp";
+import { verifyPassword } from "@/lib/auth/password";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { parseJsonBody } from "@/lib/api/apiResponse";
-import { encryptSecretAtRest } from "@/lib/security/secretBox";
+import { encryptSecretAtRest, decryptSecretAtRest } from "@/lib/security/secretBox";
 
 export async function GET(req: Request) {
   try {
@@ -64,7 +65,7 @@ export async function POST(req: Request) {
 
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
-    const { token, secret, email } = parsedBody.data;
+    const { token, secret, email, currentPassword, currentToken } = parsedBody.data;
     const targetEmail = (typeof email === "string" && email.trim() ? email : auth.userEmail || "")
       .toLowerCase()
       .trim();
@@ -90,6 +91,36 @@ export async function POST(req: Request) {
       );
     }
 
+    const existingUser = await prisma.user.findUnique({
+      where: { email: targetEmail },
+      select: { id: true, passwordHash: true, totpEnabled: true, totpSecret: true },
+    });
+
+    if (!existingUser) {
+      return NextResponse.json(
+        { error: "User account not found" },
+        { status: 404 }
+      );
+    }
+
+    if (existingUser.totpEnabled && existingUser.totpSecret) {
+      const hasValidPassword =
+        typeof currentPassword === "string" &&
+        currentPassword.length > 0 &&
+        verifyPassword(currentPassword, existingUser.passwordHash);
+      const hasValidExistingTotp =
+        typeof currentToken === "string" &&
+        currentToken.trim().length > 0 &&
+        verifyTotpToken(currentToken, decryptSecretAtRest(existingUser.totpSecret));
+
+      if (!hasValidPassword && !hasValidExistingTotp) {
+        return NextResponse.json(
+          { error: "Current password or existing 2FA code is required to rotate an active 2FA secret." },
+          { status: 403 }
+        );
+      }
+    }
+
     const isValid = verifyTotpToken(token, secret);
 
     if (!isValid) {
@@ -102,20 +133,13 @@ export async function POST(req: Request) {
     const encryptedSecret = encryptSecretAtRest(secret.trim());
 
     // Persist TOTP secret and activation to user record
-    const updated = await prisma.user.updateMany({
-      where: { email: targetEmail },
+    await prisma.user.update({
+      where: { id: existingUser.id },
       data: {
         totpSecret: encryptedSecret,
         totpEnabled: true,
       },
     });
-
-    if (updated.count === 0) {
-      return NextResponse.json(
-        { error: "User account not found" },
-        { status: 404 }
-      );
-    }
 
     await recordAuditEvent({
       actor: auth.userEmail || targetEmail,

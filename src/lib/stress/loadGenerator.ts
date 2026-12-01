@@ -31,6 +31,49 @@ export { exportResilienceDossierMarkdown } from "./dossierExport";
 const globalHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 100 });
 const globalHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
 
+function buildStressTelemetryLogs(params: {
+  timeline: Array<{ second: number; rps: number; p95Latency: number }>;
+  startTime: number;
+  durationSec: number;
+  pattern: TrafficPattern;
+  geo: GeoRegion;
+  concurrency: number;
+  statusCodes: StatusBreakdown;
+  totalRequests: number;
+  burnRateMultiplier: number;
+}): StressTelemetryLogEntry[] {
+  const {
+    timeline,
+    startTime,
+    durationSec,
+    pattern,
+    geo,
+    concurrency,
+    statusCodes,
+    totalRequests,
+    burnRateMultiplier,
+  } = params;
+  const safeTotal = Math.max(1, totalRequests);
+
+  return timeline.map((item) => {
+    const phase = getPhaseForSecond(item.second, durationSec, pattern);
+    return {
+      timestamp: new Date(startTime + (item.second - 1) * 1000).toISOString(),
+      second: item.second,
+      phase,
+      geoRegion: geo,
+      activeWorkers: Math.ceil(concurrency * getPatternMultiplier(pattern, item.second, durationSec)),
+      dispatchedRps: item.rps,
+      p95LatencyMs: item.p95Latency,
+      status2xx: Math.round(item.rps * (statusCodes.success2xx / safeTotal)),
+      status4xx: Math.round(item.rps * (statusCodes.throttled429 / safeTotal)),
+      status5xx: Math.round(item.rps * (statusCodes.serverError5xx / safeTotal)),
+      burnRate: burnRateMultiplier,
+      logMessage: `[${new Date().toISOString()}] [GEO:${geo}] [${phase}] workers=${concurrency} rps=${item.rps} p95=${item.p95Latency}ms err_burn=${burnRateMultiplier}x`,
+    };
+  });
+}
+
 interface ProbeResponse {
   status: number;
   duration: number;
@@ -529,22 +572,16 @@ export class LoadGenerator {
     const errorBudget = calculateErrorBudgetBurn(targetSla, totalRequests, errorCount);
     const cooldownMetrics = calculateAutoscalingCooldown(liveTimeline);
 
-    const telemetryLogs: StressTelemetryLogEntry[] = liveTimeline.map((item) => {
-      const phase = getPhaseForSecond(item.second, safeDurationSec, pattern);
-      return {
-        timestamp: new Date(startTime + (item.second - 1) * 1000).toISOString(),
-        second: item.second,
-        phase,
-        geoRegion: geo,
-        activeWorkers: Math.ceil(concurrency * getPatternMultiplier(pattern, item.second, safeDurationSec)),
-        dispatchedRps: item.rps,
-        p95LatencyMs: item.p95Latency,
-        status2xx: Math.round(item.rps * (statusCodes.success2xx / Math.max(1, totalRequests))),
-        status4xx: Math.round(item.rps * (statusCodes.throttled429 / Math.max(1, totalRequests))),
-        status5xx: Math.round(item.rps * (statusCodes.serverError5xx / Math.max(1, totalRequests))),
-        burnRate: errorBudget.burnRateMultiplier,
-        logMessage: `[${new Date().toISOString()}] [GEO:${geo}] [${phase}] workers=${concurrency} rps=${item.rps} p95=${item.p95Latency}ms err_burn=${errorBudget.burnRateMultiplier}x`,
-      };
+    const telemetryLogs = buildStressTelemetryLogs({
+      timeline: liveTimeline,
+      startTime,
+      durationSec: safeDurationSec,
+      pattern,
+      geo,
+      concurrency,
+      statusCodes,
+      totalRequests,
+      burnRateMultiplier: errorBudget.burnRateMultiplier,
     });
 
     const threatAudits = await executeLiveThreatProbes(config.targetUrl, vector).catch((err: unknown) => {
@@ -659,22 +696,16 @@ export class LoadGenerator {
     const cooldownMetrics = calculateAutoscalingCooldown(timeline);
 
     const startTime = Date.now();
-    const telemetryLogs: StressTelemetryLogEntry[] = timeline.map((item) => {
-      const phase = getPhaseForSecond(item.second, config.durationSec, pattern);
-      return {
-        timestamp: new Date(startTime + (item.second - 1) * 1000).toISOString(),
-        second: item.second,
-        phase,
-        geoRegion: geo,
-        activeWorkers: Math.ceil(concurrency * getPatternMultiplier(pattern, item.second, config.durationSec)),
-        dispatchedRps: item.rps,
-        p95LatencyMs: item.p95Latency,
-        status2xx: Math.round(item.rps * (success2xx / Math.max(1, totalRequests))),
-        status4xx: Math.round(item.rps * (throttled429 / Math.max(1, totalRequests))),
-        status5xx: Math.round(item.rps * (serverError5xx / Math.max(1, totalRequests))),
-        burnRate: errorBudget.burnRateMultiplier,
-        logMessage: `[${new Date().toISOString()}] [GEO:${geo}] [${phase}] workers=${concurrency} rps=${item.rps} p95=${item.p95Latency}ms err_burn=${errorBudget.burnRateMultiplier}x`,
-      };
+    const telemetryLogs = buildStressTelemetryLogs({
+      timeline,
+      startTime,
+      durationSec: config.durationSec,
+      pattern,
+      geo,
+      concurrency,
+      statusCodes,
+      totalRequests,
+      burnRateMultiplier: errorBudget.burnRateMultiplier,
     });
 
     const threatAudits = buildThreatPayloadAudits(

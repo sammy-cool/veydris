@@ -197,6 +197,41 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     });
     const loginWithMfaRes = await sessionPost(loginWithMfaReq);
     expect(loginWithMfaRes.status).toBe(200);
+
+    // Overwriting an active 2FA secret without currentPassword or currentToken is rejected (API-05)
+    const unverifiedRotateRes = await totpPost(
+      new Request("http://localhost:3000/api/auth/2fa", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${userSession}`,
+        },
+        body: JSON.stringify({
+          email: mfaEmail,
+          secret,
+          token: computeTotpToken(secret),
+        }),
+      })
+    );
+    expect(unverifiedRotateRes.status).toBe(403);
+
+    // Rotating an active 2FA secret with valid currentPassword succeeds
+    const verifiedRotateRes = await totpPost(
+      new Request("http://localhost:3000/api/auth/2fa", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${userSession}`,
+        },
+        body: JSON.stringify({
+          email: mfaEmail,
+          secret,
+          token: computeTotpToken(secret),
+          currentPassword: "AdminPassword123!",
+        }),
+      })
+    );
+    expect(verifiedRotateRes.status).toBe(200);
   });
 
   it("enforces Zero-Trust: rejects unknown admin logins without backdoor auto-creation", async () => {
