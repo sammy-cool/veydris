@@ -95,6 +95,103 @@ function generatePrMarkdown(params: PrMarkdownParams): string {
   return md;
 }
 
+interface PrEvaluatedIssue {
+  ruleId: string;
+  category: string;
+  severity: string;
+  title: string;
+  message: string;
+  line: number;
+  effortMin: number;
+  remediation: string;
+}
+
+interface PrFileResult {
+  filename: string;
+  language: string;
+  linesOfCode: number;
+  qualityGate: string;
+  issuesCount: number;
+  issues: PrEvaluatedIssue[];
+}
+
+function validatePrFilesPayload(files: unknown): NextResponse | null {
+  if (!Array.isArray(files) || files.length === 0) {
+    return NextResponse.json(
+      { error: "Invalid payload: 'files' array is required and must not be empty." },
+      { status: 400 }
+    );
+  }
+  if (files.length > 50) {
+    return NextResponse.json(
+      { error: "Payload exceeds maximum of 50 files per PR review." },
+      { status: 413 }
+    );
+  }
+  for (const f of files as FilePayload[]) {
+    if (typeof f?.content === "string" && f.content.length > 500_000) {
+      return NextResponse.json(
+        { error: `File '${String(f.filename || "unknown")}' exceeds 500KB limit.` },
+        { status: 413 }
+      );
+    }
+  }
+  return null;
+}
+
+function evaluatePrFiles(files: FilePayload[]) {
+  const fileResults: PrFileResult[] = [];
+  let totalBlockers = 0;
+  let totalCriticals = 0;
+  let totalVulns = 0;
+  let totalBugs = 0;
+  let totalSmells = 0;
+  let totalDebtMin = 0;
+
+  for (const f of files) {
+    if (!f.filename || typeof f.content !== "string") continue;
+    const lang = f.language || detectLanguage(f.filename);
+    const report = CodeQualityAnalyzer.analyzeCode(f.content, f.filename, lang);
+
+    for (const issue of report.issues) {
+      if (issue.severity === "BLOCKER") totalBlockers++;
+      if (issue.severity === "CRITICAL") totalCriticals++;
+      if (issue.category === "VULNERABILITY") totalVulns++;
+      if (issue.category === "BUG") totalBugs++;
+      if (issue.category === "CODE_SMELL") totalSmells++;
+      totalDebtMin += issue.effortMin || 0;
+    }
+
+    fileResults.push({
+      filename: f.filename,
+      language: lang,
+      linesOfCode: report.linesOfCode,
+      qualityGate: report.qualityGate,
+      issuesCount: report.issues.length,
+      issues: report.issues.map((i) => ({
+        ruleId: i.ruleId,
+        category: i.category,
+        severity: i.severity,
+        title: i.title,
+        message: i.message,
+        line: i.line,
+        effortMin: i.effortMin,
+        remediation: i.remediation,
+      })),
+    });
+  }
+
+  return {
+    fileResults,
+    totalBlockers,
+    totalCriticals,
+    totalVulns,
+    totalBugs,
+    totalSmells,
+    totalDebtMin,
+  };
+}
+
 /**
  * CI/CD & GitHub PR SAST Review Gate API:
  * Ingests Pull Request file changes, executes in-process SAST rules,
@@ -113,88 +210,19 @@ export async function POST(req: Request) {
     const repo = typeof raw.repo === "string" && raw.repo.trim() ? raw.repo : "repository";
     const pullRequest = typeof raw.pullRequest === "number" ? raw.pullRequest : 1;
     const commitSha = typeof raw.commitSha === "string" && raw.commitSha.trim() ? raw.commitSha : "HEAD";
-    const files = raw.files;
 
-    if (!Array.isArray(files) || files.length === 0) {
-      return NextResponse.json(
-        { error: "Invalid payload: 'files' array is required and must not be empty." },
-        { status: 400 }
-      );
-    }
+    const validationError = validatePrFilesPayload(raw.files);
+    if (validationError) return validationError;
 
-    if (files.length > 50) {
-      return NextResponse.json(
-        { error: "Payload exceeds maximum of 50 files per PR review." },
-        { status: 413 }
-      );
-    }
-
-    for (const f of files as FilePayload[]) {
-      if (typeof f?.content === "string" && f.content.length > 500_000) {
-        return NextResponse.json(
-          { error: `File '${String(f.filename || "unknown")}' exceeds 500KB limit.` },
-          { status: 413 }
-        );
-      }
-    }
-
-    const fileResults: Array<{
-      filename: string;
-      language: string;
-      linesOfCode: number;
-      qualityGate: string;
-      issuesCount: number;
-      issues: Array<{
-        ruleId: string;
-        category: string;
-        severity: string;
-        title: string;
-        message: string;
-        line: number;
-        effortMin: number;
-        remediation: string;
-      }>;
-    }> = [];
-
-    let totalBlockers = 0;
-    let totalCriticals = 0;
-    let totalVulns = 0;
-    let totalBugs = 0;
-    let totalSmells = 0;
-    let totalDebtMin = 0;
-
-    for (const f of files as FilePayload[]) {
-      if (!f.filename || typeof f.content !== "string") continue;
-      const lang = f.language || detectLanguage(f.filename);
-      const report = CodeQualityAnalyzer.analyzeCode(f.content, f.filename, lang);
-
-      for (const issue of report.issues) {
-        if (issue.severity === "BLOCKER") totalBlockers++;
-        if (issue.severity === "CRITICAL") totalCriticals++;
-        if (issue.category === "VULNERABILITY") totalVulns++;
-        if (issue.category === "BUG") totalBugs++;
-        if (issue.category === "CODE_SMELL") totalSmells++;
-        totalDebtMin += issue.effortMin || 0;
-      }
-
-      fileResults.push({
-        filename: f.filename,
-        language: lang,
-        linesOfCode: report.linesOfCode,
-        qualityGate: report.qualityGate,
-        issuesCount: report.issues.length,
-        issues: report.issues.map((i) => ({
-          ruleId: i.ruleId,
-          category: i.category,
-          severity: i.severity,
-          title: i.title,
-          message: i.message,
-          line: i.line,
-          effortMin: i.effortMin,
-          remediation: i.remediation,
-        })),
-      });
-    }
+    const {
+      fileResults,
+      totalBlockers,
+      totalCriticals,
+      totalVulns,
+      totalBugs,
+      totalSmells,
+      totalDebtMin,
+    } = evaluatePrFiles(raw.files as FilePayload[]);
 
     const overallGatePassed = totalBlockers === 0 && totalCriticals === 0 && totalVulns === 0;
     const gateStatus = overallGatePassed ? "PASSED" : "FAILED";

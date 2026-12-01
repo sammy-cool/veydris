@@ -63,6 +63,12 @@ interface SupplyChainResponse {
 
 type Ecosystem = "npm" | "pypi" | "go";
 
+const MANIFEST_FILENAME_BY_ECOSYSTEM: Record<Ecosystem, string> = {
+  npm: "package.json",
+  pypi: "requirements.txt",
+  go: "go.mod",
+};
+
 const SAMPLE_MANIFESTS: Record<Ecosystem, string> = {
   npm: JSON.stringify(
     {
@@ -347,9 +353,7 @@ export default function SupplyChainPage() {
             value={manifestInput}
             onChange={(e) => setManifestInput(e.target.value)}
             rows={6}
-            aria-label={`Custom ${
-              ecosystem === "npm" ? "package.json" : ecosystem === "pypi" ? "requirements.txt" : "go.mod"
-            } manifest`}
+            aria-label={`Custom ${MANIFEST_FILENAME_BY_ECOSYSTEM[ecosystem]} manifest`}
             className="w-full rounded-xl border border-navy-800 bg-navy-950 p-3 font-mono text-xs text-slate-200 focus:outline-none focus:border-brand-500"
           />
         </Card>

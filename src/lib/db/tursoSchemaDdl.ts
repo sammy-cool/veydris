@@ -32,8 +32,13 @@ export const TURSO_SCHEMA_STATEMENTS: readonly string[] = [
   "CREATE INDEX IF NOT EXISTS \"Vulnerability_status_idx\" ON \"Vulnerability\"(\"status\")",
   "CREATE INDEX IF NOT EXISTS \"Vulnerability_detectedAt_idx\" ON \"Vulnerability\"(\"detectedAt\")",
   "CREATE INDEX IF NOT EXISTS \"ComplianceAudit_targetId_idx\" ON \"ComplianceAudit\"(\"targetId\")",
+  "CREATE INDEX IF NOT EXISTS \"CustomRule_enabled_idx\" ON \"CustomRule\"(\"enabled\")",
+  "CREATE INDEX IF NOT EXISTS \"WebhookConfig_enabled_idx\" ON \"WebhookConfig\"(\"enabled\")",
   "CREATE INDEX IF NOT EXISTS \"CodeAnalysis_targetId_idx\" ON \"CodeAnalysis\"(\"targetId\")",
+  "CREATE INDEX IF NOT EXISTS \"CodeAnalysis_analyzedAt_idx\" ON \"CodeAnalysis\"(\"analyzedAt\")",
+  "CREATE INDEX IF NOT EXISTS \"CodeAnalysis_qualityGate_idx\" ON \"CodeAnalysis\"(\"qualityGate\")",
   "CREATE INDEX IF NOT EXISTS \"AuditLog_timestamp_idx\" ON \"AuditLog\"(\"timestamp\")",
   "CREATE INDEX IF NOT EXISTS \"AuditLog_targetId_idx\" ON \"AuditLog\"(\"targetId\")",
+  "CREATE INDEX IF NOT EXISTS \"AuditLog_severity_idx\" ON \"AuditLog\"(\"severity\")",
   "CREATE INDEX IF NOT EXISTS \"RateLimitRecord_resetAt_idx\" ON \"RateLimitRecord\"(\"resetAt\")"
 ] as const;
