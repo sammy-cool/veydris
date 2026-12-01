@@ -28,7 +28,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
-import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesEngine";
+import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
 import { copyTextToClipboard } from "@/lib/utils";
 
 interface TeamMember {

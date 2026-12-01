@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
@@ -12,7 +13,36 @@ import {
 } from "@/lib/repositories/vulnerabilityRepository";
 
 const VALID_STATUSES = ["OPEN", "IN_REVIEW", "RESOLVED", "FALSE_POSITIVE"];
-const VALID_SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
+
+const createVulnerabilityBodySchema = z.object({
+  targetId: z.string().trim().min(1, "targetId, title, and description strings are required"),
+  title: z.string().trim().min(1, "targetId, title, and description strings are required").max(300),
+  severity: z
+    .string()
+    .optional()
+    .default("HIGH")
+    .transform((s) => s.trim().toUpperCase())
+    .refine(
+      (s): s is "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" =>
+        ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"].includes(s),
+      { message: "Invalid severity. Must be one of: CRITICAL, HIGH, MEDIUM, LOW, INFO" }
+    ),
+  cveId: z.string().trim().max(50).nullable().optional(),
+  cweId: z.string().trim().max(50).nullable().optional(),
+  cvssScore: z.coerce
+    .number()
+    .finite()
+    .min(0, "cvssScore must be a number between 0.0 and 10.0")
+    .max(10, "cvssScore must be a number between 0.0 and 10.0")
+    .optional()
+    .default(7.0),
+  affectedUrl: z.string().trim().max(1000).optional(),
+  httpMethod: z.string().trim().max(20).optional().default("GET"),
+  parameter: z.string().trim().max(200).nullable().optional(),
+  description: z.string().trim().min(1, "targetId, title, and description strings are required").max(5000),
+  proofOfConcept: z.string().max(10_000).nullable().optional(),
+  remediation: z.string().max(10_000).nullable().optional(),
+});
 
 function toCsvCell(val: string | number | null | undefined): string {
   if (val === null || val === undefined) return '""';
@@ -151,46 +181,31 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
-    const body = parsedBody.data;
+
+    const validated = createVulnerabilityBodySchema.safeParse(parsedBody.data);
+    if (!validated.success) {
+      return NextResponse.json(
+        { error: validated.error.issues[0]?.message || "Invalid vulnerability payload" },
+        { status: 400 }
+      );
+    }
+
     const {
       targetId,
       title,
-      severity = "HIGH",
+      severity,
       cveId,
       cweId,
-      cvssScore = 7.0,
+      cvssScore,
       affectedUrl,
-      httpMethod = "GET",
+      httpMethod,
       parameter,
       description,
       proofOfConcept,
       remediation,
-    } = body;
-
-    if (typeof targetId !== "string" || !targetId.trim() || typeof title !== "string" || !title.trim() || typeof description !== "string" || !description.trim()) {
-      return NextResponse.json(
-        { error: "targetId, title, and description strings are required" },
-        { status: 400 }
-      );
-    }
-
-    const numericCvss = typeof cvssScore === "number" ? cvssScore : Number(cvssScore ?? 7.0);
-    if (!Number.isFinite(numericCvss) || numericCvss < 0 || numericCvss > 10) {
-      return NextResponse.json(
-        { error: "cvssScore must be a number between 0.0 and 10.0" },
-        { status: 400 }
-      );
-    }
-
-    const normalizedSeverity = String(severity || "HIGH").toUpperCase();
-    if (!VALID_SEVERITIES.includes(normalizedSeverity)) {
-      return NextResponse.json(
-        { error: `Invalid severity '${severity}'. Must be one of: ${VALID_SEVERITIES.join(", ")}` },
-        { status: 400 }
-      );
-    }
+    } = validated.data;
 
     const target = await findTargetById(targetId);
     if (!target) {
@@ -201,15 +216,15 @@ export async function POST(req: Request) {
       targetId,
       targetUrl: target.url,
       targetSslStatus: target.sslStatus,
-      title: title.trim(),
-      severity: normalizedSeverity,
+      title,
+      severity,
       cveId,
       cweId,
-      cvssScore: numericCvss,
+      cvssScore,
       affectedUrl,
       httpMethod,
       parameter,
-      description: description.trim(),
+      description,
       proofOfConcept,
       remediation,
     });
@@ -218,8 +233,8 @@ export async function POST(req: Request) {
       actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Operator",
       action: "VULNERABILITY_CREATED",
       targetId,
-      severity: normalizedSeverity === "CRITICAL" ? "CRITICAL" : "WARNING",
-      details: { vulnId: created.id, title: created.title, cvssScore: numericCvss },
+      severity: severity === "CRITICAL" ? "CRITICAL" : "WARNING",
+      details: { vulnId: created.id, title: created.title, cvssScore },
     });
 
     return NextResponse.json(created, { status: 201 });

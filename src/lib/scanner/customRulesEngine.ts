@@ -5,74 +5,11 @@ import {
   ScanFindingInput,
 } from "@/lib/domain/ports";
 import { prisma } from "@/lib/db/prisma";
+import { safeScannerFetch, readBoundedText } from "@/lib/scanner/safeFetch";
+import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
 
-export interface CustomSecurityRule {
-  id: string;
-  name: string;
-  description: string;
-  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
-  matchType:
-    | "header_missing"
-    | "header_contains"
-    | "header_not_contains"
-    | "body_contains"
-    | "status_code_equals"
-    | "regex";
-  targetHeader?: string;
-  pattern: string;
-  remediation: string;
-  enabled: boolean;
-  path?: string;
-  method?: "GET" | "POST" | "PUT" | "DELETE" | "HEAD";
-  headers?: Record<string, string>;
-  body?: string;
-}
-
-export const DEFAULT_ENTERPRISE_RULES: CustomSecurityRule[] = [
-  {
-    id: "ent-rule-01",
-    name: "Wildcard CORS with Credentials Disallowed",
-    description: "Access-Control-Allow-Origin header must not be set to wildcard '*' when credentials or sensitive data are served.",
-    severity: "HIGH",
-    matchType: "header_contains",
-    targetHeader: "access-control-allow-origin",
-    pattern: "*",
-    remediation: "Restrict Access-Control-Allow-Origin to trusted explicit origins rather than wildcard '*'.",
-    enabled: true,
-  },
-  {
-    id: "ent-rule-02",
-    name: "Mandatory Permissions-Policy Header",
-    description: "Enterprise compliance policy mandates the Permissions-Policy header to restrict camera, microphone, and geolocation APIs.",
-    severity: "MEDIUM",
-    matchType: "header_missing",
-    targetHeader: "permissions-policy",
-    pattern: "",
-    remediation: "Add Permissions-Policy: camera=(), microphone=(), geolocation=() to server responses.",
-    enabled: true,
-  },
-  {
-    id: "ent-rule-03",
-    name: "Information Disclosure: Server Version Banner",
-    description: "Server response exposes granular runtime or OS version banners (e.g., Apache/2.4.41, nginx/1.18.0) facilitating attacker profiling.",
-    severity: "LOW",
-    matchType: "header_contains",
-    targetHeader: "server",
-    pattern: "/",
-    remediation: "Configure server tokens to prod/minimal or strip the Server header completely in reverse proxy.",
-    enabled: true,
-  },
-  {
-    id: "ent-rule-04",
-    name: "Internal Staging Artifact / Secret Leakage in Body",
-    description: "Response HTML or API body exposes internal staging references, dev hostnames, or test credentials.",
-    severity: "CRITICAL",
-    matchType: "body_contains",
-    pattern: "staging-internal-secret",
-    remediation: "Sanitize response bodies and prevent internal environment keys from propagating to public perimeter responses.",
-    enabled: true,
-  },
-];
+export type { CustomSecurityRule };
+export { DEFAULT_ENTERPRISE_RULES };
 
 /**
  * Parses a Nuclei-style vulnerability template (JSON or key-value YAML format)
@@ -187,7 +124,7 @@ async function evaluateRuleCondition(
   async function getBody(): Promise<string> {
     if (cachedBody.text === null) {
       try {
-        cachedBody.text = await ruleRes.text();
+        cachedBody.text = await readBoundedText(ruleRes, 1_000_000);
       } catch {
         cachedBody.text = "";
       }
@@ -266,31 +203,27 @@ async function fetchCustomRuleTarget(
   }
   const ruleTargetUrl = resolvedUrl.toString();
   const ruleMethod = rule.method || "GET";
-  const ruleCtrl = new AbortController();
-  const ruleTid = setTimeout(() => ruleCtrl.abort(), ctx.timeoutMs || 3500);
   try {
-    const customRes = await fetch(ruleTargetUrl, {
-      method: ruleMethod,
-      signal: ruleCtrl.signal,
-      redirect: "manual",
-      headers: {
-        "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0",
-        ...(rule.headers || {}),
+    const customRes = await safeScannerFetch(
+      ruleTargetUrl,
+      {
+        method: ruleMethod,
+        headers: {
+          "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0",
+          ...(rule.headers || {}),
+        },
+        body: rule.body && ["POST", "PUT", "PATCH"].includes(ruleMethod) ? rule.body : undefined,
       },
-      body: rule.body && ["POST", "PUT", "PATCH"].includes(ruleMethod) ? rule.body : undefined,
-    });
-    if (customRes) {
-      return {
-        res: customRes,
-        headers: customRes.headers,
-        status: customRes.status,
-        bodyText: (await customRes.text()).slice(0, 1_000_000),
-      };
-    }
+      ctx.timeoutMs || 3500
+    );
+    return {
+      res: customRes,
+      headers: customRes.headers,
+      status: customRes.status,
+      bodyText: await readBoundedText(customRes, 1_000_000),
+    };
   } catch {
-    // Ignore unreachable custom rule endpoints
-  } finally {
-    clearTimeout(ruleTid);
+    // Ignore unreachable or SSRF-blocked custom rule endpoints
   }
   return null;
 }
@@ -367,19 +300,14 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
         return { pluginName: this.name, findings: [], logs, durationMs: Date.now() - startTime };
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), ctx.timeoutMs || 5000);
-      let res: Response | null = null;
-      try {
-        res = await fetch(ctx.targetUrl, {
+      const res = await safeScannerFetch(
+        ctx.targetUrl,
+        {
           method: "GET",
-          signal: controller.signal,
-          redirect: "manual",
           headers: { "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0" },
-        }).catch(() => null);
-      } finally {
-        clearTimeout(timeoutId);
-      }
+        },
+        ctx.timeoutMs || 5000
+      ).catch(() => null);
 
       if (!res) {
         logs.push(`[CustomRules] Target ${ctx.targetUrl} unreachable`);
