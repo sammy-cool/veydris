@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db/prisma";
+import { findTargetScores } from "@/lib/repositories/targetRepository";
 import { BRAND } from "@/config/brand";
 import { getScoreGrade } from "@/lib/domain/calculator";
 
@@ -66,10 +66,7 @@ export async function GET(req: Request) {
     const targetId = searchParams.get("targetId");
     const customLabel = (searchParams.get("label") || BRAND.name).slice(0, 32);
 
-    const targets = await prisma.target.findMany({
-      where: targetId ? { id: targetId } : {},
-      select: { securityScore: true },
-    });
+    const targets = await findTargetScores(targetId);
 
     if (targets.length === 0) {
       const svg = renderSvgBadge(customLabel, "No Targets", "#64748b");

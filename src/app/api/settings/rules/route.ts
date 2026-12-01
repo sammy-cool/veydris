@@ -1,10 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
-import { DEFAULT_ENTERPRISE_RULES, CustomSecurityRule } from "@/lib/scanner/customRulesEngine";
+import { CustomSecurityRule } from "@/lib/scanner/customRulesDefaults";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody, isPrismaNotFoundError } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import {
+  ensureDefaultCustomRules,
+  listCustomRules,
+  toggleCustomRuleById,
+  deleteCustomRuleById,
+  createCustomRuleRecord,
+} from "@/lib/repositories/settingsRepository";
 
 const createCustomRuleSchema = z.object({
   name: z.string().trim().min(1, "Rule name is required").max(120),
@@ -16,27 +22,6 @@ const createCustomRuleSchema = z.object({
   remediation: z.string().trim().max(1000).optional().default("Apply enterprise standard security controls."),
 });
 
-async function ensureDefaultRules() {
-  const count = await prisma.customRule.count();
-  if (count === 0) {
-    for (const rule of DEFAULT_ENTERPRISE_RULES) {
-      await prisma.customRule.create({
-        data: {
-          id: rule.id,
-          name: rule.name,
-          description: rule.description,
-          severity: rule.severity,
-          matchType: rule.matchType,
-          targetHeader: rule.targetHeader || null,
-          pattern: rule.pattern,
-          remediation: rule.remediation,
-          enabled: rule.enabled,
-        },
-      });
-    }
-  }
-}
-
 export async function GET(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
@@ -44,10 +29,8 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    await ensureDefaultRules();
-    const rules = await prisma.customRule.findMany({
-      orderBy: { createdAt: "desc" },
-    });
+    await ensureDefaultCustomRules();
+    const rules = await listCustomRules();
     return NextResponse.json({
       rules: rules.map((r) => ({
         id: r.id,
@@ -74,27 +57,22 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    await ensureDefaultRules();
-    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    await ensureDefaultCustomRules();
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { action, rule, ruleId } = parsedBody.data;
 
-    if (action === "toggle" && ruleId) {
-      const existing = await prisma.customRule.findUnique({ where: { id: ruleId } });
-      if (!existing) {
+    if (action === "toggle" && typeof ruleId === "string" && ruleId.trim()) {
+      const allRules = await toggleCustomRuleById(ruleId.trim());
+      if (!allRules) {
         return NextResponse.json({ error: "Rule not found" }, { status: 404 });
       }
-      await prisma.customRule.update({
-        where: { id: ruleId },
-        data: { enabled: !existing.enabled },
-      });
-      const allRules = await prisma.customRule.findMany({ orderBy: { createdAt: "desc" } });
       return NextResponse.json({ success: true, rules: allRules });
     }
 
     if (action === "delete" && typeof ruleId === "string" && ruleId.trim()) {
       try {
-        await prisma.customRule.delete({ where: { id: ruleId.trim() } });
+        await deleteCustomRuleById(ruleId.trim());
       } catch (err) {
         if (isPrismaNotFoundError(err)) {
           return NextResponse.json({ error: "Custom rule not found" }, { status: 404 });
@@ -108,7 +86,7 @@ export async function POST(req: Request) {
         severity: "WARNING",
         details: { ruleId: ruleId.trim() },
       });
-      const allRules = await prisma.customRule.findMany({ orderBy: { createdAt: "desc" } });
+      const allRules = await listCustomRules();
       return NextResponse.json({ success: true, rules: allRules });
     }
 
@@ -121,17 +99,14 @@ export async function POST(req: Request) {
         );
       }
       const data = validated.data;
-      const created = await prisma.customRule.create({
-        data: {
-          name: data.name,
-          description: data.description,
-          severity: data.severity,
-          matchType: data.matchType,
-          targetHeader: data.targetHeader || null,
-          pattern: data.pattern,
-          remediation: data.remediation,
-          enabled: true,
-        },
+      const created = await createCustomRuleRecord({
+        name: data.name,
+        description: data.description,
+        severity: data.severity,
+        matchType: data.matchType,
+        targetHeader: data.targetHeader || null,
+        pattern: data.pattern,
+        remediation: data.remediation,
       });
       await recordAuditEvent({
         actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
@@ -141,7 +116,7 @@ export async function POST(req: Request) {
         severity: "INFO",
         details: { severity: created.severity, matchType: created.matchType },
       });
-      const allRules = await prisma.customRule.findMany({ orderBy: { createdAt: "desc" } });
+      const allRules = await listCustomRules();
       return NextResponse.json({ success: true, rule: created, rules: allRules }, { status: 201 });
     }
 

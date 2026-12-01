@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import {
+  getOrCreateWebhookConfig,
+  upsertWebhookConfigAtomic,
+} from "@/lib/repositories/settingsRepository";
 
 export async function GET(req: Request) {
   try {
@@ -11,18 +14,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    let config = await prisma.webhookConfig.findFirst();
-    if (!config) {
-      config = await prisma.webhookConfig.create({
-        data: {
-          url: "",
-          enabled: false,
-          notifyOnCritical: true,
-          notifyOnHigh: true,
-        },
-      });
-    }
-
+    const config = await getOrCreateWebhookConfig();
     return NextResponse.json(config);
   } catch {
     return NextResponse.json({ error: "Failed to load webhook configuration" }, { status: 500 });
@@ -51,45 +43,15 @@ export async function POST(req: Request) {
       }
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const current = await tx.webhookConfig.findFirst();
-      const effectiveUrl = trimmedUrl !== undefined ? trimmedUrl : (current?.url ?? "");
-      const nextEnabled = Boolean(enabled);
-
-      if (nextEnabled && !effectiveUrl) {
-        return {
-          errorResponse: NextResponse.json(
-            { error: "Webhook URL is required when webhook notifications are enabled." },
-            { status: 400 }
-          ),
-        };
-      }
-
-      if (current) {
-        const updated = await tx.webhookConfig.update({
-          where: { id: current.id },
-          data: {
-            url: trimmedUrl !== undefined ? trimmedUrl : current.url,
-            enabled: nextEnabled,
-            notifyOnCritical: Boolean(notifyOnCritical),
-            notifyOnHigh: Boolean(notifyOnHigh),
-          },
-        });
-        return { config: updated };
-      }
-      const created = await tx.webhookConfig.create({
-        data: {
-          url: trimmedUrl ?? "",
-          enabled: nextEnabled,
-          notifyOnCritical: Boolean(notifyOnCritical),
-          notifyOnHigh: Boolean(notifyOnHigh),
-        },
-      });
-      return { config: created };
+    const result = await upsertWebhookConfigAtomic({
+      trimmedUrl,
+      enabled: Boolean(enabled),
+      notifyOnCritical: Boolean(notifyOnCritical),
+      notifyOnHigh: Boolean(notifyOnHigh),
     });
 
-    if ("errorResponse" in result && result.errorResponse) {
-      return result.errorResponse;
+    if ("missingUrlError" in result && result.missingUrlError) {
+      return NextResponse.json({ error: result.missingUrlError }, { status: 400 });
     }
 
     return NextResponse.json(result.config);

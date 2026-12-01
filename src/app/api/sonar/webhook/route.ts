@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
 import { logger } from "@/lib/logger";
 import { decryptSecretAtRest } from "@/lib/security/secretBox";
+import {
+  findSonarConfig,
+  createSonarWebhookAnalysisRecord,
+} from "@/lib/repositories/settingsRepository";
+import { findTargetByNameOrUrlMatch } from "@/lib/repositories/targetRepository";
 import crypto from "node:crypto";
 
 function timingSafeMatch(received: string, expected: string): boolean {
@@ -13,7 +17,7 @@ function timingSafeMatch(received: string, expected: string): boolean {
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
-    const config = await prisma.sonarConfig.findFirst();
+    const config = await findSonarConfig();
     const secret = config?.token ? decryptSecretAtRest(config.token).trim() : "";
 
     if (!secret && process.env.NODE_ENV === "production") {
@@ -86,14 +90,7 @@ export async function POST(req: NextRequest) {
     const qgStatus = qualityGate.status === "OK" ? "PASSED" : "FAILED";
 
     // Attempt to match an existing Target by project name, key, or repository URL
-    const matchedTarget = await prisma.target.findFirst({
-      where: {
-        OR: [
-          { name: { contains: projectName } },
-          { url: { contains: projectKey } },
-        ],
-      },
-    });
+    const matchedTarget = await findTargetByNameOrUrlMatch(projectName, projectKey);
 
     // Parse conditions into issues or summary
     const conditions = Array.isArray(qualityGate.conditions)
@@ -116,30 +113,21 @@ export async function POST(req: NextRequest) {
 
     // Persist into CodeAnalysis table
     const branchSuffix = branch?.name ? ` [${branch.name}]` : "";
-    const record = await prisma.codeAnalysis.create({
-      data: {
-        targetId: matchedTarget ? matchedTarget.id : null,
-        fileName: `${projectKey}${branchSuffix}`,
-        language: "sonar-project",
-        linesOfCode: 0,
-        cyclomaticComplexity: 0,
-        cognitiveComplexity: 0,
-        technicalDebtMin: 0,
-        qualityGate: qgStatus,
-        securityRating: qgStatus === "PASSED" ? "A" : "D",
-        reliabilityRating: bugsCount === 0 ? "A" : "C",
-        maintainabilityRating: smellsCount === 0 ? "A" : "B",
-        hotspotsRating: hotspotsCount === 0 ? "A" : "C",
-        bugsCount,
-        vulnsCount,
-        smellsCount,
-        hotspotsCount,
-        issuesJson: JSON.stringify(conditions),
-        analyzedAt: (() => {
-          const parsed = analysedAt ? new Date(analysedAt) : null;
-          return parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date();
-        })(),
-      },
+    const parsedAnalysedAt = analysedAt ? new Date(analysedAt) : null;
+    const record = await createSonarWebhookAnalysisRecord({
+      targetId: matchedTarget ? matchedTarget.id : null,
+      fileName: `${projectKey}${branchSuffix}`,
+      qualityGate: qgStatus,
+      securityRating: qgStatus === "PASSED" ? "A" : "D",
+      reliabilityRating: bugsCount === 0 ? "A" : "C",
+      maintainabilityRating: smellsCount === 0 ? "A" : "B",
+      hotspotsRating: hotspotsCount === 0 ? "A" : "C",
+      bugsCount,
+      vulnsCount,
+      smellsCount,
+      hotspotsCount,
+      issuesJson: JSON.stringify(conditions),
+      analyzedAt: parsedAnalysedAt && !Number.isNaN(parsedAnalysedAt.getTime()) ? parsedAnalysedAt : new Date(),
     });
 
     return NextResponse.json({

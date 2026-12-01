@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { decryptSecretAtRest } from "@/lib/security/secretBox";
+import { findTargetById } from "@/lib/repositories/targetRepository";
+import { findSonarConfig } from "@/lib/repositories/settingsRepository";
 
 export async function POST(req: NextRequest) {
   try {
@@ -25,10 +26,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const targetExists = await prisma.target.findUnique({
-      where: { id: targetId.trim() },
-      select: { id: true },
-    });
+    const targetExists = await findTargetById(targetId.trim());
     if (!targetExists) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
     }
@@ -37,7 +35,7 @@ export async function POST(req: NextRequest) {
     let effectiveToken = typeof token === "string" ? token : "";
 
     if (!effectiveUrl) {
-      const config = await prisma.sonarConfig.findFirst();
+      const config = await findSonarConfig();
       if (!config) {
         return NextResponse.json(
           { error: "No Sonar configuration found in settings" },

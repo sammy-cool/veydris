@@ -1,28 +1,18 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { BRAND } from "@/config/brand";
-import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody, isPrismaNotFoundError } from "@/lib/api/apiResponse";
+import {
+  ensureDefaultTeamMembers,
+  listTeamMembers,
+  findTeamMemberByEmail,
+  findTeamMemberById,
+  createTeamMemberRecord,
+  deleteTeamMemberById,
+} from "@/lib/repositories/settingsRepository";
 
 const teamEmailSchema = z.string().trim().toLowerCase().email();
-
-const DEFAULT_TEAM = [
-  { name: "Security Admin", email: BRAND.defaultAdminEmail, role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
-  { name: "DevOps CI Automation", email: "ci-bot@veydris.local", role: "Service Account", roleBadge: "bg-slate-800 text-slate-300 border-slate-700", status: "Active" },
-  { name: "Lead Security Researcher", email: "research@veydris.local", role: "Security Auditor", roleBadge: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20", status: "Active" },
-];
-
-async function ensureDefaultTeam() {
-  const count = await prisma.teamMember.count();
-  if (count === 0) {
-    for (const member of DEFAULT_TEAM) {
-      await prisma.teamMember.create({
-        data: member,
-      });
-    }
-  }
-}
 
 export async function GET(req: Request) {
   try {
@@ -31,10 +21,8 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    await ensureDefaultTeam();
-    const members = await prisma.teamMember.findMany({
-      orderBy: { createdAt: "asc" },
-    });
+    await ensureDefaultTeamMembers();
+    const members = await listTeamMembers();
     return NextResponse.json(members);
   } catch {
     return NextResponse.json({ error: "Failed to load team members" }, { status: 500 });
@@ -63,7 +51,7 @@ export async function POST(req: Request) {
     const normalizedEmail = parsedEmail.data;
     const trimmedName = name.trim();
 
-    const existing = await prisma.teamMember.findUnique({ where: { email: normalizedEmail } });
+    const existing = await findTeamMemberByEmail(normalizedEmail);
     if (existing) {
       return NextResponse.json({ error: "Team member with this email already exists" }, { status: 409 });
     }
@@ -77,17 +65,15 @@ export async function POST(req: Request) {
 
     const safeRole = typeof role === "string" && role.trim() ? role.trim() : "Security Auditor";
 
-    const newMember = await prisma.teamMember.create({
-      data: {
-        name: trimmedName,
-        email: normalizedEmail,
-        role: safeRole,
-        roleBadge: roleBadgeMap[safeRole] || "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
-        status: "Active",
-      },
+    const newMember = await createTeamMemberRecord({
+      name: trimmedName,
+      email: normalizedEmail,
+      role: safeRole,
+      roleBadge: roleBadgeMap[safeRole] || "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+      status: "Active",
     });
 
-    const allMembers = await prisma.teamMember.findMany({ orderBy: { createdAt: "asc" } });
+    const allMembers = await listTeamMembers();
     return NextResponse.json({ success: true, member: newMember, members: allMembers }, { status: 201 });
   } catch {
     return NextResponse.json({ error: "Failed to invite team member" }, { status: 500 });
@@ -108,7 +94,7 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Member id is required" }, { status: 400 });
     }
 
-    const targetMember = await prisma.teamMember.findUnique({ where: { id } });
+    const targetMember = await findTeamMemberById(id);
     if (targetMember && (targetMember.role === "Owner / SecOps" || targetMember.email === BRAND.defaultAdminEmail)) {
       return NextResponse.json(
         { error: "Cannot remove the primary workspace owner." },
@@ -117,14 +103,14 @@ export async function DELETE(req: Request) {
     }
 
     try {
-      await prisma.teamMember.delete({ where: { id } });
+      await deleteTeamMemberById(id);
     } catch (err) {
       if (isPrismaNotFoundError(err)) {
         return NextResponse.json({ error: "Team member not found" }, { status: 404 });
       }
       throw err;
     }
-    const allMembers = await prisma.teamMember.findMany({ orderBy: { createdAt: "asc" } });
+    const allMembers = await listTeamMembers();
     return NextResponse.json({ success: true, members: allMembers });
   } catch {
     return NextResponse.json({ error: "Failed to remove team member" }, { status: 500 });

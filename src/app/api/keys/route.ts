@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
+import {
+  listApiKeys,
+  createApiKeyRecord,
+  deleteApiKeyById,
+} from "@/lib/repositories/settingsRepository";
 import crypto from "node:crypto";
 
 export async function GET(req: Request) {
@@ -12,9 +16,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const keys = await prisma.apiKey.findMany({
-      orderBy: { createdAt: "desc" },
-    });
+    const keys = await listApiKeys();
 
     const mapped = keys.map((k) => ({
       id: k.id,
@@ -56,12 +58,10 @@ export async function POST(req: Request) {
     const fullToken = `vyd_${randomBytes}`;
     const keyHash = crypto.createHash("sha256").update(fullToken).digest("hex");
 
-    const created = await prisma.apiKey.create({
-      data: {
-        name,
-        prefix,
-        keyHash,
-      },
+    const created = await createApiKeyRecord({
+      name,
+      prefix,
+      keyHash,
     });
 
     await recordAuditEvent({
@@ -101,9 +101,7 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Key id required" }, { status: 400 });
     }
 
-    await prisma.apiKey.delete({
-      where: { id },
-    });
+    await deleteApiKeyById(id);
 
     await recordAuditEvent({
       actor: rbac.auth.userEmail || "Admin",

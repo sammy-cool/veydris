@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { triggerScheduledAuditsIfDue } from "@/lib/scheduler/cronEngine";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import {
+  getOrCreateScanSchedule,
+  upsertScanScheduleAtomic,
+  countTargetsDueBefore,
+} from "@/lib/repositories/settingsRepository";
 
 const frequencySchema = z.enum(["6h", "daily", "weekly"]);
 
@@ -14,15 +18,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    let schedule = await prisma.scanSchedule.findFirst();
-    if (!schedule) {
-      schedule = await prisma.scanSchedule.create({
-        data: {
-          frequency: "daily",
-          enabled: true,
-        },
-      });
-    }
+    const schedule = await getOrCreateScanSchedule();
 
     // Check count of targets due
     const windowHoursMap: Record<string, number> = {
@@ -33,14 +29,7 @@ export async function GET(req: Request) {
     const maxHours = windowHoursMap[schedule.frequency] || 24;
     const cutoffTime = new Date(Date.now() - maxHours * 3600 * 1000);
 
-    const targetsDueCount = await prisma.target.count({
-      where: {
-        OR: [
-          { lastScannedAt: null },
-          { lastScannedAt: { lt: cutoffTime } },
-        ],
-      },
-    });
+    const targetsDueCount = await countTargetsDueBefore(cutoffTime);
 
     return NextResponse.json({
       frequency: schedule.frequency,
@@ -76,23 +65,9 @@ export async function POST(req: Request) {
     }
     const safeEnabled = typeof enabled === "boolean" ? enabled : Boolean(enabled);
 
-    const schedule = await prisma.$transaction(async (tx) => {
-      const existing = await tx.scanSchedule.findFirst();
-      if (existing) {
-        return tx.scanSchedule.update({
-          where: { id: existing.id },
-          data: {
-            frequency: safeFrequency || existing.frequency,
-            enabled: safeEnabled,
-          },
-        });
-      }
-      return tx.scanSchedule.create({
-        data: {
-          frequency: safeFrequency || "daily",
-          enabled: safeEnabled,
-        },
-      });
+    const schedule = await upsertScanScheduleAtomic({
+      frequency: safeFrequency,
+      enabled: safeEnabled,
     });
 
     let auditExecution = null;

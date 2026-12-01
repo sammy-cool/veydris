@@ -41,6 +41,24 @@ export async function listTargetsWithSummary(page = 1, limit = 100) {
   return { total, items };
 }
 
+export async function findTargetByNameOrUrlMatch(projectName: string, projectKey: string) {
+  return prisma.target.findFirst({
+    where: {
+      OR: [
+        { name: { contains: projectName } },
+        { url: { contains: projectKey } },
+      ],
+    },
+  });
+}
+
+export async function findTargetScores(targetId?: string | null) {
+  return prisma.target.findMany({
+    where: targetId ? { id: targetId } : {},
+    select: { securityScore: true },
+  });
+}
+
 export async function findTargetById(id: string) {
   return prisma.target.findUnique({ where: { id } });
 }

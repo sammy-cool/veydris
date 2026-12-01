@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { encryptSecretAtRest, decryptSecretAtRest } from "@/lib/security/secretBox";
+import {
+  findSonarConfig,
+  getOrCreateSonarConfig,
+  upsertSonarConfigAtomic,
+} from "@/lib/repositories/settingsRepository";
 
 export async function GET(req: Request) {
   try {
@@ -14,18 +18,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    let config = await prisma.sonarConfig.findFirst();
-    if (!config) {
-      config = await prisma.sonarConfig.create({
-        data: {
-          serverUrl: "https://sonarcloud.io",
-          token: "",
-          organization: "",
-          defaultGate: "Sonar way",
-          autoSync: false,
-        },
-      });
-    }
+    const config = await getOrCreateSonarConfig();
 
     return NextResponse.json({
       config: {
@@ -67,38 +60,17 @@ export async function POST(req: NextRequest) {
     const safeOrg = typeof organization === "string" && organization.trim() ? organization.trim() : null;
     const safeGate = typeof defaultGate === "string" && defaultGate.trim() ? defaultGate.trim() : "Sonar way";
 
-    const existing = await prisma.$transaction(async (tx) => {
-      const current = await tx.sonarConfig.findFirst();
-      if (current) {
-        const updateData: {
-          serverUrl: string;
-          organization: string | null;
-          defaultGate: string;
-          autoSync: boolean;
-          token?: string;
-        } = {
-          serverUrl: serverUrl.trim(),
-          organization: safeOrg,
-          defaultGate: safeGate,
-          autoSync: Boolean(autoSync),
-        };
-        if (typeof token === "string" && token.trim().length > 0) {
-          updateData.token = encryptSecretAtRest(token.trim());
-        }
-        return tx.sonarConfig.update({
-          where: { id: current.id },
-          data: updateData,
-        });
-      }
-      return tx.sonarConfig.create({
-        data: {
-          serverUrl: serverUrl.trim(),
-          token: typeof token === "string" && token.trim() ? encryptSecretAtRest(token.trim()) : "",
-          organization: safeOrg,
-          defaultGate: safeGate,
-          autoSync: Boolean(autoSync),
-        },
-      });
+    const encryptedToken =
+      typeof token === "string" && token.trim().length > 0
+        ? encryptSecretAtRest(token.trim())
+        : undefined;
+
+    const existing = await upsertSonarConfigAtomic({
+      serverUrl: serverUrl.trim(),
+      encryptedToken,
+      organization: safeOrg,
+      defaultGate: safeGate,
+      autoSync: Boolean(autoSync),
     });
 
     return NextResponse.json({
@@ -132,7 +104,7 @@ export async function PUT(req: NextRequest) {
     let targetToken = typeof token === "string" ? token : "";
 
     if (!targetUrl) {
-      const config = await prisma.sonarConfig.findFirst();
+      const config = await findSonarConfig();
       if (!config) {
         return NextResponse.json({ error: "No Sonar server configured" }, { status: 400 });
       }
