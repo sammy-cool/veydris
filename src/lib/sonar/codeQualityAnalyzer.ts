@@ -562,7 +562,9 @@ function runAstRules(sourceCode: string, fileName: string, language: string, iss
         issues.push(astIssue);
       }
     }
-  } catch {}
+  } catch {
+    // Non-fatal fallback: continue with pattern-based SAST rules if AST parsing rejects non-TS/JS syntax
+  }
 }
 
 interface IssueSummary {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { enumerateSubdomains, extractDomain } from "@/lib/scanner/subdomainEnumerator";
-import { prisma } from "@/lib/db/prisma";
+import { findTargetById } from "@/lib/repositories/targetRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { checkRateLimit } from "@/lib/security/rateLimiter";
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
 
     let targetDomain = typeof domain === "string" ? domain.trim() : undefined;
     if (!targetDomain && typeof targetId === "string" && targetId.trim()) {
-      const target = await prisma.target.findUnique({ where: { id: targetId.trim() } });
+      const target = await findTargetById(targetId.trim());
       if (!target) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }

@@ -50,6 +50,18 @@ export async function queryScans(page: number, limit: number) {
   return { total, items };
 }
 
+export async function listRecentScans(take = 6) {
+  return prisma.scanJob.findMany({
+    take,
+    orderBy: { createdAt: "desc" },
+    include: {
+      target: {
+        select: { name: true, url: true },
+      },
+    },
+  });
+}
+
 export async function resolveOrCreateScanTarget(params: {
   targetId?: string;
   targetUrl?: string;

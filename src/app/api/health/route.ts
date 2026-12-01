@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { APP_META } from "@/constants";
 import { getEnvAudit } from "@/config/env";
-import { prisma, isTursoActive } from "@/lib/db/prisma";
+import { getDatabaseDriverLabel, probeDatabaseLatencyMs } from "@/lib/repositories/systemRepository";
 import { getHeartbeatStatus } from "@/lib/services/autonomousHeartbeat";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { logger } from "@/lib/logger";
 
 export async function HEAD() {
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await probeDatabaseLatencyMs();
     return new Response(null, { status: 200 });
   } catch {
     return new Response(null, { status: 503 });
@@ -17,10 +17,7 @@ export async function HEAD() {
 
 export async function GET(req: Request) {
   try {
-    const startTime = Date.now();
-    // Probe database connectivity & measure latency
-    await prisma.$queryRaw`SELECT 1`;
-    const dbLatencyMs = Date.now() - startTime;
+    const dbLatencyMs = await probeDatabaseLatencyMs();
 
     const auth = req ? await validateRequestAuth(req) : null;
     const isAdmin = Boolean(auth?.authenticated && auth.userRole === "ADMIN");
@@ -33,7 +30,7 @@ export async function GET(req: Request) {
       database: {
         status: "connected",
         latencyMs: dbLatencyMs,
-        ...(isAdmin ? { driver: isTursoActive() ? "Turso (libSQL Cloud)" : "SQLite (WAL mode)" } : {}),
+        ...(isAdmin ? { driver: getDatabaseDriverLabel() } : {}),
       },
       engines: {
         dastScanner: "active",

@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
-import { prisma } from "@/lib/db/prisma";
+import { findTargetById } from "@/lib/repositories/targetRepository";
+import {
+  findVulnerabilityById,
+  listActiveVulnerabilitiesByTarget,
+} from "@/lib/repositories/vulnerabilityRepository";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import {
@@ -61,22 +65,18 @@ export async function POST(req: Request) {
     let auditTargetName: string;
 
     if (vulnerabilityId) {
-      const dbVuln = await prisma.vulnerability.findUnique({ where: { id: vulnerabilityId } });
+      const dbVuln = await findVulnerabilityById(vulnerabilityId);
       if (!dbVuln) {
         return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
       }
       items = [dbVuln];
       auditTargetName = dbVuln.title;
     } else if (targetId) {
-      const target = await prisma.target.findUnique({ where: { id: targetId } });
+      const target = await findTargetById(targetId);
       if (!target) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }
-      const dbVulns = await prisma.vulnerability.findMany({
-        where: { targetId, status: { in: ["OPEN", "IN_REVIEW"] } },
-        orderBy: { cvssScore: "desc" },
-        take: 50,
-      });
+      const dbVulns = await listActiveVulnerabilitiesByTarget(targetId, 50);
       items = dbVulns;
       auditTargetName = target.name;
     } else if (vulnerability) {

@@ -40,6 +40,14 @@ interface TeamMember {
   status: "Active" | "Pending";
 }
 
+interface ApiKeyItem {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsed: string;
+}
+
 const defaultTeam: TeamMember[] = [
   { id: "1", name: "Security Admin", email: BRAND.defaultAdminEmail, role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
   { id: "2", name: "DevOps CI Automation", email: "ci-bot@veydris.local", role: "Service Account", roleBadge: "bg-slate-800 text-slate-300 border-slate-700", status: "Active" },
@@ -299,7 +307,7 @@ function TwoFactorAuthCard({
 
 function renderApiKeyRows(
   isKeysLoading: boolean,
-  apiKeys: any[],
+  apiKeys: ApiKeyItem[],
   handleDeleteKey: (id: string) => void,
   handleCopy: (id: string, text: string) => void,
   copiedKey: string | null
@@ -451,7 +459,7 @@ export default function SettingsPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("Security Auditor");
 
-  const [apiKeys, setApiKeys] = useState<any[]>([]);
+  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
   const [isKeysLoading, setIsKeysLoading] = useState(true);
 
   const [orgName, setOrgName] = useState(`${BRAND.name} Security Operations`);
@@ -718,7 +726,9 @@ export default function SettingsPage() {
         const u = JSON.parse(stored);
         if (u.email) setCurrentUserEmail(u.email);
       }
-    } catch {}
+    } catch (err) {
+      console.warn("Failed to parse saved user session metadata", err);
+    }
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
     if (savedOrg) setOrgName(savedOrg);
@@ -1241,7 +1251,9 @@ export default function SettingsPage() {
                     setWebhookUrl(e.target.value);
                     try {
                       localStorage.setItem("veydris_webhook_url", e.target.value);
-                    } catch {}
+                    } catch (err) {
+                      console.warn("Failed to persist webhook URL to localStorage", err);
+                    }
                   }}
                   className="flex-1 h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
                 />

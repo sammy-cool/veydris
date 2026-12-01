@@ -33,8 +33,17 @@ function getConsoleLogClasses(line: string): string {
   return "text-slate-300";
 }
 
+type ScanStreamEvent =
+  | { type: "START" | "LOG"; message: string; progress?: number }
+  | {
+      type: "FINDING";
+      finding: { severity: string; title: string; affectedUrl: string };
+    }
+  | { type: "COMPLETE"; message: string; scanJob: ScanJobDto }
+  | { type: "ERROR"; message: string };
+
 function processScanStreamEvent(
-  evt: any,
+  evt: ScanStreamEvent,
   setLiveLogs: React.Dispatch<React.SetStateAction<string[]>>,
   setLiveProgress: React.Dispatch<React.SetStateAction<number>>,
   setSelectedScan: (scan: ScanJobDto) => void,

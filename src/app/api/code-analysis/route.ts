@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import { targetExistsById } from "@/lib/repositories/targetRepository";
+import {
+  createCodeAnalysisRecord,
+  deleteCodeAnalysisById,
+  listCodeAnalyses,
+  purgeAllCodeAnalyses,
+} from "@/lib/repositories/codeAnalysisRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
@@ -36,10 +42,7 @@ export async function POST(req: NextRequest) {
 
     const cleanTargetId = typeof targetId === "string" && targetId.trim() ? targetId.trim() : null;
     if (cleanTargetId) {
-      const targetExists = await prisma.target.findUnique({
-        where: { id: cleanTargetId },
-        select: { id: true },
-      });
+      const targetExists = await targetExistsById(cleanTargetId);
       if (!targetExists) {
         return apiError("Target not found", 404);
       }
@@ -52,26 +55,24 @@ export async function POST(req: NextRequest) {
     );
 
     // Persist analysis report to SQLite
-    const saved = await prisma.codeAnalysis.create({
-      data: {
-        targetId: cleanTargetId,
-        fileName: report.fileName,
-        language: report.language,
-        linesOfCode: report.linesOfCode,
-        cyclomaticComplexity: report.cyclomaticComplexity,
-        cognitiveComplexity: report.cognitiveComplexity,
-        technicalDebtMin: report.technicalDebtMin,
-        qualityGate: report.qualityGate,
-        securityRating: report.ratings.security,
-        reliabilityRating: report.ratings.reliability,
-        maintainabilityRating: report.ratings.maintainability,
-        hotspotsRating: report.ratings.hotspots,
-        bugsCount: report.counts.bugs,
-        vulnsCount: report.counts.vulnerabilities,
-        smellsCount: report.counts.codeSmells,
-        hotspotsCount: report.counts.securityHotspots,
-        issuesJson: JSON.stringify(report.issues),
-      },
+    const saved = await createCodeAnalysisRecord({
+      targetId: cleanTargetId,
+      fileName: report.fileName,
+      language: report.language,
+      linesOfCode: report.linesOfCode,
+      cyclomaticComplexity: report.cyclomaticComplexity,
+      cognitiveComplexity: report.cognitiveComplexity,
+      technicalDebtMin: report.technicalDebtMin,
+      qualityGate: report.qualityGate,
+      securityRating: report.ratings.security,
+      reliabilityRating: report.ratings.reliability,
+      maintainabilityRating: report.ratings.maintainability,
+      hotspotsRating: report.ratings.hotspots,
+      bugsCount: report.counts.bugs,
+      vulnsCount: report.counts.vulnerabilities,
+      smellsCount: report.counts.codeSmells,
+      hotspotsCount: report.counts.securityHotspots,
+      issuesJson: JSON.stringify(report.issues),
     });
 
     return NextResponse.json(
@@ -101,20 +102,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const targetId = searchParams.get("targetId");
 
-    const analyses = await prisma.codeAnalysis.findMany({
-      where: targetId ? { targetId } : undefined,
-      include: {
-        target: {
-          select: {
-            id: true,
-            name: true,
-            url: true,
-          },
-        },
-      },
-      orderBy: { analyzedAt: "desc" },
-      take: 20,
-    });
+    const analyses = await listCodeAnalyses(targetId, 20);
 
     return NextResponse.json({ analyses });
   } catch (error) {
@@ -138,7 +126,7 @@ export async function DELETE(req: NextRequest) {
     const confirm = searchParams.get("confirm");
 
     if (id) {
-      await prisma.codeAnalysis.delete({ where: { id } });
+      await deleteCodeAnalysisById(id);
       await recordAuditEvent({
         actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
         action: "CODE_ANALYSIS_DELETED",
@@ -153,7 +141,7 @@ export async function DELETE(req: NextRequest) {
           400
         );
       }
-      const deleted = await prisma.codeAnalysis.deleteMany({});
+      const deleted = await purgeAllCodeAnalyses();
       await recordAuditEvent({
         actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
         action: "CODE_ANALYSIS_PURGED",

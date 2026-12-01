@@ -63,7 +63,9 @@ function extractForms(html: string, currentUrl: string, baseOrigin: string, disc
           parameterNames: paramNames,
         });
       }
-    } catch {}
+    } catch {
+      // Skip malformed form action URLs discovered during HTML crawling
+    }
   }
   return count;
 }
@@ -92,7 +94,9 @@ function extractAnchors(
       if (resolved.origin === baseOrigin && !visited.has(cleanUrl) && queue.length < maxPages * 2) {
         queue.push(cleanUrl);
       }
-    } catch {}
+    } catch {
+      // Skip unparseable href values discovered during HTML crawling
+    }
   }
 }
 
@@ -112,7 +116,9 @@ function extractScripts(html: string, currentUrl: string, baseOrigin: string, di
           parameterNames: [],
         });
       }
-    } catch {}
+    } catch {
+      // Skip unparseable script src attributes discovered during HTML crawling
+    }
   }
 }
 

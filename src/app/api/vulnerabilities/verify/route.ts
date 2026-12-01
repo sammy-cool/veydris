@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
-import { calculateSecurityScore } from "@/lib/domain/calculator";
+import { findLatestCodeAnalysisByTarget } from "@/lib/repositories/codeAnalysisRepository";
+import {
+  findVulnerabilityWithTarget,
+  resolveVulnerabilityAndRescore,
+} from "@/lib/repositories/vulnerabilityRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
-import { Severity, VulnerabilityStatus } from "@/types";
 import { resolveTxt } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
 
@@ -88,10 +90,7 @@ async function verifyDnsFinding(vuln: VerifyVulnContext, titleLower: string): Pr
 
 async function verifySastFinding(vuln: VerifyVulnContext, titleLower: string): Promise<VerificationOutcome> {
   try {
-    const latestAnalysis = await prisma.codeAnalysis.findFirst({
-      where: { targetId: vuln.targetId },
-      orderBy: { analyzedAt: "desc" },
-    });
+    const latestAnalysis = await findLatestCodeAnalysisByTarget(vuln.targetId);
 
     const evidence = `SAST Code Verification on ${vuln.affectedUrl} against target ${vuln.target.name}`;
 
@@ -353,10 +352,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Vulnerability id is required" }, { status: 400 });
     }
 
-    const vuln = await prisma.vulnerability.findUnique({
-      where: { id },
-      include: { target: true },
-    });
+    const vuln = await findVulnerabilityWithTarget(id);
 
     if (!vuln) {
       return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
@@ -390,35 +386,11 @@ export async function POST(req: Request) {
     // If resolved, update database record and recalculate target security score atomically
     let newScore = vuln.target.securityScore;
     if (outcome.isResolved) {
-      newScore = await prisma.$transaction(async (tx) => {
-        await tx.vulnerability.update({
-          where: { id: vuln.id },
-          data: {
-            status: "RESOLVED",
-            resolvedAt: new Date(),
-          },
-        });
-
-        const allTargetVulns = await tx.vulnerability.findMany({
-          where: { targetId: vuln.targetId },
-          select: { id: true, severity: true, status: true },
-        });
-
-        const computedScore = calculateSecurityScore(
-          allTargetVulns.map((v) => ({
-            severity: v.severity as Severity,
-            status: (v.id === vuln.id ? "RESOLVED" : v.status) as VulnerabilityStatus,
-          })),
-          vuln.target.sslStatus
-        );
-
-        await tx.target.update({
-          where: { id: vuln.targetId },
-          data: { securityScore: computedScore },
-        });
-
-        return computedScore;
-      });
+      newScore = await resolveVulnerabilityAndRescore(
+        vuln.id,
+        vuln.targetId,
+        vuln.target.sslStatus
+      );
     }
 
     return NextResponse.json({

@@ -59,6 +59,18 @@ export async function findTargetScores(targetId?: string | null) {
   });
 }
 
+export async function countTargets(): Promise<number> {
+  return prisma.target.count();
+}
+
+export async function targetExistsById(id: string): Promise<boolean> {
+  const found = await prisma.target.findUnique({
+    where: { id },
+    select: { id: true },
+  });
+  return Boolean(found);
+}
+
 export async function findTargetById(id: string) {
   return prisma.target.findUnique({ where: { id } });
 }

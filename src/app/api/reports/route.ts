@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { BRAND } from "@/config/brand";
 import { APP_META } from "@/constants";
-import { prisma } from "@/lib/db/prisma";
+import { listCodeAnalysesSummary } from "@/lib/repositories/codeAnalysisRepository";
+import { loadReportExportTargets } from "@/lib/repositories/systemRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { generateHtmlComplianceDossier } from "@/lib/reports/htmlReportGenerator";
 
@@ -333,34 +334,7 @@ export async function GET(req: Request) {
     const format = searchParams.get("format") || "json";
     const targetId = searchParams.get("targetId");
 
-    const targets = await prisma.target.findMany({
-      where: targetId && targetId !== "ALL" ? { id: targetId } : {},
-      take: 500,
-      include: {
-        vulnerabilities: {
-          select: {
-            id: true,
-            title: true,
-            severity: true,
-            status: true,
-            cvssScore: true,
-            cweId: true,
-            cveId: true,
-            affectedUrl: true,
-            httpMethod: true,
-            detectedAt: true,
-          },
-          take: 2000,
-        },
-        complianceAudits: {
-          select: {
-            framework: true,
-            scorePercentage: true,
-            auditedAt: true,
-          },
-        },
-      },
-    });
+    const targets = await loadReportExportTargets(targetId);
 
     if (targetId && targetId !== "ALL" && targets.length === 0) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
@@ -396,16 +370,7 @@ export async function GET(req: Request) {
     const pciFw = buildPciFramework(hasCryptoFailure, hasInjection, hasXss);
     const hipaaFw = buildHipaaFramework(hasExposure, hasCryptoFailure, hasInjection, hasMisconfig);
 
-    const codeAnalyses = await prisma.codeAnalysis.findMany({
-      where: targetId && targetId !== "ALL" ? { targetId } : {},
-      select: {
-        qualityGate: true,
-        linesOfCode: true,
-        technicalDebtMin: true,
-      },
-      orderBy: { analyzedAt: "desc" },
-      take: 1000,
-    });
+    const codeAnalyses = await listCodeAnalysesSummary(targetId, 1000);
 
     const totalAudits = codeAnalyses.length;
     const passedGates = codeAnalyses.filter((c) => c.qualityGate === "PASSED").length;

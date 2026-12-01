@@ -22,7 +22,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const parsedBody = await parseJsonBody<Record<string, any>>(req);
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
     const {
@@ -65,10 +65,13 @@ export async function POST(req: Request) {
     const safeConcurrency = Math.min(100, Math.max(1, parseInt(String(concurrency), 10) || 20));
     const safeDurationSec = Math.min(60, Math.max(1, parseInt(String(durationSec), 10) || 5));
 
-    const validPatterns = ["CONSTANT_LOAD", "SPIKE_BURST", "STEP_RAMP_UP", "CHAOS_JITTER"];
-    const safePattern = validPatterns.includes(trafficPattern) ? trafficPattern : "CONSTANT_LOAD";
+    const validPatterns: readonly TrafficPattern[] = ["CONSTANT_LOAD", "SPIKE_BURST", "STEP_RAMP_UP", "CHAOS_JITTER"];
+    const safePattern: TrafficPattern =
+      typeof trafficPattern === "string" && validPatterns.includes(trafficPattern as TrafficPattern)
+        ? (trafficPattern as TrafficPattern)
+        : "CONSTANT_LOAD";
 
-    const validVectors = [
+    const validVectors: readonly AdvancedAttackVector[] = [
       "STANDARD_FLOOD",
       "SQLI_INJECTION_FLOOD",
       "XSS_POLYGLOT_STORM",
@@ -78,10 +81,16 @@ export async function POST(req: Request) {
       "SLOWLORIS_CONNECTION_DRAIN",
       "HTTP2_RAPID_RESET_EMULATION",
     ];
-    const safeVector = validVectors.includes(attackVector) ? attackVector : "STANDARD_FLOOD";
+    const safeVector: AdvancedAttackVector =
+      typeof attackVector === "string" && validVectors.includes(attackVector as AdvancedAttackVector)
+        ? (attackVector as AdvancedAttackVector)
+        : "STANDARD_FLOOD";
 
-    const validGeos = ["US_EAST", "EU_WEST", "AP_SOUTH", "GLOBAL_MIX"];
-    const safeGeo = validGeos.includes(geoRegion) ? geoRegion : "GLOBAL_MIX";
+    const validGeos: readonly GeoRegion[] = ["US_EAST", "EU_WEST", "AP_SOUTH", "GLOBAL_MIX"];
+    const safeGeo: GeoRegion =
+      typeof geoRegion === "string" && validGeos.includes(geoRegion as GeoRegion)
+        ? (geoRegion as GeoRegion)
+        : "GLOBAL_MIX";
 
     const parsedSla = parseFloat(String(targetSla));
     const safeSla = !isNaN(parsedSla) && parsedSla >= 90 && parsedSla <= 99.999 ? parsedSla : 99.9;
@@ -104,9 +113,9 @@ export async function POST(req: Request) {
       targetUrl: normalizedTarget,
       concurrency: safeConcurrency,
       durationSec: safeDurationSec,
-      trafficPattern: safePattern as TrafficPattern,
-      attackVector: safeVector as AdvancedAttackVector,
-      geoRegion: safeGeo as GeoRegion,
+      trafficPattern: safePattern,
+      attackVector: safeVector,
+      geoRegion: safeGeo,
       targetSla: safeSla,
       enableCacheBusting: Boolean(enableCacheBusting || safeVector === "CACHE_BUST_ORIGIN"),
       httpMethod: safeMethod,

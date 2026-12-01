@@ -115,9 +115,55 @@ export function findSourceFiles(dir: string, baseDir = dir): string[] {
   return results;
 }
 
-export function formatSarifOutput(sastIssues: CodeIssue[], toolName = `${BRAND.name} SAST Engine`): any {
-  const rulesMap = new Map<string, any>();
-  const results: any[] = [];
+interface SarifDriverRule {
+  id: string;
+  name: string;
+  shortDescription: { text: string };
+  help: { text: string };
+  properties: {
+    tags: string[];
+    precision: string;
+  };
+}
+
+interface SarifResultEntry {
+  ruleId: string;
+  level: "error" | "warning";
+  message: { text: string };
+  locations: Array<{
+    physicalLocation: {
+      artifactLocation: { uri: string };
+      region: {
+        startLine: number;
+        startColumn?: number;
+        snippet?: { text: string };
+      };
+    };
+  }>;
+}
+
+export interface SarifReport {
+  $schema: string;
+  version: string;
+  runs: Array<{
+    tool: {
+      driver: {
+        name: string;
+        version: string;
+        informationUri: string;
+        rules: SarifDriverRule[];
+      };
+    };
+    results: SarifResultEntry[];
+  }>;
+}
+
+export function formatSarifOutput(
+  sastIssues: CodeIssue[],
+  toolName = `${BRAND.name} SAST Engine`
+): SarifReport {
+  const rulesMap = new Map<string, SarifDriverRule>();
+  const results: SarifResultEntry[] = [];
 
   for (const issue of sastIssues) {
     if (!rulesMap.has(issue.ruleId)) {

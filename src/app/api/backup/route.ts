@@ -3,7 +3,10 @@ import crypto from "crypto";
 import { z } from "zod";
 import { BRAND } from "@/config/brand";
 import { APP_META } from "@/constants";
-import { prisma } from "@/lib/db/prisma";
+import {
+  exportSystemBackupSnapshot,
+  restoreSystemBackupAtomic,
+} from "@/lib/repositories/systemRepository";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
@@ -69,7 +72,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const [
+    const {
       targets,
       vulnerabilities,
       scanJobs,
@@ -77,15 +80,7 @@ export async function GET(req: Request) {
       complianceAudits,
       auditLogs,
       webhookConfig,
-    ] = await Promise.all([
-      prisma.target.findMany({ take: 500 }),
-      prisma.vulnerability.findMany({ take: 2000 }),
-      prisma.scanJob.findMany({ take: 1000 }),
-      prisma.customRule.findMany({ take: 500 }),
-      prisma.complianceAudit.findMany({ take: 500 }),
-      prisma.auditLog.findMany({ take: 500, orderBy: { timestamp: "desc" } }),
-      prisma.webhookConfig.findFirst(),
-    ]);
+    } = await exportSystemBackupSnapshot();
 
     const backupPayload = {
       platform: `${BRAND.name} Security Operations`,
@@ -203,64 +198,10 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      const { restoredTargets, restoredRules } = await prisma.$transaction(async (tx) => {
-        let targetsCount = 0;
-        let rulesCount = 0;
-
-        if (Array.isArray(body.data.targets)) {
-          for (const t of body.data.targets) {
-            await tx.target.upsert({
-              where: { url: t.url },
-              update: {
-                name: t.name,
-                environment: t.environment || "production",
-                securityScore: t.securityScore ?? 100,
-                sslStatus: t.sslStatus || "Valid",
-              },
-              create: {
-                name: t.name,
-                url: t.url,
-                environment: t.environment || "production",
-                securityScore: t.securityScore ?? 100,
-                sslStatus: t.sslStatus || "Valid",
-              },
-            });
-            targetsCount++;
-          }
-        }
-
-        if (Array.isArray(body.data.customRules)) {
-          for (const r of body.data.customRules) {
-            await tx.customRule.upsert({
-              where: { id: r.id },
-              update: {
-                name: r.name,
-                description: r.description || "",
-                severity: r.severity || "HIGH",
-                matchType: r.matchType || "header_missing",
-                targetHeader: r.targetHeader || null,
-                pattern: r.pattern,
-                remediation: r.remediation || "",
-                enabled: r.enabled ?? true,
-              },
-              create: {
-                id: r.id,
-                name: r.name,
-                description: r.description || "",
-                severity: r.severity || "HIGH",
-                matchType: r.matchType || "header_missing",
-                targetHeader: r.targetHeader || null,
-                pattern: r.pattern,
-                remediation: r.remediation || "",
-                enabled: r.enabled ?? true,
-              },
-            });
-            rulesCount++;
-          }
-        }
-
-        return { restoredTargets: targetsCount, restoredRules: rulesCount };
-      });
+      const { restoredTargets, restoredRules } = await restoreSystemBackupAtomic(
+        body.data.targets,
+        body.data.customRules
+      );
 
       await recordAuditEvent({
         action: "DATABASE_RESTORE_EXECUTED",

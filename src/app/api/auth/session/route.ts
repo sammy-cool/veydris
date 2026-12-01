@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import {
+  countUsers,
+  findUserByEmail,
+  registerUserAtomic,
+} from "@/lib/repositories/userRepository";
 import { AUTH_CONSTANTS } from "@/constants";
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
-import { verifyPassword, hashPassword } from "@/lib/auth/password";
+import { verifyPassword } from "@/lib/auth/password";
 import { verifyTotpToken } from "@/lib/auth/totp";
 import { decryptSecretAtRest } from "@/lib/security/secretBox";
 import { parseJsonBody } from "@/lib/api/apiResponse";
@@ -37,34 +41,13 @@ export async function POST(req: Request) {
         );
       }
 
-      const txResult = await prisma.$transaction(async (tx) => {
-        const userCount = await tx.user.count();
-        const first = userCount === 0;
-
-        if (!first && process.env.NODE_ENV === "production" && process.env.ALLOW_PUBLIC_REGISTRATION !== "true") {
-          return { status: 403 as const, error: "Public registration is disabled. Please contact your organization administrator." };
-        }
-
-        const existingUser = await tx.user.findUnique({
-          where: { email: normalizedEmail },
-        });
-        if (existingUser) {
-          return { status: 409 as const, error: "A user with this email address already exists." };
-        }
-
-        const passwordHash = hashPassword(password);
-        const effectiveRole = first ? AUTH_CONSTANTS.DEFAULT_ROLE : AUTH_CONSTANTS.PUBLIC_REGISTRATION_ROLE;
-
-        const created = await tx.user.create({
-          data: {
-            email: normalizedEmail,
-            name: (typeof name === "string" && name.trim()) || normalizedEmail.split("@")[0].toUpperCase(),
-            passwordHash,
-            role: effectiveRole,
-          },
-        });
-
-        return { status: 200 as const, newUser: created, isFirstUser: first };
+      const txResult = await registerUserAtomic({
+        email: normalizedEmail,
+        password,
+        displayName: (typeof name === "string" && name.trim()) || undefined,
+        allowProductionPublicRegistration:
+          process.env.NODE_ENV !== "production" ||
+          process.env.ALLOW_PUBLIC_REGISTRATION === "true",
       });
 
       if (txResult.status !== 200) {
@@ -101,9 +84,7 @@ export async function POST(req: Request) {
     }
 
     // 2. Handle Login / Session Creation (Strict Zero-Trust: Zero hardcoded backdoors)
-    const user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-    });
+    const user = await findUserByEmail(normalizedEmail);
 
     if (!password || typeof password !== "string") {
       return NextResponse.json(
@@ -193,7 +174,7 @@ export async function GET(req: Request) {
 
     const result = await verifySignedSessionToken(token);
     if (!result.valid || !result.user) {
-      const userCount = await prisma.user.count();
+      const userCount = await countUsers();
       return NextResponse.json({ authenticated: false, setupRequired: userCount === 0 }, { status: 401 });
     }
 

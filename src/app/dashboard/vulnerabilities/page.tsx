@@ -169,7 +169,7 @@ function VulnerabilitiesContent() {
       const res = await fetch("/api/targets");
       const data = await res.json();
       if (Array.isArray(data)) {
-        setTargetsList(data.map((t: any) => ({ id: t.id, name: t.name })));
+        setTargetsList(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })));
       }
     } catch (err) {
       console.error("Failed to load targets list", err);

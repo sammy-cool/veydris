@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
+import { targetExistsById } from "@/lib/repositories/targetRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
-import { parseJsonBody } from "@/lib/api/apiResponse";
+import { apiError, parseJsonBody } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import {
   auditSupplyChain,
@@ -48,10 +48,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ success: true, ...result });
   } catch (error: unknown) {
-    return NextResponse.json(
-      { error: "Failed to audit workspace supply chain", details: (error as Error).message },
-      { status: 500 }
-    );
+    logger.error("Failed to audit workspace supply chain", { error });
+    return apiError("Failed to audit workspace supply chain", 500);
   }
 }
 
@@ -73,10 +71,7 @@ export async function POST(req: Request) {
     }
 
     if (parsed.data.targetId) {
-      const targetExists = await prisma.target.findUnique({
-        where: { id: parsed.data.targetId },
-        select: { id: true },
-      });
+      const targetExists = await targetExistsById(parsed.data.targetId);
       if (!targetExists) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db/prisma";
+import { targetExistsById } from "@/lib/repositories/targetRepository";
+import { createCodeAnalysisRecord } from "@/lib/repositories/codeAnalysisRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { BatchCodeQualityAnalyzer, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
@@ -49,10 +50,7 @@ export async function POST(req: NextRequest) {
     const { files, projectName, targetId } = parsed.data;
     const cleanTargetId = targetId?.trim() || null;
     if (cleanTargetId) {
-      const targetExists = await prisma.target.findUnique({
-        where: { id: cleanTargetId },
-        select: { id: true },
-      });
+      const targetExists = await targetExistsById(cleanTargetId);
       if (!targetExists) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }
@@ -64,26 +62,24 @@ export async function POST(req: NextRequest) {
     );
 
     // Save batch summary in SQLite
-    const record = await prisma.codeAnalysis.create({
-      data: {
-        targetId: cleanTargetId,
-        fileName: `${report.projectName} (${report.totalFiles} files)`,
-        language: "multi-language",
-        linesOfCode: report.totalLinesOfCode,
-        cyclomaticComplexity: report.maxCyclomaticComplexity,
-        cognitiveComplexity: 0,
-        technicalDebtMin: report.totalTechnicalDebtMin,
-        qualityGate: report.qualityGate,
-        securityRating: report.ratings.security,
-        reliabilityRating: report.ratings.reliability,
-        maintainabilityRating: report.ratings.maintainability,
-        hotspotsRating: report.ratings.hotspots,
-        bugsCount: report.counts.bugs,
-        vulnsCount: report.counts.vulnerabilities,
-        smellsCount: report.counts.codeSmells,
-        hotspotsCount: report.counts.securityHotspots,
-        issuesJson: JSON.stringify(report.fileReports.flatMap((r) => r.issues)),
-      },
+    const record = await createCodeAnalysisRecord({
+      targetId: cleanTargetId,
+      fileName: `${report.projectName} (${report.totalFiles} files)`,
+      language: "multi-language",
+      linesOfCode: report.totalLinesOfCode,
+      cyclomaticComplexity: report.maxCyclomaticComplexity,
+      cognitiveComplexity: 0,
+      technicalDebtMin: report.totalTechnicalDebtMin,
+      qualityGate: report.qualityGate,
+      securityRating: report.ratings.security,
+      reliabilityRating: report.ratings.reliability,
+      maintainabilityRating: report.ratings.maintainability,
+      hotspotsRating: report.ratings.hotspots,
+      bugsCount: report.counts.bugs,
+      vulnsCount: report.counts.vulnerabilities,
+      smellsCount: report.counts.codeSmells,
+      hotspotsCount: report.counts.securityHotspots,
+      issuesJson: JSON.stringify(report.fileReports.flatMap((r) => r.issues)),
     });
 
     return NextResponse.json(

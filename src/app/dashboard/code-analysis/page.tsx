@@ -29,7 +29,119 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
-import { CodeQualityReport, CodeIssue } from "@/lib/sonar/types";
+import {
+  CodeQualityReport,
+  CodeIssue,
+  QualityGateStatus,
+  SonarRating,
+  IssueCategory,
+  IssueSeverity,
+} from "@/lib/sonar/types";
+
+interface SerializedAuditEntry {
+  id?: string;
+  title?: string;
+  category?: IssueCategory;
+  severity?: IssueSeverity;
+  ruleId?: string;
+  message?: string;
+  line?: number;
+  column?: number;
+  snippet?: string;
+  filePath?: string;
+  cweId?: string;
+  effortMin?: number;
+  remediation?: string;
+  metric?: string;
+  actual?: string | number;
+  threshold?: string | number;
+  passed?: boolean;
+}
+
+interface PersistedAuditRecord {
+  id: string;
+  targetId?: string | null;
+  target?: { id: string; name: string; url: string } | null;
+  fileName: string;
+  language: string;
+  linesOfCode: number;
+  cyclomaticComplexity: number;
+  cognitiveComplexity: number;
+  technicalDebtMin: number;
+  qualityGate: QualityGateStatus;
+  securityRating: SonarRating;
+  reliabilityRating: SonarRating;
+  maintainabilityRating: SonarRating;
+  hotspotsRating: SonarRating;
+  bugsCount: number;
+  vulnsCount: number;
+  smellsCount: number;
+  hotspotsCount: number;
+  analyzedAt: string;
+  issuesJson?: string;
+}
+
+function parseSerializedAuditEntries(raw?: string): SerializedAuditEntry[] {
+  try {
+    const parsed: unknown = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? (parsed as SerializedAuditEntry[]) : [];
+  } catch (err) {
+    console.warn("Failed to parse persisted audit issues JSON", err);
+    return [];
+  }
+}
+
+function buildAuditReportSnapshot(audit: PersistedAuditRecord): CodeQualityReport {
+  const parsed = parseSerializedAuditEntries(audit.issuesJson);
+  const issues: CodeIssue[] = parsed
+    .filter((iss): iss is SerializedAuditEntry & { ruleId: string } => Boolean(iss.ruleId))
+    .map((iss, idx) => ({
+      id: iss.id || `hist-${idx}`,
+      category: iss.category || "VULNERABILITY",
+      severity: iss.severity || "MAJOR",
+      ruleId: iss.ruleId,
+      title: iss.title || "Static Code Analysis Finding",
+      message: iss.message || "Detected issue",
+      line: iss.line || 1,
+      column: iss.column,
+      snippet: iss.snippet || audit.fileName,
+      filePath: iss.filePath || audit.fileName,
+      cweId: iss.cweId,
+      effortMin: iss.effortMin || 30,
+      remediation: iss.remediation || "Review and remediate issue.",
+    }));
+
+  return {
+    fileName: audit.fileName,
+    language: audit.language,
+    linesOfCode: audit.linesOfCode,
+    commentLines: 0,
+    blankLines: 0,
+    cyclomaticComplexity: audit.cyclomaticComplexity,
+    cognitiveComplexity: audit.cognitiveComplexity,
+    technicalDebtMin: audit.technicalDebtMin,
+    technicalDebtRatio: 0,
+    qualityGate: audit.qualityGate,
+    qualityGateConditions: [],
+    ratings: {
+      security: audit.securityRating,
+      reliability: audit.reliabilityRating,
+      maintainability: audit.maintainabilityRating,
+      hotspots: audit.hotspotsRating,
+    },
+    counts: {
+      bugs: audit.bugsCount,
+      vulnerabilities: audit.vulnsCount,
+      codeSmells: audit.smellsCount,
+      securityHotspots: audit.hotspotsCount,
+      totalIssues:
+        audit.vulnsCount + audit.bugsCount + audit.smellsCount + audit.hotspotsCount,
+      blockerCount: 0,
+      criticalCount: 0,
+    },
+    issues,
+  };
+}
 import { BatchAnalysisReport, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
 import { SarifExporter } from "@/lib/sonar/sarifExporter";
 
@@ -267,9 +379,9 @@ export default function CodeAnalysisPage() {
     return map;
   }, [report?.issues]);
 
-  const [history, setHistory] = useState<any[]>([]);
+  const [history, setHistory] = useState<PersistedAuditRecord[]>([]);
   const [activeTab, setActiveTab] = useState<"analysis" | "batch" | "webhook" | "history">("analysis");
-  const [inspectingAudit, setInspectingAudit] = useState<any | null>(null);
+  const [inspectingAudit, setInspectingAudit] = useState<PersistedAuditRecord | null>(null);
   const [deletingAuditId, setDeletingAuditId] = useState<string | null>(null);
   const [clearingHistory, setClearingHistory] = useState(false);
   const [historyTargetFilter, setHistoryTargetFilter] = useState<string>("");
@@ -1824,14 +1936,9 @@ jobs:
                 Recorded Findings &amp; Conditions
               </h4>
               {(() => {
-                let parsedIssues: any[] = [];
-                try {
-                  parsedIssues = JSON.parse(inspectingAudit.issuesJson || "[]");
-                } catch {
-                  parsedIssues = [];
-                }
+                const parsedIssues = parseSerializedAuditEntries(inspectingAudit.issuesJson);
 
-                if (!Array.isArray(parsedIssues) || parsedIssues.length === 0) {
+                if (parsedIssues.length === 0) {
                   return (
                     <div className="text-center py-6 text-slate-500 text-xs bg-navy-950 rounded-lg border border-navy-800">
                       No issues or conditions recorded for this audit.
@@ -1841,7 +1948,7 @@ jobs:
 
                 return (
                   <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                    {parsedIssues.map((iss: any, idx: number) => {
+                    {parsedIssues.map((iss: SerializedAuditEntry, idx: number) => {
                       const isRealIssue = Boolean(iss.ruleId || iss.category || iss.title);
                       return (
                         <div
@@ -1871,7 +1978,7 @@ jobs:
                                       id: iss.id || `hist-${idx}`,
                                       title: iss.title || "Static Code Analysis Finding",
                                       category: iss.category || "VULNERABILITY",
-                                      severity: iss.severity || "HIGH",
+                                      severity: iss.severity || "MAJOR",
                                       ruleId: iss.ruleId || "SAST",
                                       message: iss.message || "Detected issue",
                                       line: iss.line || 1,
@@ -1935,39 +2042,7 @@ jobs:
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    let parsed: any[] = [];
-                    try {
-                      parsed = JSON.parse(inspectingAudit.issuesJson || "[]");
-                    } catch {}
-                    const rep: CodeQualityReport = {
-                      fileName: inspectingAudit.fileName,
-                      language: inspectingAudit.language,
-                      linesOfCode: inspectingAudit.linesOfCode,
-                      commentLines: 0,
-                      blankLines: 0,
-                      cyclomaticComplexity: inspectingAudit.cyclomaticComplexity,
-                      cognitiveComplexity: inspectingAudit.cognitiveComplexity,
-                      technicalDebtMin: inspectingAudit.technicalDebtMin,
-                      technicalDebtRatio: 0,
-                      qualityGate: inspectingAudit.qualityGate,
-                      qualityGateConditions: [],
-                      ratings: {
-                        security: inspectingAudit.securityRating,
-                        reliability: inspectingAudit.reliabilityRating,
-                        maintainability: inspectingAudit.maintainabilityRating,
-                        hotspots: inspectingAudit.hotspotsRating,
-                      },
-                      counts: {
-                        bugs: inspectingAudit.bugsCount,
-                        vulnerabilities: inspectingAudit.vulnsCount,
-                        codeSmells: inspectingAudit.smellsCount,
-                        securityHotspots: inspectingAudit.hotspotsCount,
-                        totalIssues: inspectingAudit.vulnsCount + inspectingAudit.bugsCount + inspectingAudit.smellsCount + inspectingAudit.hotspotsCount,
-                        blockerCount: 0,
-                        criticalCount: 0,
-                      },
-                      issues: Array.isArray(parsed) && parsed[0]?.ruleId ? parsed : [],
-                    };
+                    const rep = buildAuditReportSnapshot(inspectingAudit);
                     handleExportSarif(rep, inspectingAudit.fileName);
                   }}
                   className="text-xs gap-1"
@@ -1979,39 +2054,7 @@ jobs:
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    let parsed: any[] = [];
-                    try {
-                      parsed = JSON.parse(inspectingAudit.issuesJson || "[]");
-                    } catch {}
-                    const rep: CodeQualityReport = {
-                      fileName: inspectingAudit.fileName,
-                      language: inspectingAudit.language,
-                      linesOfCode: inspectingAudit.linesOfCode,
-                      commentLines: 0,
-                      blankLines: 0,
-                      cyclomaticComplexity: inspectingAudit.cyclomaticComplexity,
-                      cognitiveComplexity: inspectingAudit.cognitiveComplexity,
-                      technicalDebtMin: inspectingAudit.technicalDebtMin,
-                      technicalDebtRatio: 0,
-                      qualityGate: inspectingAudit.qualityGate,
-                      qualityGateConditions: [],
-                      ratings: {
-                        security: inspectingAudit.securityRating,
-                        reliability: inspectingAudit.reliabilityRating,
-                        maintainability: inspectingAudit.maintainabilityRating,
-                        hotspots: inspectingAudit.hotspotsRating,
-                      },
-                      counts: {
-                        bugs: inspectingAudit.bugsCount,
-                        vulnerabilities: inspectingAudit.vulnsCount,
-                        codeSmells: inspectingAudit.smellsCount,
-                        securityHotspots: inspectingAudit.hotspotsCount,
-                        totalIssues: inspectingAudit.vulnsCount + inspectingAudit.bugsCount + inspectingAudit.smellsCount + inspectingAudit.hotspotsCount,
-                        blockerCount: 0,
-                        criticalCount: 0,
-                      },
-                      issues: Array.isArray(parsed) && parsed[0]?.ruleId ? parsed : [],
-                    };
+                    const rep = buildAuditReportSnapshot(inspectingAudit);
                     handleExportSonarGeneric(rep, inspectingAudit.fileName);
                   }}
                   className="text-xs gap-1"

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import { listComplianceVulnerabilities } from "@/lib/repositories/vulnerabilityRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { evaluateCompliance } from "@/lib/compliance/complianceEngine";
 import { VulnerabilityDto } from "@/types";
@@ -11,10 +11,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const rawVulns = await prisma.vulnerability.findMany({
-      orderBy: { detectedAt: "desc" },
-      take: 5000,
-    });
+    const rawVulns = await listComplianceVulnerabilities(5000);
 
     const vulnerabilities: VulnerabilityDto[] = rawVulns.map((v) => ({
       id: v.id,

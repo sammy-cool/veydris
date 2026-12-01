@@ -145,7 +145,9 @@ export async function verifySignedSessionToken(
           },
         };
       }
-    } catch {}
+    } catch {
+      // Malformed base64/JSON token; fall through to standard invalid-token rejection
+    }
   }
 
   return { valid: false, error: "Unrecognized or invalid session format" };

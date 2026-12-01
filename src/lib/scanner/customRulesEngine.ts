@@ -199,7 +199,9 @@ async function evaluateRuleCondition(
         if (rxMatch) {
           return { triggered: true, evidence: `Response body matched regular expression '${rule.pattern}': ${rxMatch[0]}` };
         }
-      } catch {}
+      } catch {
+        // Ignore invalid user-supplied regex patterns when evaluating response body
+      }
       break;
     }
   }

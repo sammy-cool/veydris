@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import {
+  activateUserTotpSecret,
+  findUserTwoFactorAuthState,
+} from "@/lib/repositories/userRepository";
 import { generateTotpSecret, generateTotpUri, verifyTotpToken } from "@/lib/auth/totp";
 import { verifyPassword } from "@/lib/auth/password";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
@@ -91,10 +94,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const existingUser = await prisma.user.findUnique({
-      where: { email: targetEmail },
-      select: { id: true, passwordHash: true, totpEnabled: true, totpSecret: true },
-    });
+    const existingUser = await findUserTwoFactorAuthState(targetEmail);
 
     if (!existingUser) {
       return NextResponse.json(
@@ -133,13 +133,7 @@ export async function POST(req: Request) {
     const encryptedSecret = encryptSecretAtRest(secret.trim());
 
     // Persist TOTP secret and activation to user record
-    await prisma.user.update({
-      where: { id: existingUser.id },
-      data: {
-        totpSecret: encryptedSecret,
-        totpEnabled: true,
-      },
-    });
+    await activateUserTotpSecret(existingUser.id, encryptedSecret);
 
     await recordAuditEvent({
       actor: auth.userEmail || targetEmail,

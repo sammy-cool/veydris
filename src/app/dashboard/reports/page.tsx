@@ -38,6 +38,18 @@ interface FrameworkItem {
   controls: ControlItem[];
 }
 
+interface ReportTargetItem {
+  id: string;
+  name: string;
+  url: string;
+  environment: string;
+  securityScore: number;
+  sslStatus: string;
+  _count?: {
+    vulnerabilities?: number;
+  };
+}
+
 interface ReportResponse {
   generatedAt: string;
   summary: {
@@ -94,7 +106,7 @@ export default function ReportsPage() {
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
   const [selectedTargetId, setSelectedTargetId] = useState("ALL");
   const [targetsList, setTargetsList] = useState<{ id: string; name: string }[]>([]);
-  const [allTargets, setAllTargets] = useState<any[]>([]);
+  const [allTargets, setAllTargets] = useState<ReportTargetItem[]>([]);
   const [activeReportTab, setActiveReportTab] = useState<"dossier" | "frameworks">("dossier");
   const [orgName, setOrgName] = useState(`${BRAND.name} Security Operations`);
   const [reportDates, setReportDates] = useState({ long: "", iso: "", year: "2026" });
@@ -139,7 +151,7 @@ export default function ReportsPage() {
       const data = await res.json();
       if (Array.isArray(data)) {
         setAllTargets(data);
-        setTargetsList(data.map((t: any) => ({ id: t.id, name: t.name })));
+        setTargetsList(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })));
       }
     } catch (err) {
       console.error("Failed to load targets list", err);

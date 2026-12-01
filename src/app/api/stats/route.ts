@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import { countTargets } from "@/lib/repositories/targetRepository";
+import { listVulnerabilitiesForStats } from "@/lib/repositories/vulnerabilityRepository";
+import { listRecentScans } from "@/lib/repositories/scanRepository";
+import { getCodeAnalysisAggregateStats } from "@/lib/repositories/codeAnalysisRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { apiError } from "@/lib/api/apiResponse";
 import { safeParseJsonArray } from "@/lib/utils";
@@ -25,18 +28,9 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const totalTargets = await prisma.target.count();
+    const totalTargets = await countTargets();
 
-    const allVulns = await prisma.vulnerability.findMany({
-      select: {
-        severity: true,
-        status: true,
-        detectedAt: true,
-        resolvedAt: true,
-      },
-      orderBy: { detectedAt: "desc" },
-      take: 5000,
-    });
+    const allVulns = await listVulnerabilitiesForStats(5000);
 
     const activeVulns = allVulns.filter(
       (v) => v.status === "OPEN" || v.status === "IN_REVIEW"
@@ -96,33 +90,9 @@ export async function GET(req: Request) {
       };
     });
 
-    const recentScans = await prisma.scanJob.findMany({
-      take: 6,
-      orderBy: { createdAt: "desc" },
-      include: {
-        target: {
-          select: { name: true, url: true },
-        },
-      },
-    });
+    const recentScans = await listRecentScans(6);
 
-    const [codeTotals, gateGroups] = await Promise.all([
-      prisma.codeAnalysis.aggregate({
-        _count: { _all: true },
-        _sum: {
-          linesOfCode: true,
-          technicalDebtMin: true,
-          vulnsCount: true,
-          bugsCount: true,
-          smellsCount: true,
-          hotspotsCount: true,
-        },
-      }),
-      prisma.codeAnalysis.groupBy({
-        by: ["qualityGate"],
-        _count: { _all: true },
-      }),
-    ]);
+    const { codeTotals, gateGroups } = await getCodeAnalysisAggregateStats();
 
     const totalAudits = codeTotals._count._all;
     const passedGates =
