@@ -31,6 +31,19 @@ if (process.env.NODE_ENV !== "production") {
   globalDlq.__veydris_webhook_dlq = dlqStore;
 }
 
+function applyDlqRetryFailure(item: DlqItem, errorMessage: string): boolean {
+  item.attempts++;
+  if (item.attempts >= item.maxAttempts) {
+    item.status = "DEAD_LETTER";
+    item.lastError = errorMessage;
+    return true;
+  }
+  const delay = RETRY_DELAYS_MS[Math.max(0, item.attempts - 1)] || 15 * 60 * 1000;
+  item.nextRetryAt = Date.now() + delay;
+  item.lastError = errorMessage;
+  return false;
+}
+
 /**
  * Webhook Dead-Letter Queue (DLQ) & Exponential Backoff Delivery Engine
  * Guarantees automated critical alerting delivery across temporary network blips.
@@ -143,28 +156,17 @@ export class WebhookDlqManager {
           item.status = "DELIVERED";
           delivered++;
         } else {
-          item.attempts++;
-          if (item.attempts >= item.maxAttempts) {
-            item.status = "DEAD_LETTER";
-            item.lastError = res ? `HTTP ${res.status}` : "Connection timeout / network unreachable";
+          const errMsg = res
+            ? `HTTP ${res.status}`
+            : "Connection timeout / network unreachable";
+          if (applyDlqRetryFailure(item, errMsg)) {
             deadLettered++;
-          } else {
-            const delay = RETRY_DELAYS_MS[Math.max(0, item.attempts - 1)] || 15 * 60 * 1000;
-            item.nextRetryAt = Date.now() + delay;
-            item.lastError = res ? `HTTP ${res.status}` : "Temporary connection failure";
           }
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        item.attempts++;
-        if (item.attempts >= item.maxAttempts) {
-          item.status = "DEAD_LETTER";
-          item.lastError = msg;
+        if (applyDlqRetryFailure(item, msg)) {
           deadLettered++;
-        } else {
-          const delay = RETRY_DELAYS_MS[Math.max(0, item.attempts - 1)] || 15 * 60 * 1000;
-          item.nextRetryAt = Date.now() + delay;
-          item.lastError = msg;
         }
       } finally {
         clearTimeout(timeoutId);

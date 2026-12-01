@@ -96,8 +96,9 @@ export class WebAuthnManager {
       }
 
       return { valid: true };
-    } catch (e: any) {
-      return { valid: false, error: `Invalid clientDataJSON: ${e.message}` };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Malformed clientDataJSON";
+      return { valid: false, error: `Invalid clientDataJSON: ${msg}` };
     }
   }
 }

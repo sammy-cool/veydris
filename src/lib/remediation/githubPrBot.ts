@@ -85,6 +85,7 @@ git push origin ${branchName}
       };
     }
 
+    const encodedRepoPath = `${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`;
     const encodedBaseBranch = encodeURIComponent(baseBranch);
     const encodedBranchName = encodeURIComponent(branchName);
     const encodedFilePath = filePath.split("/").map(encodeURIComponent).join("/");
@@ -97,7 +98,7 @@ git push origin ${branchName}
 
     try {
       // Step A: Get base branch commit SHA
-      const branchRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/ref/heads/${encodedBaseBranch}`, {
+      const branchRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/git/ref/heads/${encodedBaseBranch}`, {
         headers,
         signal: AbortSignal.timeout(6000),
       });
@@ -124,7 +125,7 @@ git push origin ${branchName}
       }
 
       // Step B: Create new branch ref
-      const createRefRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/refs`, {
+      const createRefRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/git/refs`, {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -145,7 +146,7 @@ git push origin ${branchName}
 
       // Step C: Check if file already exists to get its blob SHA (required for update)
       let fileSha: string | undefined;
-      const fileRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodedFilePath}?ref=${encodedBranchName}`, {
+      const fileRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/contents/${encodedFilePath}?ref=${encodedBranchName}`, {
         headers,
         signal: AbortSignal.timeout(6000),
       }).catch(() => null);
@@ -157,7 +158,7 @@ git push origin ${branchName}
 
       // Step D: Commit remediated content
       const base64Content = Buffer.from(remediatedContent).toString("base64");
-      const commitRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodedFilePath}`, {
+      const commitRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/contents/${encodedFilePath}`, {
         method: "PUT",
         headers,
         body: JSON.stringify({
@@ -182,7 +183,7 @@ git push origin ${branchName}
       const newSha = commitData.commit?.sha;
 
       // Step E: Open Pull Request
-      const prRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/pulls`, {
+      const prRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/pulls`, {
         method: "POST",
         headers,
         body: JSON.stringify({
