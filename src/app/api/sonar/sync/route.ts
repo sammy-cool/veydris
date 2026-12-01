@@ -5,6 +5,7 @@ import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { decryptSecretAtRest } from "@/lib/security/secretBox";
 
 export async function POST(req: NextRequest) {
   try {
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
         );
       }
       effectiveUrl = config.serverUrl;
-      effectiveToken = config.token;
+      effectiveToken = decryptSecretAtRest(config.token);
     }
 
     const ssrfCheck = await validateSsrfTarget(effectiveUrl);

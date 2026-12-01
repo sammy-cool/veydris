@@ -4,6 +4,7 @@ import { AUTH_CONSTANTS } from "@/constants";
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
 import { verifyPassword, hashPassword } from "@/lib/auth/password";
 import { verifyTotpToken } from "@/lib/auth/totp";
+import { decryptSecretAtRest } from "@/lib/security/secretBox";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 
@@ -135,7 +136,7 @@ export async function POST(req: Request) {
         });
       }
 
-      const isTotpValid = verifyTotpToken(totpCode, user.totpSecret);
+      const isTotpValid = verifyTotpToken(totpCode, decryptSecretAtRest(user.totpSecret));
       if (!isTotpValid) {
         return NextResponse.json(
           { error: "Invalid two-factor authentication code" },

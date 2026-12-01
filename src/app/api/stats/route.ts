@@ -106,29 +106,36 @@ export async function GET(req: Request) {
       },
     });
 
-    const codeAnalyses = await prisma.codeAnalysis.findMany({
-      select: {
-        qualityGate: true,
-        linesOfCode: true,
-        technicalDebtMin: true,
-        vulnsCount: true,
-        bugsCount: true,
-        smellsCount: true,
-        hotspotsCount: true,
-      },
-      orderBy: { analyzedAt: "desc" },
-      take: 1000,
-    });
-    const totalAudits = codeAnalyses.length;
-    const passedGates = codeAnalyses.filter((a) => a.qualityGate === "PASSED").length;
-    const failedGates = codeAnalyses.filter((a) => a.qualityGate === "FAILED").length;
+    const [codeTotals, gateGroups] = await Promise.all([
+      prisma.codeAnalysis.aggregate({
+        _count: { _all: true },
+        _sum: {
+          linesOfCode: true,
+          technicalDebtMin: true,
+          vulnsCount: true,
+          bugsCount: true,
+          smellsCount: true,
+          hotspotsCount: true,
+        },
+      }),
+      prisma.codeAnalysis.groupBy({
+        by: ["qualityGate"],
+        _count: { _all: true },
+      }),
+    ]);
+
+    const totalAudits = codeTotals._count._all;
+    const passedGates =
+      gateGroups.find((g) => g.qualityGate === "PASSED")?._count._all ?? 0;
+    const failedGates =
+      gateGroups.find((g) => g.qualityGate === "FAILED")?._count._all ?? 0;
     const qualityGatePassRate = totalAudits > 0 ? Math.round((passedGates / totalAudits) * 100) : 100;
-    const totalLinesOfCode = codeAnalyses.reduce((acc, a) => acc + (a.linesOfCode || 0), 0);
-    const totalTechnicalDebtMinutes = codeAnalyses.reduce((acc, a) => acc + (a.technicalDebtMin || 0), 0);
-    const totalVulnerabilities = codeAnalyses.reduce((acc, a) => acc + (a.vulnsCount || 0), 0);
-    const totalBugs = codeAnalyses.reduce((acc, a) => acc + (a.bugsCount || 0), 0);
-    const totalSmells = codeAnalyses.reduce((acc, a) => acc + (a.smellsCount || 0), 0);
-    const totalHotspots = codeAnalyses.reduce((acc, a) => acc + (a.hotspotsCount || 0), 0);
+    const totalLinesOfCode = codeTotals._sum.linesOfCode ?? 0;
+    const totalTechnicalDebtMinutes = codeTotals._sum.technicalDebtMin ?? 0;
+    const totalVulnerabilities = codeTotals._sum.vulnsCount ?? 0;
+    const totalBugs = codeTotals._sum.bugsCount ?? 0;
+    const totalSmells = codeTotals._sum.smellsCount ?? 0;
+    const totalHotspots = codeTotals._sum.hotspotsCount ?? 0;
     const overallGateStatus = resolveOverallGateStatus(totalAudits, failedGates);
 
     const codeQuality = {

@@ -5,6 +5,7 @@ import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { encryptSecretAtRest, decryptSecretAtRest } from "@/lib/security/secretBox";
 
 export async function GET(req: Request) {
   try {
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
           autoSync: Boolean(autoSync),
         };
         if (typeof token === "string" && token.trim().length > 0) {
-          updateData.token = token.trim();
+          updateData.token = encryptSecretAtRest(token.trim());
         }
         return tx.sonarConfig.update({
           where: { id: current.id },
@@ -92,7 +93,7 @@ export async function POST(req: NextRequest) {
       return tx.sonarConfig.create({
         data: {
           serverUrl: serverUrl.trim(),
-          token: typeof token === "string" ? token.trim() : "",
+          token: typeof token === "string" && token.trim() ? encryptSecretAtRest(token.trim()) : "",
           organization: safeOrg,
           defaultGate: safeGate,
           autoSync: Boolean(autoSync),
@@ -136,7 +137,7 @@ export async function PUT(req: NextRequest) {
         return NextResponse.json({ error: "No Sonar server configured" }, { status: 400 });
       }
       targetUrl = config.serverUrl;
-      targetToken = config.token;
+      targetToken = decryptSecretAtRest(config.token);
     }
 
     const ssrfCheck = await validateSsrfTarget(targetUrl);

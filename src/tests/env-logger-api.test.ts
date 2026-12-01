@@ -43,6 +43,7 @@ import { GET as sessionGet } from "@/app/api/auth/session/route";
 import { PATCH as vulnPatch } from "@/app/api/vulnerabilities/route";
 import { PUT as sonarSettingsPut } from "@/app/api/settings/sonar/route";
 import { OastManager } from "@/lib/scanner/oastManager";
+import { encryptSecretAtRest, decryptSecretAtRest } from "@/lib/security/secretBox";
 import { getClientIp } from "@/lib/security/rateLimiter";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { createTargetSchema, triggerScanSchema, updateVulnerabilitySchema } from "@/schemas";
@@ -540,5 +541,31 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     expect(ssrfSonarRes.status).toBe(403);
 
     await expect(copyTextToClipboard("test-token")).resolves.toBe(false);
+  });
+
+  it("encrypts and decrypts secrets at rest via AES-256-GCM while preserving legacy plaintext compatibility", () => {
+    const prevEnc = process.env.ENCRYPTION_KEY;
+    const prevSess = process.env.SESSION_SECRET;
+    try {
+      process.env.ENCRYPTION_KEY = "unit-test-encryption-key-material";
+      const cipher = encryptSecretAtRest("JBSWY3DPEHPK3PXP");
+      expect(cipher.startsWith("enc:v1:")).toBe(true);
+      expect(cipher).not.toContain("JBSWY3DPEHPK3PXP");
+      expect(encryptSecretAtRest(cipher)).toBe(cipher);
+      expect(decryptSecretAtRest(cipher)).toBe("JBSWY3DPEHPK3PXP");
+      expect(decryptSecretAtRest("legacy-plaintext-token")).toBe("legacy-plaintext-token");
+      expect(decryptSecretAtRest("enc:v1:00:11:22")).toBe("");
+      expect(decryptSecretAtRest("enc:v1:invalid")).toBe("");
+
+      delete process.env.ENCRYPTION_KEY;
+      delete process.env.SESSION_SECRET;
+      expect(encryptSecretAtRest("plain-when-no-key")).toBe("plain-when-no-key");
+      expect(decryptSecretAtRest(cipher)).toBe("");
+    } finally {
+      if (prevEnc === undefined) delete process.env.ENCRYPTION_KEY;
+      else process.env.ENCRYPTION_KEY = prevEnc;
+      if (prevSess === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = prevSess;
+    }
   });
 });

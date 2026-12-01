@@ -4,6 +4,7 @@ import { generateTotpSecret, generateTotpUri, verifyTotpToken } from "@/lib/auth
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { encryptSecretAtRest } from "@/lib/security/secretBox";
 
 export async function GET(req: Request) {
   try {
@@ -98,11 +99,13 @@ export async function POST(req: Request) {
       );
     }
 
+    const encryptedSecret = encryptSecretAtRest(secret.trim());
+
     // Persist TOTP secret and activation to user record
     const updated = await prisma.user.updateMany({
       where: { email: targetEmail },
       data: {
-        totpSecret: secret,
+        totpSecret: encryptedSecret,
         totpEnabled: true,
       },
     });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { logger } from "@/lib/logger";
+import { decryptSecretAtRest } from "@/lib/security/secretBox";
 import crypto from "node:crypto";
 
 function timingSafeMatch(received: string, expected: string): boolean {
@@ -13,7 +14,7 @@ export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
     const config = await prisma.sonarConfig.findFirst();
-    const secret = config?.token?.trim() || "";
+    const secret = config?.token ? decryptSecretAtRest(config.token).trim() : "";
 
     if (!secret && process.env.NODE_ENV === "production") {
       return NextResponse.json(
