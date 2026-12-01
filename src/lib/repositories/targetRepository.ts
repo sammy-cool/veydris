@@ -26,11 +26,19 @@ const TARGET_SUMMARY_INCLUDE = {
   },
 };
 
-export async function listTargetsWithSummary() {
-  return prisma.target.findMany({
-    orderBy: { createdAt: "desc" },
-    include: TARGET_SUMMARY_INCLUDE,
-  });
+export async function listTargetsWithSummary(page = 1, limit = 100) {
+  const safePage = Math.max(1, Math.trunc(page) || 1);
+  const safeLimit = Math.min(250, Math.max(1, Math.trunc(limit) || 100));
+  const [total, items] = await Promise.all([
+    prisma.target.count(),
+    prisma.target.findMany({
+      orderBy: { createdAt: "desc" },
+      skip: (safePage - 1) * safeLimit,
+      take: safeLimit,
+      include: TARGET_SUMMARY_INCLUDE,
+    }),
+  ]);
+  return { total, items };
 }
 
 export async function findTargetById(id: string) {

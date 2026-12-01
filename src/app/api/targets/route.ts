@@ -22,8 +22,32 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const targets = await listTargetsWithSummary();
-    return NextResponse.json(targets);
+    const url = new URL(req.url);
+    const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(
+      250,
+      Math.max(1, Number.parseInt(url.searchParams.get("limit") || "100", 10) || 100)
+    );
+
+    const { total, items } = await listTargetsWithSummary(page, limit);
+
+    if (url.searchParams.get("format") === "paginated") {
+      return NextResponse.json({
+        items,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      });
+    }
+
+    return NextResponse.json(items, {
+      headers: {
+        "X-Total-Count": String(total),
+        "X-Page": String(page),
+        "X-Limit": String(limit),
+      },
+    });
   } catch {
     return NextResponse.json(
       { error: "Failed to fetch targets" },

@@ -11,6 +11,24 @@ import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/cust
 export type { CustomSecurityRule };
 export { DEFAULT_ENTERPRISE_RULES };
 
+interface NucleiTemplateJson {
+  id?: string;
+  info?: {
+    name?: string;
+    description?: string;
+    severity?: string;
+    remediation?: string;
+  };
+  matchers?: Array<{
+    type?: string;
+    part?: string;
+    header?: string;
+    status?: Array<number | string>;
+    regex?: string[];
+    words?: string[];
+  }>;
+}
+
 /**
  * Parses a Nuclei-style vulnerability template (JSON or key-value YAML format)
  * into an internal CustomSecurityRule.
@@ -20,13 +38,13 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
 
   // 1. JSON Template format
   if (trimmed.startsWith("{")) {
-    let data: Record<string, any>;
+    let data: NucleiTemplateJson;
     try {
-      const parsed = JSON.parse(trimmed);
+      const parsed: unknown = JSON.parse(trimmed);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("Nuclei JSON template must be a JSON object");
       }
-      data = parsed;
+      data = parsed as NucleiTemplateJson;
     } catch (err) {
       throw new Error(err instanceof Error ? `Invalid Nuclei JSON template: ${err.message}` : "Invalid Nuclei JSON template");
     }
