@@ -4,7 +4,6 @@ import { BRAND } from "@/config/brand";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody, isPrismaNotFoundError } from "@/lib/api/apiResponse";
 import {
-  ensureDefaultTeamMembers,
   listTeamMembers,
   findTeamMemberByEmail,
   findTeamMemberById,
@@ -21,7 +20,6 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    await ensureDefaultTeamMembers();
     const members = await listTeamMembers();
     return NextResponse.json(members);
   } catch {

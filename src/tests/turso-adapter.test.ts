@@ -80,6 +80,10 @@ describe("Turso libSQL Cloud Database Adapter", () => {
     for (const stmt of TURSO_SCHEMA_STATEMENTS) {
       await memoryPrisma.$executeRawUnsafe(stmt);
     }
+    // Re-running DDL must be 100% idempotent for existing Turso databases
+    for (const stmt of TURSO_SCHEMA_STATEMENTS) {
+      await memoryPrisma.$executeRawUnsafe(stmt);
+    }
 
     // Verify all key tables exist
     const tables = await memoryPrisma.$queryRawUnsafe<Array<{ name: string }>>(

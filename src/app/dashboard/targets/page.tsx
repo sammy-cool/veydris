@@ -25,7 +25,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
-import { TargetDto } from "@/types";
+import { TargetDto, VulnerabilityDto } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { getScoreGrade } from "@/lib/domain/calculator";
 import { AttackPathGraph } from "@/components/attack-surface/AttackPathGraph";
@@ -350,6 +350,7 @@ function renderSubdomainContent(
 
 export default function TargetsPage() {
   const [targets, setTargets] = useState<TargetDto[]>([]);
+  const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [scanningTargetId, setScanningTargetId] = useState<string | null>(null);
   const [recheckingTargetId, setRecheckingTargetId] = useState<string | null>(null);
@@ -450,16 +451,26 @@ export default function TargetsPage() {
   const fetchTargets = async () => {
     try {
       setIsLoading(true);
-      const res = await fetch("/api/targets");
-      if (res.ok) {
-        const data = await res.json();
+      const [targetsRes, vulnsRes] = await Promise.all([
+        fetch("/api/targets"),
+        fetch("/api/vulnerabilities?limit=200"),
+      ]);
+      if (targetsRes.ok) {
+        const data = await targetsRes.json();
         setTargets(Array.isArray(data) ? data : []);
       } else {
         setTargets([]);
       }
+      if (vulnsRes.ok) {
+        const vulnData = await vulnsRes.json();
+        setVulnerabilities(Array.isArray(vulnData) ? vulnData : []);
+      } else {
+        setVulnerabilities([]);
+      }
     } catch (err) {
       console.error("Failed to load targets", err);
       setTargets([]);
+      setVulnerabilities([]);
     } finally {
       setIsLoading(false);
     }
@@ -696,7 +707,9 @@ export default function TargetsPage() {
         </div>
 
         {/* Interactive Attack Path & Blast Radius Topology */}
-        {viewMode === "topology" && <AttackPathGraph targets={targets} />}
+        {viewMode === "topology" && (
+          <AttackPathGraph targets={targets} vulnerabilities={vulnerabilities} />
+        )}
 
         {/* Attack Surface Heatmap Matrix */}
         {viewMode === "matrix" && (

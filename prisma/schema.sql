@@ -1,5 +1,5 @@
--- CreateTable
-CREATE TABLE "User" (
+-- CreateTable (idempotent for Turso / SQLite schema sync)
+CREATE TABLE IF NOT EXISTS "User" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "email" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -12,7 +12,7 @@ CREATE TABLE "User" (
 );
 
 -- CreateTable
-CREATE TABLE "Target" (
+CREATE TABLE IF NOT EXISTS "Target" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
     "url" TEXT NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE "Target" (
 );
 
 -- CreateTable
-CREATE TABLE "ScanJob" (
+CREATE TABLE IF NOT EXISTS "ScanJob" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "targetId" TEXT NOT NULL,
     "profile" TEXT NOT NULL DEFAULT 'OWASP_TOP_10',
@@ -40,7 +40,7 @@ CREATE TABLE "ScanJob" (
 );
 
 -- CreateTable
-CREATE TABLE "Vulnerability" (
+CREATE TABLE IF NOT EXISTS "Vulnerability" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "targetId" TEXT NOT NULL,
     "scanJobId" TEXT,
@@ -63,7 +63,7 @@ CREATE TABLE "Vulnerability" (
 );
 
 -- CreateTable
-CREATE TABLE "ComplianceAudit" (
+CREATE TABLE IF NOT EXISTS "ComplianceAudit" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "targetId" TEXT NOT NULL,
     "framework" TEXT NOT NULL,
@@ -76,7 +76,7 @@ CREATE TABLE "ComplianceAudit" (
 );
 
 -- CreateTable
-CREATE TABLE "ApiKey" (
+CREATE TABLE IF NOT EXISTS "ApiKey" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
     "prefix" TEXT NOT NULL,
@@ -86,7 +86,7 @@ CREATE TABLE "ApiKey" (
 );
 
 -- CreateTable
-CREATE TABLE "CustomRule" (
+CREATE TABLE IF NOT EXISTS "CustomRule" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
     "description" TEXT NOT NULL,
@@ -101,7 +101,7 @@ CREATE TABLE "CustomRule" (
 );
 
 -- CreateTable
-CREATE TABLE "TeamMember" (
+CREATE TABLE IF NOT EXISTS "TeamMember" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
     "email" TEXT NOT NULL,
@@ -112,7 +112,7 @@ CREATE TABLE "TeamMember" (
 );
 
 -- CreateTable
-CREATE TABLE "WebhookConfig" (
+CREATE TABLE IF NOT EXISTS "WebhookConfig" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "url" TEXT NOT NULL,
     "enabled" BOOLEAN NOT NULL DEFAULT true,
@@ -124,7 +124,7 @@ CREATE TABLE "WebhookConfig" (
 );
 
 -- CreateTable
-CREATE TABLE "ScanSchedule" (
+CREATE TABLE IF NOT EXISTS "ScanSchedule" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "frequency" TEXT NOT NULL DEFAULT 'daily',
     "enabled" BOOLEAN NOT NULL DEFAULT true,
@@ -134,7 +134,7 @@ CREATE TABLE "ScanSchedule" (
 );
 
 -- CreateTable
-CREATE TABLE "CodeAnalysis" (
+CREATE TABLE IF NOT EXISTS "CodeAnalysis" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "targetId" TEXT,
     "fileName" TEXT NOT NULL DEFAULT 'source_snippet',
@@ -158,7 +158,7 @@ CREATE TABLE "CodeAnalysis" (
 );
 
 -- CreateTable
-CREATE TABLE "AuditLog" (
+CREATE TABLE IF NOT EXISTS "AuditLog" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "actor" TEXT NOT NULL DEFAULT 'System',
     "action" TEXT NOT NULL,
@@ -170,7 +170,7 @@ CREATE TABLE "AuditLog" (
 );
 
 -- CreateTable
-CREATE TABLE "RateLimitRecord" (
+CREATE TABLE IF NOT EXISTS "RateLimitRecord" (
     "key" TEXT NOT NULL PRIMARY KEY,
     "count" INTEGER NOT NULL DEFAULT 1,
     "resetAt" DATETIME NOT NULL,
@@ -179,7 +179,7 @@ CREATE TABLE "RateLimitRecord" (
 );
 
 -- CreateTable
-CREATE TABLE "SonarConfig" (
+CREATE TABLE IF NOT EXISTS "SonarConfig" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "serverUrl" TEXT NOT NULL DEFAULT 'https://sonarcloud.io',
     "token" TEXT NOT NULL DEFAULT '',
@@ -192,11 +192,27 @@ CREATE TABLE "SonarConfig" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
-
--- CreateIndex
-CREATE UNIQUE INDEX "Target_url_key" ON "Target"("url");
-
--- CreateIndex
-CREATE UNIQUE INDEX "TeamMember_email_key" ON "TeamMember"("email");
-
+CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");
+CREATE UNIQUE INDEX IF NOT EXISTS "Target_url_key" ON "Target"("url");
+CREATE UNIQUE INDEX IF NOT EXISTS "TeamMember_email_key" ON "TeamMember"("email");
+CREATE INDEX IF NOT EXISTS "ApiKey_keyHash_idx" ON "ApiKey"("keyHash");
+CREATE INDEX IF NOT EXISTS "ApiKey_prefix_idx" ON "ApiKey"("prefix");
+CREATE INDEX IF NOT EXISTS "ScanJob_targetId_idx" ON "ScanJob"("targetId");
+CREATE INDEX IF NOT EXISTS "ScanJob_status_idx" ON "ScanJob"("status");
+CREATE INDEX IF NOT EXISTS "ScanJob_createdAt_idx" ON "ScanJob"("createdAt");
+CREATE INDEX IF NOT EXISTS "Vulnerability_targetId_idx" ON "Vulnerability"("targetId");
+CREATE INDEX IF NOT EXISTS "Vulnerability_scanJobId_idx" ON "Vulnerability"("scanJobId");
+CREATE INDEX IF NOT EXISTS "Vulnerability_targetId_status_idx" ON "Vulnerability"("targetId", "status");
+CREATE INDEX IF NOT EXISTS "Vulnerability_severity_idx" ON "Vulnerability"("severity");
+CREATE INDEX IF NOT EXISTS "Vulnerability_status_idx" ON "Vulnerability"("status");
+CREATE INDEX IF NOT EXISTS "Vulnerability_detectedAt_idx" ON "Vulnerability"("detectedAt");
+CREATE INDEX IF NOT EXISTS "ComplianceAudit_targetId_idx" ON "ComplianceAudit"("targetId");
+CREATE INDEX IF NOT EXISTS "CustomRule_enabled_idx" ON "CustomRule"("enabled");
+CREATE INDEX IF NOT EXISTS "WebhookConfig_enabled_idx" ON "WebhookConfig"("enabled");
+CREATE INDEX IF NOT EXISTS "CodeAnalysis_targetId_idx" ON "CodeAnalysis"("targetId");
+CREATE INDEX IF NOT EXISTS "CodeAnalysis_analyzedAt_idx" ON "CodeAnalysis"("analyzedAt");
+CREATE INDEX IF NOT EXISTS "CodeAnalysis_qualityGate_idx" ON "CodeAnalysis"("qualityGate");
+CREATE INDEX IF NOT EXISTS "AuditLog_timestamp_idx" ON "AuditLog"("timestamp");
+CREATE INDEX IF NOT EXISTS "AuditLog_targetId_idx" ON "AuditLog"("targetId");
+CREATE INDEX IF NOT EXISTS "AuditLog_severity_idx" ON "AuditLog"("severity");
+CREATE INDEX IF NOT EXISTS "RateLimitRecord_resetAt_idx" ON "RateLimitRecord"("resetAt");

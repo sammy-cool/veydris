@@ -52,7 +52,8 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 /**
- * Automatically provision DDL schema on fresh Turso databases if empty.
+ * Automatically provision and migrate idempotent DDL statements (tables + indexes)
+ * on fresh or existing Turso databases.
  */
 export async function ensureTursoSchema(): Promise<void> {
   if (globalForPrisma.tursoSchemaInitialized || !isTursoActive()) return;
@@ -61,14 +62,8 @@ export async function ensureTursoSchema(): Promise<void> {
   if (!g.tursoSchemaPromise) {
     g.tursoSchemaPromise = (async () => {
       try {
-        const tables = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name='Target' LIMIT 1;"
-        );
-
-        if (!tables || tables.length === 0) {
-          for (const statement of TURSO_SCHEMA_STATEMENTS) {
-            await prisma.$executeRawUnsafe(statement);
-          }
+        for (const statement of TURSO_SCHEMA_STATEMENTS) {
+          await prisma.$executeRawUnsafe(statement);
         }
         globalForPrisma.tursoSchemaInitialized = true;
       } catch (err: unknown) {

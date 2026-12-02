@@ -1,30 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
-import { BRAND } from "@/config/brand";
 import { DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
-
-const DEFAULT_TEAM = [
-  {
-    name: "Security Admin",
-    email: BRAND.defaultAdminEmail,
-    role: "Owner / SecOps",
-    roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20",
-    status: "Active",
-  },
-  {
-    name: "DevOps CI Automation",
-    email: "ci-bot@veydris.local",
-    role: "Service Account",
-    roleBadge: "bg-slate-800 text-slate-300 border-slate-700",
-    status: "Active",
-  },
-  {
-    name: "Lead Security Researcher",
-    email: "research@veydris.local",
-    role: "Security Auditor",
-    roleBadge: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
-    status: "Active",
-  },
-] as const;
 
 export async function listApiKeys() {
   return prisma.apiKey.findMany({ orderBy: { createdAt: "desc" } });
@@ -96,15 +71,6 @@ export async function createCustomRuleRecord(data: {
       enabled: true,
     },
   });
-}
-
-export async function ensureDefaultTeamMembers(): Promise<void> {
-  const count = await prisma.teamMember.count();
-  if (count === 0) {
-    await prisma.teamMember.createMany({
-      data: DEFAULT_TEAM.map((member) => ({ ...member })),
-    });
-  }
 }
 
 export async function listTeamMembers() {

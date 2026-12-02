@@ -48,12 +48,6 @@ interface ApiKeyItem {
   lastUsed: string;
 }
 
-const defaultTeam: TeamMember[] = [
-  { id: "1", name: "Security Admin", email: BRAND.defaultAdminEmail, role: "Owner / SecOps", roleBadge: "bg-brand-500/10 text-brand-400 border-brand-500/20", status: "Active" },
-  { id: "2", name: "DevOps CI Automation", email: "ci-bot@veydris.local", role: "Service Account", roleBadge: "bg-slate-800 text-slate-300 border-slate-700", status: "Active" },
-  { id: "3", name: "Lead Security Researcher", email: "research@veydris.local", role: "Security Auditor", roleBadge: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20", status: "Active" },
-];
-
 function getCronScheduleString(scanSchedule: string): string {
   if (scanSchedule === "6h") return "0 */6 * * *";
   if (scanSchedule === "weekly") return "0 0 * * 0";
@@ -356,6 +350,60 @@ function renderApiKeyRows(
   ));
 }
 
+function renderTeamMemberRows(
+  isTeamLoading: boolean,
+  teamMembers: TeamMember[],
+  handleRemoveTeamMember: (id: string) => void
+) {
+  if (isTeamLoading) {
+    return (
+      <tr>
+        <td colSpan={4} className="py-6 text-center text-slate-500">
+          Loading workspace team members from database...
+        </td>
+      </tr>
+    );
+  }
+  if (teamMembers.length === 0) {
+    return (
+      <tr>
+        <td colSpan={4} className="py-6 text-center text-slate-500">
+          No additional team members invited yet. Click &quot;Invite Member&quot; to persist workspace access in database.
+        </td>
+      </tr>
+    );
+  }
+  return teamMembers.map((member) => (
+    <tr key={member.id} className="hover:bg-navy-850/50">
+      <td className="py-3.5 px-5">
+        <div className="font-semibold text-white">{member.name}</div>
+        <div className="text-[11px] text-slate-400">{member.email}</div>
+      </td>
+      <td className="py-3.5 px-5">
+        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${member.roleBadge}`}>
+          {member.role}
+        </span>
+      </td>
+      <td className="py-3.5 px-5">
+        <Badge variant="success">{member.status}</Badge>
+      </td>
+      <td className="py-3.5 px-5 text-right">
+        {member.role !== "Owner / SecOps" ? (
+          <button
+            onClick={() => handleRemoveTeamMember(member.id)}
+            className="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-navy-800 transition-colors"
+            title="Remove Team Member"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        ) : (
+          <span className="text-[10px] text-slate-500 italic">Primary</span>
+        )}
+      </td>
+    </tr>
+  ));
+}
+
 function renderCustomRuleRows(
   isRulesLoading: boolean,
   customRules: CustomSecurityRule[],
@@ -453,7 +501,8 @@ export default function SettingsPage() {
   const [seeding, setSeeding] = useState(false);
   const [seedResult, setSeedResult] = useState<string | null>(null);
 
-  const [teamMembers, setTeamMembers] = useState<TeamMember[]>(defaultTeam);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [isTeamLoading, setIsTeamLoading] = useState(true);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -679,13 +728,15 @@ export default function SettingsPage() {
 
   const fetchTeam = async () => {
     try {
+      setIsTeamLoading(true);
       const res = await fetch("/api/settings/team");
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        setTeamMembers(data);
-      }
+      setTeamMembers(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Failed to load team members", err);
+      setTeamMembers([]);
+    } finally {
+      setIsTeamLoading(false);
     }
   };
 
@@ -1385,35 +1436,7 @@ export default function SettingsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {teamMembers.map((member) => (
-                  <tr key={member.id} className="hover:bg-navy-850/50">
-                    <td className="py-3.5 px-5">
-                      <div className="font-semibold text-white">{member.name}</div>
-                      <div className="text-[11px] text-slate-400">{member.email}</div>
-                    </td>
-                    <td className="py-3.5 px-5">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${member.roleBadge}`}>
-                        {member.role}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-5">
-                      <Badge variant="success">{member.status}</Badge>
-                    </td>
-                    <td className="py-3.5 px-5 text-right">
-                      {member.id !== "1" ? (
-                        <button
-                          onClick={() => handleRemoveTeamMember(member.id)}
-                          className="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-navy-800 transition-colors"
-                          title="Remove Team Member"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      ) : (
-                        <span className="text-[10px] text-slate-500 italic">Primary</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {renderTeamMemberRows(isTeamLoading, teamMembers, handleRemoveTeamMember)}
               </tbody>
             </table>
           </CardContent>
@@ -1446,7 +1469,7 @@ export default function SettingsPage() {
                 required
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="rachel@veydris.local"
+                placeholder="secops@yourcompany.com"
                 className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
               />
             </div>

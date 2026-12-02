@@ -1,4 +1,4 @@
-import { isTursoActive, prisma } from "@/lib/db/prisma";
+import { ensureSqlitePragmas, isTursoActive, prisma } from "@/lib/db/prisma";
 
 export interface BackupTargetInput {
   name: string;
@@ -21,6 +21,7 @@ export interface BackupCustomRuleInput {
 }
 
 export async function probeDatabaseLatencyMs(): Promise<number> {
+  await ensureSqlitePragmas();
   const startTime = Date.now();
   await prisma.$queryRaw`SELECT 1`;
   return Date.now() - startTime;

@@ -10,9 +10,8 @@ import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
 
 function computeEffectiveScore(daysAgo: number, postureScore: number, vulnsCount: number, computedScore: number): number {
-  if (daysAgo === 0) return postureScore;
-  if (vulnsCount > 0) return computedScore;
-  return Math.min(100, Math.max(50, postureScore - Math.round(daysAgo * 0.4)));
+  if (daysAgo === 0 || vulnsCount === 0) return postureScore;
+  return computedScore;
 }
 
 function resolveOverallGateStatus(totalAudits: number, failedGates: number): string {
@@ -85,7 +84,7 @@ export async function GET(req: Request) {
       return {
         date: formatDay(now - daysAgo * dayMs),
         score: effectiveScore,
-        openIssues: daysAgo === 0 ? activeVulns.length : Math.max(activeAtTime.length, Math.max(0, activeVulns.length - Math.round(daysAgo / 10))),
+        openIssues: daysAgo === 0 ? activeVulns.length : activeAtTime.length,
         resolvedIssues: daysAgo === 0 ? resolvedCount : resolvedAtTime.length,
       };
     });

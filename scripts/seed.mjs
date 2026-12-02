@@ -37,8 +37,9 @@ async function main() {
           .map((s) => s.trim())
           .filter((s) => s.length > 0);
         for (const stmt of statements) {
-          await prisma.$executeRawUnsafe(stmt).catch(() => {});
+          await prisma.$executeRawUnsafe(stmt);
         }
+        console.log(`[Turso] Synchronized ${statements.length} idempotent schema DDL statements.`);
       }
     } catch (err) {
       console.warn("Turso schema DDL sync note:", err.message);
