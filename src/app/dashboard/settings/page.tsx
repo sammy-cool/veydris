@@ -107,7 +107,7 @@ jobs:
           TARGET_URL: "${BRAND.productionUrl}"
         run: |
           echo "Initiating autonomous Veydris security audit against \${TARGET_URL}..."
-          SCAN_RES=$(curl -s -X POST "\${VEYDRIS_ENDPOINT}/api/scans" \\
+          SCAN_RES=$(curl -s -X POST "\${VEYDRIS_ENDPOINT}/api/scans?wait=true" \\
             -H "Content-Type: application/json" \\
             -H "Authorization: Bearer \${VEYDRIS_TOKEN}" \\
             -d "{\\"targetUrl\\": \\"\${TARGET_URL}\\", \\"profile\\": \\"${ciProfile}\\"}")
@@ -124,6 +124,11 @@ jobs:
 `;
   }
   if (selectedCiPlatform === "gitlab") {
+    const gitlabCheck =
+      ciFailOn === "HIGH"
+        ? 'if [ "$CRITICALS" -gt 0 ] || [ "$HIGHS" -gt 0 ]; then\n        echo "Veydris Gate: Failing pipeline due to $CRITICALS critical and $HIGHS high findings."\n        exit 1\n      fi'
+        : 'if [ "$CRITICALS" -gt 0 ]; then\n        echo "Veydris Gate: Failing pipeline due to $CRITICALS critical vulnerability findings."\n        exit 1\n      fi';
+
     return `# .gitlab-ci.yml
 stages:
   - security-audit
@@ -135,21 +140,20 @@ veydris-dast-gate:
     - apk add --no-cache curl jq
   script:
     - |
-      SCAN_RES=$(curl -s -X POST "${instanceUrl}/api/scans" \\
+      SCAN_RES=$(curl -s -X POST "${instanceUrl}/api/scans?wait=true" \\
         -H "Content-Type: application/json" \\
         -H "Authorization: Bearer $VEYDRIS_TOKEN" \\
         -d "{\\"targetUrl\\": \\"$TARGET_URL\\", \\"profile\\": \\"${ciProfile}\\"}")
       CRITICALS=$(echo "$SCAN_RES" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
-      if [ "$CRITICALS" -gt 0 ]; then
-        echo "Veydris Gate: Failing pipeline due to $CRITICALS critical vulnerability findings."
-        exit 1
-      fi
+      HIGHS=$(echo "$SCAN_RES" | jq '[.findings[] | select(.severity == "HIGH")] | length')
+      ${gitlabCheck}
   only:
     - merge_requests
 `;
   }
   return `# Headless cURL CLI One-Liner (Local / CI Runner)
-curl -s -X POST "${instanceUrl}/api/scans" \\
+curl -s -X POST "${instanceUrl}/api/scans?wait=true" \\
+  -H "Authorization: Bearer <VEYDRIS_API_KEY>" \\
   -H "Content-Type: application/json" \\
   -d '{"targetUrl": "${BRAND.productionUrl}", "profile": "${ciProfile}", "mockMode": false}' \\
   | jq '{status: .status, score: .newSecurityScore, findings: .findingsCount}'
@@ -161,7 +165,7 @@ function buildCronSnippet(scanSchedule: string, instanceUrl = BRAND.productionUr
 
   return `# Crontab Configuration (Run via crontab -e on Linux / Docker Host)
 # Autonomous Veydris Security Audit (${scanSchedule} schedule)
-${cronTime} curl -s -X POST "${instanceUrl}/api/scans" -H "Content-Type: application/json" -d '{"targetUrl":"${BRAND.productionUrl}","profile":"FULL_DAST"}' > /dev/null 2>&1
+${cronTime} curl -s -X POST "${instanceUrl}/api/scans" -H "Authorization: Bearer <VEYDRIS_API_KEY>" -H "Content-Type: application/json" -d '{"targetUrl":"${BRAND.productionUrl}","profile":"FULL_DAST"}' > /dev/null 2>&1
 `;
 }
 
@@ -172,6 +176,8 @@ interface TwoFactorCardProps {
   totpUri: string | null;
   totpCode: string;
   setTotpCode: (code: string) => void;
+  currentPasswordFor2fa: string;
+  setCurrentPasswordFor2fa: (pwd: string) => void;
   enrolling2fa: boolean;
   verifying2fa: boolean;
   copiedTotpSecret: boolean;
@@ -192,6 +198,8 @@ function TwoFactorAuthCard({
   totpUri,
   totpCode,
   setTotpCode,
+  currentPasswordFor2fa,
+  setCurrentPasswordFor2fa,
   enrolling2fa,
   verifying2fa,
   copiedTotpSecret,
@@ -289,9 +297,25 @@ function TwoFactorAuthCard({
               )}
             </div>
 
-            <form onSubmit={handleVerify2fa} className="space-y-2 pt-2 border-t border-navy-800">
+            <form onSubmit={handleVerify2fa} className="space-y-3 pt-2 border-t border-navy-800">
               <span className="text-xs font-semibold text-white uppercase tracking-wider">Step 2: Enter 6-Digit Code from App</span>
-              <div className="flex items-center gap-3">
+              {mfaStatus === "ACTIVE" && (
+                <div>
+                  <label htmlFor="mfa-rotate-password" className="text-[11px] text-slate-400 block mb-1">
+                    Current Account Password (required to rotate an active 2FA secret)
+                  </label>
+                  <input
+                    id="mfa-rotate-password"
+                    type="password"
+                    required
+                    value={currentPasswordFor2fa}
+                    onChange={(e) => setCurrentPasswordFor2fa(e.target.value)}
+                    placeholder="Enter current password"
+                    className="w-full sm:w-72 h-9 px-3 rounded-lg bg-navy-900 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
                 <input
                   type="text"
                   maxLength={6}
@@ -435,21 +459,27 @@ function renderApiKeyRows(
           </span>
         </td>
         <td className="py-3.5 px-5 text-slate-400">{key.lastUsed}</td>
-        <td className="py-3.5 px-5 text-right flex items-center justify-end gap-2">
-          <button
-            onClick={() => handleCopy(key.id, key.prefix)}
-            className="text-slate-400 hover:text-white p-1.5 rounded hover:bg-navy-800 transition-colors"
-            title="Copy Prefix"
-          >
-            {copiedKey === key.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-          </button>
-          <button
-            onClick={() => handleDeleteKey(key.id)}
-            className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
-            title="Revoke Token"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+        <td className="py-3.5 px-5 text-right">
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleCopy(key.id, key.prefix)}
+              aria-label={`Copy key prefix for ${key.name}`}
+              className="text-slate-400 hover:text-white min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1.5 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
+              title="Copy Prefix"
+            >
+              {copiedKey === key.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDeleteKey(key.id)}
+              aria-label={`Revoke token ${key.name}`}
+              className="text-slate-400 hover:text-red-400 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1.5 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
+              title="Revoke Token"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </td>
       </tr>
     );
@@ -525,7 +555,8 @@ function renderTeamMemberRows(
             <button
               type="button"
               onClick={() => handleUserAction(member.id, "create_reset_link")}
-              className="text-slate-400 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
+              aria-label={`Issue password reset link for ${member.email}`}
+              className="text-slate-400 hover:text-brand-300 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
               title="Issue 15m Password Reset Link"
             >
               <Link2 className="w-3.5 h-3.5" />
@@ -533,7 +564,8 @@ function renderTeamMemberRows(
             <button
               type="button"
               onClick={() => handleUserAction(member.id, "revoke_sessions")}
-              className="text-slate-400 hover:text-amber-300 p-1 rounded hover:bg-navy-800 transition-colors"
+              aria-label={`Revoke sessions for ${member.email}`}
+              className="text-slate-400 hover:text-amber-300 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
               title="Revoke All Active Sessions"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -543,7 +575,7 @@ function renderTeamMemberRows(
                 <button
                   type="button"
                   onClick={() => handleUserAction(member.id, "toggle_disabled")}
-                  className="text-slate-400 hover:text-amber-400 px-1.5 py-0.5 text-[10px] rounded hover:bg-navy-800 transition-colors font-mono"
+                  className="text-slate-400 hover:text-amber-400 min-h-[44px] sm:min-h-0 px-1.5 py-0.5 text-[10px] rounded hover:bg-navy-800 transition-colors font-mono"
                   title={member.disabled ? "Reactivate User" : "Suspend User"}
                 >
                   {member.disabled ? "Activate" : "Suspend"}
@@ -551,7 +583,8 @@ function renderTeamMemberRows(
                 <button
                   type="button"
                   onClick={() => handleRemoveTeamMember(member.id)}
-                  className="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-navy-800 transition-colors"
+                  aria-label={`Delete user ${member.email}`}
+                  className="text-slate-400 hover:text-red-400 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
                   title="Delete User"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -627,7 +660,8 @@ function renderCustomRuleRows(
           <button
             type="button"
             onClick={() => handleDeleteRule(rule.id)}
-            className="text-slate-500 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+            aria-label={`Delete rule ${rule.name}`}
+            className="text-slate-500 hover:text-red-400 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1.5 inline-flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
             title="Delete Rule"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -658,6 +692,12 @@ export default function SettingsPage() {
   const [totpSecret, setTotpSecret] = useState<string | null>(null);
   const [totpUri, setTotpUri] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState("");
+  const [currentPasswordFor2fa, setCurrentPasswordFor2fa] = useState("");
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [inviteModalError, setInviteModalError] = useState<string | null>(null);
+  const [ruleModalError, setRuleModalError] = useState<string | null>(null);
+  const [keyPendingDelete, setKeyPendingDelete] = useState<string | null>(null);
+  const [confirmReseedOpen, setConfirmReseedOpen] = useState(false);
   const [mfaStatus, setMfaStatus] = useState<"ACTIVE" | "INACTIVE">("INACTIVE");
   const [mfaMessage, setMfaMessage] = useState<string | null>(null);
   const [enrolling2fa, setEnrolling2fa] = useState(false);
@@ -769,6 +809,7 @@ export default function SettingsPage() {
 
   const handleSaveSonar = async () => {
     setSonarSaving(true);
+    setSettingsError(null);
     try {
       const res = await fetch("/api/settings/sonar", {
         method: "POST",
@@ -782,13 +823,14 @@ export default function SettingsPage() {
         }),
       });
       if (!res.ok) {
-        console.error("Failed to save Sonar config: HTTP", res.status);
+        const errData = await res.json().catch(() => null);
+        setSettingsError(errData?.error || `Failed to save Sonar config (HTTP ${res.status}).`);
         return;
       }
       setSonarSaveSuccess(true);
       setTimeout(() => setSonarSaveSuccess(false), 2500);
-    } catch (err) {
-      console.error("Failed to save Sonar config", err);
+    } catch {
+      setSettingsError("Network error while saving Sonar configuration.");
     } finally {
       setSonarSaving(false);
     }
@@ -863,6 +905,7 @@ export default function SettingsPage() {
 
   const handleCreateRule = async (e: React.FormEvent) => {
     e.preventDefault();
+    setRuleModalError(null);
     try {
       const res = await fetch("/api/settings/rules", {
         method: "POST",
@@ -880,9 +923,12 @@ export default function SettingsPage() {
           },
         }),
       });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.rules) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setRuleModalError(data?.error || `Failed to create custom rule (HTTP ${res.status}).`);
+        return;
+      }
+      if (data?.rules) {
         setCustomRules(data.rules);
       }
       setIsRuleModalOpen(false);
@@ -891,8 +937,8 @@ export default function SettingsPage() {
       setNewRuleHeader("");
       setNewRulePattern("");
       setNewRuleRemediation("");
-    } catch (err) {
-      console.error("Failed to create custom rule", err);
+    } catch {
+      setRuleModalError("Network error while creating custom rule.");
     }
   };
 
@@ -951,8 +997,6 @@ export default function SettingsPage() {
     fetchRules();
     fetchTeam();
     fetchSchedule();
-    fetchWebhook();
-    fetchSonarConfig();
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
     if (savedOrg) setOrgName(savedOrg);
@@ -964,6 +1008,8 @@ export default function SettingsPage() {
     setCurrentUserEmail(sessionUser.email);
     if (isAdminRole(sessionUser.role)) {
       fetchKeys();
+      fetchWebhook();
+      fetchSonarConfig();
     } else {
       setIsKeysLoading(false);
     }
@@ -979,17 +1025,26 @@ export default function SettingsPage() {
   }, [sessionUser.loaded, sessionUser.email, sessionUser.role]);
 
   const handleSaveSchedule = async (freq: string) => {
+    const prevSchedule = scanSchedule;
     setScanSchedule(freq);
+    setSettingsError(null);
     try {
-      await fetch("/api/settings/schedule", {
+      const res = await fetch("/api/settings/schedule", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ frequency: freq, enabled: true }),
+        body: JSON.stringify({ frequency: freq, enabled: freq !== "manual" }),
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        setScanSchedule(prevSchedule);
+        setSettingsError(errData?.error || `Failed to save scan schedule (HTTP ${res.status}).`);
+        return;
+      }
       setScheduleSaved(true);
       setTimeout(() => setScheduleSaved(false), 2000);
-    } catch (err) {
-      console.error("Failed to save schedule", err);
+    } catch {
+      setScanSchedule(prevSchedule);
+      setSettingsError("Network error while saving scan schedule.");
     }
   };
 
@@ -999,6 +1054,7 @@ export default function SettingsPage() {
   const handleAddTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteName.trim() || !inviteEmail.trim()) return;
+    setInviteModalError(null);
 
     try {
       const res = await fetch("/api/settings/team", {
@@ -1010,15 +1066,15 @@ export default function SettingsPage() {
           role: inviteRole,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setTeamActionNotice({ label: data.error || "Failed to provision user." });
+        setInviteModalError(data?.error || "Failed to provision user.");
         return;
       }
-      if (data.members) {
+      if (data?.members) {
         setTeamMembers(data.members);
       }
-      if (data.inviteUrl) {
+      if (data?.inviteUrl) {
         const fullLink = `${instanceOrigin}${data.inviteUrl}`;
         const spec = ROLE_CAPABILITIES[inviteRole];
         setTeamActionNotice({
@@ -1029,9 +1085,10 @@ export default function SettingsPage() {
       }
       setInviteName("");
       setInviteEmail("");
+      setInviteModalError(null);
       setIsInviteModalOpen(false);
-    } catch (err) {
-      console.error("Failed to add team member", err);
+    } catch {
+      setInviteModalError("Network error while provisioning user.");
     }
   };
 
@@ -1102,6 +1159,7 @@ export default function SettingsPage() {
   };
 
   const handleCreateKey = async () => {
+    setSettingsError(null);
     try {
       const expiresInDays = newKeyExpiresDays === "never" ? null : Number.parseInt(newKeyExpiresDays, 10);
       const res = await fetch("/api/keys", {
@@ -1113,29 +1171,38 @@ export default function SettingsPage() {
           expiresInDays,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.token) {
-          setNewlyGeneratedToken({ name: data.name, token: data.token });
-        }
-        await fetchKeys();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSettingsError(data?.error || `Failed to create API token (HTTP ${res.status}).`);
+        return;
       }
-    } catch (err) {
-      console.error("Failed to create key", err);
+      if (data?.token) {
+        setNewlyGeneratedToken({ name: data.name, token: data.token });
+      }
+      await fetchKeys();
+    } catch {
+      setSettingsError("Network error while creating API token.");
     }
   };
 
   const handleDeleteKey = async (id: string) => {
-    if (!confirm("Are you sure you want to revoke this API token? Any active CI/CD pipelines using it will fail.")) {
-      return;
-    }
+    setKeyPendingDelete(id);
+  };
+
+  const confirmDeleteKey = async () => {
+    if (!keyPendingDelete) return;
+    setSettingsError(null);
     try {
-      const res = await fetch(`/api/keys?id=${id}`, { method: "DELETE" });
-      if (res.ok) {
-        await fetchKeys();
+      const res = await fetch(`/api/keys?id=${encodeURIComponent(keyPendingDelete)}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setSettingsError(data?.error || `Failed to revoke API key (HTTP ${res.status}).`);
+        return;
       }
-    } catch (err) {
-      console.error("Failed to delete key", err);
+      setKeyPendingDelete(null);
+      await fetchKeys();
+    } catch {
+      setSettingsError("Network error revoking API key.");
     }
   };
 
@@ -1169,19 +1236,27 @@ export default function SettingsPage() {
       const res = await fetch("/api/auth/2fa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, secret: totpSecret, token: totpCode.trim() }),
+        body: JSON.stringify({
+          email,
+          secret: totpSecret,
+          token: totpCode.trim(),
+          ...(mfaStatus === "ACTIVE" && currentPasswordFor2fa ? { currentPassword: currentPasswordFor2fa } : {}),
+        }),
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         setMfaStatus("ACTIVE");
         setMfaMessage(data.message || "Two-Factor Authentication successfully activated!");
+        setTotpSecret(null);
+        setTotpUri(null);
         setTotpCode("");
+        setCurrentPasswordFor2fa("");
         if (Array.isArray(data.recoveryCodes)) {
           setRecoveryCodes(data.recoveryCodes);
           setRemainingRecoveryCodes(data.recoveryCodes.length);
         }
       } else {
-        setMfaMessage(data.error || "Invalid 2FA verification code.");
+        setMfaMessage(data?.error || "Invalid 2FA verification code.");
       }
     } catch (err: unknown) {
       setMfaMessage(err instanceof Error ? err.message : "Failed to verify 2FA code.");
@@ -1192,14 +1267,18 @@ export default function SettingsPage() {
 
   const handleRevokeAllOwnSessions = async () => {
     setRevokingAllSessions(true);
+    setSettingsError(null);
     try {
       const res = await fetch("/api/auth/session?all=true", { method: "DELETE" });
-      if (res.ok) {
-        localStorage.removeItem("veydris_user");
-        window.location.href = "/login";
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        setSettingsError(errData?.error || `Failed to revoke sessions (HTTP ${res.status}).`);
+        return;
       }
-    } catch (err) {
-      console.error("Failed to revoke all sessions", err);
+      localStorage.removeItem("veydris_user");
+      window.location.assign("/login");
+    } catch {
+      setSettingsError("Network error revoking sessions.");
     } finally {
       setRevokingAllSessions(false);
     }
@@ -1238,22 +1317,29 @@ export default function SettingsPage() {
     setTestingWebhook(true);
     setWebhookResult(null);
     try {
-      // Save webhook URL persistently to SQLite
-      await fetch("/api/settings/webhook", {
+      const saveRes = await fetch("/api/settings/webhook", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: webhookUrl, enabled: true }),
-      }).catch(() => null);
+      });
+      if (!saveRes.ok) {
+        const saveErr = await saveRes.json().catch(() => null);
+        setWebhookResult({
+          success: false,
+          message: saveErr?.error || `Failed to save webhook (HTTP ${saveRes.status}).`,
+        });
+        return;
+      }
 
       const res = await fetch("/api/webhook/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: webhookUrl }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       setWebhookResult({
-        success: data.success,
-        message: data.message || data.error || "Webhook test complete",
+        success: Boolean(data?.success),
+        message: data?.message || data?.error || "Webhook test complete",
       });
     } catch (err: unknown) {
       setWebhookResult({
@@ -1267,9 +1353,7 @@ export default function SettingsPage() {
   };
 
   const handleReseed = async () => {
-    if (!confirm("Are you sure you want to reset and re-seed the SQLite database with baseline telemetry?")) {
-      return;
-    }
+    setConfirmReseedOpen(false);
     setSeeding(true);
     setSeedResult(null);
     try {
@@ -1294,7 +1378,15 @@ export default function SettingsPage() {
         description="Manage API access tokens, alerting webhooks, and team role permissions"
       />
 
-      <div className="p-6 space-y-6 max-w-5xl">
+      <div className="p-4 sm:p-6 space-y-6 max-w-5xl">
+        {settingsError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+            <span>{settingsError}</span>
+            <Button size="sm" variant="outline" onClick={() => setSettingsError(null)} className="shrink-0">
+              Dismiss
+            </Button>
+          </div>
+        )}
         {/* Live Session RBAC Banner */}
         <Card className="border-brand-500/20 bg-navy-900/80">
           <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1377,6 +1469,8 @@ export default function SettingsPage() {
           totpUri={totpUri}
           totpCode={totpCode}
           setTotpCode={setTotpCode}
+          currentPasswordFor2fa={currentPasswordFor2fa}
+          setCurrentPasswordFor2fa={setCurrentPasswordFor2fa}
           enrolling2fa={enrolling2fa}
           verifying2fa={verifying2fa}
           copiedTotpSecret={copiedTotpSecret}
@@ -1597,8 +1691,8 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Webhooks & Alerts (ADMIN / OPERATOR Test Ping) */}
-        {canOperate && (
+        {/* Webhooks & Alerts (ADMIN Only matching backend RBAC) */}
+        {isAdmin && (
         <Card>
           <CardHeader>
             <div>
@@ -1613,20 +1707,14 @@ export default function SettingsPage() {
           </CardHeader>
           <CardContent className="p-5 space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Slack / Discord / Webhook Endpoint</label>
-              <div className="flex gap-2">
+              <label htmlFor="settings-webhook-url" className="text-xs font-medium text-slate-300">Slack / Discord / Webhook Endpoint</label>
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
+                  id="settings-webhook-url"
                   type="url"
                   value={webhookUrl}
-                  onChange={(e) => {
-                    setWebhookUrl(e.target.value);
-                    try {
-                      localStorage.setItem("veydris_webhook_url", e.target.value);
-                    } catch (err) {
-                      console.warn("Failed to persist webhook URL to localStorage", err);
-                    }
-                  }}
-                  className="flex-1 h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
                 />
                 <Button
                   size="sm"
@@ -1822,11 +1910,19 @@ export default function SettingsPage() {
         {/* Invite Team Member Modal */}
         <Modal
           isOpen={isInviteModalOpen}
-          onClose={() => setIsInviteModalOpen(false)}
+          onClose={() => {
+            setIsInviteModalOpen(false);
+            setInviteModalError(null);
+          }}
           title="Provision RBAC User Account"
           description="Create a real authenticated user account and generate a 24-hour single-use password activation link."
         >
           <form onSubmit={handleAddTeamMember} className="space-y-4">
+            {inviteModalError && (
+              <div role="alert" className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+                {inviteModalError}
+              </div>
+            )}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-slate-300">Full Name</label>
               <input
@@ -1882,7 +1978,7 @@ export default function SettingsPage() {
 
         {/* Custom Enterprise Security Rules Engine */}
         <Card>
-          <CardHeader className="flex items-center justify-between">
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-brand-400" />
@@ -1925,11 +2021,19 @@ export default function SettingsPage() {
         {/* Create Rule Modal */}
         <Modal
           isOpen={isRuleModalOpen}
-          onClose={() => setIsRuleModalOpen(false)}
+          onClose={() => {
+            setIsRuleModalOpen(false);
+            setRuleModalError(null);
+          }}
           title="Create Custom Security Rule"
           description="Build a no-code security policy rule evaluated across all monitored targets during scans."
         >
           <form onSubmit={handleCreateRule} className="space-y-4">
+            {ruleModalError && (
+              <div role="alert" className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+                {ruleModalError}
+              </div>
+            )}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-slate-300">Rule Name</label>
               <input
@@ -2043,7 +2147,7 @@ export default function SettingsPage() {
         {/* SonarQube & SonarCloud Server Integration (ADMIN Only) */}
         {isAdmin && (
         <Card>
-          <CardHeader className="flex items-center justify-between">
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Code2 className="w-4 h-4 text-brand-400" />
@@ -2102,7 +2206,17 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={sonarAutoSync}
+                onChange={(e) => setSonarAutoSync(e.target.checked)}
+                className="rounded bg-navy-950 border-navy-700 text-brand-500 focus:ring-brand-500"
+              />
+              <span>Automatically sync SonarQube Quality Gate metrics when scans complete</span>
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <div className="flex items-center gap-2">
                 <Button
                   size="sm"
@@ -2253,7 +2367,7 @@ export default function SettingsPage() {
                 size="sm"
                 variant="secondary"
                 disabled={seeding}
-                onClick={handleReseed}
+                onClick={() => setConfirmReseedOpen(true)}
                 className="whitespace-nowrap"
               >
                 {seeding ? (
@@ -2290,6 +2404,48 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
         )}
+
+        <Modal
+          isOpen={Boolean(keyPendingDelete)}
+          onClose={() => setKeyPendingDelete(null)}
+          title="Revoke API Access Token"
+          description="Any CI/CD workflows or automated scripts using this key will immediately stop authenticating."
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Are you sure you want to permanently revoke this API token?
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setKeyPendingDelete(null)}>
+                Cancel
+              </Button>
+              <Button variant="danger" size="sm" onClick={confirmDeleteKey}>
+                Revoke Token
+              </Button>
+            </div>
+          </div>
+        </Modal>
+
+        <Modal
+          isOpen={confirmReseedOpen}
+          onClose={() => setConfirmReseedOpen(false)}
+          title="Reset & Re-seed Telemetry Database"
+          description="Cleans existing scan history and restores baseline demonstration records in SQLite."
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Are you sure you want to reset and re-seed the database with baseline telemetry?
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setConfirmReseedOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" size="sm" isLoading={seeding} onClick={handleReseed}>
+                Confirm Re-seed
+              </Button>
+            </div>
+          </div>
+        </Modal>
       </div>
     </div>
   );

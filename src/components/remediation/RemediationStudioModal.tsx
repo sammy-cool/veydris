@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isOperatorOrAdmin } from "@/config/rbac";
 import { copyTextToClipboard } from "@/lib/utils";
 import {
   X,
@@ -101,12 +103,15 @@ export function RemediationStudioModal({
   vulnerability,
   onResolved,
 }: RemediationStudioModalProps) {
+  const sessionUser = useCurrentUser();
+  const canOperate = isOperatorOrAdmin(sessionUser.role);
   const [repo, setRepo] = useState("owner/repository");
   const [githubToken, setGithubToken] = useState("");
   const [isDryRun, setIsDryRun] = useState(true);
   const [isSubmittingPr, setIsSubmittingPr] = useState(false);
   const [prResult, setPrResult] = useState<{
     success: boolean;
+    mode?: "DRY_RUN" | "LIVE_PR";
     prUrl?: string;
     branchName?: string;
     commitMessage?: string;
@@ -130,6 +135,7 @@ export function RemediationStudioModal({
     modsecurity: string;
     cloudflare: string;
   } | null>(null);
+  const [wafError, setWafError] = useState<string | null>(null);
   const [isLoadingWaf, setIsLoadingWaf] = useState(false);
   const [copiedWaf, setCopiedWaf] = useState(false);
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,8 +152,12 @@ export function RemediationStudioModal({
     setPrResult(null);
     setVerifyResult(null);
     setWafBundle(null);
+    setWafError(null);
     setStudioTab("code");
-  }, [vulnerability?.id]);
+    if (!isOpen) {
+      setGithubToken("");
+    }
+  }, [isOpen, vulnerability?.id]);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogLifecycle(isOpen && Boolean(vulnerability), onClose, dialogRef);
@@ -167,8 +177,14 @@ export function RemediationStudioModal({
 
   const handleDispatchPr = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canOperate) return;
     setIsSubmittingPr(true);
     setPrResult(null);
+    const effectiveDryRun = isDryRun || !githubToken.trim();
+    const cleanPatchCode = diffLines
+      .filter((l) => l.type !== "removed")
+      .map((l) => l.text)
+      .join("\n");
 
     try {
       const res = await fetch("/api/remediation/github-pr", {
@@ -177,19 +193,22 @@ export function RemediationStudioModal({
         body: JSON.stringify({
           repo: repo.trim() || "owner/repository",
           githubToken: githubToken.trim() || undefined,
-          dryRun: isDryRun || !githubToken.trim(),
+          dryRun: effectiveDryRun,
           filePath: "src/security-patch.ts",
-          remediatedContent: diffLines.map((l) => l.text).join("\n"),
+          remediatedContent: cleanPatchCode,
           prTitle: `[Security Hotfix] Remediate ${vulnerability.title} (${vulnerability.cweId || "CWE"})`,
           prBody: `## Veydris Automated Security Hotfix\nRemediating ${vulnerability.title} detected on ${vulnerability.affectedUrl}.`,
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok && !data.success) {
-        throw new Error(data.error || "Failed to create PR");
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || "Failed to create PR");
       }
-      setPrResult(data);
+      setPrResult({
+        ...data,
+        mode: effectiveDryRun ? "DRY_RUN" : "LIVE_PR",
+      });
     } catch (err: unknown) {
       setPrResult({
         success: false,
@@ -241,16 +260,16 @@ export function RemediationStudioModal({
         className="w-full max-w-4xl bg-navy-900 border border-brand-500/30 rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden"
       >
         {/* Header */}
-        <div className="p-5 border-b border-navy-800 flex items-start justify-between gap-4 bg-navy-950/50">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-brand-400" />
-              <h2 className="text-base font-bold text-white">
+        <div className="p-4 sm:p-5 border-b border-navy-800 flex items-start justify-between gap-3 bg-navy-950/50">
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Sparkles className="w-4 h-4 text-brand-400 shrink-0" />
+              <h2 className="text-sm sm:text-base font-bold text-white">
                 Interactive Remediation Studio &amp; Auto-Fix Bot
               </h2>
               <Badge variant={vulnerability.severity}>{vulnerability.severity}</Badge>
             </div>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-400 break-words">
               {vulnerability.title} &bull; <span className="font-mono text-brand-300">{vulnerability.cweId || "CWE-SECURITY"}</span>
             </p>
           </div>
@@ -258,14 +277,14 @@ export function RemediationStudioModal({
             type="button"
             onClick={onClose}
             aria-label="Close remediation studio"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-navy-800 transition-colors"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-navy-800 transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 space-y-6 overflow-y-auto flex-1">
+        <div data-dialog-body className="p-4 sm:p-6 space-y-6 overflow-y-auto flex-1">
           {/* Studio Mode Switcher */}
           <div role="tablist" aria-label="Remediation studio mode" className="flex flex-wrap items-center gap-2 border-b border-navy-800 pb-3">
             <button
@@ -288,8 +307,9 @@ export function RemediationStudioModal({
               aria-selected={studioTab === "waf"}
               onClick={async () => {
                 setStudioTab("waf");
-                if (wafBundle || isLoadingWaf) return;
+                if (!canOperate || wafBundle || isLoadingWaf) return;
                 setIsLoadingWaf(true);
+                setWafError(null);
                 try {
                   const res = await fetch("/api/remediation/waf", {
                     method: "POST",
@@ -306,12 +326,14 @@ export function RemediationStudioModal({
                       },
                     }),
                   });
-                  const data = await res.json();
-                  if (res.ok && data.bundle) {
+                  const data = await res.json().catch(() => null);
+                  if (res.ok && data?.bundle) {
                     setWafBundle(data.bundle);
+                  } else {
+                    setWafError(data?.error || `Failed to generate WAF rule (HTTP ${res.status})`);
                   }
                 } catch (err: unknown) {
-                  console.error("Failed to generate WAF virtual patch bundle", err);
+                  setWafError(err instanceof Error ? err.message : "Failed to connect to WAF generator.");
                 } finally {
                   setIsLoadingWaf(false);
                 }
@@ -375,7 +397,9 @@ export function RemediationStudioModal({
                         const a = document.createElement("a");
                         a.href = url;
                         a.download = `veydris-${wafPlatform}-rule-${wafBundle.ruleId}.${ext}`;
+                        document.body.appendChild(a);
                         a.click();
+                        document.body.removeChild(a);
                         URL.revokeObjectURL(url);
                       }}
                       className="h-8 text-xs gap-1 border-navy-700"
@@ -405,7 +429,9 @@ export function RemediationStudioModal({
               )}
               {!isLoadingWaf && !wafBundle && (
                 <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300">
-                  Unable to generate WAF virtual patch. Ensure you are signed in with an authorized role.
+                  {wafError || (canOperate
+                    ? "Unable to generate WAF virtual patch."
+                    : "Virtual Patch (WAF) generation requires OPERATOR or ADMIN role.")}
                 </div>
               )}
             </div>
@@ -452,7 +478,7 @@ export function RemediationStudioModal({
 
           {/* Sandbox Live Verification */}
           <div className="p-4 rounded-xl bg-navy-950 border border-navy-800 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -466,8 +492,9 @@ export function RemediationStudioModal({
                 variant="outline"
                 size="sm"
                 onClick={handleSandboxVerify}
-                disabled={isVerifying}
-                className="gap-1.5 text-xs h-8"
+                disabled={isVerifying || !canOperate}
+                title={canOperate ? "Probe target endpoint" : "Requires OPERATOR or ADMIN role"}
+                className="gap-1.5 text-xs shrink-0"
               >
                 <Play className={`w-3.5 h-3.5 ${isVerifying ? "animate-spin" : ""}`} />
                 <span>{isVerifying ? "Probing..." : "Verify Patch"}</span>
@@ -550,6 +577,8 @@ export function RemediationStudioModal({
                 type="submit"
                 variant="primary"
                 size="sm"
+                disabled={!canOperate}
+                title={canOperate ? "Dispatch Security PR" : "Requires OPERATOR or ADMIN role"}
                 isLoading={isSubmittingPr}
                 className="gap-2 text-xs"
               >
@@ -566,8 +595,8 @@ export function RemediationStudioModal({
                     : "bg-rose-950/40 border-rose-500/40 text-rose-300"
                 }`}
               >
-                <div className="font-semibold flex items-center justify-between">
-                  <span>{getPrResultMessage(prResult.success, isDryRun)}</span>
+                <div className="font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <span>{getPrResultMessage(prResult.success, prResult.mode !== "LIVE_PR")}</span>
                   {prResult.prUrl && (
                     <a
                       href={prResult.prUrl}

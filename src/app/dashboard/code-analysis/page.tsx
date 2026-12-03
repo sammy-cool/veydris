@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { copyTextToClipboard } from "@/lib/utils";
 import {
-  Code2,
   ShieldCheck,
   ShieldAlert,
   Bug,
@@ -25,6 +24,7 @@ import {
   Download,
   Eye,
 } from "lucide-react";
+import { TopHeader } from "@/components/layout/TopHeader";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -367,9 +367,15 @@ export default function CodeAnalysisPage() {
   const [promotingIssueId, setPromotingIssueId] = useState<string | null>(null);
   const [promotedIssues, setPromotedIssues] = useState<Set<string>>(new Set());
   const [batchProjectName, setBatchProjectName] = useState("Fintech Gateway Microservices");
-  const [batchFiles, setBatchFiles] = useState<SourceFilePayload[]>(BATCH_PRESET_FILES);
+  const [batchFiles, setBatchFiles] = useState<Array<SourceFilePayload & { _uid?: string }>>(
+    BATCH_PRESET_FILES.map((f, i) => ({ ...f, _uid: `preset-${i}` }))
+  );
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchReport, setBatchReport] = useState<BatchAnalysisReport | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initAbortRef = useRef<AbortController | null>(null);
 
   // Map issues to source code line numbers for gutter markers & squigglies
   const issuesByLine = React.useMemo(() => {
@@ -433,39 +439,45 @@ export default function CodeAnalysisPage() {
   };
 
   const handleDeleteAudit = async (id: string) => {
+    setAnalysisError(null);
     try {
       setDeletingAuditId(id);
       const res = await fetch(`/api/code-analysis?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
-      if (res.ok) {
-        if (inspectingAudit?.id === id) {
-          setInspectingAudit(null);
-        }
-        await fetchHistory();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAnalysisError(data?.error || `Failed to delete audit (HTTP ${res.status}).`);
+        return;
       }
+      if (inspectingAudit?.id === id) {
+        setInspectingAudit(null);
+      }
+      await fetchHistory();
     } catch (err) {
-      console.error("Failed to delete audit", err);
+      setAnalysisError(err instanceof Error ? err.message : "Failed to delete audit.");
     } finally {
       setDeletingAuditId(null);
     }
   };
 
   const handleClearAllAudits = async () => {
-    if (!confirm("Are you sure you want to clear all historical code analysis records?")) {
-      return;
-    }
+    setConfirmClearAllOpen(false);
+    setAnalysisError(null);
     try {
       setClearingHistory(true);
-      const res = await fetch("/api/code-analysis", {
+      const res = await fetch("/api/code-analysis?confirm=true", {
         method: "DELETE",
       });
-      if (res.ok) {
-        setInspectingAudit(null);
-        await fetchHistory();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAnalysisError(data?.error || `Failed to clear audits (HTTP ${res.status}).`);
+        return;
       }
+      setInspectingAudit(null);
+      await fetchHistory();
     } catch (err) {
-      console.error("Failed to clear audits", err);
+      setAnalysisError(err instanceof Error ? err.message : "Failed to clear audits.");
     } finally {
       setClearingHistory(false);
     }
@@ -473,33 +485,47 @@ export default function CodeAnalysisPage() {
 
   // Load targets and recent history
   useEffect(() => {
-    fetchTargets();
-    fetchHistory();
+    const controller = new AbortController();
+    initAbortRef.current = controller;
+    fetchTargets(controller.signal);
+    fetchHistory(historyTargetFilter, controller.signal);
+    return () => {
+      controller.abort();
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fetchTargets = async () => {
+  const fetchTargets = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/targets");
-      const data = await res.json();
+      const res = await fetch("/api/targets", { signal });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
       const list = parseTargetList(data);
       setTargets(list);
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
       console.error("Failed to load targets:", err);
     }
   };
 
-  const handlePromoteToVulnerability = async (issue: CodeIssue, targetIdOverride?: string) => {
+  const handlePromoteToVulnerability = async (
+    issue: CodeIssue,
+    targetIdOverride?: string,
+    scopeId = "current"
+  ) => {
+    setAnalysisError(null);
     let targetId = targetIdOverride || selectedTargetId;
     if (!targetId && targets.length > 0) {
       targetId = targets[0].id;
     }
     if (!targetId) {
-      alert("Please attach a monitored target first to associate this vulnerability.");
+      setAnalysisError("Please add or attach a monitored target first to promote this finding.");
       return;
     }
 
-    setPromotingIssueId(issue.id);
+    const promoKey = `${scopeId}:${issue.id}`;
+    setPromotingIssueId(promoKey);
     try {
       const res = await fetch("/api/vulnerabilities", {
         method: "POST",
@@ -516,12 +542,14 @@ export default function CodeAnalysisPage() {
           remediation: issue.remediation,
         }),
       });
-
-      if (res.ok) {
-        setPromotedIssues((prev) => new Set([...prev, issue.id]));
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAnalysisError(data?.error || `Failed to promote issue (HTTP ${res.status}).`);
+        return;
       }
+      setPromotedIssues((prev) => new Set([...prev, promoKey]));
     } catch (err) {
-      console.error("Failed to promote vulnerability", err);
+      setAnalysisError(err instanceof Error ? err.message : "Failed to promote vulnerability.");
     } finally {
       setPromotingIssueId(null);
     }
@@ -530,46 +558,57 @@ export default function CodeAnalysisPage() {
   const handleRunBatchAnalysis = async () => {
     if (batchFiles.length === 0) return;
     setBatchLoading(true);
+    setAnalysisError(null);
     try {
+      const sanitizedFiles = batchFiles.map(({ _uid: _, ...rest }) => rest);
       const res = await fetch("/api/code-analysis/batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          files: batchFiles,
+          files: sanitizedFiles,
           projectName: batchProjectName,
           targetId: selectedTargetId || undefined,
         }),
       });
-      const data = await res.json();
-      if (data.report) {
-        setBatchReport(data.report);
-        fetchHistory();
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.report) {
+        setAnalysisError(data?.error || `Batch analysis failed (HTTP ${res.status}).`);
+        return;
       }
+      setBatchReport(data.report);
+      fetchHistory();
     } catch (err) {
-      console.error("Batch analysis failed:", err);
+      setAnalysisError(err instanceof Error ? err.message : "Batch analysis network failure.");
     } finally {
       setBatchLoading(false);
     }
   };
 
-  const fetchHistory = async (targetIdFilter = historyTargetFilter) => {
+  const fetchHistory = async (targetIdFilter = historyTargetFilter, signal?: AbortSignal) => {
     try {
       const url = targetIdFilter
         ? `/api/code-analysis?targetId=${encodeURIComponent(targetIdFilter)}`
         : "/api/code-analysis";
-      const res = await fetch(url);
-      const data = await res.json();
-      if (Array.isArray(data.analyses)) {
+      const res = await fetch(url, { signal });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setAnalysisError(data?.error || `Failed to load analysis history (HTTP ${res.status}).`);
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (Array.isArray(data?.analyses)) {
         setHistory(data.analyses);
       }
     } catch (err) {
-      console.error("Failed to load history:", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setAnalysisError("Failed to load analysis history.");
     }
   };
 
   const handleRunAnalysis = async () => {
     if (!sourceCode.trim()) return;
     setLoading(true);
+    setAnalysisError(null);
     try {
       const res = await fetch("/api/code-analysis", {
         method: "POST",
@@ -582,13 +621,22 @@ export default function CodeAnalysisPage() {
         }),
       });
 
-      const data = await res.json();
-      if (data.report) {
-        setReport(data.report);
-        fetchHistory();
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.report) {
+        setAnalysisError(data?.error || `Code analysis failed (HTTP ${res.status}).`);
+        return;
       }
+      setReport(data.report);
+      setPromotedIssues((prev) => {
+        const next = new Set(prev);
+        for (const key of next) {
+          if (key.startsWith("current:")) next.delete(key);
+        }
+        return next;
+      });
+      fetchHistory();
     } catch (err) {
-      console.error("Analysis execution failed:", err);
+      setAnalysisError(err instanceof Error ? err.message : "Code analysis execution failed.");
     } finally {
       setLoading(false);
     }
@@ -601,14 +649,17 @@ export default function CodeAnalysisPage() {
       setFileName(preset.fileName);
       setLanguage(preset.language);
       setReport(null);
+      setAnalysisError(null);
     }
   };
 
-  const copyWebhookUrl = () => {
+  const copyWebhookUrl = async () => {
     const url = `${window.location.origin}/api/sonar/webhook`;
-    void copyTextToClipboard(url);
+    const ok = await copyTextToClipboard(url);
+    if (!ok) return;
     setCopiedWebhook(true);
-    setTimeout(() => setCopiedWebhook(false), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedWebhook(false), 2000);
   };
 
   const filteredIssues = (report?.issues || []).filter((issue) => {
@@ -648,27 +699,24 @@ export default function CodeAnalysisPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-navy-800">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-brand-500/10 border border-brand-500/20 text-brand-400">
-              <Code2 className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-white tracking-tight">
-                Code Quality & Sonar SAST Engine
-              </h1>
-              <p className="text-xs text-slate-400">
-                Static Application Security Testing, Technical Debt, Clean Code Standards & Quality Gates
-              </p>
-            </div>
+    <div className="flex flex-col min-h-screen">
+      <TopHeader
+        title="Code Quality & Sonar SAST Engine"
+        description="Static Application Security Testing, Technical Debt, Clean Code Standards & Quality Gates"
+      />
+
+      <div className="p-4 sm:p-6 space-y-6 flex-1">
+        {analysisError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+            <span>{analysisError}</span>
+            <Button size="sm" variant="outline" onClick={() => setAnalysisError(null)} className="shrink-0">
+              Dismiss
+            </Button>
           </div>
-        </div>
+        )}
 
         {/* View Switcher */}
-        <div role="tablist" aria-label="Code analysis views" className="flex flex-wrap items-center gap-2 bg-navy-900 border border-navy-800 p-1 rounded-lg max-w-full">
+        <div role="tablist" aria-label="Code analysis views" className="flex flex-wrap items-center gap-2 bg-navy-900 border border-navy-800 p-1 rounded-lg max-w-full w-fit">
           <button
             role="tab"
             aria-selected={activeTab === "analysis"}
@@ -718,7 +766,6 @@ export default function CodeAnalysisPage() {
             Audit History ({history.length})
           </button>
         </div>
-      </div>
 
       {activeTab === "analysis" && (
         <>
@@ -753,10 +800,11 @@ export default function CodeAnalysisPage() {
               {/* Configuration Bar */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                  <label htmlFor="sast-file-name" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
                     File Name
                   </label>
                   <input
+                    id="sast-file-name"
                     type="text"
                     value={fileName}
                     onChange={(e) => setFileName(e.target.value)}
@@ -766,10 +814,11 @@ export default function CodeAnalysisPage() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                  <label htmlFor="sast-language" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
                     Language
                   </label>
                   <select
+                    id="sast-language"
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
                     className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
@@ -779,14 +828,16 @@ export default function CodeAnalysisPage() {
                     <option value="go">Go</option>
                     <option value="java">Java</option>
                     <option value="bash">Shell Script</option>
+                    <option value="dockerfile">Dockerfile</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                  <label htmlFor="sast-target-id" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
                     Attach Target (Optional)
                   </label>
                   <select
+                    id="sast-target-id"
                     value={selectedTargetId}
                     onChange={(e) => setSelectedTargetId(e.target.value)}
                     className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
@@ -852,6 +903,8 @@ export default function CodeAnalysisPage() {
                   })}
                 </div>
                 <textarea
+                  aria-label="Source code to analyze"
+                  wrap="off"
                   value={sourceCode}
                   onChange={(e) => setSourceCode(e.target.value)}
                   onScroll={(e) => {
@@ -859,7 +912,7 @@ export default function CodeAnalysisPage() {
                     if (gutter) gutter.scrollTop = e.currentTarget.scrollTop;
                   }}
                   rows={14}
-                  className="flex-1 font-mono text-xs bg-transparent p-4 text-emerald-400 focus:outline-none leading-relaxed max-h-[360px] resize-y selection:bg-brand-500/30"
+                  className="flex-1 min-w-0 font-mono text-xs bg-transparent p-4 text-emerald-400 focus:outline-none leading-relaxed max-h-[360px] resize-y whitespace-pre overflow-x-auto selection:bg-brand-500/30"
                   placeholder="// Paste source code here..."
                 />
                 <div className="absolute right-3 bottom-3 text-[10px] text-slate-500 font-mono bg-navy-900/90 px-2 py-1 rounded border border-navy-800 pointer-events-none">
@@ -1152,6 +1205,7 @@ export default function CodeAnalysisPage() {
                       <div className="flex items-center gap-1 bg-navy-950 border border-navy-800 rounded-lg px-2 py-1 text-xs">
                         <Filter className="w-3.5 h-3.5 text-slate-400" />
                         <select
+                          aria-label="Filter issues by category"
                           value={filterCategory}
                           onChange={(e) => setFilterCategory(e.target.value)}
                           className="bg-transparent text-slate-200 focus:outline-none"
@@ -1166,6 +1220,7 @@ export default function CodeAnalysisPage() {
 
                       <div className="flex items-center gap-1 bg-navy-950 border border-navy-800 rounded-lg px-2 py-1 text-xs">
                         <select
+                          aria-label="Filter issues by severity"
                           value={filterSeverity}
                           onChange={(e) => setFilterSeverity(e.target.value)}
                           className="bg-transparent text-slate-200 focus:outline-none"
@@ -1293,18 +1348,18 @@ export default function CodeAnalysisPage() {
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handlePromoteToVulnerability(issue);
+                                      handlePromoteToVulnerability(issue, undefined, "current");
                                     }}
-                                    disabled={promotedIssues.has(issue.id) || promotingIssueId === issue.id}
+                                    disabled={promotedIssues.has(`current:${issue.id}`) || promotingIssueId === `current:${issue.id}`}
                                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
-                                      promotedIssues.has(issue.id)
+                                      promotedIssues.has(`current:${issue.id}`)
                                         ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
                                         : "bg-brand-500 hover:bg-brand-600 text-white shadow-sm"
                                     }`}
                                   >
                                     {renderPromoteButtonContent(
-                                      promotedIssues.has(issue.id),
-                                      promotingIssueId === issue.id
+                                      promotedIssues.has(`current:${issue.id}`),
+                                      promotingIssueId === `current:${issue.id}`
                                     )}
                                   </button>
                                 )}
@@ -1339,18 +1394,21 @@ export default function CodeAnalysisPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => setBatchFiles(BATCH_PRESET_FILES)}
-                    className="text-xs px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-300 border border-navy-700 transition"
+                    type="button"
+                    onClick={() => setBatchFiles(BATCH_PRESET_FILES.map((f, i) => ({ ...f, _uid: `preset-${i}-${Date.now()}` })))}
+                    className="min-h-[44px] sm:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-300 border border-navy-700 transition"
                   >
                     Reset Microservices Preset
                   </button>
                   <Button
                     size="sm"
                     variant="secondary"
+                    disabled={batchFiles.length >= 50}
                     onClick={() =>
                       setBatchFiles([
                         ...batchFiles,
                         {
+                          _uid: `file-${Date.now()}-${batchFiles.length}`,
                           path: `src/module_${batchFiles.length + 1}.ts`,
                           language: "typescript",
                           content: "// New source file\nexport function example() {\n  return true;\n}",
@@ -1367,10 +1425,11 @@ export default function CodeAnalysisPage() {
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                  <label htmlFor="batch-project-name" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
                     Project / Repository Name
                   </label>
                   <input
+                    id="batch-project-name"
                     type="text"
                     value={batchProjectName}
                     onChange={(e) => setBatchProjectName(e.target.value)}
@@ -1380,10 +1439,11 @@ export default function CodeAnalysisPage() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                  <label htmlFor="batch-target-id" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
                     Attach Monitored Target (Optional)
                   </label>
                   <select
+                    id="batch-target-id"
                     value={selectedTargetId}
                     onChange={(e) => setSelectedTargetId(e.target.value)}
                     className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
@@ -1407,14 +1467,15 @@ export default function CodeAnalysisPage() {
 
                 {batchFiles.map((f, idx) => (
                   <div
-                    key={f.path || idx}
+                    key={f._uid || idx}
                     className="p-3 rounded-lg bg-navy-950/60 border border-navy-800 space-y-2.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-1">
-                        <span className="text-xs text-slate-500 font-mono">#{idx + 1}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-1 min-w-0">
+                        <span className="text-xs text-slate-500 font-mono shrink-0">#{idx + 1}</span>
                         <input
                           type="text"
+                          aria-label={`Batch file ${idx + 1} path`}
                           value={f.path}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1423,11 +1484,12 @@ export default function CodeAnalysisPage() {
                             );
                           }}
                           placeholder="file/path.ts"
-                          className="flex-1 bg-navy-900 border border-navy-800 rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-brand-500"
+                          className="flex-1 min-w-0 bg-navy-900 border border-navy-800 rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-brand-500"
                         />
                       </div>
 
                       <select
+                        aria-label={`Batch file ${idx + 1} language`}
                         value={f.language || "typescript"}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -1443,6 +1505,7 @@ export default function CodeAnalysisPage() {
                         <option value="go">Go</option>
                         <option value="java">Java</option>
                         <option value="bash">Bash</option>
+                        <option value="dockerfile">Dockerfile</option>
                       </select>
 
                       {batchFiles.length > 1 && (
@@ -1684,13 +1747,13 @@ export default function CodeAnalysisPage() {
                 <label htmlFor="sonar-webhook-url" className="block text-xs font-semibold text-slate-300 mb-1">
                   Veydris Ingestion Webhook URL
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
                     id="sonar-webhook-url"
                     type="text"
                     readOnly
                     value={`${appOrigin}/api/sonar/webhook`}
-                    className="flex-1 bg-navy-950 border border-navy-800 rounded-lg px-3 py-2 text-xs font-mono text-brand-400 select-all"
+                    className="flex-1 min-w-0 bg-navy-950 border border-navy-800 rounded-lg px-3 py-2 text-xs font-mono text-brand-400 select-all"
                   />
                   <Button onClick={copyWebhookUrl} variant="outline" className="shrink-0 flex items-center gap-1.5">
                     {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -1756,6 +1819,7 @@ jobs:
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <select
+                  aria-label="Filter audit history by target"
                   value={historyTargetFilter}
                   onChange={(e) => {
                     const newFilter = e.target.value;
@@ -1777,7 +1841,7 @@ jobs:
                     variant="outline"
                     size="sm"
                     disabled={clearingHistory}
-                    onClick={handleClearAllAudits}
+                    onClick={() => setConfirmClearAllOpen(true)}
                     className="gap-1.5 text-xs text-rose-400 hover:text-rose-300 border-rose-500/30 hover:bg-rose-500/10 shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1961,6 +2025,9 @@ jobs:
                   <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                     {parsedIssues.map((iss: SerializedAuditEntry, idx: number) => {
                       const isRealIssue = Boolean(iss.ruleId || iss.category || iss.title);
+                      const histIssueId = iss.id || `hist-${idx}`;
+                      const histPromoKey = `${inspectingAudit.id}:${histIssueId}`;
+                      const isHistPromoted = promotedIssues.has(histPromoKey);
                       return (
                         <div
                           key={idx}
@@ -1981,12 +2048,12 @@ jobs:
                             {canOperate && isRealIssue && (
                               <Button
                                 size="sm"
-                                variant={promotedIssues.has(iss.id || `hist-${idx}`) ? "outline" : "primary"}
-                                disabled={promotedIssues.has(iss.id || `hist-${idx}`) || promotingIssueId === (iss.id || `hist-${idx}`)}
+                                variant={isHistPromoted ? "outline" : "primary"}
+                                disabled={isHistPromoted || promotingIssueId === histPromoKey}
                                 onClick={() =>
                                   handlePromoteToVulnerability(
                                     {
-                                      id: iss.id || `hist-${idx}`,
+                                      id: histIssueId,
                                       title: iss.title || "Static Code Analysis Finding",
                                       category: iss.category || "VULNERABILITY",
                                       severity: iss.severity || "MAJOR",
@@ -1999,12 +2066,13 @@ jobs:
                                       effortMin: iss.effortMin || 30,
                                       remediation: iss.remediation || "Review and remediate issue.",
                                     },
-                                    inspectingAudit.targetId || undefined
+                                    inspectingAudit.targetId || undefined,
+                                    inspectingAudit.id
                                   )
                                 }
                                 className="h-6 text-[10px] px-2 gap-1"
                               >
-                                {promotedIssues.has(iss.id || `hist-${idx}`) ? (
+                                {isHistPromoted ? (
                                   <>
                                     <Check className="w-2.5 h-2.5 text-emerald-400" /> Promoted
                                   </>
@@ -2038,7 +2106,7 @@ jobs:
             </div>
 
             {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-navy-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-navy-800">
               {canAdmin ? (
                 <Button
                   variant="ghost"
@@ -2090,6 +2158,28 @@ jobs:
           </div>
         </Modal>
       )}
+
+      <Modal
+        isOpen={confirmClearAllOpen}
+        onClose={() => setConfirmClearAllOpen(false)}
+        title="Clear All Code Analysis Audits"
+        description="Permanently delete all historical SAST & Code Quality records in this workspace."
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Are you sure you want to clear all historical code analysis records? This action cannot be undone.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setConfirmClearAllOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" isLoading={clearingHistory} onClick={handleClearAllAudits}>
+              Clear All Audits
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      </div>
     </div>
   );
 }

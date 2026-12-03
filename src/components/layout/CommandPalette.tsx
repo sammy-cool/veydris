@@ -58,8 +58,6 @@ export function CommandPalette() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((prev) => !prev);
-      } else if (e.key === "Escape") {
-        setOpen(false);
       }
     };
     const onOpenEvent = () => setOpen(true);
@@ -82,6 +80,13 @@ export function CommandPalette() {
     const timer = setTimeout(() => inputRef.current?.focus(), 10);
     return () => clearTimeout(timer);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || filtered.length === 0) return;
+    const item = filtered[activeIndex];
+    if (!item) return;
+    document.getElementById(`cmd-option-${item.id}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex, filtered]);
 
   const executeItem = (item: CommandItem) => {
     setOpen(false);
@@ -115,13 +120,13 @@ export function CommandPalette() {
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-slate-950/75 backdrop-blur-sm"
       onClick={() => setOpen(false)}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Quick Command Palette"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Quick Command Palette"
         className="w-full max-w-xl bg-navy-900 border border-navy-700 rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >

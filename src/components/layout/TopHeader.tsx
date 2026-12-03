@@ -39,8 +39,24 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
   const [searchQuery, setSearchQuery] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [openVulnCount, setOpenVulnCount] = useState<number>(0);
   const [notifError, setNotifError] = useState<string | null>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/stats", { signal: controller.signal })
+      .then((res) => (res.ok ? res.json().catch(() => null) : null))
+      .then((data) => {
+        if (typeof data?.openVulnerabilities === "number") {
+          setOpenVulnCount(data.openVulnerabilities);
+        }
+      })
+      .catch((err) => {
+        if (err instanceof Error && err.name === "AbortError") return;
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (!showNotifications) return;
@@ -54,6 +70,7 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
       .then((data) => {
         if (Array.isArray(data)) {
           setNotifications(data.slice(0, 4));
+          setOpenVulnCount(data.length);
         }
       })
       .catch((err) => {
@@ -91,26 +108,26 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
   };
 
   return (
-    <header className="h-16 bg-navy-900 border-b border-navy-800 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20">
+    <header className="h-16 bg-navy-900 border-b border-navy-800 px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-20">
       {/* Title & Context & Mobile Hamburger Trigger */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <button
           onClick={toggleMobileMenu}
-          className="md:hidden text-slate-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-800 transition-colors"
+          className="md:hidden text-slate-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-800 transition-colors shrink-0"
           title="Toggle Navigation Menu"
           aria-label="Toggle Navigation Menu"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div>
-          <h1 className="text-sm sm:text-base font-semibold text-white tracking-tight">{title}</h1>
-          {description && <p className="text-[11px] sm:text-xs text-slate-400 hidden sm:block">{description}</p>}
+        <div className="min-w-0 flex-1">
+          <h1 className="text-sm sm:text-base font-semibold text-white tracking-tight truncate">{title}</h1>
+          {description && <p className="text-[11px] sm:text-xs text-slate-400 hidden sm:block truncate">{description}</p>}
         </div>
       </div>
 
       {/* Action Strip */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* Quick Search */}
         <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -147,12 +164,20 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
             className="relative min-h-[44px] min-w-[44px] sm:w-9 sm:h-9 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
           >
             <Bell className="w-4 h-4" />
-            <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-brand-500 rounded-full animate-ping"></span>
-            <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-brand-500 rounded-full"></span>
+            {openVulnCount > 0 && (
+              <>
+                <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-brand-500 rounded-full animate-ping"></span>
+                <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-brand-500 rounded-full"></span>
+              </>
+            )}
           </button>
 
           {showNotifications && (
-            <div className="fixed inset-x-4 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 rounded-xl bg-navy-900 border border-navy-750 shadow-2xl p-4 z-50 space-y-3">
+            <div
+              role="dialog"
+              aria-label="Active Security Notifications"
+              className="fixed inset-x-4 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 rounded-xl bg-navy-900 border border-navy-750 shadow-2xl p-4 z-50 space-y-3"
+            >
               <div className="flex items-center justify-between pb-2 border-b border-navy-800">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 text-brand-400" />
@@ -178,9 +203,11 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
                   </div>
                 )}
                 {!notifError && notifications.length > 0 && notifications.map((vuln) => (
-                    <div
+                    <Link
                       key={vuln.id}
-                      className={`p-2.5 rounded-lg border space-y-1 ${getNotificationCardClasses(vuln.severity)}`}
+                      href={`/dashboard/vulnerabilities?q=${encodeURIComponent(vuln.title)}`}
+                      onClick={() => setShowNotifications(false)}
+                      className={`block p-2.5 rounded-lg border space-y-1 hover:border-brand-500/40 transition-colors ${getNotificationCardClasses(vuln.severity)}`}
                     >
                       <div className="flex items-center justify-between">
                         <span className={`font-semibold ${getNotificationTextClasses(vuln.severity)}`}>
@@ -190,7 +217,7 @@ export function TopHeader({ onNewScanClick, title = "Security Dashboard", descri
                       <p className="text-[11px] text-slate-400 truncate font-mono">
                         {vuln.targetName || vuln.affectedUrl}
                       </p>
-                    </div>
+                    </Link>
                   ))}
               </div>
 

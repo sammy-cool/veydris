@@ -3,12 +3,10 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/ui/BrandLogo";
-import { useRouter } from "next/navigation";
 import { Shield, Lock, Mail, ArrowRight, User, AlertCircle, Sparkles, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
   const [email, setEmail] = useState("");
@@ -78,12 +76,14 @@ export default function RegisterPage() {
         }),
       });
 
-      const data = await res.json();
-      if (res.ok && data.user) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.user) {
         localStorage.setItem("veydris_user", JSON.stringify(data.user));
-        router.push("/dashboard");
+        // Full document navigation avoids stale pre-auth Router Cache redirects to /login
+        window.location.assign("/dashboard");
+        return;
       } else {
-        setError(data.error || "Registration failed. Please try a different email.");
+        setError(data?.error || "Registration failed. Please try a different email.");
       }
     } catch (err: unknown) {
       setError((err as Error).message || "Failed to connect to registration service.");
@@ -153,7 +153,7 @@ export default function RegisterPage() {
                 This deployment already has an administrator and public registration is disabled (<code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=false</code>).
               </p>
               <p className="leading-relaxed">
-                To join this workspace, request a 24-hour onboarding link from your Administrator. To allow anyone to self-register as a read-only <code className="text-white font-mono">AUDITOR</code>, set <code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=true</code> in your deployment environment variables.
+                To join an existing workspace, request a 24-hour onboarding link from your Administrator. To allow public users to create their own isolated Security Workspace as Owner (<code className="text-white font-mono">ADMIN</code>), set <code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=true</code> in your deployment environment variables.
               </p>
               <Link
                 href="/login"
@@ -239,6 +239,7 @@ export default function RegisterPage() {
                   id="register-password"
                   type="password"
                   required
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 8 characters"

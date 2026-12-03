@@ -52,7 +52,7 @@ export function Navbar() {
                 Sign In
               </Button>
             </Link>
-            <Link href="/dashboard" className="hidden sm:inline-block">
+            <Link href="/dashboard" prefetch={false} className="hidden sm:inline-block">
               <Button variant="primary" size="sm">
                 Launch Console
                 <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
@@ -95,7 +95,7 @@ export function Navbar() {
                 Sign In
               </Button>
             </Link>
-            <Link href="/dashboard" onClick={() => setIsMobileMenuOpen(false)} className="w-full">
+            <Link href="/dashboard" prefetch={false} onClick={() => setIsMobileMenuOpen(false)} className="w-full">
               <Button variant="primary" size="md" className="w-full justify-center">
                 Launch Console
                 <ArrowRight className="w-4 h-4 ml-2" />

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   Globe,
   Plus,
@@ -182,10 +182,12 @@ function renderTableContent(
           </Badge>
           {canOperate && (
             <button
+              type="button"
               onClick={() => handleRecheckHealth(target.id)}
               disabled={recheckingTargetId === target.id}
               title="Re-probe SSL & live endpoint health"
-              className="text-slate-500 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
+              aria-label={`Re-probe SSL health for ${target.name}`}
+              className="text-slate-500 hover:text-brand-300 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
             >
               <RefreshCw
                 className={`w-3 h-3 ${
@@ -216,16 +218,18 @@ function renderTableContent(
               <span>Subdomains</span>
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => handleDownloadWafBundle(target)}
-            className="h-7 text-[11px] px-2 gap-1 text-emerald-400 hover:text-emerald-300"
-            title="Download Target-Wide Nginx Virtual Patch Ruleset"
-          >
-            <Shield className="w-3 h-3" />
-            <span>WAF</span>
-          </Button>
+          {canOperate && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => handleDownloadWafBundle(target)}
+              className="h-7 text-[11px] px-2 gap-1 text-emerald-400 hover:text-emerald-300"
+              title="Download Target-Wide Nginx Virtual Patch Ruleset"
+            >
+              <Shield className="w-3 h-3" />
+              <span>WAF</span>
+            </Button>
+          )}
           {canOperate && (
             <Button
               size="sm"
@@ -249,8 +253,10 @@ function renderTableContent(
           )}
           {canAdmin && (
             <button
+              type="button"
               onClick={() => setTargetToDelete({ id: target.id, name: target.name })}
-              className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+              aria-label={`Delete target ${target.name}`}
+              className="text-slate-400 hover:text-red-400 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1.5 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
               title="Delete Target"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -264,6 +270,7 @@ function renderTableContent(
 
 function renderSubdomainContent(
   isDiscoveringSubdomains: boolean,
+  subdomainError: string | null,
   discoveredSubdomains: DiscoveredSubdomain[],
   targets: TargetDto[],
   addingSubdomain: string | null,
@@ -277,6 +284,14 @@ function renderSubdomainContent(
           <p className="text-sm font-semibold text-white">Enumerating High-Value Subdomains</p>
           <p className="text-xs text-slate-400 mt-1">Probing A, CNAME records &amp; HTTP availability across 20+ hostnames...</p>
         </div>
+      </div>
+    );
+  }
+  if (subdomainError) {
+    return (
+      <div role="alert" className="p-4 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center gap-2">
+        <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+        <span>{subdomainError}</span>
       </div>
     );
   }
@@ -398,31 +413,45 @@ export default function TargetsPage() {
     }>
   >([]);
   const [addingSubdomain, setAddingSubdomain] = useState<string | null>(null);
+  const [targetError, setTargetError] = useState<string | null>(null);
+  const [subdomainError, setSubdomainError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const targetsAbortRef = useRef<AbortController | null>(null);
+  const subdomainAbortRef = useRef<AbortController | null>(null);
 
   const handleOpenSubdomainDiscovery = async (target: TargetDto) => {
+    if (subdomainAbortRef.current) subdomainAbortRef.current.abort();
+    const controller = new AbortController();
+    subdomainAbortRef.current = controller;
     setSubdomainModalTarget(target);
     setIsDiscoveringSubdomains(true);
     setDiscoveredSubdomains([]);
+    setSubdomainError(null);
     try {
       const res = await fetch("/api/targets/subdomains", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetId: target.id }),
+        signal: controller.signal,
       });
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(`Subdomain discovery failed with HTTP ${res.status}`);
+        throw new Error(data?.error || `Subdomain discovery failed with HTTP ${res.status}`);
       }
-      const data = await res.json();
-      setDiscoveredSubdomains(data.subdomains || []);
+      setDiscoveredSubdomains(data?.subdomains || []);
     } catch (err) {
-      console.error("Subdomain discovery failed", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setSubdomainError(err instanceof Error ? err.message : "Subdomain discovery failed.");
     } finally {
-      setIsDiscoveringSubdomains(false);
+      if (!controller.signal.aborted) {
+        setIsDiscoveringSubdomains(false);
+      }
     }
   };
 
   const handleAddDiscoveredAsTarget = async (fqdn: string) => {
     setAddingSubdomain(fqdn);
+    setSubdomainError(null);
     try {
       const res = await fetch("/api/targets", {
         method: "POST",
@@ -433,46 +462,65 @@ export default function TargetsPage() {
           environment: subdomainModalTarget?.environment || "production",
         }),
       });
+      const data = await res.json().catch(() => null);
       if (res.ok) {
         await fetchTargets();
+      } else {
+        setSubdomainError(data?.error || `Failed to add ${fqdn} (HTTP ${res.status}).`);
       }
     } catch (err) {
-      console.error("Failed to add subdomain as target", err);
+      setSubdomainError(err instanceof Error ? err.message : "Network error adding subdomain target.");
     } finally {
       setAddingSubdomain(null);
     }
   };
 
   const fetchTargets = async () => {
+    if (targetsAbortRef.current) targetsAbortRef.current.abort();
+    const controller = new AbortController();
+    targetsAbortRef.current = controller;
+    setTargetError(null);
     try {
       setIsLoading(true);
       const [targetsRes, vulnsRes] = await Promise.all([
-        fetch("/api/targets"),
-        fetch("/api/vulnerabilities?limit=200"),
+        fetch("/api/targets", { signal: controller.signal }),
+        fetch("/api/vulnerabilities?limit=200", { signal: controller.signal }),
       ]);
+      if (targetsRes.status === 401 || vulnsRes.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
+      const data = await targetsRes.json().catch(() => null);
+      const vulnData = await vulnsRes.json().catch(() => null);
       if (targetsRes.ok) {
-        const data = await targetsRes.json();
         setTargets(Array.isArray(data) ? data : []);
       } else {
         setTargets([]);
+        setTargetError(data?.error || `Failed to load monitored targets (HTTP ${targetsRes.status}).`);
       }
       if (vulnsRes.ok) {
-        const vulnData = await vulnsRes.json();
         setVulnerabilities(Array.isArray(vulnData) ? vulnData : []);
       } else {
         setVulnerabilities([]);
       }
     } catch (err) {
-      console.error("Failed to load targets", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setTargetError("Network error while loading monitored targets.");
       setTargets([]);
       setVulnerabilities([]);
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     fetchTargets();
+    return () => {
+      if (targetsAbortRef.current) targetsAbortRef.current.abort();
+      if (subdomainAbortRef.current) subdomainAbortRef.current.abort();
+    };
   }, []);
 
   const handleAddTarget = async (e: React.FormEvent) => {
@@ -506,25 +554,28 @@ export default function TargetsPage() {
   };
 
   const handleQuickScan = async (targetId: string) => {
+    setTargetError(null);
     try {
       setScanningTargetId(targetId);
-      const res = await fetch("/api/scans", {
+      const res = await fetch("/api/scans?wait=true", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetId, profile: "OWASP_TOP_10", mockMode: false }),
       });
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(`Quick scan failed with HTTP ${res.status}`);
+        throw new Error(data?.error || `Quick scan failed with HTTP ${res.status}`);
       }
       await fetchTargets();
     } catch (err) {
-      console.error("Failed to run quick scan", err);
+      setTargetError(err instanceof Error ? err.message : "Failed to run quick scan.");
     } finally {
       setScanningTargetId(null);
     }
   };
 
   const handleRecheckHealth = async (id: string) => {
+    setTargetError(null);
     try {
       setRecheckingTargetId(id);
       const res = await fetch("/api/targets", {
@@ -532,24 +583,32 @@ export default function TargetsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id }),
       });
+      const data = await res.json().catch(() => null);
       if (res.ok) {
         await fetchTargets();
+      } else {
+        setTargetError(data?.error || `Failed to re-probe SSL health (HTTP ${res.status}).`);
       }
     } catch (err) {
-      console.error("Failed to re-probe target", err);
+      setTargetError(err instanceof Error ? err.message : "Network error re-probing target.");
     } finally {
       setRecheckingTargetId(null);
     }
   };
 
   const handleDownloadWafBundle = async (target: TargetDto) => {
+    setTargetError(null);
     try {
       const res = await fetch("/api/remediation/waf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetId: target.id, format: "nginx", download: true }),
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        setTargetError(errData?.error || `Failed to generate WAF bundle (HTTP ${res.status}).`);
+        return;
+      }
       const text = await res.text();
       const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
       const url = URL.createObjectURL(blob);
@@ -561,21 +620,25 @@ export default function TargetsPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      console.error("Failed to download WAF bundle", err);
+      setTargetError(err instanceof Error ? err.message : "Failed to download WAF bundle.");
     }
   };
 
   const handleConfirmDelete = async () => {
     if (!targetToDelete) return;
+    setDeleteError(null);
     try {
       setIsDeleting(true);
       const res = await fetch(`/api/targets?id=${encodeURIComponent(targetToDelete.id)}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
       if (res.ok) {
         setTargetToDelete(null);
         await fetchTargets();
+      } else {
+        setDeleteError(data?.error || `Failed to delete target (HTTP ${res.status}).`);
       }
     } catch (err) {
-      console.error("Failed to delete target", err);
+      setDeleteError(err instanceof Error ? err.message : "Network error deleting target.");
     } finally {
       setIsDeleting(false);
     }
@@ -594,7 +657,15 @@ export default function TargetsPage() {
         onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
       />
 
-      <div className="p-6 space-y-6 flex-1">
+      <div className="p-4 sm:p-6 space-y-6 flex-1">
+        {targetError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
+            <span>{targetError}</span>
+            <Button size="sm" variant="outline" onClick={fetchTargets} className="shrink-0">
+              Retry
+            </Button>
+          </div>
+        )}
         {/* Metric Cards Row */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Card>
@@ -699,6 +770,13 @@ export default function TargetsPage() {
 
         {/* Attack Surface Heatmap Matrix */}
         {viewMode === "matrix" && (
+          targets.length === 0 ? (
+            <Card>
+              <CardContent className="p-10 text-center text-xs text-slate-400">
+                No monitored targets in this workspace yet. Add a target above to visualize your attack surface matrix.
+              </CardContent>
+            </Card>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {targets.map((target) => {
               const grade = getScoreGrade(target.securityScore);
@@ -779,7 +857,7 @@ export default function TargetsPage() {
                     {/* Active Issues Breakdown */}
                     <div className="flex items-center justify-between pt-1 border-t border-navy-800/80 text-xs">
                       <Link
-                        href={`/dashboard/vulnerabilities?targetId=${target.id}`}
+                        href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(target.id)}`}
                         className="text-slate-400 hover:text-white flex items-center gap-1 text-[11px]"
                       >
                         <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
@@ -789,9 +867,11 @@ export default function TargetsPage() {
                         {canOperate && (
                           <>
                             <button
+                              type="button"
                               onClick={() => handleRecheckHealth(target.id)}
                               disabled={recheckingTargetId === target.id}
-                              className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-navy-800"
+                              aria-label={`Re-probe TLS health for ${target.name}`}
+                              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1.5 flex items-center justify-center text-slate-400 hover:text-white rounded hover:bg-navy-800"
                               title="Re-probe TLS Health"
                             >
                               <RefreshCw className={`w-3.5 h-3.5 ${recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""}`} />
@@ -825,6 +905,7 @@ export default function TargetsPage() {
               );
             })}
           </div>
+          )
         )}
 
         {/* Targets Table */}
@@ -868,14 +949,18 @@ export default function TargetsPage() {
       {/* Add Target Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => {
+          setIsModalOpen(false);
+          setAddError(null);
+        }}
         title="Add Monitored Target"
         description="Register a web domain, subdomain, or API endpoint for automated DAST testing."
       >
         <form onSubmit={handleAddTarget} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Target Name / Identifier</label>
+            <label htmlFor="add-target-name" className="text-xs font-medium text-slate-300">Target Name / Identifier</label>
             <input
+              id="add-target-name"
               type="text"
               required
               value={targetName}
@@ -886,8 +971,9 @@ export default function TargetsPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Target URL</label>
+            <label htmlFor="add-target-url" className="text-xs font-medium text-slate-300">Target URL</label>
             <input
+              id="add-target-url"
               type="text"
               required
               value={targetUrl}
@@ -903,8 +989,9 @@ export default function TargetsPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Environment</label>
+            <label htmlFor="add-target-env" className="text-xs font-medium text-slate-300">Environment</label>
             <select
+              id="add-target-env"
               value={environment}
               onChange={(e) => setEnvironment(e.target.value as "production" | "staging" | "development")}
               className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
@@ -916,7 +1003,7 @@ export default function TargetsPage() {
           </div>
 
           {addError && (
-            <div className="p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-xs text-red-300 flex items-center gap-2">
+            <div role="alert" className="p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-xs text-red-300 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
               <span>{addError}</span>
             </div>
@@ -927,7 +1014,10 @@ export default function TargetsPage() {
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => setIsModalOpen(false)}
+              onClick={() => {
+                setIsModalOpen(false);
+                setAddError(null);
+              }}
             >
               Cancel
             </Button>
@@ -941,11 +1031,19 @@ export default function TargetsPage() {
       {/* Delete Confirmation Modal */}
       <Modal
         isOpen={Boolean(targetToDelete)}
-        onClose={() => setTargetToDelete(null)}
+        onClose={() => {
+          setTargetToDelete(null);
+          setDeleteError(null);
+        }}
         title="Delete Monitored Target"
         description="Permanently remove target and purge all associated scan logs and findings."
       >
         <div className="space-y-4">
+          {deleteError && (
+            <div role="alert" className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300">
+              {deleteError}
+            </div>
+          )}
           <div className="p-3 rounded-lg bg-red-950/30 border border-red-500/30 text-xs text-red-200 space-y-1">
             <p className="font-semibold flex items-center gap-1.5 text-red-300">
               <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
@@ -961,7 +1059,10 @@ export default function TargetsPage() {
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => setTargetToDelete(null)}
+              onClick={() => {
+                setTargetToDelete(null);
+                setDeleteError(null);
+              }}
             >
               Cancel
             </Button>
@@ -981,22 +1082,26 @@ export default function TargetsPage() {
       {/* Subdomain Discovery Modal */}
       <Modal
         isOpen={Boolean(subdomainModalTarget)}
-        onClose={() => setSubdomainModalTarget(null)}
+        onClose={() => {
+          if (subdomainAbortRef.current) subdomainAbortRef.current.abort();
+          setSubdomainModalTarget(null);
+          setSubdomainError(null);
+        }}
         title="Subdomain Discovery & Attack Surface Mapping"
         description={`Passive and active DNS/HTTP reconnaissance for ${subdomainModalTarget?.name}`}
       >
         <div className="space-y-4">
-          <div className="flex items-center justify-between p-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300">
+            <div className="min-w-0 flex-1">
               <span className="text-slate-400">Target Apex Domain:</span>{" "}
-              <span className="font-mono font-semibold text-white">{subdomainModalTarget?.url}</span>
+              <span className="font-mono font-semibold text-white break-all">{subdomainModalTarget?.url}</span>
             </div>
             <Button
               size="sm"
               variant="outline"
               disabled={isDiscoveringSubdomains}
               onClick={() => subdomainModalTarget && handleOpenSubdomainDiscovery(subdomainModalTarget)}
-              className="h-7 text-xs px-2.5 gap-1.5"
+              className="text-xs px-2.5 gap-1.5 shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-brand-400 ${isDiscoveringSubdomains ? "animate-spin" : ""}`} />
               <span>{isDiscoveringSubdomains ? "Scanning DNS..." : "Re-scan"}</span>
@@ -1005,6 +1110,7 @@ export default function TargetsPage() {
 
           {renderSubdomainContent(
             isDiscoveringSubdomains,
+            subdomainError,
             discoveredSubdomains,
             targets,
             addingSubdomain,

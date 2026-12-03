@@ -26,82 +26,94 @@ function computeInitials(name: string, email: string): string {
 }
 
 export function useCurrentUser(): CurrentUserSession {
-  const [user, setUser] = useState<CurrentUserSession>({
+  const defaultSession: CurrentUserSession = {
     name: "Security User",
     email: BRAND.defaultAdminEmail,
     role: "AUDITOR",
     initials: "SU",
     loaded: false,
-  });
+  };
+  const [user, setUser] = useState<CurrentUserSession>(defaultSession);
 
   useEffect(() => {
-    // Seed immediately from localStorage for zero-flicker paint
-    try {
-      const stored = localStorage.getItem("veydris_user");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed.email === "string") {
-          const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name : parsed.email;
-          const role = normalizeRbacRole(parsed.role);
-          setUser({
-            name,
-            email: parsed.email,
-            role,
-            initials: computeInitials(name, parsed.email),
-            workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : undefined,
-            workspaceName: typeof parsed.workspaceName === "string" ? parsed.workspaceName : undefined,
-            plan: typeof parsed.plan === "string" ? parsed.plan : undefined,
-            loaded: false,
-          });
+    let activeController: AbortController | null = null;
+
+    const loadSession = () => {
+      try {
+        const stored = localStorage.getItem("veydris_user");
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed && typeof parsed.email === "string") {
+            const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name : parsed.email;
+            const role = normalizeRbacRole(parsed.role);
+            setUser({
+              name,
+              email: parsed.email,
+              role,
+              initials: computeInitials(name, parsed.email),
+              workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : undefined,
+              workspaceName: typeof parsed.workspaceName === "string" ? parsed.workspaceName : undefined,
+              plan: typeof parsed.plan === "string" ? parsed.plan : undefined,
+              loaded: false,
+            });
+          }
         }
+      } catch {
+        // Ignore corrupt localStorage cache; live session fetch below overwrites
       }
-    } catch {
-      // Ignore corrupt localStorage cache; live session fetch below overwrites
-    }
 
-    const controller = new AbortController();
-    fetch("/api/auth/session", { signal: controller.signal })
-      .then(async (res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("veydris_user");
-          return null;
-        }
-        return res.ok ? res.json() : null;
-      })
-      .then((data) => {
-        if (data?.authenticated && data.user) {
-          const role = normalizeRbacRole(data.user.role);
-          const name = data.user.name || data.user.email;
-          const email = data.user.email;
-          const workspaceId = typeof data.user.workspaceId === "string" ? data.user.workspaceId : undefined;
-          const workspaceName = typeof data.user.workspaceName === "string" ? data.user.workspaceName : undefined;
-          const plan = typeof data.user.plan === "string" ? data.user.plan : undefined;
-          localStorage.setItem(
-            "veydris_user",
-            JSON.stringify({ email, name, role, workspaceId, workspaceName, plan })
-          );
-          setUser({
-            name,
-            email,
-            role,
-            initials: computeInitials(name, email),
-            workspaceId,
-            workspaceName,
-            plan,
-            loaded: true,
-            publicRegistrationEnabled: Boolean(data.publicRegistrationEnabled),
-          });
-        } else {
+      if (activeController) activeController.abort();
+      activeController = new AbortController();
+      fetch("/api/auth/session", { signal: activeController.signal })
+        .then(async (res) => {
+          if (res.status === 401) {
+            localStorage.removeItem("veydris_user");
+            return { authenticated: false };
+          }
+          return res.ok ? res.json().catch(() => null) : null;
+        })
+        .then((data) => {
+          if (data?.authenticated && data.user) {
+            const role = normalizeRbacRole(data.user.role);
+            const name = data.user.name || data.user.email;
+            const email = data.user.email;
+            const workspaceId = typeof data.user.workspaceId === "string" ? data.user.workspaceId : undefined;
+            const workspaceName = typeof data.user.workspaceName === "string" ? data.user.workspaceName : undefined;
+            const plan = typeof data.user.plan === "string" ? data.user.plan : undefined;
+            localStorage.setItem(
+              "veydris_user",
+              JSON.stringify({ email, name, role, workspaceId, workspaceName, plan })
+            );
+            setUser({
+              name,
+              email,
+              role,
+              initials: computeInitials(name, email),
+              workspaceId,
+              workspaceName,
+              plan,
+              loaded: true,
+              publicRegistrationEnabled: Boolean(data.publicRegistrationEnabled),
+            });
+          } else {
+            localStorage.removeItem("veydris_user");
+            setUser({ ...defaultSession, loaded: true });
+          }
+        })
+        .catch((err) => {
+          if (err instanceof Error && err.name === "AbortError") return;
           setUser((prev) => ({ ...prev, loaded: true }));
-        }
-      })
-      .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
-        setUser((prev) => ({ ...prev, loaded: true }));
-      });
+        });
+    };
 
-    return () => controller.abort();
-  }, []);
+    loadSession();
+    const handleRefresh = () => loadSession();
+    window.addEventListener("veydris:session-updated", handleRefresh);
+    return () => {
+      window.removeEventListener("veydris:session-updated", handleRefresh);
+      if (activeController) activeController.abort();
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return user;
 }

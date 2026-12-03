@@ -41,6 +41,7 @@ export async function middleware(request: NextRequest) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("from", pathname);
       const response = NextResponse.redirect(loginUrl);
+      response.headers.set("Cache-Control", "no-store, private");
       if (sessionCookie) {
         response.cookies.delete(AUTH_CONSTANTS.SESSION_COOKIE_NAME);
       }
@@ -50,7 +51,9 @@ export async function middleware(request: NextRequest) {
 
   // Redirect authenticated users away from /login and /register
   if ((pathname === "/login" || pathname === "/register") && isAuthenticated) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    const response = NextResponse.redirect(new URL("/dashboard", request.url));
+    response.headers.set("Cache-Control", "no-store, private");
+    return response;
   }
 
   const response = NextResponse.next();

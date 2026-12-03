@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import {
   Radio,
@@ -20,6 +20,7 @@ import { ScanJobDto, TargetDto, ScanProfile } from "@/types";
 import { formatDuration, formatDate, copyTextToClipboard } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin } from "@/config/rbac";
+import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
 
 function getLogLineClasses(line: string): string {
   if (line.includes("CRITICAL") || line.includes("ERROR")) return "text-red-400 font-semibold";
@@ -163,25 +164,43 @@ export default function ScansPage() {
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
   const [liveProgress, setLiveProgress] = useState(0);
   const [copiedLogs, setCopiedLogs] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleCopyLogs = (logs: string[]) => {
-    void copyTextToClipboard(logs.join("\n"));
+  const handleCopyLogs = async (logs: string[]) => {
+    const ok = await copyTextToClipboard(logs.join("\n"));
+    if (!ok) return;
     setCopiedLogs(true);
-    setTimeout(() => setCopiedLogs(false), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedLogs(false), 2000);
   };
 
   const fetchScansAndTargets = async () => {
+    if (fetchAbortRef.current) fetchAbortRef.current.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
     try {
       setIsLoading(true);
       const [scansRes, targetsRes] = await Promise.all([
-        fetch("/api/scans"),
-        fetch("/api/targets"),
+        fetch("/api/scans", { signal: controller.signal }),
+        fetch("/api/targets", { signal: controller.signal }),
       ]);
-      const scansData = scansRes.ok ? await scansRes.json() : [];
-      const targetsData = targetsRes.ok ? await targetsRes.json() : [];
+      if (scansRes.status === 401 || targetsRes.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
+      const scansData = await scansRes.json().catch(() => null);
+      const targetsData = await targetsRes.json().catch(() => null);
 
-      const safeScans = Array.isArray(scansData) ? scansData : [];
-      const safeTargets = Array.isArray(targetsData) ? targetsData : [];
+      if (!scansRes.ok || !targetsRes.ok) {
+        setScanError(scansData?.error || targetsData?.error || "Failed to load scan telemetry.");
+      }
+
+      const safeScans = scansRes.ok && Array.isArray(scansData) ? scansData : [];
+      const safeTargets = targetsRes.ok && Array.isArray(targetsData) ? targetsData : [];
 
       setScans(safeScans);
       setTargets(safeTargets);
@@ -192,104 +211,117 @@ export default function ScansPage() {
         setSelectedScan((prev) => prev || safeScans[0]);
       }
     } catch (err) {
-      console.error("Failed to load scans", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setScanError("Network error while loading scans.");
       setScans([]);
       setTargets([]);
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     fetchScansAndTargets();
-
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource("/api/events");
-      eventSource.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (["SCAN_PROGRESS", "TARGET_UPDATED"].includes(parsed.type)) {
-            fetchScansAndTargets();
-          }
-        } catch (err) {
-          console.warn("Malformed SSE event payload", err);
-        }
-      };
-    } catch (err) {
-      console.warn("EventSource unavailable for live scan updates", err);
-    }
+    const unsubscribe = subscribeWorkspaceEvents(
+      () => {
+        void fetchScansAndTargets();
+      },
+      ["SCAN_PROGRESS", "TARGET_UPDATED"]
+    );
 
     return () => {
-      if (eventSource) eventSource.close();
+      unsubscribe();
+      if (fetchAbortRef.current) fetchAbortRef.current.abort();
+      if (streamAbortRef.current) streamAbortRef.current.abort();
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const readScanSseStream = async (body: ReadableStream<Uint8Array> | null) => {
+    const reader = body?.getReader();
+    if (!reader) return;
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop() || "";
+      for (const part of parts) {
+        const trimmed = part.trim();
+        if (!trimmed.startsWith("data: ")) continue;
+        try {
+          const evt = JSON.parse(trimmed.slice(6));
+          if (evt.type === "ERROR") {
+            setScanError(evt.message || "Scan failed during execution.");
+          }
+          processScanStreamEvent(
+            evt,
+            setLiveLogs,
+            setLiveProgress,
+            setSelectedScan,
+            fetchScansAndTargets
+          );
+        } catch (parseErr) {
+          console.error("SSE parse error", parseErr);
+        }
+      }
+    }
+  };
+
   const handleLaunchScan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTargetId && !customUrl.trim()) {
-      setLiveLogs((prev) => [...prev, "[Validation Error] Please select a target or provide a custom URL."]);
+    setModalError(null);
+    setScanError(null);
+    const trimmedCustom = customUrl.trim();
+    if (!selectedTargetId && !trimmedCustom) {
+      setModalError("Please select a monitored target or provide a custom URL.");
       return;
     }
+    if (streamAbortRef.current) streamAbortRef.current.abort();
+    const streamController = new AbortController();
+    streamAbortRef.current = streamController;
+
     setIsScanning(true);
     setIsModalOpen(false);
     setLiveProgress(5);
     const targetObj = targets.find((t) => t.id === selectedTargetId);
-    const targetName = targetObj ? targetObj.name : customUrl.trim() || "Target Domain";
+    const targetName = targetObj ? targetObj.name : trimmedCustom || "Target Domain";
     setLiveLogs([`[SSE Stream] Connecting to heuristic scan engine for ${targetName}...`]);
 
     try {
       const res = await fetch("/api/scans/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: streamController.signal,
         body: JSON.stringify({
           targetId: selectedTargetId || undefined,
-          targetUrl: !selectedTargetId ? customUrl.trim() : undefined,
+          targetUrl: !selectedTargetId ? trimmedCustom : undefined,
           profile: selectedProfile,
           mockMode: !isLiveProbe,
         }),
       });
 
       if (!res.ok) {
-        throw new Error(`Stream connection failed with HTTP ${res.status}`);
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || `Stream connection failed with HTTP ${res.status}`);
       }
 
-      const reader = res.body?.getReader();
-      const decoder = new TextDecoder();
-      if (reader) {
-        let buffer = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const parts = buffer.split("\n\n");
-          buffer = parts.pop() || "";
-          for (const part of parts) {
-            const trimmed = part.trim();
-            if (trimmed.startsWith("data: ")) {
-              try {
-                const evt = JSON.parse(trimmed.slice(6));
-                processScanStreamEvent(
-                  evt,
-                  setLiveLogs,
-                  setLiveProgress,
-                  setSelectedScan,
-                  fetchScansAndTargets
-                );
-              } catch (parseErr) {
-                console.error("SSE parse error", parseErr);
-              }
-            }
-          }
-        }
-      }
+      setCustomUrl("");
+      await readScanSseStream(res.body);
     } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") return;
       const message = err instanceof Error ? err.message : "Unknown streaming error";
-      console.error("Error executing streaming scan", err);
+      setScanError(message);
       setLiveLogs((prev) => [...prev, `[Fatal Error] ${message}`]);
     } finally {
-      setIsScanning(false);
+      if (!streamController.signal.aborted) {
+        setIsScanning(false);
+      }
     }
   };
 
@@ -306,7 +338,15 @@ export default function ScansPage() {
         onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
       />
 
-      <div className="p-6 space-y-6 flex-1">
+      <div className="p-4 sm:p-6 space-y-6 flex-1">
+        {scanError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
+            <span>{scanError}</span>
+            <Button size="sm" variant="outline" onClick={() => setScanError(null)} className="shrink-0">
+              Dismiss
+            </Button>
+          </div>
+        )}
         {/* Metric Cards Row */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Card>
@@ -349,8 +389,8 @@ export default function ScansPage() {
         {/* Live SSE Streaming Terminal (Active Run) */}
         {isScanning && (
           <Card className="border-brand-500 shadow-lg shadow-brand-500/10">
-            <CardHeader className="bg-navy-950/80 flex items-center justify-between">
-              <div className="flex items-center gap-3">
+            <CardHeader className="bg-navy-950/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-3 h-3 rounded-full bg-brand-400 animate-ping" />
                 <div>
                   <CardTitle className="text-sm font-mono text-white flex items-center gap-2">
@@ -402,8 +442,8 @@ export default function ScansPage() {
         {/* Selected Scan Console (Historical or Completed) */}
         {!isScanning && selectedScan && (
           <Card className="border-brand-500/30">
-            <CardHeader className="bg-navy-950/60 flex items-center justify-between">
-              <div className="flex items-center gap-3">
+            <CardHeader className="bg-navy-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <Terminal className="w-4 h-4 text-brand-400" />
                 <div>
                   <CardTitle className="text-sm font-mono">
@@ -494,14 +534,23 @@ export default function ScansPage() {
       {/* New Scan Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => {
+          setIsModalOpen(false);
+          setModalError(null);
+        }}
         title="Launch Autonomous Security Audit"
         description="Choose target and profile parameters to execute the scan suite."
       >
         <form onSubmit={handleLaunchScan} className="space-y-4">
+          {modalError && (
+            <div role="alert" className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+              {modalError}
+            </div>
+          )}
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Monitored Target</label>
+            <label htmlFor="scans-modal-target" className="text-xs font-medium text-slate-300">Monitored Target</label>
             <select
+              id="scans-modal-target"
               value={selectedTargetId}
               onChange={(e) => {
                 setSelectedTargetId(e.target.value);
@@ -520,8 +569,9 @@ export default function ScansPage() {
 
           {!selectedTargetId && (
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Custom Target URL</label>
+              <label htmlFor="scans-modal-custom-url" className="text-xs font-medium text-slate-300">Custom Target URL</label>
               <input
+                id="scans-modal-custom-url"
                 type="url"
                 required
                 value={customUrl}

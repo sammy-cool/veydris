@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { VulnerabilityDrawer } from "@/components/ui/Drawer";
+import { Modal } from "@/components/ui/Modal";
 import { RemediationStudioModal } from "@/components/remediation/RemediationStudioModal";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
 import { formatDate } from "@/lib/utils";
@@ -96,11 +97,12 @@ function renderVulnerabilityTableRows(
         <div className="flex items-center justify-end gap-1.5">
           {canOperate && (
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 handleOpenRemediation(vuln);
               }}
-              className="text-brand-400 hover:text-white px-2 py-1 rounded hover:bg-brand-500/20 transition-colors inline-flex items-center gap-1 text-[11px] font-semibold border border-brand-500/30"
+              className="text-brand-400 hover:text-white min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded hover:bg-brand-500/20 transition-colors inline-flex items-center gap-1 text-[11px] font-semibold border border-brand-500/30"
               title="Open 1-Click Remediation Studio"
             >
               <Sparkles className="w-3 h-3 text-brand-400" />
@@ -108,11 +110,12 @@ function renderVulnerabilityTableRows(
             </button>
           )}
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               handleRowClick(vuln);
             }}
-            className="text-slate-400 hover:text-white p-1 rounded hover:bg-navy-800 transition-colors inline-flex items-center gap-1 text-[11px]"
+            className="text-slate-400 hover:text-white min-h-[44px] sm:min-h-0 px-2 py-1 rounded hover:bg-navy-800 transition-colors inline-flex items-center gap-1 text-[11px]"
           >
             <span>Review</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -140,6 +143,8 @@ function VulnerabilitiesContent() {
   const [isRemediationOpen, setIsRemediationOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [vulnPendingDelete, setVulnPendingDelete] = useState<string | null>(null);
+  const [isDeletingVuln, setIsDeletingVuln] = useState(false);
   const activeFetchRef = React.useRef<AbortController | null>(null);
 
   const handleOpenRemediation = (vuln: VulnerabilityDto) => {
@@ -175,7 +180,8 @@ function VulnerabilitiesContent() {
   const fetchTargetsList = async () => {
     try {
       const res = await fetch("/api/targets");
-      const data = await res.json();
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
       if (Array.isArray(data)) {
         setTargetsList(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })));
       }
@@ -186,8 +192,9 @@ function VulnerabilitiesContent() {
 
   const fetchGlobalCounts = async () => {
     try {
-      const res = await fetch("/api/vulnerabilities");
-      const all: VulnerabilityDto[] = await res.json();
+      const res = await fetch("/api/vulnerabilities?limit=500");
+      if (!res.ok) return;
+      const all: VulnerabilityDto[] = await res.json().catch(() => []);
       if (Array.isArray(all)) {
         setTotalCounts({
           all: all.length,
@@ -219,32 +226,48 @@ function VulnerabilitiesContent() {
       if (activeQ) params.append("q", activeQ);
 
       const res = await fetch(`/api/vulnerabilities?${params.toString()}`, { signal });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
       }
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
       setVulnerabilities(Array.isArray(data) ? data : []);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
-      console.error("Failed to load vulnerabilities", err);
       setLoadError(err instanceof Error ? err.message : "Failed to load vulnerabilities");
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted && activeFetchRef.current === controller) {
+        setIsLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     fetchTargetsList();
     fetchGlobalCounts();
+    return () => {
+      activeFetchRef.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     const qFromUrl = searchParams.get("q") || "";
     const targetFromUrl = searchParams.get("targetId") || "ALL";
+    const severityFromUrl = searchParams.get("severity") || "ALL";
+    const statusFromUrl = searchParams.get("status") || "ALL";
 
     if (targetFromUrl !== selectedTargetId) {
       setSelectedTargetId(targetFromUrl);
+    }
+    if (severityFromUrl !== selectedSeverity) {
+      setSelectedSeverity(severityFromUrl);
+    }
+    if (statusFromUrl !== selectedStatus) {
+      setSelectedStatus(statusFromUrl);
     }
 
     if (qFromUrl !== searchQuery) {
@@ -269,38 +292,84 @@ function VulnerabilitiesContent() {
   };
 
   const handleStatusChange = async (vulnId: string, newStatus: VulnerabilityStatus) => {
+    setLoadError(null);
     try {
       const res = await fetch("/api/vulnerabilities", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: vulnId, status: newStatus }),
       });
-      if (res.ok) {
-        setVulnerabilities((prev) =>
-          prev.map((v) => (v.id === vulnId ? { ...v, status: newStatus } : v))
-        );
-        if (selectedVuln?.id === vulnId) {
-          setSelectedVuln((prev) => (prev ? { ...prev, status: newStatus } : null));
-        }
-        await fetchGlobalCounts();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setLoadError(data?.error || `Failed to update status (HTTP ${res.status}).`);
+        return;
       }
+      setVulnerabilities((prev) =>
+        selectedStatus !== "ALL" && newStatus !== selectedStatus
+          ? prev.filter((v) => v.id !== vulnId)
+          : prev.map((v) => (v.id === vulnId ? { ...v, status: newStatus } : v))
+      );
+      if (selectedVuln?.id === vulnId) {
+        setSelectedVuln((prev) => (prev ? { ...prev, status: newStatus } : null));
+      }
+      await fetchGlobalCounts();
     } catch (err) {
-      console.error("Failed to update status", err);
+      setLoadError(err instanceof Error ? err.message : "Failed to update vulnerability status.");
     }
   };
 
   const handleDeleteVuln = async (vulnId: string) => {
-    if (!confirm("Are you sure you want to permanently delete this vulnerability record?")) return;
+    setVulnPendingDelete(vulnId);
+  };
+
+  const confirmDeleteVuln = async () => {
+    if (!vulnPendingDelete) return;
+    setIsDeletingVuln(true);
+    setLoadError(null);
     try {
-      const res = await fetch(`/api/vulnerabilities?id=${vulnId}`, { method: "DELETE" });
-      if (res.ok) {
-        setVulnerabilities((prev) => prev.filter((v) => v.id !== vulnId));
-        setIsDrawerOpen(false);
-        setSelectedVuln(null);
-        await fetchGlobalCounts();
+      const res = await fetch(`/api/vulnerabilities?id=${encodeURIComponent(vulnPendingDelete)}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setLoadError(data?.error || `Failed to delete vulnerability (HTTP ${res.status}).`);
+        return;
       }
+      setVulnerabilities((prev) => prev.filter((v) => v.id !== vulnPendingDelete));
+      setIsDrawerOpen(false);
+      setSelectedVuln(null);
+      setVulnPendingDelete(null);
+      await fetchGlobalCounts();
     } catch (err) {
-      console.error("Failed to delete vulnerability", err);
+      setLoadError(err instanceof Error ? err.message : "Failed to delete vulnerability.");
+    } finally {
+      setIsDeletingVuln(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    setLoadError(null);
+    try {
+      const targetParam =
+        selectedTargetId && selectedTargetId !== "ALL"
+          ? `&targetId=${encodeURIComponent(selectedTargetId)}`
+          : "";
+      const res = await fetch(`/api/reports?format=csv${targetParam}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setLoadError(data?.error || `Failed to export CSV (HTTP ${res.status}).`);
+        return;
+      }
+      const csv = await res.text();
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `veydris-vulnerabilities-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to export CSV.");
     }
   };
 
@@ -311,24 +380,28 @@ function VulnerabilitiesContent() {
         description="Deep inspection of active security risks, CVE records, and HTTP proof-of-concept evidence"
       />
 
-      <div className="p-6 space-y-6 flex-1">
+      <div className="p-4 sm:p-6 space-y-6 flex-1">
         {loadError && (
           <div
             role="alert"
-            className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300"
+            className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2"
           >
-            Failed to load vulnerabilities: {loadError}
+            <span>Failed to load vulnerabilities: {loadError}</span>
+            <Button size="sm" variant="outline" onClick={() => fetchVulnerabilities()}>
+              Retry
+            </Button>
           </div>
         )}
 
         {/* Severity Summary Filter Pills (Figma dash_2.png) */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
+            type="button"
             onClick={() => {
               setSelectedSeverity("ALL");
               updateUrlParams({ severity: "ALL" });
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+            className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all whitespace-nowrap ${
               selectedSeverity === "ALL"
                 ? "bg-brand-600 border-brand-500 text-white font-semibold"
                 : "bg-navy-900 border-navy-800 text-slate-300 hover:text-white"
@@ -337,11 +410,12 @@ function VulnerabilitiesContent() {
             All Findings ({totalCounts.all})
           </button>
           <button
+            type="button"
             onClick={() => {
               setSelectedSeverity("CRITICAL");
               updateUrlParams({ severity: "CRITICAL" });
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 ${
+            className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 whitespace-nowrap ${
               selectedSeverity === "CRITICAL"
                 ? "bg-red-500/20 border-red-500 text-red-300 font-semibold"
                 : "bg-navy-900 border-navy-800 text-slate-300 hover:text-red-400"
@@ -351,11 +425,12 @@ function VulnerabilitiesContent() {
             Critical ({totalCounts.critical})
           </button>
           <button
+            type="button"
             onClick={() => {
               setSelectedSeverity("HIGH");
               updateUrlParams({ severity: "HIGH" });
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 ${
+            className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 whitespace-nowrap ${
               selectedSeverity === "HIGH"
                 ? "bg-orange-500/20 border-orange-500 text-orange-300 font-semibold"
                 : "bg-navy-900 border-navy-800 text-slate-300 hover:text-orange-400"
@@ -365,11 +440,12 @@ function VulnerabilitiesContent() {
             High ({totalCounts.high})
           </button>
           <button
+            type="button"
             onClick={() => {
               setSelectedSeverity("MEDIUM");
               updateUrlParams({ severity: "MEDIUM" });
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 ${
+            className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 whitespace-nowrap ${
               selectedSeverity === "MEDIUM"
                 ? "bg-amber-500/20 border-amber-500 text-amber-300 font-semibold"
                 : "bg-navy-900 border-navy-800 text-slate-300 hover:text-amber-400"
@@ -379,11 +455,12 @@ function VulnerabilitiesContent() {
             Medium ({totalCounts.medium})
           </button>
           <button
+            type="button"
             onClick={() => {
               setSelectedSeverity("LOW");
               updateUrlParams({ severity: "LOW" });
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 ${
+            className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 whitespace-nowrap ${
               selectedSeverity === "LOW"
                 ? "bg-cyan-500/20 border-cyan-500 text-cyan-300 font-semibold"
                 : "bg-navy-900 border-navy-800 text-slate-300 hover:text-cyan-400"
@@ -400,21 +477,23 @@ function VulnerabilitiesContent() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Search vulnerabilities by CVE, title, or URL"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search CVE, finding title, URL..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+              className="w-full h-10 sm:h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
             />
           </form>
 
           <div className="flex items-center gap-2.5 w-full sm:w-auto flex-wrap">
             <select
+              aria-label="Filter by monitored target"
               value={selectedTargetId}
               onChange={(e) => {
                 setSelectedTargetId(e.target.value);
                 updateUrlParams({ targetId: e.target.value });
               }}
-              className="h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500 w-full sm:w-auto max-w-xs"
+              className="h-10 sm:h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500 w-full sm:w-auto max-w-xs"
             >
               <option value="ALL">All Monitored Targets</option>
               {targetsList.map((t) => (
@@ -425,12 +504,13 @@ function VulnerabilitiesContent() {
             </select>
 
             <select
+              aria-label="Filter by vulnerability status"
               value={selectedStatus}
               onChange={(e) => {
                 setSelectedStatus(e.target.value);
                 updateUrlParams({ status: e.target.value });
               }}
-              className="h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500 w-full sm:w-auto"
+              className="h-10 sm:h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500 w-full sm:w-auto"
             >
               <option value="ALL">All Statuses</option>
               <option value="OPEN">Open Only</option>
@@ -442,11 +522,8 @@ function VulnerabilitiesContent() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => {
-                const targetParam = selectedTargetId && selectedTargetId !== "ALL" ? `&targetId=${selectedTargetId}` : "";
-                window.location.href = `/api/reports?format=csv${targetParam}`;
-              }}
-              className="h-9 gap-1.5 text-slate-300 hover:text-white"
+              onClick={handleExportCsv}
+              className="gap-1.5 text-slate-300 hover:text-white"
             >
               <Download className="w-3.5 h-3.5 text-emerald-400" />
               <span>Export CSV</span>
@@ -505,6 +582,27 @@ function VulnerabilitiesContent() {
         vulnerability={remediationVuln}
         onResolved={(id) => handleStatusChange(id, "RESOLVED")}
       />
+
+      <Modal
+        isOpen={Boolean(vulnPendingDelete)}
+        onClose={() => setVulnPendingDelete(null)}
+        title="Delete Vulnerability Record"
+        description="Permanently remove this vulnerability finding from your workspace history."
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Are you sure you want to permanently delete this vulnerability record? This action cannot be undone.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setVulnPendingDelete(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" isLoading={isDeletingVuln} onClick={confirmDeleteVuln}>
+              Delete Finding
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

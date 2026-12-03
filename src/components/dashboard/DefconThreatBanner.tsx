@@ -67,7 +67,7 @@ export function DefconThreatBanner({
   onRunAuditClick,
 }: {
   stats: DashboardStatsDto;
-  onRunAuditClick: () => void;
+  onRunAuditClick?: () => void;
 }) {
   const posture = computeThreatPosture(stats);
 
@@ -91,14 +91,15 @@ export function DefconThreatBanner({
       </div>
 
       <div className="shrink-0 flex items-center gap-2">
-        {posture.actionHref && posture.actionText ? (
+        {posture.actionHref && posture.actionText && (
           <Link href={posture.actionHref}>
             <Button size="sm" variant={stats.criticalVulnerabilities > 0 ? "danger" : "secondary"} className="text-xs gap-1.5 whitespace-nowrap">
               <ShieldAlert className="w-3.5 h-3.5" />
               {posture.actionText}
             </Button>
           </Link>
-        ) : (
+        )}
+        {!(posture.actionHref && posture.actionText) && onRunAuditClick && (
           <Button
             size="sm"
             variant="outline"

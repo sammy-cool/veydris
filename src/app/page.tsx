@@ -118,7 +118,7 @@ export default function LandingPage() {
                     <ArrowRight className="w-4 h-4 ml-2" />
                   </Button>
                 </Link>
-                <Link href="/dashboard" className="w-full sm:w-auto">
+                <Link href="/dashboard" prefetch={false} className="w-full sm:w-auto">
                   <Button size="lg" variant="outline" className="w-full sm:w-auto min-h-[44px]">
                     Open Console
                   </Button>
@@ -342,7 +342,7 @@ export default function LandingPage() {
                     <span>SQLite local persistent storage</span>
                   </div>
                 </div>
-                <Link href="/dashboard" className="block">
+                <Link href="/dashboard" prefetch={false} className="block">
                   <Button variant="secondary" className="w-full">
                     Deploy Community
                   </Button>
@@ -381,7 +381,7 @@ export default function LandingPage() {
                     <span>Unlimited monitored targets</span>
                   </div>
                 </div>
-                <Link href="/dashboard" className="block">
+                <Link href="/dashboard" prefetch={false} className="block">
                   <Button variant="primary" className="w-full">
                     Launch Pro Workspace
                   </Button>
@@ -413,7 +413,7 @@ export default function LandingPage() {
                     <span>Custom security plugin extensions</span>
                   </div>
                 </div>
-                <Link href="/dashboard" className="block">
+                <Link href="/dashboard" prefetch={false} className="block">
                   <Button variant="secondary" className="w-full">
                     Start Self-Hosting
                   </Button>
@@ -470,7 +470,7 @@ export default function LandingPage() {
             Zero setup fees, zero credit card requirements, and instant vulnerability discovery.
           </p>
           <div className="pt-2">
-            <Link href="/dashboard">
+            <Link href="/dashboard" prefetch={false}>
               <Button size="lg" className="bg-white text-brand-700 hover:bg-blue-50 font-bold shadow-xl">
                 Open {BRAND.name} Security Console
                 <ArrowRight className="w-4 h-4 ml-2" />
@@ -490,16 +490,16 @@ export default function LandingPage() {
             <span className="text-white font-semibold">{BRAND.name} Security Platform</span>
           </div>
           <div className="flex flex-wrap justify-center items-center gap-6">
-            <Link href="/dashboard" className="hover:text-white transition-colors">
+            <Link href="/dashboard" prefetch={false} className="hover:text-white transition-colors">
               Console
             </Link>
-            <Link href="/dashboard/vulnerabilities" className="hover:text-white transition-colors">
+            <Link href="/dashboard/vulnerabilities" prefetch={false} className="hover:text-white transition-colors">
               Vulnerabilities
             </Link>
-            <Link href="/dashboard/targets" className="hover:text-white transition-colors">
+            <Link href="/dashboard/targets" prefetch={false} className="hover:text-white transition-colors">
               Targets
             </Link>
-            <Link href="/dashboard/reports" className="hover:text-white transition-colors">
+            <Link href="/dashboard/compliance" prefetch={false} className="hover:text-white transition-colors">
               Compliance
             </Link>
           </div>

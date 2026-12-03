@@ -299,7 +299,7 @@ function StressTestContent() {
         setResult(null);
         return;
       }
-      if (!data.totalRequests || !data.latency || !data.statusCodes) {
+      if (data.totalRequests === undefined || !data.latency || !data.statusCodes) {
         setError("Invalid response format received from stress simulation engine.");
         setResult(null);
         return;
@@ -861,7 +861,7 @@ function StressTestContent() {
                       Root-cause bottleneck isolation, breaking point discovery, and MTTR resilience evaluation.
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-slate-400">Capacity Grade:</span>
                       <span
@@ -997,7 +997,7 @@ function StressTestContent() {
                 <CardContent className="p-5">
                   <div className="h-64 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={result.timeline} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <AreaChart data={result.timeline} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                         <defs>
                           <linearGradient id="rpsGrad" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />

@@ -15,6 +15,7 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { BRAND } from "@/config/brand";
+import { APP_META } from "@/constants";
 import { copyTextToClipboard } from "@/lib/utils";
 
 interface ApiEndpoint {
@@ -83,9 +84,10 @@ const endpoints: ApiEndpoint[] = [
     path: "/api/scans",
     tag: "DAST Scanner",
     summary: "Trigger Autonomous DAST Scan",
-    description: "Dispatches the crawler spider, Nuclei YAML engine, OWASP probes, and TLS certificate inspector.",
+    description: "Queues an autonomous scan (202 Accepted) or pass ?wait=true for synchronous findings and securityScore in the HTTP response.",
+    params: "?wait=true (optional synchronous execution)",
     requestBody: JSON.stringify({ targetId: "target-uuid", profile: "OWASP_TOP_10" }, null, 2),
-    curlExample: `curl -X POST ${BRAND.productionUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetId":"TARGET_ID","profile":"OWASP_TOP_10"}'`,
+    curlExample: `curl -X POST '${BRAND.productionUrl}/api/scans?wait=true' \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetId":"TARGET_ID","profile":"OWASP_TOP_10"}'`,
   },
   {
     method: "POST",
@@ -138,16 +140,24 @@ const endpoints: ApiEndpoint[] = [
     tag: "DevSecOps CI/CD",
     summary: "GitHub PR SAST & Secret Review Webhook",
     description: "Validates code changes in pull requests (AST + CWE-798 secrets) and returns formatted Markdown review tables.",
-    curlExample: `curl -X POST ${BRAND.productionUrl}/api/github/pr-check \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"prNumber":42,"files":[{"filename":"app.ts","content":"eval(req.body);"}]}'`,
+    requestBody: JSON.stringify({ pullRequest: 42, files: [{ filename: "app.ts", content: "eval(req.body);" }] }, null, 2),
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/github/pr-check \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"pullRequest":42,"files":[{"filename":"app.ts","content":"eval(req.body);"}]}'`,
   },
   {
     method: "POST",
     path: "/api/remediation/hotfix",
     tag: "Remediation",
     summary: "Generate Unified Git Hotfix Patch",
-    description: "Generates .patch diffs and hotfix branch metadata for discovered vulnerabilities.",
-    requestBody: JSON.stringify({ vulnerabilityId: "vuln-uuid" }, null, 2),
-    curlExample: `curl -X POST ${BRAND.productionUrl}/api/remediation/hotfix \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"vulnerabilityId":"VULN_ID"}'`,
+    description: "Generates .patch diffs and hotfix branch metadata from vulnerability remediation snippets.",
+    requestBody: JSON.stringify({
+      vulnTitle: "DOM XSS via innerHTML",
+      cweId: "CWE-79",
+      filePath: "src/render.ts",
+      originalSnippet: "el.innerHTML = userInput;",
+      remediationSnippet: "el.textContent = userInput;",
+      repo: "owner/repo",
+    }, null, 2),
+    curlExample: `curl -X POST ${BRAND.productionUrl}/api/remediation/hotfix \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"vulnTitle":"DOM XSS","cweId":"CWE-79","filePath":"src/render.ts","originalSnippet":"el.innerHTML = userInput;","remediationSnippet":"el.textContent = userInput;"}'`,
   },
   {
     method: "POST",
@@ -205,7 +215,7 @@ export default function ApiDocsPage() {
   };
 
   const handleDownloadSpec = () => {
-    window.open("/api/docs", "_blank");
+    window.open("/api/docs", "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -223,7 +233,7 @@ export default function ApiDocsPage() {
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <Badge variant="neutral" className="text-brand-400 border-brand-500/30 bg-brand-500/10 font-mono text-[10px]">
-                    OpenAPI 3.0.3
+                    OpenAPI {APP_META.apiSpecVersion}
                   </Badge>
                   <span className="text-xs text-slate-500">&bull;</span>
                   <span className="text-xs text-slate-400 font-mono">RESTful Endpoints</span>
@@ -257,8 +267,9 @@ export default function ApiDocsPage() {
             {tags.map((t) => (
               <button
                 key={t}
+                type="button"
                 onClick={() => setSelectedTag(t)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                   selectedTag === t
                     ? "bg-brand-500 text-white shadow-md shadow-brand-500/20"
                     : "bg-navy-900 text-slate-400 hover:text-white border border-navy-800"
@@ -310,11 +321,12 @@ export default function ApiDocsPage() {
                       >
                         {ep.method}
                       </span>
-                      <span className="font-mono text-xs font-semibold text-slate-200">
-                        {ep.path}
-                      </span>
-                      <span className="text-xs text-slate-400 hidden sm:inline">&bull;</span>
-                      <span className="text-xs text-slate-400 hidden sm:inline">{ep.summary}</span>
+                      <div className="min-w-0">
+                        <span className="font-mono text-xs font-semibold text-slate-200 break-all">
+                          {ep.path}
+                        </span>
+                        <span className="text-xs text-slate-400 block sm:inline sm:ml-2">{ep.summary}</span>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -362,8 +374,9 @@ export default function ApiDocsPage() {
                             Live cURL Snippet
                           </span>
                           <button
+                            type="button"
                             onClick={() => handleCopy(ep.curlExample, idx)}
-                            className="flex items-center gap-1 text-[11px] text-brand-400 hover:text-brand-300 transition-colors"
+                            className="min-h-[44px] sm:min-h-0 px-2 flex items-center gap-1 text-[11px] text-brand-400 hover:text-brand-300 transition-colors"
                           >
                             {copiedIndex === idx ? (
                               <>

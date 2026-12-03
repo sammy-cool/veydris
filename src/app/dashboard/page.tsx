@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import {
   Globe,
@@ -35,6 +35,7 @@ import { PostureMetricCard } from "@/components/dashboard/PostureMetricCard";
 import { RecentScansTable } from "@/components/dashboard/RecentScansTable";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
+import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
 
 function getQualityGateStatusInfo(codeQuality: DashboardStatsDto["codeQuality"]) {
   if (!codeQuality || codeQuality.totalAudits === 0) {
@@ -57,6 +58,8 @@ export default function DashboardOverviewPage() {
   const [stats, setStats] = useState<DashboardStatsDto | null>(null);
   const [recentScans, setRecentScans] = useState<ScanJobDto[]>([]);
   const [targets, setTargets] = useState<TargetDto[]>([]);
+  const [targetsLoaded, setTargetsLoaded] = useState(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
 
   // New Scan Modal State
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
@@ -65,32 +68,52 @@ export default function DashboardOverviewPage() {
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
   const [isLiveProbe, setIsLiveProbe] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
+  const [scanModalError, setScanModalError] = useState<string | null>(null);
 
   // Instant Onboarding Quick Scan State
   const [quickUrl, setQuickUrl] = useState("");
   const [isQuickScanning, setIsQuickScanning] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   const fetchDashboardData = async () => {
+    if (fetchAbortRef.current) fetchAbortRef.current.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+    setDashboardError(null);
     try {
       const [statsRes, targetsRes] = await Promise.all([
-        fetch("/api/stats"),
-        fetch("/api/targets"),
+        fetch("/api/stats", { signal: controller.signal }),
+        fetch("/api/targets", { signal: controller.signal }),
       ]);
-      const statsData = statsRes.ok ? await statsRes.json() : null;
-      const targetsData = targetsRes.ok ? await targetsRes.json() : [];
+      if (statsRes.status === 401 || targetsRes.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
+      const statsData = await statsRes.json().catch(() => null);
+      const targetsData = await targetsRes.json().catch(() => null);
 
-      if (statsData && !statsData.error) {
+      if (!statsRes.ok || !targetsRes.ok) {
+        setDashboardError(
+          statsData?.error || targetsData?.error || "Unable to load live dashboard telemetry."
+        );
+      }
+
+      if (statsRes.ok && statsData && !statsData.error) {
         setStats(statsData);
         setRecentScans(Array.isArray(statsData.recentScans) ? statsData.recentScans : []);
       }
-      const safeTargets = Array.isArray(targetsData) ? targetsData : [];
-      setTargets(safeTargets);
-      if (safeTargets.length > 0) {
-        setSelectedTargetId((prev) => prev || safeTargets[0].id);
+      if (targetsRes.ok) {
+        const safeTargets = Array.isArray(targetsData) ? targetsData : [];
+        setTargets(safeTargets);
+        setTargetsLoaded(true);
+        if (safeTargets.length > 0) {
+          setSelectedTargetId((prev) => prev || safeTargets[0].id);
+        }
       }
     } catch (err) {
-      console.error("Failed to load dashboard data", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setDashboardError("Network error while loading security telemetry.");
     }
   };
 
@@ -126,26 +149,13 @@ export default function DashboardOverviewPage() {
 
   useEffect(() => {
     fetchDashboardData();
-
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource("/api/events");
-      eventSource.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (["SCAN_PROGRESS", "TARGET_UPDATED", "VULN_STATUS_CHANGED"].includes(parsed.type)) {
-            fetchDashboardData();
-          }
-        } catch (err) {
-          console.warn("Malformed SSE event payload", err);
-        }
-      };
-    } catch (err) {
-      console.warn("EventSource unavailable for live dashboard updates", err);
-    }
+    const unsubscribe = subscribeWorkspaceEvents(() => {
+      void fetchDashboardData();
+    });
 
     return () => {
-      if (eventSource) eventSource.close();
+      unsubscribe();
+      if (fetchAbortRef.current) fetchAbortRef.current.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -153,32 +163,43 @@ export default function DashboardOverviewPage() {
   const handleLaunchScan = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsScanning(true);
+    setScanModalError(null);
+    const trimmedCustom = customUrl.trim();
     try {
       const res = await fetch("/api/scans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           targetId: selectedTargetId || undefined,
-          targetUrl: !selectedTargetId ? customUrl : undefined,
+          targetUrl: !selectedTargetId ? trimmedCustom : undefined,
           profile: selectedProfile,
           mockMode: !isLiveProbe,
         }),
       });
-      if (res.ok) {
-        setIsScanModalOpen(false);
-        await fetchDashboardData();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setScanModalError(data?.error || `Failed to launch scan (HTTP ${res.status}).`);
+        return;
       }
+      setCustomUrl("");
+      setIsScanModalOpen(false);
+      await fetchDashboardData();
     } catch (err) {
-      console.error("Error executing scan", err);
+      setScanModalError(err instanceof Error ? err.message : "Network error launching scan.");
     } finally {
       setIsScanning(false);
     }
   };
 
   const handleExportExecutiveBrief = async () => {
+    setDashboardError(null);
     try {
       const res = await fetch("/api/reports?format=html");
-      if (!res.ok) return;
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setDashboardError(data?.error || `Export failed (HTTP ${res.status}).`);
+        return;
+      }
       const html = await res.text();
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
@@ -190,7 +211,7 @@ export default function DashboardOverviewPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      console.error("Failed to export executive brief", err);
+      setDashboardError(err instanceof Error ? err.message : "Failed to export executive brief.");
     }
   };
 
@@ -211,7 +232,15 @@ export default function DashboardOverviewPage() {
         onNewScanClick={canOperate ? () => setIsScanModalOpen(true) : undefined}
       />
 
-      <div className="p-6 space-y-6 flex-1">
+      <div className="p-4 sm:p-6 space-y-6 flex-1">
+        {dashboardError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
+            <span>{dashboardError}</span>
+            <Button size="sm" variant="outline" onClick={fetchDashboardData} className="shrink-0">
+              Retry
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-navy-900 border border-navy-800 text-xs">
             <span className="text-white font-semibold">
@@ -237,7 +266,7 @@ export default function DashboardOverviewPage() {
         </div>
 
         {/* Multi-Tenant Quickstart Onboarding Card */}
-        {targets.length === 0 && (
+        {targetsLoaded && targets.length === 0 && !dashboardError && (
           <Card className="border border-brand-500/30 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 sm:p-8 rounded-2xl shadow-xl">
             <div className="space-y-5">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -308,7 +337,7 @@ export default function DashboardOverviewPage() {
         {stats && targets.length > 0 && (
           <DefconThreatBanner
             stats={stats}
-            onRunAuditClick={() => setIsScanModalOpen(true)}
+            onRunAuditClick={canOperate ? () => setIsScanModalOpen(true) : undefined}
           />
         )}
 
@@ -387,8 +416,14 @@ export default function DashboardOverviewPage() {
               <Badge variant="INFO">30 Days</Badge>
             </CardHeader>
             <CardContent className="p-5">
-              <div className="h-64 w-full">
-                {stats?.postureTrends && (
+              <div className="h-64 w-full flex items-center justify-center">
+                {!stats && (
+                  <div className="h-full w-full rounded-lg bg-navy-950/60 border border-navy-850 animate-pulse" />
+                )}
+                {stats && stats.postureTrends.length === 0 && (
+                  <p className="text-xs text-slate-400">Run your first scan to populate 30-day posture history.</p>
+                )}
+                {stats && stats.postureTrends.length > 0 && (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={stats.postureTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                       <defs>
@@ -433,6 +468,9 @@ export default function DashboardOverviewPage() {
             </CardHeader>
             <CardContent className="p-5 flex flex-col items-center justify-center">
               <div className="h-44 w-full flex items-center justify-center">
+                {pieData.reduce((sum, item) => sum + item.value, 0) === 0 ? (
+                  <p className="text-xs text-slate-400">Zero active vulnerabilities recorded.</p>
+                ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -458,6 +496,7 @@ export default function DashboardOverviewPage() {
                     />
                   </PieChart>
                 </ResponsiveContainer>
+                )}
               </div>
 
               {/* Legend */}
@@ -558,14 +597,23 @@ export default function DashboardOverviewPage() {
       {/* New Scan Modal */}
       <Modal
         isOpen={isScanModalOpen}
-        onClose={() => setIsScanModalOpen(false)}
+        onClose={() => {
+          setIsScanModalOpen(false);
+          setScanModalError(null);
+        }}
         title="Execute Security Audit"
         description="Select a monitored target or enter a new URL for automated vulnerability probing."
       >
         <form onSubmit={handleLaunchScan} className="space-y-4">
+          {scanModalError && (
+            <div role="alert" className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+              {scanModalError}
+            </div>
+          )}
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Monitored Target</label>
+            <label htmlFor="overview-scan-target" className="text-xs font-medium text-slate-300">Monitored Target</label>
             <select
+              id="overview-scan-target"
               value={selectedTargetId}
               onChange={(e) => {
                 setSelectedTargetId(e.target.value);
@@ -584,8 +632,9 @@ export default function DashboardOverviewPage() {
 
           {!selectedTargetId && (
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Custom Target URL</label>
+              <label htmlFor="overview-scan-url" className="text-xs font-medium text-slate-300">Custom Target URL</label>
               <input
+                id="overview-scan-url"
                 type="url"
                 required
                 value={customUrl}

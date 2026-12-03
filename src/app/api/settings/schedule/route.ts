@@ -9,7 +9,7 @@ import {
   countTargetsDueBefore,
 } from "@/lib/repositories/settingsRepository";
 
-const frequencySchema = z.enum(["6h", "daily", "weekly"]);
+const frequencySchema = z.enum(["manual", "6h", "daily", "weekly"]);
 
 export async function GET(req: Request) {
   try {
@@ -32,7 +32,7 @@ export async function GET(req: Request) {
     const targetsDueCount = await countTargetsDueBefore(cutoffTime, rbac.auth.workspaceId);
 
     return NextResponse.json({
-      frequency: schedule.frequency,
+      frequency: schedule.enabled ? schedule.frequency : "manual",
       enabled: schedule.enabled,
       lastRunAt: schedule.lastRunAt?.toISOString() || null,
       targetsDueCount,
@@ -53,17 +53,26 @@ export async function POST(req: Request) {
     if (!parsedBody.ok) return parsedBody.response;
     const { frequency, enabled = true, triggerNow = false } = parsedBody.data;
     let safeFrequency: "6h" | "daily" | "weekly" | undefined;
+    let isManualMode = false;
     if (frequency !== undefined) {
       const parsedFreq = frequencySchema.safeParse(typeof frequency === "string" ? frequency.trim() : frequency);
       if (!parsedFreq.success) {
         return NextResponse.json(
-          { error: "Invalid frequency. Must be one of: 6h, daily, weekly" },
+          { error: "Invalid frequency. Must be one of: manual, 6h, daily, weekly" },
           { status: 400 }
         );
       }
-      safeFrequency = parsedFreq.data;
+      if (parsedFreq.data === "manual") {
+        isManualMode = true;
+        safeFrequency = "daily";
+      } else {
+        safeFrequency = parsedFreq.data;
+      }
     }
-    const safeEnabled = typeof enabled === "boolean" ? enabled : Boolean(enabled);
+    let safeEnabled = typeof enabled === "boolean" ? enabled : Boolean(enabled);
+    if (isManualMode) {
+      safeEnabled = false;
+    }
 
     const schedule = await upsertScanScheduleAtomic({
       workspaceId: rbac.auth.workspaceId,

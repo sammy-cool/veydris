@@ -111,6 +111,7 @@ export default function ReportsPage() {
   const [orgName, setOrgName] = useState(`${BRAND.name} Security Operations`);
   const [reportDates, setReportDates] = useState({ long: "", iso: "", year: "2026" });
   const [reportDigest, setReportDigest] = useState<string>("computing...");
+  const [reportError, setReportError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!report || !globalThis.crypto?.subtle) {
@@ -148,32 +149,43 @@ export default function ReportsPage() {
   const fetchTargetsList = async () => {
     try {
       const res = await fetch("/api/targets");
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setReportError(data?.error || `Failed to load targets (HTTP ${res.status}).`);
+        return;
+      }
       if (Array.isArray(data)) {
         setAllTargets(data);
         setTargetsList(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })));
       }
-    } catch (err) {
-      console.error("Failed to load targets list", err);
+    } catch {
+      setReportError("Network error loading targets inventory.");
     }
   };
 
   const fetchDynamicReport = async (targetId = selectedTargetId) => {
+    setReportError(null);
     try {
       setIsLoading(true);
       const url =
         targetId !== "ALL"
-          ? `/api/reports?format=json&targetId=${targetId}`
+          ? `/api/reports?format=json&targetId=${encodeURIComponent(targetId)}`
           : "/api/reports?format=json";
       const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && !data.error && data.summary) {
-          setReport(data);
-        }
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
       }
-    } catch (err) {
-      console.error("Failed to load dynamic report", err);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setReportError(data?.error || `Failed to load report (HTTP ${res.status}).`);
+        return;
+      }
+      if (data && !data.error && data.summary) {
+        setReport(data);
+      }
+    } catch {
+      setReportError("Network error while loading compliance dossier.");
     } finally {
       setIsLoading(false);
     }
@@ -245,19 +257,26 @@ export default function ReportsPage() {
       selectedTargetId !== "ALL"
         ? `/api/reports?format=html&targetId=${encodeURIComponent(selectedTargetId)}`
         : "/api/reports?format=html";
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   const handlePrintPdf = () => {
     window.print();
   };
 
+  const scopedTargets =
+    selectedTargetId === "ALL"
+      ? allTargets
+      : allTargets.filter((t) => t.id === selectedTargetId);
   const avgScore =
-    allTargets.length > 0
-      ? Math.round(allTargets.reduce((acc, t) => acc + (t.securityScore || 0), 0) / allTargets.length)
-      : 95;
+    scopedTargets.length > 0
+      ? Math.round(scopedTargets.reduce((acc, t) => acc + (t.securityScore || 0), 0) / scopedTargets.length)
+      : 0;
   const grade = getScoreGrade(avgScore);
   const defconLevel = getDefconLevel(avgScore);
+  const validSslCount = scopedTargets.filter((t) => t.sslStatus === "Valid").length;
+  const tlsValidPct =
+    scopedTargets.length > 0 ? Math.round((validSslCount / scopedTargets.length) * 100) : 0;
 
   const remediationRate = report?.summary
     ? Math.round(
@@ -276,7 +295,15 @@ export default function ReportsPage() {
         />
       </div>
 
-      <div className="p-6 space-y-6 flex-1">
+      <div className="p-4 sm:p-6 space-y-6 flex-1">
+        {reportError && (
+          <div role="alert" className="no-print p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+            <span>{reportError}</span>
+            <Button size="sm" variant="outline" onClick={() => fetchDynamicReport()}>
+              Retry
+            </Button>
+          </div>
+        )}
         {/* Print-Only Formal Corporate Dossier Header */}
         <div className="print-only border-b-2 border-slate-900 pb-4 mb-4">
           <div className="flex justify-between items-start">
@@ -382,9 +409,10 @@ export default function ReportsPage() {
               </div>
 
               <select
+                aria-label="Filter report by target scope"
                 value={selectedTargetId}
                 onChange={(e) => handleTargetChange(e.target.value)}
-                className="h-8 px-2.5 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+                className="h-10 sm:h-8 max-w-full px-2.5 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
               >
                 <option value="ALL">Scope: All Targets</option>
                 {targetsList.map((t) => (
@@ -525,11 +553,13 @@ export default function ReportsPage() {
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
-                    <span className="text-slate-400 font-medium">Critical Findings</span>
+                    <span className="text-slate-400 font-medium">Active Findings</span>
                     <div className="text-lg font-bold text-red-400">
                       {report?.summary?.activeVulnerabilities === 0 ? "0 Active" : `${report?.summary?.activeVulnerabilities ?? 0} Require Triage`}
                     </div>
-                    <span className="text-[10px] text-slate-500">Zero active remote code executions</span>
+                    <span className="text-[10px] text-slate-500">
+                      {report?.summary?.activeVulnerabilities === 0 ? "No unresolved findings in scope" : "Open security findings tracked"}
+                    </span>
                   </div>
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
                     <span className="text-slate-400 font-medium">Remediation Velocity</span>
@@ -538,8 +568,14 @@ export default function ReportsPage() {
                   </div>
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
                     <span className="text-slate-400 font-medium">Perimeter Resilience</span>
-                    <div className="text-lg font-bold text-blue-400">100% TLS Valid</div>
-                    <span className="text-[10px] text-slate-500">Zero expired or insecure ciphers</span>
+                    <div className={`text-lg font-bold ${tlsValidPct === 100 || scopedTargets.length === 0 ? "text-blue-400" : "text-amber-400"}`}>
+                      {scopedTargets.length === 0 ? "No Targets" : `${tlsValidPct}% TLS Valid`}
+                    </div>
+                    <span className="text-[10px] text-slate-500">
+                      {scopedTargets.length === 0
+                        ? "Add targets to evaluate TLS"
+                        : `${validSslCount}/${scopedTargets.length} targets with valid TLS`}
+                    </span>
                   </div>
                 </div>
               </CardContent>
@@ -597,17 +633,17 @@ export default function ReportsPage() {
 
             {/* Perimeter Attack Surface Breakdown Table */}
             <Card>
-              <CardHeader className="flex items-center justify-between">
-                <div>
+              <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-blue-400" />
+                    <Globe className="w-4 h-4 text-blue-400 shrink-0" />
                     Monitored Attack Surface Inventory
                   </CardTitle>
                   <p className="text-xs text-slate-400 mt-0.5">
                     Live endpoint perimeter health, SSL status, and target posture scores.
                   </p>
                 </div>
-                <Badge variant="neutral">{allTargets.length} Endpoints in Scope</Badge>
+                <Badge variant="neutral">{scopedTargets.length} Endpoints in Scope</Badge>
               </CardHeader>
               <CardContent className="p-0 overflow-x-auto">
                 <table className="w-full text-left text-xs text-slate-300">
@@ -622,7 +658,13 @@ export default function ReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-navy-800">
-                    {allTargets.map((target) => (
+                    {scopedTargets.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-400">
+                          No monitored targets in scope yet.
+                        </td>
+                      </tr>
+                    ) : scopedTargets.map((target) => (
                       <tr key={target.id} className="hover:bg-navy-850/50 transition-colors">
                         <td className="py-3.5 px-5">
                           <div className="font-semibold text-white">{target.name}</div>
@@ -689,7 +731,9 @@ export default function ReportsPage() {
                       </div>
                       <div className="text-[11px] text-slate-400 flex items-center justify-between">
                         <span>{fw.passingControls}/{fw.totalControls} Controls</span>
-                        <span className="text-emerald-400 font-medium">Audit Compliant</span>
+                        <span className={fw.complianceScore >= 80 ? "text-emerald-400 font-medium" : "text-amber-400 font-medium"}>
+                          {fw.complianceScore >= 80 ? "Audit Compliant" : "Action Required"}
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -759,7 +803,7 @@ export default function ReportsPage() {
           <div className="space-y-6">
             {report?.frameworks.map((framework) => (
               <Card key={framework.id}>
-                <CardHeader className="flex items-center justify-between">
+                <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <CardTitle>{framework.name}</CardTitle>
                     <p className="text-xs text-slate-400 mt-0.5">{framework.description}</p>

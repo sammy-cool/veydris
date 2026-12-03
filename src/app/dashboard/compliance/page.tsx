@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -49,23 +49,40 @@ export default function CompliancePage() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ComplianceFramework>("SOC2");
 
+  const abortRef = useRef<AbortController | null>(null);
+
   const loadComplianceData = async () => {
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/compliance");
-      if (!res.ok) throw new Error("Failed to load compliance audit data");
-      const json = await res.json();
+      const res = await fetch("/api/compliance", { signal: controller.signal });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (res.status === 401) {
+          window.location.assign("/login");
+          return;
+        }
+        throw new Error(json?.error || `Failed to load compliance audit data (HTTP ${res.status})`);
+      }
       setData(json);
     } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "An unexpected error occurred");
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     loadComplianceData();
+    return () => {
+      if (abortRef.current) abortRef.current.abort();
+    };
   }, []);
 
   const handleExportJson = () => {
@@ -88,7 +105,7 @@ export default function CompliancePage() {
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
-        title="Enterprise Compliance &amp; Regulatory Audit Matrix"
+        title="Enterprise Compliance & Regulatory Audit Matrix"
         description="Continuous mapping of technical vulnerabilities against SOC 2 Type II, ISO 27001, PCI-DSS v4.0, and HIPAA Security Rule controls"
       />
 
@@ -160,7 +177,7 @@ export default function CompliancePage() {
 
         {/* Framework Tabs & Actions Header */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+          <div role="tablist" aria-label="Compliance frameworks" className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
             {(
               [
                 { id: "SOC2", label: "SOC 2 Type II" },
@@ -174,8 +191,11 @@ export default function CompliancePage() {
               return (
                 <button
                   key={f.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
                   onClick={() => setActiveTab(f.id)}
-                  className={`px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all border flex items-center gap-2 ${
+                  className={`min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all border flex items-center gap-2 ${
                     isSelected
                       ? "bg-brand-600 border-brand-500 text-white shadow-sm"
                       : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white hover:border-navy-700"
@@ -231,6 +251,15 @@ export default function CompliancePage() {
         )}
 
         {/* Active Framework Details Card */}
+        {isLoading && !activeFrameworkData && (
+          <Card className="border-navy-800 animate-pulse">
+            <CardContent className="p-6 space-y-4">
+              <div className="h-5 w-56 bg-navy-800 rounded" />
+              <div className="h-36 w-full bg-navy-950 rounded-lg border border-navy-850" />
+            </CardContent>
+          </Card>
+        )}
+
         {activeFrameworkData && (
           <div className="space-y-6">
             <Card className="border-brand-500/20">

@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Shield, Lock, ArrowRight, AlertCircle, CheckCircle2, KeyRound } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/Button";
@@ -18,7 +18,6 @@ interface TokenMetadata {
 }
 
 function ResetPasswordForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
 
@@ -36,18 +35,21 @@ function ResetPasswordForm() {
       return;
     }
 
-    fetch(`/api/auth/recovery?token=${encodeURIComponent(token)}`)
+    const controller = new AbortController();
+    fetch(`/api/auth/recovery?token=${encodeURIComponent(token)}`, { signal: controller.signal })
       .then(async (res) => {
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
         if (!res.ok) {
-          throw new Error(data.error || "Invalid or expired recovery token.");
+          throw new Error(data?.error || "Invalid or expired recovery token.");
         }
         setMeta(data);
       })
       .catch((err: unknown) => {
+        if (err instanceof Error && err.name === "AbortError") return;
         setError(err instanceof Error ? err.message : "Failed to validate recovery link.");
       })
       .finally(() => setValidating(false));
+    return () => controller.abort();
   }, [token]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -70,15 +72,15 @@ function ResetPasswordForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(data.error || "Failed to update password.");
+        setError(data?.error || "Failed to update password.");
         return;
       }
-      if (data.user) {
+      if (data?.user) {
         localStorage.setItem("veydris_user", JSON.stringify(data.user));
       }
-      router.push("/dashboard");
+      window.location.assign("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Network error updating password.");
     } finally {

@@ -65,9 +65,9 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: vulnerability.id }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(data.error || "Failed to verify remediation");
+        throw new Error(data?.error || "Failed to verify remediation");
       }
       setVerifyResult(data);
       if (data.resolved && onStatusChange) {
@@ -146,7 +146,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
         onClick={onClose}
       />
 
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
+      <div className="fixed inset-y-0 right-0 left-0 sm:left-auto w-full sm:w-auto max-w-full flex justify-end pl-0 sm:pl-10">
         <div
           ref={drawerRef}
           tabIndex={-1}
@@ -156,8 +156,8 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
           className="w-full max-w-2xl bg-navy-900 border-l border-navy-800 shadow-2xl flex flex-col"
         >
           {/* Header */}
-          <div className="p-6 border-b border-navy-800 flex items-start justify-between bg-navy-950/40">
-            <div className="space-y-2 pr-6">
+          <div className="p-4 sm:p-6 border-b border-navy-800 flex items-start justify-between gap-3 bg-navy-950/40">
+            <div className="space-y-2 min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge variant={vulnerability.severity}>{vulnerability.severity}</Badge>
                 <span className="text-xs font-mono px-2 py-0.5 rounded bg-navy-800 text-slate-300 border border-navy-700">
@@ -174,16 +174,16 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                   </span>
                 )}
               </div>
-              <h2 className="text-lg font-semibold text-white leading-snug">
+              <h2 className="text-base sm:text-lg font-semibold text-white leading-snug break-words">
                 {vulnerability.title}
               </h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <Button
                 size="sm"
                 variant="outline"
                 onClick={handleExportAdvisory}
-                className="text-xs h-8 px-2.5 text-slate-300 hover:text-white"
+                className="text-xs px-2.5 text-slate-300 hover:text-white"
                 title="Export Markdown Security Advisory"
               >
                 <Download className="w-3.5 h-3.5 mr-1 text-brand-400" />
@@ -193,7 +193,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                 type="button"
                 onClick={onClose}
                 aria-label="Close vulnerability details drawer"
-                className="text-slate-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-800 transition-colors"
+                className="text-slate-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-800 transition-colors shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -201,7 +201,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
           </div>
 
           {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          <div data-dialog-body className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
             {/* Target Location Card */}
             <div className="bg-navy-850 p-4 rounded-lg border border-navy-800 space-y-2">
               <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">
@@ -243,8 +243,9 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                     Proof of Concept / Raw HTTP Evidence
                   </h4>
                   <button
+                    type="button"
                     onClick={() => handleCopy(vulnerability.proofOfConcept!)}
-                    className="text-xs flex items-center gap-1 text-slate-400 hover:text-white"
+                    className="text-xs flex items-center gap-1 text-slate-400 hover:text-white min-h-[44px] sm:min-h-0 px-2 rounded"
                   >
                     {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     {copied ? "Copied" : "Copy PoC"}

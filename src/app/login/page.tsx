@@ -3,12 +3,10 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/ui/BrandLogo";
-import { useRouter } from "next/navigation";
 import { Shield, Lock, Mail, ArrowRight, KeyRound, AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
@@ -59,9 +57,9 @@ export default function LoginPage() {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
 
-      if (res.ok) {
+      if (res.ok && data) {
         if (data.requires2fa) {
           setRequires2fa(true);
           setIsLoading(false);
@@ -72,11 +70,12 @@ export default function LoginPage() {
           localStorage.setItem("veydris_user", JSON.stringify(data.user));
           const fromParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("from") : null;
           const dest = fromParam && fromParam.startsWith("/") && !fromParam.startsWith("//") ? fromParam : "/dashboard";
-          router.push(dest);
+          // Full document navigation guarantees middleware & RSC receive the new HttpOnly cookie cleanly
+          window.location.assign(dest);
           return;
         }
       } else {
-        setError(data.error || "Authentication failed. Please verify credentials.");
+        setError(data?.error || "Authentication failed. Please verify credentials.");
       }
     } catch (err: unknown) {
       setError((err as Error).message || "Failed to connect to authentication gateway.");
@@ -176,9 +175,11 @@ export default function LoginPage() {
                     <label htmlFor="login-password" className="text-xs font-medium text-slate-300">
                       Password
                     </label>
-                    <Link href="/register" className="text-[11px] text-brand-400 hover:text-brand-300">
-                      First-time setup?
-                    </Link>
+                    {(setupRequired || publicRegEnabled) && (
+                      <Link href="/register" className="text-[11px] text-brand-400 hover:text-brand-300">
+                        {setupRequired ? "First-time setup?" : "Create free workspace"}
+                      </Link>
+                    )}
                   </div>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -216,6 +217,17 @@ export default function LoginPage() {
                 <p className="text-[11px] text-slate-400 pt-1">
                   Lost your authenticator device? Enter any unused 8-character backup code issued during 2FA setup.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRequires2fa(false);
+                    setTotpCode("");
+                    setError(null);
+                  }}
+                  className="text-[11px] font-medium text-brand-400 hover:text-brand-300 pt-1 inline-block"
+                >
+                  &larr; Use a different account or re-enter password
+                </button>
               </div>
             )}
 

@@ -169,14 +169,15 @@ export default function SupplyChainPage() {
   const handleCustomManifestAudit = async () => {
     setIsLoading(true);
     setError(null);
+    setPromotionMsg(null);
     try {
       const res = await fetch("/api/supply-chain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildAuditPayload()),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Custom manifest audit failed");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Custom manifest audit failed");
       setAudit(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Invalid manifest input");
@@ -225,7 +226,9 @@ export default function SupplyChainPage() {
     const a = document.createElement("a");
     a.href = url;
     a.download = `${audit.projectName || "veydris"}-sbom.cdx.json`;
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
@@ -340,7 +343,12 @@ export default function SupplyChainPage() {
                 onChange={(e) => {
                   const nextEco = e.target.value as Ecosystem;
                   setEcosystem(nextEco);
-                  setManifestInput(SAMPLE_MANIFESTS[nextEco]);
+                  const isUnmodifiedSample = Object.values(SAMPLE_MANIFESTS).some(
+                    (sample) => sample.trim() === manifestInput.trim()
+                  );
+                  if (!manifestInput.trim() || isUnmodifiedSample) {
+                    setManifestInput(SAMPLE_MANIFESTS[nextEco]);
+                  }
                 }}
                 className="rounded-lg border border-navy-800 bg-navy-950 px-3 py-2 text-xs text-slate-200 min-h-[44px]"
               >
@@ -399,7 +407,8 @@ export default function SupplyChainPage() {
                 </button>
               </div>
 
-              {canOperate && activeView === "vulnerabilities" && audit.vulnerabilities.length > 0 && targets.length > 0 && (
+              {canOperate && activeView === "vulnerabilities" && audit.vulnerabilities.length > 0 && (
+                targets.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     aria-label="Select target for backlog promotion"
@@ -423,6 +432,11 @@ export default function SupplyChainPage() {
                     Promote CVEs to Backlog
                   </Button>
                 </div>
+                ) : (
+                  <span className="text-[11px] text-slate-400">
+                    Add a monitored target in Targets to promote CVEs to your backlog.
+                  </span>
+                )
               )}
 
               {activeView === "components" && (
@@ -474,7 +488,7 @@ export default function SupplyChainPage() {
                           Installed: <code className="text-rose-300">{v.packageName}@{v.installedVersion}</code> &rarr; Fixed:{" "}
                           <code className="text-emerald-300">{v.fixedVersion}</code>
                         </span>
-                        <code className="px-2 py-1 rounded bg-navy-900 border border-navy-800 text-emerald-300 font-mono">
+                        <code className="px-2 py-1 rounded bg-navy-900 border border-navy-800 text-emerald-300 font-mono break-all max-w-full">
                           {v.upgradeCommand}
                         </code>
                       </div>

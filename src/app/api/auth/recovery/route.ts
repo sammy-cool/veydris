@@ -3,8 +3,10 @@ import { AUTH_CONSTANTS } from "@/constants";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
+import { attachSessionCookie } from "@/lib/auth/sessionCookie";
 import {
   consumePasswordResetTokenAndSetPassword,
+  findWorkspaceById,
   inspectPasswordResetToken,
 } from "@/lib/repositories/userRepository";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
@@ -89,6 +91,7 @@ export async function POST(req: Request) {
     const { updatedUser, purpose } = redeemed;
 
     await recordAuditEvent({
+      workspaceId: updatedUser.workspaceId,
       actor: updatedUser.email,
       action: purpose === "INVITE" ? "RBAC_USER_ACTIVATED" : "PASSWORD_RECOVERY_COMPLETED",
       severity: "WARNING",
@@ -97,11 +100,14 @@ export async function POST(req: Request) {
 
     const sessionToken = await createSignedSessionToken({
       uid: updatedUser.id,
+      wid: updatedUser.workspaceId,
       tv: updatedUser.tokenVersion,
       email: updatedUser.email,
       name: updatedUser.name,
       role: updatedUser.role,
     });
+
+    const workspace = await findWorkspaceById(updatedUser.workspaceId);
 
     const response = NextResponse.json({
       success: true,
@@ -109,16 +115,13 @@ export async function POST(req: Request) {
         email: updatedUser.email,
         name: updatedUser.name,
         role: updatedUser.role,
+        workspaceId: updatedUser.workspaceId,
+        workspaceName: workspace?.name || "Security Workspace",
+        plan: workspace?.plan || "FREE",
       },
     });
 
-    response.cookies.set(AUTH_CONSTANTS.SESSION_COOKIE_NAME, sessionToken, {
-      path: "/",
-      maxAge: AUTH_CONSTANTS.SESSION_MAX_AGE_SECONDS,
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-    });
+    attachSessionCookie(response, sessionToken, req);
 
     return response;
   } catch {

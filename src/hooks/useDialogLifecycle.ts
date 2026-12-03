@@ -18,20 +18,29 @@ export function useDialogLifecycle(
   dialogRef: RefObject<HTMLElement | null>
 ): void {
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
 
     previousFocusRef.current = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const activeCount = Number(document.body.dataset.veydrisDialogCount || "0");
+    if (activeCount === 0) {
+      document.body.dataset.veydrisPrevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    document.body.dataset.veydrisDialogCount = String(activeCount + 1);
 
     const focusTimer = setTimeout(() => {
       const container = dialogRef.current;
       if (!container) return;
-      const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      if (focusables.length > 0) {
-        focusables[0].focus();
+      const bodyScope = container.querySelector<HTMLElement>("[data-dialog-body]") || container;
+      const bodyFocusables = bodyScope.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+      const allFocusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+      const target = bodyFocusables[0] || allFocusables[0];
+      if (target) {
+        target.focus();
       } else {
         container.focus();
       }
@@ -40,7 +49,7 @@ export function useDialogLifecycle(
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== "Tab") return;
@@ -71,11 +80,17 @@ export function useDialogLifecycle(
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       clearTimeout(focusTimer);
-      document.body.style.overflow = prevOverflow;
+      const nextCount = Math.max(0, Number(document.body.dataset.veydrisDialogCount || "1") - 1);
+      document.body.dataset.veydrisDialogCount = String(nextCount);
+      if (nextCount === 0) {
+        document.body.style.overflow = document.body.dataset.veydrisPrevOverflow || "";
+        delete document.body.dataset.veydrisDialogCount;
+        delete document.body.dataset.veydrisPrevOverflow;
+      }
       window.removeEventListener("keydown", handleKeyDown);
       if (previousFocusRef.current && typeof previousFocusRef.current.focus === "function") {
         previousFocusRef.current.focus();
       }
     };
-  }, [isOpen, onClose, dialogRef]);
+  }, [isOpen, dialogRef]);
 }

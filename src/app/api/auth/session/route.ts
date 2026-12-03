@@ -12,6 +12,7 @@ import {
 } from "@/lib/repositories/userRepository";
 import { AUTH_CONSTANTS } from "@/constants";
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
+import { attachSessionCookie, clearSessionCookie } from "@/lib/auth/sessionCookie";
 import { verifyPassword } from "@/lib/auth/password";
 import { verifyTotpToken } from "@/lib/auth/totp";
 import { verifyAndConsumeRecoveryCode } from "@/lib/auth/recovery";
@@ -29,27 +30,6 @@ function extractCookieToken(req: Request): string | null {
   } catch {
     return null;
   }
-}
-
-function attachSessionCookie(response: NextResponse, token: string): void {
-  response.cookies.set(AUTH_CONSTANTS.SESSION_COOKIE_NAME, token, {
-    path: "/",
-    maxAge: AUTH_CONSTANTS.SESSION_MAX_AGE_SECONDS,
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-  });
-}
-
-function clearSessionCookie(response: NextResponse): void {
-  response.cookies.set(AUTH_CONSTANTS.SESSION_COOKIE_NAME, "", {
-    path: "/",
-    maxAge: 0,
-    expires: new Date(0),
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-  });
 }
 
 export async function POST(req: Request) {
@@ -118,7 +98,7 @@ export async function POST(req: Request) {
           plan: workspace.plan,
         },
       });
-      attachSessionCookie(response, token);
+      attachSessionCookie(response, token, req);
       return response;
     }
 
@@ -225,7 +205,7 @@ export async function GET(req: Request) {
         },
         { status: 401 }
       );
-      if (token) clearSessionCookie(res);
+      if (token) clearSessionCookie(res, req);
       return res;
     }
 
@@ -247,7 +227,7 @@ export async function GET(req: Request) {
         },
         { status: 401 }
       );
-      clearSessionCookie(res);
+      clearSessionCookie(res, req);
       return res;
     }
 
@@ -302,7 +282,7 @@ export async function DELETE(req: Request) {
         ? "Logged out from all active devices"
         : "Logged out successfully",
     });
-    clearSessionCookie(response);
+    clearSessionCookie(response, req);
     return response;
   } catch {
     return NextResponse.json({ error: "Failed to clear session" }, { status: 500 });

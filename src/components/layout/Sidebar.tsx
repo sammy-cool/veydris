@@ -89,7 +89,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
               href={item.href}
               onClick={onCloseMobile}
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all group",
+                "flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium transition-all group",
                 isActive
                   ? "bg-brand-600 text-white shadow-sm shadow-brand-500/20 font-semibold"
                   : "text-slate-400 hover:text-white hover:bg-navy-850"
@@ -144,7 +144,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           onClick={() => setShowRoleDetails((prev) => !prev)}
           aria-expanded={showRoleDetails}
           title="Inspect your assigned RBAC permissions"
-          className="flex items-center gap-2.5 min-w-0 text-left rounded-lg hover:bg-navy-850/70 p-1 -m-1 transition-colors flex-1"
+          className="flex items-center gap-2.5 min-w-0 min-h-[44px] text-left rounded-lg hover:bg-navy-850/70 p-1.5 -m-1 transition-colors flex-1"
         >
           <div className="w-8 h-8 rounded-full bg-navy-800 border border-navy-700 flex items-center justify-center text-xs font-bold text-brand-400 flex-shrink-0">
             {currentUser.initials}
