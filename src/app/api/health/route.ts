@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { APP_META } from "@/constants";
 import { getEnvAudit } from "@/config/env";
+import { getTelemetryConfig } from "@/config/telemetry";
 import { getDatabaseDriverLabel, probeDatabaseLatencyMs } from "@/lib/repositories/systemRepository";
 import { getHeartbeatStatus } from "@/lib/services/autonomousHeartbeat";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
@@ -50,6 +51,7 @@ export async function GET(req: Request) {
       return NextResponse.json(basePayload);
     }
 
+    const telemetry = getTelemetryConfig();
     const memoryUsage = process.memoryUsage();
     return NextResponse.json({
       ...basePayload,
@@ -60,6 +62,11 @@ export async function GET(req: Request) {
         rssMb: Math.round(memoryUsage.rss / 1024 / 1024),
       },
       heartbeat: getHeartbeatStatus(),
+      telemetry: {
+        enabled: telemetry.enabled,
+        origin: telemetry.origin,
+        serviceName: telemetry.serviceName,
+      },
       environmentAudit: getEnvAudit(),
     });
   } catch (error: unknown) {

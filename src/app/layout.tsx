@@ -11,7 +11,19 @@ export const viewport: Viewport = {
   maximumScale: 5,
 };
 
+function resolveMetadataBase(): URL | undefined {
+  try {
+    return new URL(BRAND.productionUrl);
+  } catch {
+    return undefined;
+  }
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
+  alternates: {
+    canonical: "/",
+  },
   title: `${BRAND.name} | ${BRAND.tagline}`,
   description:
     "Open-source continuous dynamic security scanning (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat intelligence with zero external cost.",
@@ -76,11 +88,14 @@ export default function RootLayout({
         {children}
         {telemetry.enabled && (
           <Script
+            id="sentinel-sdk"
             src={telemetry.scriptUrl}
             data-project-id={telemetry.projectId}
             data-key={telemetry.publicKey}
+            data-ingest-key={telemetry.publicKey}
+            data-api-url={telemetry.origin}
             data-service={telemetry.serviceName}
-            async
+            strategy="afterInteractive"
           />
         )}
       </body>

@@ -48,6 +48,7 @@ export interface EnvManifestEntry {
 
 export const ENV_MANIFEST: readonly EnvManifestEntry[] = [
   { key: "SESSION_SECRET", tier: "critical", purpose: "HMAC-SHA256 session cookie signing key" },
+  { key: "ENCRYPTION_KEY", tier: "optional", purpose: "Dedicated AES-256-GCM at-rest encryption key (separated from SESSION_SECRET)" },
   { key: "NEXT_PUBLIC_APP_URL", tier: "optional", purpose: "Public canonical app URL for badges, SEO & callbacks" },
   { key: "APP_URL", tier: "optional", purpose: "Server-side canonical base URL override" },
   { key: "RENDER_EXTERNAL_URL", tier: "optional", purpose: "Render platform external URL for heartbeat & OAST" },
@@ -55,12 +56,14 @@ export const ENV_MANIFEST: readonly EnvManifestEntry[] = [
   { key: "TURSO_DATABASE_URL", tier: "optional", purpose: "Turso libSQL cloud URL (falls back to local SQLite WAL)" },
   { key: "TURSO_AUTH_TOKEN", tier: "optional", purpose: "Turso libSQL authentication token" },
   { key: "TURSO_TOKEN", tier: "optional", purpose: "Alternate Turso libSQL authentication token" },
-  { key: "ALLOW_PUBLIC_REGISTRATION", tier: "optional", purpose: "Allow self-service registration in production" },
+  { key: "ALLOW_PUBLIC_REGISTRATION", tier: "optional", purpose: "Allow self-service Workspace creation in production" },
+  { key: "WEBHOOK_SECRET", tier: "optional", purpose: "HMAC-SHA256 signing secret for outbound alert webhooks" },
   { key: "MAX_CONCURRENT_SCANS", tier: "optional", purpose: "Max concurrent DAST scan slots" },
-  { key: "NEXT_PUBLIC_SENTINEL_ENABLED", tier: "optional", purpose: "Enable/disable Sentinel browser telemetry SDK" },
+  { key: "NEXT_PUBLIC_SENTINEL_ENABLED", tier: "optional", purpose: "Enable/disable Sentinel browser telemetry SDK ('false' to disable)" },
   { key: "NEXT_PUBLIC_SENTINEL_URL", tier: "optional", purpose: "Sentinel telemetry SDK script URL" },
   { key: "NEXT_PUBLIC_SENTINEL_PROJECT_ID", tier: "optional", purpose: "Sentinel telemetry project identifier" },
   { key: "NEXT_PUBLIC_SENTINEL_KEY", tier: "optional", purpose: "Sentinel telemetry public ingest key" },
+  { key: "NEXT_PUBLIC_SENTINEL_SERVICE", tier: "optional", purpose: "Sentinel telemetry service tag" },
   { key: "STRICT_ENV_CHECK", tier: "optional", purpose: "Fail server boot if critical production env vars are missing" },
 ] as const;
 

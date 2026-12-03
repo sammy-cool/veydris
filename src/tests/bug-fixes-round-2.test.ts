@@ -96,21 +96,15 @@ describe("Verification of 7 Deep Codebase Bug Fixes", () => {
   });
 
   it("Bug 7: Sonar webhook rejects unsigned / invalid secrets when token configured", async () => {
-    // Configure Sonar token temporarily in SQLite
-    const existing = await prisma.sonarConfig.findFirst();
-    if (existing) {
-      await prisma.sonarConfig.update({
-        where: { id: existing.id },
-        data: { token: "secure_sonar_secret_token_123" },
-      });
-    } else {
-      await prisma.sonarConfig.create({
-        data: {
-          serverUrl: "https://sonarcloud.io",
-          token: "secure_sonar_secret_token_123",
-        },
-      });
-    }
+    // Configure Sonar token cleanly for default workspace
+    await prisma.sonarConfig.deleteMany({ where: { workspaceId: "ws_default" } });
+    await prisma.sonarConfig.create({
+      data: {
+        workspaceId: "ws_default",
+        serverUrl: "https://sonarcloud.io",
+        token: "secure_sonar_secret_token_123",
+      },
+    });
 
     const unauthReq = new NextRequest("http://localhost:3000/api/sonar/webhook", {
       method: "POST",
@@ -125,6 +119,6 @@ describe("Verification of 7 Deep Codebase Bug Fixes", () => {
     expect(unauthRes.status).toBe(401);
 
     // Clean up sonar config
-    await prisma.sonarConfig.deleteMany();
+    await prisma.sonarConfig.deleteMany({ where: { workspaceId: "ws_default" } });
   });
 });

@@ -52,5 +52,26 @@ describe("Centralized Constants (@/constants) & Config (@/config)", () => {
     expect(BRAND.logoPath).toBe("/icon.svg");
     const telemetry = getTelemetryConfig();
     expect(telemetry.serviceName).toBe("veydris");
+    expect(telemetry.origin).toBe("https://sentinel-e73v.onrender.com");
+
+    const origProj = process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID;
+    const origKey = process.env.NEXT_PUBLIC_SENTINEL_KEY;
+    const origEnabled = process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
+    try {
+      process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID = "proj-test";
+      process.env.NEXT_PUBLIC_SENTINEL_KEY = "snt_live_test";
+      delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
+      expect(getTelemetryConfig().enabled).toBe(true);
+
+      process.env.NEXT_PUBLIC_SENTINEL_ENABLED = "false";
+      expect(getTelemetryConfig().enabled).toBe(false);
+    } finally {
+      if (origProj === undefined) delete process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID;
+      else process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID = origProj;
+      if (origKey === undefined) delete process.env.NEXT_PUBLIC_SENTINEL_KEY;
+      else process.env.NEXT_PUBLIC_SENTINEL_KEY = origKey;
+      if (origEnabled === undefined) delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
+      else process.env.NEXT_PUBLIC_SENTINEL_ENABLED = origEnabled;
+    }
   });
 });
