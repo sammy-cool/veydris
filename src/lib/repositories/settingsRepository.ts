@@ -1,11 +1,16 @@
 import { prisma } from "@/lib/db/prisma";
+import { AUTH_CONSTANTS } from "@/constants";
 import { DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
 
-export async function listApiKeys() {
-  return prisma.apiKey.findMany({ orderBy: { createdAt: "desc" } });
+export async function listApiKeys(workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID) {
+  return prisma.apiKey.findMany({
+    where: { workspaceId },
+    orderBy: { createdAt: "desc" },
+  });
 }
 
 export async function createApiKeyRecord(data: {
+  workspaceId?: string;
   name: string;
   prefix: string;
   keyHash: string;
@@ -14,6 +19,7 @@ export async function createApiKeyRecord(data: {
 }) {
   return prisma.apiKey.create({
     data: {
+      workspaceId: data.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
       name: data.name,
       prefix: data.prefix,
       keyHash: data.keyHash,
@@ -23,16 +29,32 @@ export async function createApiKeyRecord(data: {
   });
 }
 
-export async function deleteApiKeyById(id: string) {
+export async function deleteApiKeyById(
+  id: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  const owned = await prisma.apiKey.findFirst({
+    where: { id, workspaceId },
+    select: { id: true },
+  });
+  if (!owned) {
+    throw new Error("API key not found in workspace");
+  }
   return prisma.apiKey.delete({ where: { id } });
 }
 
-export async function ensureDefaultCustomRules(): Promise<void> {
-  const count = await prisma.customRule.count();
+export async function ensureDefaultCustomRules(
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+): Promise<void> {
+  const count = await prisma.customRule.count({ where: { workspaceId } });
   if (count === 0) {
     await prisma.customRule.createMany({
       data: DEFAULT_ENTERPRISE_RULES.map((rule) => ({
-        id: rule.id,
+        id:
+          workspaceId === AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+            ? rule.id
+            : `${workspaceId}_${rule.id}`,
+        workspaceId,
         name: rule.name,
         description: rule.description,
         severity: rule.severity,
@@ -46,27 +68,44 @@ export async function ensureDefaultCustomRules(): Promise<void> {
   }
 }
 
-export async function listCustomRules() {
-  return prisma.customRule.findMany({ orderBy: { createdAt: "desc" } });
+export async function listCustomRules(workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID) {
+  return prisma.customRule.findMany({
+    where: { workspaceId },
+    orderBy: { createdAt: "desc" },
+  });
 }
 
-export async function toggleCustomRuleById(id: string) {
+export async function toggleCustomRuleById(
+  id: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.customRule.findUnique({ where: { id } });
+    const existing = await tx.customRule.findFirst({ where: { id, workspaceId } });
     if (!existing) return null;
     await tx.customRule.update({
       where: { id },
       data: { enabled: !existing.enabled },
     });
-    return tx.customRule.findMany({ orderBy: { createdAt: "desc" } });
+    return tx.customRule.findMany({ where: { workspaceId }, orderBy: { createdAt: "desc" } });
   });
 }
 
-export async function deleteCustomRuleById(id: string) {
+export async function deleteCustomRuleById(
+  id: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  const existing = await prisma.customRule.findFirst({
+    where: { id, workspaceId },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new Error("Custom rule not found in workspace");
+  }
   await prisma.customRule.delete({ where: { id } });
 }
 
 export async function createCustomRuleRecord(data: {
+  workspaceId?: string;
   name: string;
   description: string;
   severity: string;
@@ -78,6 +117,7 @@ export async function createCustomRuleRecord(data: {
   return prisma.customRule.create({
     data: {
       ...data,
+      workspaceId: data.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
       enabled: true,
     },
   });
@@ -109,11 +149,14 @@ export async function deleteTeamMemberById(id: string) {
   return prisma.teamMember.delete({ where: { id } });
 }
 
-export async function getOrCreateWebhookConfig() {
-  const existing = await prisma.webhookConfig.findFirst();
+export async function getOrCreateWebhookConfig(
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  const existing = await prisma.webhookConfig.findFirst({ where: { workspaceId } });
   if (existing) return existing;
   return prisma.webhookConfig.create({
     data: {
+      workspaceId,
       url: "",
       enabled: false,
       notifyOnCritical: true,
@@ -123,14 +166,16 @@ export async function getOrCreateWebhookConfig() {
 }
 
 export async function upsertWebhookConfigAtomic(params: {
+  workspaceId?: string;
   trimmedUrl: string | undefined;
   enabled: boolean;
   notifyOnCritical: boolean;
   notifyOnHigh: boolean;
 }) {
   const { trimmedUrl, enabled, notifyOnCritical, notifyOnHigh } = params;
+  const workspaceId = params.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
   return prisma.$transaction(async (tx) => {
-    const current = await tx.webhookConfig.findFirst();
+    const current = await tx.webhookConfig.findFirst({ where: { workspaceId } });
     const effectiveUrl = trimmedUrl !== undefined ? trimmedUrl : (current?.url ?? "");
 
     if (enabled && !effectiveUrl) {
@@ -154,6 +199,7 @@ export async function upsertWebhookConfigAtomic(params: {
 
     const config = await tx.webhookConfig.create({
       data: {
+        workspaceId,
         url: trimmedUrl ?? "",
         enabled,
         notifyOnCritical,
@@ -164,21 +210,25 @@ export async function upsertWebhookConfigAtomic(params: {
   });
 }
 
-export async function getOrCreateScanSchedule() {
-  const existing = await prisma.scanSchedule.findFirst();
+export async function getOrCreateScanSchedule(
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  const existing = await prisma.scanSchedule.findFirst({ where: { workspaceId } });
   if (existing) return existing;
   return prisma.scanSchedule.create({
-    data: { frequency: "daily", enabled: true },
+    data: { workspaceId, frequency: "daily", enabled: true },
   });
 }
 
 export async function upsertScanScheduleAtomic(params: {
+  workspaceId?: string;
   frequency?: "6h" | "daily" | "weekly";
   enabled: boolean;
 }) {
   const { frequency, enabled } = params;
+  const workspaceId = params.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.scanSchedule.findFirst();
+    const existing = await tx.scanSchedule.findFirst({ where: { workspaceId } });
     if (existing) {
       return tx.scanSchedule.update({
         where: { id: existing.id },
@@ -190,6 +240,7 @@ export async function upsertScanScheduleAtomic(params: {
     }
     return tx.scanSchedule.create({
       data: {
+        workspaceId,
         frequency: frequency || "daily",
         enabled,
       },
@@ -197,9 +248,13 @@ export async function upsertScanScheduleAtomic(params: {
   });
 }
 
-export async function countTargetsDueBefore(cutoffTime: Date): Promise<number> {
+export async function countTargetsDueBefore(
+  cutoffTime: Date,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+): Promise<number> {
   return prisma.target.count({
     where: {
+      workspaceId,
       OR: [
         { lastScannedAt: null },
         { lastScannedAt: { lt: cutoffTime } },
@@ -208,15 +263,18 @@ export async function countTargetsDueBefore(cutoffTime: Date): Promise<number> {
   });
 }
 
-export async function findSonarConfig() {
-  return prisma.sonarConfig.findFirst();
+export async function findSonarConfig(workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID) {
+  return prisma.sonarConfig.findFirst({ where: { workspaceId } });
 }
 
-export async function getOrCreateSonarConfig() {
-  const existing = await prisma.sonarConfig.findFirst();
+export async function getOrCreateSonarConfig(
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  const existing = await prisma.sonarConfig.findFirst({ where: { workspaceId } });
   if (existing) return existing;
   return prisma.sonarConfig.create({
     data: {
+      workspaceId,
       serverUrl: "https://sonarcloud.io",
       token: "",
       organization: "",
@@ -227,6 +285,7 @@ export async function getOrCreateSonarConfig() {
 }
 
 export async function upsertSonarConfigAtomic(params: {
+  workspaceId?: string;
   serverUrl: string;
   encryptedToken?: string;
   organization: string | null;
@@ -234,8 +293,9 @@ export async function upsertSonarConfigAtomic(params: {
   autoSync: boolean;
 }) {
   const { serverUrl, encryptedToken, organization, defaultGate, autoSync } = params;
+  const workspaceId = params.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
   return prisma.$transaction(async (tx) => {
-    const current = await tx.sonarConfig.findFirst();
+    const current = await tx.sonarConfig.findFirst({ where: { workspaceId } });
     if (current) {
       const updateData: {
         serverUrl: string;
@@ -259,6 +319,7 @@ export async function upsertSonarConfigAtomic(params: {
     }
     return tx.sonarConfig.create({
       data: {
+        workspaceId,
         serverUrl,
         token: encryptedToken || "",
         organization,
@@ -270,6 +331,7 @@ export async function upsertSonarConfigAtomic(params: {
 }
 
 export async function createSonarWebhookAnalysisRecord(data: {
+  workspaceId?: string;
   targetId: string | null;
   fileName: string;
   qualityGate: string;
@@ -287,6 +349,7 @@ export async function createSonarWebhookAnalysisRecord(data: {
   return prisma.codeAnalysis.create({
     data: {
       ...data,
+      workspaceId: data.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
       language: "sonar-project",
       linesOfCode: 0,
       cyclomaticComplexity: 0,

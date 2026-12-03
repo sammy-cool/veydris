@@ -71,7 +71,7 @@ export async function POST(req: Request) {
     }
 
     if (parsed.data.targetId) {
-      const targetExists = await targetExistsById(parsed.data.targetId);
+      const targetExists = await targetExistsById(parsed.data.targetId, rbac.auth.workspaceId);
       if (!targetExists) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }
@@ -83,11 +83,13 @@ export async function POST(req: Request) {
     if (parsed.data.promoteToBacklog && parsed.data.targetId && result.vulnerabilities.length > 0) {
       promotion = await promoteSupplyChainVulnerabilities(
         parsed.data.targetId,
-        result.vulnerabilities
+        result.vulnerabilities,
+        rbac.auth.workspaceId
       );
     }
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || rbac.auth.keyName || "SecOps Operator",
       action: "SBOM_SUPPLY_CHAIN_AUDIT",
       targetId: parsed.data.targetId,

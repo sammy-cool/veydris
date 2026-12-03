@@ -246,6 +246,7 @@ export async function POST(req: Request) {
 
     // Record Audit Event
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || rbac.auth.keyName || "GitHub CI/CD Actions",
       action: "GITHUB_PR_SAST_CHECK",
       targetName: repo,

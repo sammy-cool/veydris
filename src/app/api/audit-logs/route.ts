@@ -6,7 +6,7 @@ export const GET = withApiHandler(
     const { searchParams } = new URL(req.url);
     const limit = clampPaginationLimit(searchParams.get("limit"), 50, 200);
 
-    const logs = await getRecentAuditLogs(limit);
+    const logs = await getRecentAuditLogs(limit, ctx.auth?.workspaceId);
 
     return apiSuccess(
       {

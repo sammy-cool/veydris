@@ -65,14 +65,14 @@ export async function POST(req: Request) {
     let auditTargetName: string;
 
     if (vulnerabilityId) {
-      const dbVuln = await findVulnerabilityById(vulnerabilityId);
+      const dbVuln = await findVulnerabilityById(vulnerabilityId, rbac.auth.workspaceId);
       if (!dbVuln) {
         return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
       }
       items = [dbVuln];
       auditTargetName = dbVuln.title;
     } else if (targetId) {
-      const target = await findTargetById(targetId);
+      const target = await findTargetById(targetId, rbac.auth.workspaceId);
       if (!target) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }
@@ -90,6 +90,7 @@ export async function POST(req: Request) {
     }
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || rbac.auth.keyName || "SecOps Operator",
       action: "WAF_VIRTUAL_PATCH_GENERATED",
       targetId: vulnerabilityId || targetId,

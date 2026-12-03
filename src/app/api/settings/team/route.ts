@@ -3,7 +3,6 @@ import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { isPrismaNotFoundError, parseJsonBody } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
-import { AUTH_CONSTANTS } from "@/constants";
 import {
   countActiveAdmins,
   createPasswordResetTokenRecord,
@@ -68,8 +67,8 @@ function serializeWorkspaceUser(
   };
 }
 
-async function listSerializedWorkspaceUsers(currentEmail?: string) {
-  const users = await listWorkspaceUsers();
+async function listSerializedWorkspaceUsers(currentEmail?: string, workspaceId?: string) {
+  const users = await listWorkspaceUsers(workspaceId);
   return users.map((u) => serializeWorkspaceUser(u, currentEmail));
 }
 
@@ -80,7 +79,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail);
+    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail, rbac.auth.workspaceId);
     return NextResponse.json(members);
   } catch {
     return NextResponse.json({ error: "Failed to load workspace users" }, { status: 500 });
@@ -107,8 +106,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "A valid email address is required" }, { status: 400 });
     }
 
-    const canonicalRole = normalizeInviteRole(role || AUTH_CONSTANTS.PUBLIC_REGISTRATION_ROLE);
+    const canonicalRole = normalizeInviteRole(role || "AUDITOR");
     const provisioned = await provisionInvitedUserAtomic({
+      workspaceId: rbac.auth.workspaceId,
       email: parsedEmail.data,
       name: name.trim(),
       role: canonicalRole,
@@ -123,6 +123,7 @@ export async function POST(req: Request) {
     }
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || rbac.auth.keyName || "Admin",
       action: "RBAC_USER_PROVISIONED",
       severity: "WARNING",
@@ -133,7 +134,7 @@ export async function POST(req: Request) {
       },
     });
 
-    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail);
+    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail, rbac.auth.workspaceId);
     return NextResponse.json(
       {
         success: true,
@@ -165,7 +166,7 @@ export async function PATCH(req: Request) {
     }
 
     const targetUser = await findUserById(userId.trim());
-    if (!targetUser) {
+    if (!targetUser || targetUser.workspaceId !== rbac.auth.workspaceId) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
@@ -176,7 +177,7 @@ export async function PATCH(req: Request) {
     if (action === "update_role") {
       const nextRole = normalizeInviteRole(role);
       if (targetUser.role === "ADMIN" && nextRole !== "ADMIN") {
-        const otherAdmins = await countActiveAdmins(targetUser.id);
+        const otherAdmins = await countActiveAdmins(rbac.auth.workspaceId, targetUser.id);
         if (otherAdmins === 0) {
           return NextResponse.json(
             { error: "Cannot demote the last active ADMIN account." },
@@ -186,6 +187,7 @@ export async function PATCH(req: Request) {
       }
       await updateWorkspaceUserRole(targetUser.id, nextRole);
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         actor: rbac.auth.userEmail || "Admin",
         action: "RBAC_ROLE_UPDATED",
         severity: "WARNING",
@@ -200,7 +202,7 @@ export async function PATCH(req: Request) {
         );
       }
       if (nextDisabled && targetUser.role === "ADMIN") {
-        const otherAdmins = await countActiveAdmins(targetUser.id);
+        const otherAdmins = await countActiveAdmins(rbac.auth.workspaceId, targetUser.id);
         if (otherAdmins === 0) {
           return NextResponse.json(
             { error: "Cannot suspend the last active ADMIN account." },
@@ -210,6 +212,7 @@ export async function PATCH(req: Request) {
       }
       await setWorkspaceUserDisabled(targetUser.id, nextDisabled);
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         actor: rbac.auth.userEmail || "Admin",
         action: nextDisabled ? "RBAC_USER_SUSPENDED" : "RBAC_USER_REACTIVATED",
         severity: "WARNING",
@@ -218,6 +221,7 @@ export async function PATCH(req: Request) {
     } else if (action === "revoke_sessions") {
       await incrementUserTokenVersion(targetUser.id);
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         actor: rbac.auth.userEmail || "Admin",
         action: "USER_SESSIONS_REVOKED",
         severity: "WARNING",
@@ -230,6 +234,7 @@ export async function PATCH(req: Request) {
         15
       );
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         actor: rbac.auth.userEmail || "Admin",
         action: "PASSWORD_RESET_LINK_ISSUED",
         severity: "WARNING",
@@ -245,7 +250,7 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Unsupported user action" }, { status: 400 });
     }
 
-    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail);
+    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail, rbac.auth.workspaceId);
     return NextResponse.json({ success: true, members });
   } catch {
     return NextResponse.json({ error: "Failed to update workspace user" }, { status: 500 });
@@ -267,7 +272,7 @@ export async function DELETE(req: Request) {
     }
 
     const targetUser = await findUserById(id);
-    if (!targetUser) {
+    if (!targetUser || targetUser.workspaceId !== rbac.auth.workspaceId) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
@@ -282,7 +287,7 @@ export async function DELETE(req: Request) {
     }
 
     if (targetUser.role === "ADMIN" && !targetUser.disabled) {
-      const otherAdmins = await countActiveAdmins(targetUser.id);
+      const otherAdmins = await countActiveAdmins(rbac.auth.workspaceId, targetUser.id);
       if (otherAdmins === 0) {
         return NextResponse.json(
           { error: "Cannot remove the primary / last active ADMIN account." },
@@ -293,13 +298,14 @@ export async function DELETE(req: Request) {
 
     await deleteWorkspaceUserById(id);
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || "Admin",
       action: "RBAC_USER_DELETED",
       severity: "WARNING",
       details: { userId: id, email: targetUser.email },
     });
 
-    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail);
+    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail, rbac.auth.workspaceId);
     return NextResponse.json({ success: true, members });
   } catch (err) {
     if (isPrismaNotFoundError(err)) {

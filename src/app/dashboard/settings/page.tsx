@@ -1320,10 +1320,17 @@ export default function SettingsPage() {
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Workspace Profile &amp; Governance</CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">Core organization parameters</p>
+              <CardTitle>
+                {sessionUser.workspaceName || "Security Workspace"} &amp; Governance
+              </CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Core organization parameters &bull; Workspace Plan:{" "}
+                <span className="font-mono font-semibold text-brand-300">
+                  {sessionUser.plan || "FREE"}
+                </span>
+              </p>
             </div>
-            <Badge variant="success">Community Open Source (0 CC)</Badge>
+            <Badge variant="success">Multi-Tenant SaaS (0 CC Free Tier)</Badge>
           </CardHeader>
           <CardContent className="p-5 space-y-4">
             <form onSubmit={handleSaveOrg} className="space-y-4">
@@ -1730,8 +1737,8 @@ export default function SettingsPage() {
               </CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">
                 {sessionUser.publicRegistrationEnabled
-                  ? "Public registration is ENABLED (self-signups join as AUDITOR; Admin can upgrade roles here)."
-                  : "Invite-only workspace perimeter (ALLOW_PUBLIC_REGISTRATION is closed): Admin provisions accounts here via 24h links."}
+                  ? "Public signup gives new developers their own isolated workspace. Invite colleagues here to collaborate inside THIS workspace as ADMIN, OPERATOR, or AUDITOR."
+                  : "Invite-only perimeter: Admin provisions teammate accounts inside this workspace via 24h onboarding links."}
               </p>
             </div>
             {isAdmin && (

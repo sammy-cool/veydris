@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db/prisma";
+import { AUTH_CONSTANTS } from "@/constants";
 
 export interface CreateCodeAnalysisInput {
+  workspaceId?: string;
   targetId: string | null;
   fileName: string;
   language: string;
@@ -21,12 +23,24 @@ export interface CreateCodeAnalysisInput {
 }
 
 export async function createCodeAnalysisRecord(data: CreateCodeAnalysisInput) {
-  return prisma.codeAnalysis.create({ data });
+  return prisma.codeAnalysis.create({
+    data: {
+      ...data,
+      workspaceId: data.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+    },
+  });
 }
 
-export async function listCodeAnalyses(targetId?: string | null, take = 20) {
+export async function listCodeAnalyses(
+  targetId?: string | null,
+  take = 20,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   return prisma.codeAnalysis.findMany({
-    where: targetId ? { targetId } : undefined,
+    where: {
+      workspaceId,
+      ...(targetId ? { targetId } : {}),
+    },
     include: {
       target: {
         select: {
@@ -41,24 +55,46 @@ export async function listCodeAnalyses(targetId?: string | null, take = 20) {
   });
 }
 
-export async function deleteCodeAnalysisById(id: string) {
+export async function deleteCodeAnalysisById(
+  id: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  const existing = await prisma.codeAnalysis.findFirst({
+    where: { id, workspaceId },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new Error("Code analysis record not found in workspace");
+  }
   return prisma.codeAnalysis.delete({ where: { id } });
 }
 
-export async function purgeAllCodeAnalyses() {
-  return prisma.codeAnalysis.deleteMany({});
+export async function purgeAllCodeAnalyses(
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  return prisma.codeAnalysis.deleteMany({ where: { workspaceId } });
 }
 
-export async function findLatestCodeAnalysisByTarget(targetId: string) {
+export async function findLatestCodeAnalysisByTarget(
+  targetId: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   return prisma.codeAnalysis.findFirst({
-    where: { targetId },
+    where: { targetId, workspaceId },
     orderBy: { analyzedAt: "desc" },
   });
 }
 
-export async function listCodeAnalysesSummary(targetId?: string | null, take = 1000) {
+export async function listCodeAnalysesSummary(
+  targetId?: string | null,
+  take = 1000,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   return prisma.codeAnalysis.findMany({
-    where: targetId && targetId !== "ALL" ? { targetId } : {},
+    where: {
+      workspaceId,
+      ...(targetId && targetId !== "ALL" ? { targetId } : {}),
+    },
     select: {
       qualityGate: true,
       linesOfCode: true,
@@ -69,9 +105,13 @@ export async function listCodeAnalysesSummary(targetId?: string | null, take = 1
   });
 }
 
-export async function getCodeAnalysisAggregateStats() {
+export async function getCodeAnalysisAggregateStats(
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  const where = { workspaceId };
   const [codeTotals, gateGroups] = await Promise.all([
     prisma.codeAnalysis.aggregate({
+      where,
       _count: { _all: true },
       _sum: {
         linesOfCode: true,
@@ -83,6 +123,7 @@ export async function getCodeAnalysisAggregateStats() {
       },
     }),
     prisma.codeAnalysis.groupBy({
+      where,
       by: ["qualityGate"],
       _count: { _all: true },
     }),

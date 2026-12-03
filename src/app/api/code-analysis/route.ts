@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     const cleanTargetId = typeof targetId === "string" && targetId.trim() ? targetId.trim() : null;
     if (cleanTargetId) {
-      const targetExists = await targetExistsById(cleanTargetId);
+      const targetExists = await targetExistsById(cleanTargetId, rbac.auth.workspaceId);
       if (!targetExists) {
         return apiError("Target not found", 404);
       }
@@ -54,8 +54,9 @@ export async function POST(req: NextRequest) {
       effectiveLanguage
     );
 
-    // Persist analysis report to SQLite
+    // Persist analysis report to database
     const saved = await createCodeAnalysisRecord({
+      workspaceId: rbac.auth.workspaceId,
       targetId: cleanTargetId,
       fileName: report.fileName,
       language: report.language,
@@ -102,7 +103,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const targetId = searchParams.get("targetId");
 
-    const analyses = await listCodeAnalyses(targetId, 20);
+    const analyses = await listCodeAnalyses(targetId, 20, rbac.auth.workspaceId);
 
     return NextResponse.json({ analyses });
   } catch (error) {
@@ -126,8 +127,9 @@ export async function DELETE(req: NextRequest) {
     const confirm = searchParams.get("confirm");
 
     if (id) {
-      await deleteCodeAnalysisById(id);
+      await deleteCodeAnalysisById(id, rbac.auth.workspaceId);
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
         action: "CODE_ANALYSIS_DELETED",
         targetId: id,
@@ -141,8 +143,9 @@ export async function DELETE(req: NextRequest) {
           400
         );
       }
-      const deleted = await purgeAllCodeAnalyses();
+      const deleted = await purgeAllCodeAnalyses(rbac.auth.workspaceId);
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
         action: "CODE_ANALYSIS_PURGED",
         severity: "CRITICAL",

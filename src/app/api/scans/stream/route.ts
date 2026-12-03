@@ -84,7 +84,7 @@ export async function POST(req: Request) {
 
     let target = null;
     if (typeof targetId === "string" && targetId.trim()) {
-      target = await findTargetById(targetId.trim());
+      target = await findTargetById(targetId.trim(), rbac.auth.workspaceId);
       if (target && !mockMode) {
         const ssrfCheck = await validateSsrfTarget(target.url);
         if (!ssrfCheck.valid) {
@@ -102,7 +102,10 @@ export async function POST(req: Request) {
           return jsonStreamError(`SSRF Security Violation: ${ssrfCheck.error}`, 403);
         }
       }
-      target = await resolveOrCreateScanTarget({ targetUrl: formattedUrl });
+      target = await resolveOrCreateScanTarget({
+        targetUrl: formattedUrl,
+        workspaceId: rbac.auth.workspaceId,
+      });
     }
 
     if (!target) {
@@ -158,6 +161,7 @@ export async function POST(req: Request) {
 
           const ctx: SecurityPluginContext = {
             targetUrl: resolvedTarget.url,
+            workspaceId: resolvedTarget.workspaceId,
             timeoutMs: 6000,
             mockMode: Boolean(mockMode),
             endpoints: crawlResult.endpoints.map((e) => e.url),
@@ -252,7 +256,13 @@ export async function POST(req: Request) {
           });
 
           // Dispatch real-time webhook alert if critical/high vulnerabilities discovered
-          dispatchScanWebhookAlert(resolvedTarget.name, resolvedTarget.url, allFindings, newScore).catch(() => null);
+          dispatchScanWebhookAlert(
+            resolvedTarget.name,
+            resolvedTarget.url,
+            allFindings,
+            newScore,
+            resolvedTarget.workspaceId
+          ).catch(() => null);
 
           emit({
             type: "COMPLETE",

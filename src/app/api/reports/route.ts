@@ -334,7 +334,7 @@ export async function GET(req: Request) {
     const format = searchParams.get("format") || "json";
     const targetId = searchParams.get("targetId");
 
-    const targets = await loadReportExportTargets(targetId);
+    const targets = await loadReportExportTargets(targetId, rbac.auth.workspaceId);
 
     if (targetId && targetId !== "ALL" && targets.length === 0) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
@@ -370,7 +370,7 @@ export async function GET(req: Request) {
     const pciFw = buildPciFramework(hasCryptoFailure, hasInjection, hasXss);
     const hipaaFw = buildHipaaFramework(hasExposure, hasCryptoFailure, hasInjection, hasMisconfig);
 
-    const codeAnalyses = await listCodeAnalysesSummary(targetId, 1000);
+    const codeAnalyses = await listCodeAnalysesSummary(targetId, 1000, rbac.auth.workspaceId);
 
     const totalAudits = codeAnalyses.length;
     const passedGates = codeAnalyses.filter((c) => c.qualityGate === "PASSED").length;

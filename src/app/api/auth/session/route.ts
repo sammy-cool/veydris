@@ -3,6 +3,7 @@ import {
   countUsers,
   findActiveUserSessionState,
   findUserByEmail,
+  findWorkspaceById,
   incrementUserTokenVersion,
   isSessionJtiRevoked,
   registerUserAtomic,
@@ -55,7 +56,7 @@ export async function POST(req: Request) {
   try {
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
-    const { email, password, name, action, totpCode } = parsedBody.data;
+    const { email, password, name, workspaceName, action, totpCode } = parsedBody.data;
 
     if (!email || typeof email !== "string" || !email.includes("@")) {
       return NextResponse.json({ error: "A valid email address is required" }, { status: 400 });
@@ -84,6 +85,7 @@ export async function POST(req: Request) {
         email: normalizedEmail,
         password,
         displayName: (typeof name === "string" && name.trim()) || undefined,
+        workspaceName: (typeof workspaceName === "string" && workspaceName.trim()) || undefined,
         allowProductionPublicRegistration:
           process.env.NODE_ENV !== "production" ||
           process.env.ALLOW_PUBLIC_REGISTRATION === "true",
@@ -92,10 +94,11 @@ export async function POST(req: Request) {
       if (txResult.status !== 200) {
         return NextResponse.json({ error: txResult.error }, { status: txResult.status });
       }
-      const { newUser, isFirstUser } = txResult;
+      const { newUser, workspace, isFirstUser } = txResult;
 
       const token = await createSignedSessionToken({
         uid: newUser.id,
+        wid: newUser.workspaceId,
         tv: newUser.tokenVersion,
         email: newUser.email,
         name: newUser.name,
@@ -110,6 +113,9 @@ export async function POST(req: Request) {
           email: newUser.email,
           name: newUser.name,
           role: newUser.role,
+          workspaceId: workspace.id,
+          workspaceName: workspace.name,
+          plan: workspace.plan,
         },
       });
       attachSessionCookie(response, token);
@@ -162,6 +168,7 @@ export async function POST(req: Request) {
         }
         await updateUserRecoveryCodesHash(user.id, recovery.remainingHashesJson);
         await recordAuditEvent({
+          workspaceId: user.workspaceId,
           actor: user.email,
           action: "MFA_RECOVERY_CODE_USED",
           severity: "WARNING",
@@ -172,11 +179,14 @@ export async function POST(req: Request) {
 
     const token = await createSignedSessionToken({
       uid: user.id,
+      wid: user.workspaceId,
       tv: user.tokenVersion,
       email: user.email,
       name: user.name,
       role: user.role,
     });
+
+    const workspace = await findWorkspaceById(user.workspaceId);
 
     const response = NextResponse.json({
       success: true,
@@ -185,6 +195,9 @@ export async function POST(req: Request) {
         email: user.email,
         name: user.name,
         role: user.role,
+        workspaceId: user.workspaceId,
+        workspaceName: workspace?.name || "Security Workspace",
+        plan: workspace?.plan || "FREE",
       },
     });
     attachSessionCookie(response, token);
@@ -238,12 +251,26 @@ export async function GET(req: Request) {
       return res;
     }
 
+    const workspace = dbUser ? await findWorkspaceById(dbUser.workspaceId) : null;
+
     return NextResponse.json({
       authenticated: true,
       publicRegistrationEnabled,
       user: dbUser
-        ? { email: dbUser.email, name: dbUser.name, role: dbUser.role }
-        : result.user,
+        ? {
+            email: dbUser.email,
+            name: dbUser.name,
+            role: dbUser.role,
+            workspaceId: dbUser.workspaceId,
+            workspaceName: workspace?.name || "Security Workspace",
+            plan: workspace?.plan || "FREE",
+          }
+        : {
+            ...result.user,
+            workspaceId: result.user.wid || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+            workspaceName: "Security Workspace",
+            plan: "FREE",
+          },
     });
   } catch {
     return NextResponse.json({ error: "Failed to validate session" }, { status: 500 });

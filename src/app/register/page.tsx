@@ -4,12 +4,13 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { useRouter } from "next/navigation";
-import { Shield, Lock, Mail, ArrowRight, User, AlertCircle, Sparkles } from "lucide-react";
+import { Shield, Lock, Mail, ArrowRight, User, AlertCircle, Sparkles, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 export default function RegisterPage() {
   const router = useRouter();
   const [name, setName] = useState("");
+  const [workspaceName, setWorkspaceName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isFirstRun, setIsFirstRun] = useState(false);
@@ -73,7 +74,7 @@ export default function RegisterPage() {
           email: effectiveEmail,
           password,
           name: effectiveName,
-          role: isFirstRun ? "ADMIN" : "AUDITOR",
+          workspaceName: workspaceName.trim() || undefined,
         }),
       });
 
@@ -95,10 +96,10 @@ export default function RegisterPage() {
     "Public registration is closed in production. Ask a workspace Admin for an invite link from Settings -> Team & RBAC.";
   if (isFirstRun) {
     registrationSubtitle =
-      "Configure your primary Super-Administrator credentials to take full ownership of this deployment.";
+      "Create your first isolated Security Workspace and claim ownership with full DAST, SAST, SBOM & team access.";
   } else if (publicRegEnabled) {
     registrationSubtitle =
-      "Public self-registration is enabled: new accounts start with read-only AUDITOR permissions until an Admin upgrades their role.";
+      "Get your own private Security Workspace in seconds — run DAST/SAST scans, inspect CVEs, generate API keys, and invite teammates.";
   }
 
   return (
@@ -194,6 +195,23 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
+              <label htmlFor="register-workspace" className="text-xs font-medium text-slate-300">
+                Workspace or Company Name <span className="text-slate-500 font-normal">(Optional)</span>
+              </label>
+              <div className="relative">
+                <Building2 className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="register-workspace"
+                  type="text"
+                  value={workspaceName}
+                  onChange={(e) => setWorkspaceName(e.target.value)}
+                  placeholder="Acme Security or My Side Project"
+                  className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
               <label htmlFor="register-email" className="text-xs font-medium text-slate-300">
                 Work Email Address
               </label>
@@ -230,7 +248,7 @@ export default function RegisterPage() {
             </div>
 
             <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>
-              {isFirstRun ? "Initialize Super-Admin Account" : "Register Account (AUDITOR)"}
+              {isFirstRun ? "Launch First Security Workspace" : "Create Free Workspace"}
               <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </form>

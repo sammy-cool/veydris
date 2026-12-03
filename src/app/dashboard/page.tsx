@@ -10,8 +10,8 @@ import {
   ArrowUpRight,
   Code2,
   Plus,
-  Sparkles,
   Download,
+  Zap,
 } from "lucide-react";
 import {
   AreaChart,
@@ -25,7 +25,6 @@ import {
   Cell,
 } from "recharts";
 import { TopHeader } from "@/components/layout/TopHeader";
-import { BRAND } from "@/config/brand";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -35,7 +34,7 @@ import { DefconThreatBanner } from "@/components/dashboard/DefconThreatBanner";
 import { PostureMetricCard } from "@/components/dashboard/PostureMetricCard";
 import { RecentScansTable } from "@/components/dashboard/RecentScansTable";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { isAdminRole, isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
+import { isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
 
 function getQualityGateStatusInfo(codeQuality: DashboardStatsDto["codeQuality"]) {
   if (!codeQuality || codeQuality.totalAudits === 0) {
@@ -53,7 +52,6 @@ function getQualityGateStatusInfo(codeQuality: DashboardStatsDto["codeQuality"])
 export default function DashboardOverviewPage() {
   const sessionUser = useCurrentUser();
   const canOperate = isOperatorOrAdmin(sessionUser.role);
-  const canAdmin = isAdminRole(sessionUser.role);
   const roleSpec = ROLE_CAPABILITIES[sessionUser.role];
 
   const [stats, setStats] = useState<DashboardStatsDto | null>(null);
@@ -68,9 +66,10 @@ export default function DashboardOverviewPage() {
   const [isLiveProbe, setIsLiveProbe] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
 
-  // Demo Sandbox Modal State
-  const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
-  const [isDemoLoading, setIsDemoLoading] = useState(false);
+  // Instant Onboarding Quick Scan State
+  const [quickUrl, setQuickUrl] = useState("");
+  const [isQuickScanning, setIsQuickScanning] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
 
   const fetchDashboardData = async () => {
     try {
@@ -95,18 +94,33 @@ export default function DashboardOverviewPage() {
     }
   };
 
-  const handleLoadDemoData = async () => {
-    setIsDemoLoading(true);
+  const handleQuickInstantScan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickUrl.trim();
+    if (!trimmed) return;
+    setIsQuickScanning(true);
+    setQuickError(null);
     try {
-      const res = await fetch("/api/seed", { method: "POST" });
-      if (res.ok) {
-        await fetchDashboardData();
-        setIsDemoModalOpen(false);
+      const res = await fetch("/api/scans?wait=true", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUrl: trimmed,
+          profile: "OWASP_TOP_10",
+          mockMode: false,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setQuickError(data?.error || "Quick security scan failed.");
+        return;
       }
+      setQuickUrl("");
+      await fetchDashboardData();
     } catch (err) {
-      console.error("Failed to load demo sandbox data", err);
+      setQuickError(err instanceof Error ? err.message : "Failed to run quick scan");
     } finally {
-      setIsDemoLoading(false);
+      setIsQuickScanning(false);
     }
   };
 
@@ -200,11 +214,16 @@ export default function DashboardOverviewPage() {
       <div className="p-6 space-y-6 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-navy-900 border border-navy-800 text-xs">
+            <span className="text-white font-semibold">
+              {sessionUser.workspaceName || "Security Workspace"}
+            </span>
+            <span className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold bg-navy-800 text-slate-300 border border-navy-700">
+              {sessionUser.plan || "FREE"}
+            </span>
             <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${roleSpec.badgeClasses}`}>
               {sessionUser.role}
             </span>
-            <span className="text-slate-300 font-medium">{roleSpec.title}</span>
-            <span className="text-slate-500 hidden sm:inline">&bull; {roleSpec.summary}</span>
+            <span className="text-slate-400 hidden md:inline">&bull; {roleSpec.summary}</span>
           </div>
           <Button
             variant="outline"
@@ -217,48 +236,70 @@ export default function DashboardOverviewPage() {
           </Button>
         </div>
 
-        {/* Zero-Trust Pristine State Onboarding Card */}
+        {/* Multi-Tenant Quickstart Onboarding Card */}
         {targets.length === 0 && (
           <Card className="border border-brand-500/30 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 sm:p-8 rounded-2xl shadow-xl">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-              <div className="space-y-2 max-w-xl">
-                <div className="flex items-center gap-2">
-                  <Badge variant="INFO">Pristine Zero-Trust State</Badge>
-                  <span className="text-[11px] text-slate-400">Production Hardened</span>
+            <div className="space-y-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-2 max-w-2xl">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="INFO">Isolated Workspace Ready</Badge>
+                    <span className="text-[11px] text-slate-400">
+                      {sessionUser.workspaceName || "Your Workspace"} &bull; {sessionUser.plan || "FREE"} Plan
+                    </span>
+                  </div>
+                  <h3 className="text-xl font-bold text-white tracking-tight">
+                    Scan Your First App or API in 10 Seconds
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                    Enter any public URL you own or operate to auto-register it in your private workspace and launch an immediate OWASP Top 10 &amp; TLS perimeter audit.
+                  </p>
                 </div>
-                <h3 className="text-xl font-bold text-white tracking-tight">
-                  Welcome to {BRAND.name} Security Center
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                  Your deployment is in an authentic, unpolluted state with zero targets under surveillance. Add your production domain or API gateway to begin autonomous vulnerability triage and CVSS threat intelligence.
-                </p>
-              </div>
-              <div className="flex flex-wrap sm:flex-col gap-2.5 w-full sm:w-auto flex-shrink-0">
-                {canOperate ? (
+                {canOperate && (
                   <Link
                     href="/dashboard/targets"
-                    className="inline-flex items-center justify-center w-full gap-2 min-h-[44px] sm:min-h-9 px-3 py-1.5 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-lg shadow-brand-600/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 transition-colors shrink-0"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Monitored Target</span>
+                    <Plus className="w-3.5 h-3.5 text-brand-400" />
+                    <span>Manage Targets</span>
                   </Link>
-                ) : (
-                  <span className="text-[11px] text-slate-400 px-3 py-2 rounded-lg bg-navy-900 border border-navy-800">
-                    Read-only AUDITOR access: ask an ADMIN or OPERATOR to add targets.
-                  </span>
-                )}
-                {canAdmin && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setIsDemoModalOpen(true)}
-                    className="w-full gap-1.5 text-slate-300 hover:text-white"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    Load Demo Sandbox (Optional)
-                  </Button>
                 )}
               </div>
+
+              {canOperate ? (
+                <form onSubmit={handleQuickInstantScan} className="space-y-2">
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="url"
+                      required
+                      value={quickUrl}
+                      onChange={(e) => setQuickUrl(e.target.value)}
+                      placeholder="https://yourapp.com"
+                      aria-label="Target URL for quick instant security scan"
+                      className="flex-1 h-11 px-3.5 rounded-lg bg-navy-950 border border-navy-700 text-xs sm:text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+                    />
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="md"
+                      isLoading={isQuickScanning}
+                      className="min-h-[44px] px-5 gap-2 shadow-lg shadow-brand-600/20 shrink-0"
+                    >
+                      <Zap className="w-4 h-4" />
+                      <span>{isQuickScanning ? "Auditing Target..." : "Scan URL Now"}</span>
+                    </Button>
+                  </div>
+                  {quickError && (
+                    <p role="alert" className="text-xs text-rose-400">
+                      {quickError}
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <span className="inline-block text-[11px] text-slate-400 px-3 py-2 rounded-lg bg-navy-900 border border-navy-800">
+                  Read-only AUDITOR access: ask your Workspace ADMIN or OPERATOR to add targets.
+                </span>
+              )}
             </div>
           </Card>
         )}
@@ -653,43 +694,6 @@ export default function DashboardOverviewPage() {
             </Button>
           </div>
         </form>
-      </Modal>
-
-      {/* Demo Sandbox Opt-in Modal */}
-      <Modal
-        isOpen={isDemoModalOpen}
-        onClose={() => setIsDemoModalOpen(false)}
-        title="Load Interactive Demo Sandbox?"
-        description="Populate your workspace with sample evaluation targets and vulnerability reports."
-      >
-        <div className="space-y-4">
-          <p className="text-xs text-slate-300 leading-relaxed">
-            This will populate 3 demonstration perimeters (<code className="text-brand-300 font-mono">api.veydris.io</code>, <code className="text-brand-300 font-mono">staging.veydris.io</code>, <code className="text-brand-300 font-mono">auth.veydris.io</code>) with pre-computed OWASP Top 10 findings, compliance telemetry, and posture scores.
-          </p>
-          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
-            <Sparkles className="w-4 h-4 flex-shrink-0 text-amber-400" />
-            <span>Evaluation Sandbox Mode: You can remove these targets or replace them with your production domains at any time.</span>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsDemoModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              isLoading={isDemoLoading}
-              onClick={handleLoadDemoData}
-            >
-              Confirm &amp; Load Sandbox Data
-            </Button>
-          </div>
-        </div>
       </Modal>
     </div>
   );

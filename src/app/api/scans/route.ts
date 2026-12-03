@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10) || 50));
 
-    const { total, items } = await queryScans(page, limit);
+    const { total, items } = await queryScans(page, limit, rbac.auth.workspaceId);
 
     if (url.searchParams.get("format") === "paginated") {
       return NextResponse.json({
@@ -60,26 +60,35 @@ async function executeScanJob(
   targetId: string,
   targetUrl: string,
   profile: ScanProfile,
-  mockMode: boolean
+  mockMode: boolean,
+  workspaceId = "ws_default"
 ) {
-  broadcastSystemEvent("SCAN_PROGRESS", {
-    scanId: scanJobId,
-    targetId,
-    status: "RUNNING",
-    progress: 10,
-    message: "Security scanning initiated",
-  });
-
-  try {
-    const result = await scanOrchestrator.runScan(targetUrl, profile, mockMode);
-
-    broadcastSystemEvent("SCAN_PROGRESS", {
+  broadcastSystemEvent(
+    "SCAN_PROGRESS",
+    {
       scanId: scanJobId,
       targetId,
       status: "RUNNING",
-      progress: 80,
-      message: "Probes completed, indexing findings",
-    });
+      progress: 10,
+      message: "Security scanning initiated",
+    },
+    workspaceId
+  );
+
+  try {
+    const result = await scanOrchestrator.runScan(targetUrl, profile, mockMode, workspaceId);
+
+    broadcastSystemEvent(
+      "SCAN_PROGRESS",
+      {
+        scanId: scanJobId,
+        targetId,
+        status: "RUNNING",
+        progress: 80,
+        message: "Probes completed, indexing findings",
+      },
+      workspaceId
+    );
 
     const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
     const sslProbe = await inspectTargetTlsAndHealth(targetUrl);
@@ -93,15 +102,25 @@ async function executeScanJob(
       sslStatus: sslProbe.sslStatus,
     });
 
-    dispatchScanWebhookAlert(updatedScan.target.name, updatedScan.target.url, result.findings, newScore).catch(() => null);
+    dispatchScanWebhookAlert(
+      updatedScan.target.name,
+      updatedScan.target.url,
+      result.findings,
+      newScore,
+      workspaceId
+    ).catch(() => null);
 
-    broadcastSystemEvent("SCAN_PROGRESS", {
-      scanId: scanJobId,
-      targetId,
-      status: "COMPLETED",
-      findingsCount: result.findings.length,
-      newSecurityScore: newScore,
-    });
+    broadcastSystemEvent(
+      "SCAN_PROGRESS",
+      {
+        scanId: scanJobId,
+        targetId,
+        status: "COMPLETED",
+        findingsCount: result.findings.length,
+        newSecurityScore: newScore,
+      },
+      workspaceId
+    );
 
     return {
       id: updatedScan.id,
@@ -122,12 +141,16 @@ async function executeScanJob(
       logs: [`[Orchestrator] Scan execution failed: ${(scanError as Error).message}`],
     });
 
-    broadcastSystemEvent("SCAN_PROGRESS", {
-      scanId: scanJobId,
-      targetId,
-      status: "FAILED",
-      error: (scanError as Error).message,
-    });
+    broadcastSystemEvent(
+      "SCAN_PROGRESS",
+      {
+        scanId: scanJobId,
+        targetId,
+        status: "FAILED",
+        error: (scanError as Error).message,
+      },
+      workspaceId
+    );
 
     throw scanError;
   }
@@ -176,6 +199,7 @@ export async function POST(req: Request) {
     const target = await resolveOrCreateScanTarget({
       targetId: typeof targetId === "string" ? targetId : undefined,
       targetUrl: typeof targetUrl === "string" ? targetUrl : undefined,
+      workspaceId: rbac.auth.workspaceId,
     });
     if (!target) {
       return NextResponse.json({ error: "Valid targetId or targetUrl is required" }, { status: 400 });
@@ -201,7 +225,14 @@ export async function POST(req: Request) {
 
     if (shouldWait) {
       try {
-        const scanResult = await executeScanJob(scanJob.id, target.id, target.url, validProfile, Boolean(mockMode));
+        const scanResult = await executeScanJob(
+          scanJob.id,
+          target.id,
+          target.url,
+          validProfile,
+          Boolean(mockMode),
+          rbac.auth.workspaceId
+        );
         return NextResponse.json(scanResult, { status: 201 });
       } finally {
         releaseScanSlot(scanJob.id);
@@ -214,7 +245,8 @@ export async function POST(req: Request) {
       targetUrl: target.url,
       profile: validProfile,
       mockMode: Boolean(mockMode),
-      executeFn: executeScanJob,
+      executeFn: (jobId, tId, tUrl, prof, mock) =>
+        executeScanJob(jobId, tId, tUrl, prof, mock, rbac.auth.workspaceId),
     });
 
     if (queueResult.status === "QUEUED") {

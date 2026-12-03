@@ -11,6 +11,7 @@ export type AuthRole = "ADMIN" | "OPERATOR" | "AUDITOR";
 
 export interface AuthValidationResult {
   authenticated: boolean;
+  workspaceId: string;
   keyId?: string;
   keyName?: string;
   userId?: string;
@@ -49,17 +50,18 @@ async function validateSessionCookieAuth(req: Request): Promise<AuthValidationRe
   const token = extractSessionCookieToken(req);
   const verified = await verifySignedSessionToken(token);
   if (!verified.valid || !verified.user) {
-    return { authenticated: false, source: "unauthenticated" };
+    return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
   }
 
   const sessionUser = verified.user;
   if (await isSessionJtiRevoked(sessionUser.jti)) {
-    return { authenticated: false, source: "unauthenticated" };
+    return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
   }
 
   let effectiveRole: AuthRole = sessionUser.role;
   let effectiveEmail = sessionUser.email;
   let resolvedUserId: string | undefined = sessionUser.uid;
+  let resolvedWorkspaceId: string = sessionUser.wid || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
 
   try {
     const dbUser = await findActiveUserSessionState({
@@ -68,29 +70,31 @@ async function validateSessionCookieAuth(req: Request): Promise<AuthValidationRe
     });
 
     if (sessionUser.uid && !dbUser) {
-      return { authenticated: false, source: "unauthenticated" };
+      return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
     }
 
     if (dbUser) {
       if (dbUser.disabled) {
-        return { authenticated: false, source: "unauthenticated" };
+        return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
       }
       if (typeof sessionUser.tv === "number" && dbUser.tokenVersion !== sessionUser.tv) {
-        return { authenticated: false, source: "unauthenticated" };
+        return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
       }
       resolvedUserId = dbUser.id;
+      resolvedWorkspaceId = dbUser.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
       effectiveEmail = dbUser.email;
       effectiveRole = normalizeAuthRole(dbUser.role);
     }
   } catch {
     // Allow non-DB-backed stateless test tokens if database is unavailable in unit tests
     if (sessionUser.uid) {
-      return { authenticated: false, source: "unauthenticated" };
+      return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
     }
   }
 
   return {
     authenticated: true,
+    workspaceId: resolvedWorkspaceId,
     userId: resolvedUserId,
     userRole: effectiveRole,
     userEmail: effectiveEmail,
@@ -99,7 +103,7 @@ async function validateSessionCookieAuth(req: Request): Promise<AuthValidationRe
 }
 
 /**
- * Validates Bearer API keys (scoped role + expiry enforced) or HMAC-SHA256 session cookies
+ * Validates Bearer API keys (scoped role + expiry + workspace enforced) or HMAC-SHA256 session cookies
  * (with DB session revocation + tokenVersion + live RBAC role enforcement).
  */
 export async function validateRequestAuth(req: Request): Promise<AuthValidationResult> {
@@ -111,7 +115,7 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
 
   const token = authHeader.replace("Bearer ", "").trim();
   if (!token) {
-    return { authenticated: false, source: "unauthenticated" };
+    return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
   }
 
   const keyHash = crypto.createHash("sha256").update(token).digest("hex");
@@ -123,7 +127,7 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
 
     if (matchedKey) {
       if (matchedKey.expiresAt && matchedKey.expiresAt.getTime() <= Date.now()) {
-        return { authenticated: false, source: "unauthenticated" };
+        return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
       }
 
       // Asynchronously bump last used timestamp
@@ -136,6 +140,7 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
 
       return {
         authenticated: true,
+        workspaceId: matchedKey.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
         keyId: matchedKey.id,
         keyName: matchedKey.name,
         userRole: normalizeAuthRole(matchedKey.role, "OPERATOR"),
@@ -146,5 +151,5 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
     // Database query failed
   }
 
-  return { authenticated: false, source: "unauthenticated" };
+  return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
 }

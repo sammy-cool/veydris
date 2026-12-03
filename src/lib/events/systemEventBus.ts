@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 
 export interface SystemEvent {
   id: string;
+  workspaceId?: string;
   type: "TARGET_UPDATED" | "VULN_STATUS_CHANGED" | "SCAN_PROGRESS" | "AUDIT_RECORDED";
   timestamp: string;
   data: Record<string, unknown>;
@@ -27,10 +28,12 @@ if (process.env.NODE_ENV !== "production") {
  */
 export function broadcastSystemEvent(
   type: SystemEvent["type"],
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  workspaceId?: string
 ) {
   const event: SystemEvent = {
     id: `EVT-${Date.now()}-${randomBytes(3).toString("hex")}`,
+    workspaceId,
     type,
     timestamp: new Date().toISOString(),
     data,

@@ -10,9 +10,15 @@ describe("Lifecycle & Infrastructure Resilience Manager", () => {
   it("reconciles orphaned RUNNING scan jobs to FAILED on startup", async () => {
     // 1. Setup a test target
     const target = await prisma.target.upsert({
-      where: { url: "https://lifecycle-test.veydris.io" },
+      where: {
+        workspaceId_url: {
+          workspaceId: "ws_default",
+          url: "https://lifecycle-test.veydris.io",
+        },
+      },
       update: {},
       create: {
+        workspaceId: "ws_default",
         name: "Lifecycle Test Target",
         url: "https://lifecycle-test.veydris.io",
       },

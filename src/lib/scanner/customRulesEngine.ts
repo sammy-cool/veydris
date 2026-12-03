@@ -269,9 +269,14 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
 
     let activeRules = this.rules;
 
-    // Attempt to load live rules persisted in SQLite
+    // Attempt to load live rules persisted in database for the active workspace
     try {
-      const dbRules = await prisma.customRule.findMany({ where: { enabled: true } });
+      const dbRules = await prisma.customRule.findMany({
+        where: {
+          enabled: true,
+          ...(ctx.workspaceId ? { workspaceId: ctx.workspaceId } : {}),
+        },
+      });
       if (dbRules && dbRules.length > 0) {
         activeRules = dbRules.map((r) => ({
           id: r.id,

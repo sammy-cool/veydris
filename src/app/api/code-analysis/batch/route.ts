@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     const { files, projectName, targetId } = parsed.data;
     const cleanTargetId = targetId?.trim() || null;
     if (cleanTargetId) {
-      const targetExists = await targetExistsById(cleanTargetId);
+      const targetExists = await targetExistsById(cleanTargetId, rbac.auth.workspaceId);
       if (!targetExists) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }
@@ -61,8 +61,9 @@ export async function POST(req: NextRequest) {
       projectName?.trim() || "Batch Scan"
     );
 
-    // Save batch summary in SQLite
+    // Save batch summary in database
     const record = await createCodeAnalysisRecord({
+      workspaceId: rbac.auth.workspaceId,
       targetId: cleanTargetId,
       fileName: `${report.projectName} (${report.totalFiles} files)`,
       language: "multi-language",

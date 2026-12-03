@@ -16,7 +16,6 @@ import {
   Radar,
   Server,
   Check,
-  Sparkles,
   Shield,
 } from "lucide-react";
 import Link from "next/link";
@@ -114,7 +113,7 @@ function renderTableContent(
             </div>
             <div className="text-sm font-bold text-white">No Monitored Targets Configured</div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Your perimeter surveillance is in a clean Zero-Trust state. Click &quot;Add Target Domain&quot; to configure your real production endpoint, or optionally load the demonstration sandbox.
+              Your workspace is clean and isolated. Click &quot;Add Target Domain&quot; to register your web app or API endpoint and start automated scanning.
             </p>
           </div>
         </td>
@@ -400,25 +399,6 @@ export default function TargetsPage() {
   >([]);
   const [addingSubdomain, setAddingSubdomain] = useState<string | null>(null);
 
-  // Demo Sandbox State
-  const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
-  const [isDemoLoading, setIsDemoLoading] = useState(false);
-
-  const handleLoadDemoData = async () => {
-    setIsDemoLoading(true);
-    try {
-      const res = await fetch("/api/seed", { method: "POST" });
-      if (res.ok) {
-        await fetchTargets();
-        setIsDemoModalOpen(false);
-      }
-    } catch (err) {
-      console.error("Failed to load demo sandbox data", err);
-    } finally {
-      setIsDemoLoading(false);
-    }
-  };
-
   const handleOpenSubdomainDiscovery = async (target: TargetDto) => {
     setSubdomainModalTarget(target);
     setIsDiscoveringSubdomains(true);
@@ -703,17 +683,6 @@ export default function TargetsPage() {
                 <span>Attack Path Topology</span>
               </button>
             </div>
-            {canAdmin && targets.length === 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsDemoModalOpen(true)}
-                className="gap-1.5 text-slate-300 hover:text-white"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>Load Demo Sandbox</span>
-              </Button>
-            )}
             {canOperate && (
               <Button size="sm" variant="primary" onClick={() => setIsModalOpen(true)} className="gap-1.5">
                 <Plus className="w-4 h-4" />
@@ -1050,43 +1019,6 @@ export default function TargetsPage() {
               onClick={() => setSubdomainModalTarget(null)}
             >
               Close
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Demo Sandbox Modal */}
-      <Modal
-        isOpen={isDemoModalOpen}
-        onClose={() => setIsDemoModalOpen(false)}
-        title="Load Interactive Demo Sandbox?"
-        description="Populate your workspace with sample evaluation targets and vulnerability reports."
-      >
-        <div className="space-y-4">
-          <p className="text-xs text-slate-300 leading-relaxed">
-            This will populate 3 demonstration perimeters (<code className="text-brand-300 font-mono">api.veydris.io</code>, <code className="text-brand-300 font-mono">staging.veydris.io</code>, <code className="text-brand-300 font-mono">auth.veydris.io</code>) with pre-computed OWASP Top 10 findings, compliance telemetry, and posture scores.
-          </p>
-          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
-            <Sparkles className="w-4 h-4 flex-shrink-0 text-amber-400" />
-            <span>Evaluation Sandbox Mode: You can remove these targets or replace them with your production domains at any time.</span>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsDemoModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              isLoading={isDemoLoading}
-              onClick={handleLoadDemoData}
-            >
-              Confirm &amp; Load Sandbox Data
             </Button>
           </div>
         </div>

@@ -24,6 +24,7 @@ const enc = new TextEncoder();
 
 export interface SessionUser {
   uid?: string;
+  wid?: string;
   jti?: string;
   tv?: number;
   email: string;
@@ -43,7 +44,7 @@ export interface SessionVerificationResult {
  * Creates a cryptographically signed HMAC-SHA256 session token.
  */
 export async function createSignedSessionToken(
-  user: { email: string; name?: string; role?: string; uid?: string; tv?: number; jti?: string },
+  user: { email: string; name?: string; role?: string; uid?: string; wid?: string; tv?: number; jti?: string },
   maxAgeMs = AUTH_CONSTANTS.SESSION_MAX_AGE_MS
 ): Promise<string> {
   const upperRole = user.role?.toUpperCase();
@@ -54,6 +55,7 @@ export async function createSignedSessionToken(
 
   const payload: SessionUser = {
     ...(user.uid ? { uid: user.uid } : {}),
+    ...(user.wid ? { wid: user.wid } : {}),
     jti: user.jti || crypto.randomUUID(),
     ...(typeof user.tv === "number" ? { tv: user.tv } : {}),
     email: user.email.toLowerCase().trim(),

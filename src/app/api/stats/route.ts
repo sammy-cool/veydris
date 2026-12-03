@@ -27,9 +27,10 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const totalTargets = await countTargets();
+    const workspaceId = rbac.auth.workspaceId;
+    const totalTargets = await countTargets(workspaceId);
 
-    const allVulns = await listVulnerabilitiesForStats(5000);
+    const allVulns = await listVulnerabilitiesForStats(5000, workspaceId);
 
     const activeVulns = allVulns.filter(
       (v) => v.status === "OPEN" || v.status === "IN_REVIEW"
@@ -89,9 +90,9 @@ export async function GET(req: Request) {
       };
     });
 
-    const recentScans = await listRecentScans(6);
+    const recentScans = await listRecentScans(6, workspaceId);
 
-    const { codeTotals, gateGroups } = await getCodeAnalysisAggregateStats();
+    const { codeTotals, gateGroups } = await getCodeAnalysisAggregateStats(workspaceId);
 
     const totalAudits = codeTotals._count._all;
     const passedGates =

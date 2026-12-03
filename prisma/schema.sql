@@ -1,6 +1,17 @@
 -- CreateTable (idempotent for Turso / SQLite schema sync)
+CREATE TABLE IF NOT EXISTS "Workspace" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "plan" TEXT NOT NULL DEFAULT 'FREE',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+
+-- CreateTable
 CREATE TABLE IF NOT EXISTS "User" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "email" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "passwordHash" TEXT NOT NULL,
@@ -17,6 +28,7 @@ CREATE TABLE IF NOT EXISTS "User" (
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "Target" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "name" TEXT NOT NULL,
     "url" TEXT NOT NULL,
     "environment" TEXT NOT NULL DEFAULT 'production',
@@ -81,6 +93,7 @@ CREATE TABLE IF NOT EXISTS "ComplianceAudit" (
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "ApiKey" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "name" TEXT NOT NULL,
     "prefix" TEXT NOT NULL,
     "keyHash" TEXT NOT NULL,
@@ -112,6 +125,7 @@ CREATE TABLE IF NOT EXISTS "PasswordResetToken" (
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "CustomRule" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "name" TEXT NOT NULL,
     "description" TEXT NOT NULL,
     "severity" TEXT NOT NULL DEFAULT 'HIGH',
@@ -138,6 +152,7 @@ CREATE TABLE IF NOT EXISTS "TeamMember" (
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "WebhookConfig" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "url" TEXT NOT NULL,
     "enabled" BOOLEAN NOT NULL DEFAULT true,
     "notifyOnCritical" BOOLEAN NOT NULL DEFAULT true,
@@ -150,6 +165,7 @@ CREATE TABLE IF NOT EXISTS "WebhookConfig" (
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "ScanSchedule" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "frequency" TEXT NOT NULL DEFAULT 'daily',
     "enabled" BOOLEAN NOT NULL DEFAULT true,
     "lastRunAt" DATETIME,
@@ -160,6 +176,7 @@ CREATE TABLE IF NOT EXISTS "ScanSchedule" (
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "CodeAnalysis" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "targetId" TEXT,
     "fileName" TEXT NOT NULL DEFAULT 'source_snippet',
     "language" TEXT NOT NULL DEFAULT 'typescript',
@@ -184,6 +201,7 @@ CREATE TABLE IF NOT EXISTS "CodeAnalysis" (
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "AuditLog" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "actor" TEXT NOT NULL DEFAULT 'System',
     "action" TEXT NOT NULL,
     "targetId" TEXT,
@@ -205,6 +223,7 @@ CREATE TABLE IF NOT EXISTS "RateLimitRecord" (
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "SonarConfig" (
     "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL DEFAULT 'ws_default',
     "serverUrl" TEXT NOT NULL DEFAULT 'https://sonarcloud.io',
     "token" TEXT NOT NULL DEFAULT '',
     "organization" TEXT,
@@ -216,10 +235,15 @@ CREATE TABLE IF NOT EXISTS "SonarConfig" (
 );
 
 -- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "Workspace_slug_key" ON "Workspace"("slug");
 CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");
-CREATE UNIQUE INDEX IF NOT EXISTS "Target_url_key" ON "Target"("url");
+CREATE INDEX IF NOT EXISTS "User_workspaceId_idx" ON "User"("workspaceId");
+DROP INDEX IF EXISTS "Target_url_key";
+CREATE UNIQUE INDEX IF NOT EXISTS "Target_workspaceId_url_key" ON "Target"("workspaceId", "url");
+CREATE INDEX IF NOT EXISTS "Target_workspaceId_idx" ON "Target"("workspaceId");
 CREATE UNIQUE INDEX IF NOT EXISTS "TeamMember_email_key" ON "TeamMember"("email");
 CREATE UNIQUE INDEX IF NOT EXISTS "PasswordResetToken_tokenHash_key" ON "PasswordResetToken"("tokenHash");
+CREATE INDEX IF NOT EXISTS "ApiKey_workspaceId_idx" ON "ApiKey"("workspaceId");
 CREATE INDEX IF NOT EXISTS "ApiKey_keyHash_idx" ON "ApiKey"("keyHash");
 CREATE INDEX IF NOT EXISTS "ApiKey_prefix_idx" ON "ApiKey"("prefix");
 CREATE INDEX IF NOT EXISTS "RevokedSession_expiresAt_idx" ON "RevokedSession"("expiresAt");
@@ -235,12 +259,18 @@ CREATE INDEX IF NOT EXISTS "Vulnerability_severity_idx" ON "Vulnerability"("seve
 CREATE INDEX IF NOT EXISTS "Vulnerability_status_idx" ON "Vulnerability"("status");
 CREATE INDEX IF NOT EXISTS "Vulnerability_detectedAt_idx" ON "Vulnerability"("detectedAt");
 CREATE INDEX IF NOT EXISTS "ComplianceAudit_targetId_idx" ON "ComplianceAudit"("targetId");
+CREATE INDEX IF NOT EXISTS "CustomRule_workspaceId_idx" ON "CustomRule"("workspaceId");
 CREATE INDEX IF NOT EXISTS "CustomRule_enabled_idx" ON "CustomRule"("enabled");
+CREATE INDEX IF NOT EXISTS "WebhookConfig_workspaceId_idx" ON "WebhookConfig"("workspaceId");
 CREATE INDEX IF NOT EXISTS "WebhookConfig_enabled_idx" ON "WebhookConfig"("enabled");
+CREATE INDEX IF NOT EXISTS "ScanSchedule_workspaceId_idx" ON "ScanSchedule"("workspaceId");
+CREATE INDEX IF NOT EXISTS "CodeAnalysis_workspaceId_idx" ON "CodeAnalysis"("workspaceId");
 CREATE INDEX IF NOT EXISTS "CodeAnalysis_targetId_idx" ON "CodeAnalysis"("targetId");
 CREATE INDEX IF NOT EXISTS "CodeAnalysis_analyzedAt_idx" ON "CodeAnalysis"("analyzedAt");
 CREATE INDEX IF NOT EXISTS "CodeAnalysis_qualityGate_idx" ON "CodeAnalysis"("qualityGate");
+CREATE INDEX IF NOT EXISTS "AuditLog_workspaceId_idx" ON "AuditLog"("workspaceId");
 CREATE INDEX IF NOT EXISTS "AuditLog_timestamp_idx" ON "AuditLog"("timestamp");
 CREATE INDEX IF NOT EXISTS "AuditLog_targetId_idx" ON "AuditLog"("targetId");
 CREATE INDEX IF NOT EXISTS "AuditLog_severity_idx" ON "AuditLog"("severity");
 CREATE INDEX IF NOT EXISTS "RateLimitRecord_resetAt_idx" ON "RateLimitRecord"("resetAt");
+CREATE INDEX IF NOT EXISTS "SonarConfig_workspaceId_idx" ON "SonarConfig"("workspaceId");

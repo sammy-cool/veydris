@@ -74,7 +74,7 @@ export async function POST(req: Request) {
 
     let targetDomain = typeof domain === "string" ? domain.trim() : undefined;
     if (!targetDomain && typeof targetId === "string" && targetId.trim()) {
-      const target = await findTargetById(targetId.trim());
+      const target = await findTargetById(targetId.trim(), rbac.auth.workspaceId);
       if (!target) {
         return NextResponse.json({ error: "Target not found" }, { status: 404 });
       }

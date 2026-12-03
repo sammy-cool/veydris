@@ -64,6 +64,7 @@ export async function GET(req: Request) {
 
     const { total, items } = await queryVulnerabilities(
       {
+        workspaceId: rbac.auth.workspaceId,
         severity: searchParams.get("severity"),
         status: searchParams.get("status"),
         targetId: searchParams.get("targetId"),
@@ -144,9 +145,10 @@ export async function PATCH(req: Request) {
       );
     }
 
-    const updated = await updateVulnerabilityStatusAndRescore(id, status);
+    const updated = await updateVulnerabilityStatusAndRescore(id, status, rbac.auth.workspaceId);
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || "Security Auditor",
       action: "VULNERABILITY_STATUS_CHANGED",
       targetId: updated.targetId,
@@ -154,17 +156,22 @@ export async function PATCH(req: Request) {
       details: { vulnId: id, status, title: updated.title },
     });
 
-    broadcastSystemEvent("VULN_STATUS_CHANGED", {
-      vulnId: updated.id,
-      status: updated.status,
-      targetId: updated.targetId,
-      title: updated.title,
-    });
+    broadcastSystemEvent(
+      "VULN_STATUS_CHANGED",
+      {
+        vulnId: updated.id,
+        status: updated.status,
+        targetId: updated.targetId,
+        title: updated.title,
+      },
+      rbac.auth.workspaceId
+    );
 
     return NextResponse.json(updated);
   } catch (error: unknown) {
     const code = (error as { code?: string })?.code;
-    if (code === "P2025") {
+    const msg = error instanceof Error ? error.message.toLowerCase() : "";
+    if (code === "P2025" || msg.includes("not found")) {
       return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
     }
     return NextResponse.json(
@@ -207,7 +214,7 @@ export async function POST(req: Request) {
       remediation,
     } = validated.data;
 
-    const target = await findTargetById(targetId);
+    const target = await findTargetById(targetId, rbac.auth.workspaceId);
     if (!target) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
     }
@@ -230,6 +237,7 @@ export async function POST(req: Request) {
     });
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Operator",
       action: "VULNERABILITY_CREATED",
       targetId,
@@ -259,7 +267,7 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Vulnerability id is required" }, { status: 400 });
     }
 
-    const deleted = await deleteVulnerabilityAndRescore(id);
+    const deleted = await deleteVulnerabilityAndRescore(id, rbac.auth.workspaceId);
     if (!deleted) {
       return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
     }

@@ -51,6 +51,7 @@ export async function POST(req: Request) {
       `> Generated autonomously by the ${BRAND.name} Remediation & DevSecOps Engine.`;
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || rbac.auth.keyName || "DevSecOps Engine",
       action: "HOTFIX_PATCH_GENERATED",
       targetName: repo,

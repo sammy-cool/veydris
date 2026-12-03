@@ -11,7 +11,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const rawVulns = await listComplianceVulnerabilities(5000);
+    const rawVulns = await listComplianceVulnerabilities(5000, rbac.auth.workspaceId);
 
     const vulnerabilities: VulnerabilityDto[] = rawVulns.map((v) => ({
       id: v.id,

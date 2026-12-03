@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { AUTH_CONSTANTS } from "@/constants";
 import { safeParseJsonArray } from "@/lib/utils";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
@@ -18,11 +19,17 @@ export interface ScanFindingRecord {
   remediation?: string | null;
 }
 
-export async function queryScans(page: number, limit: number) {
+export async function queryScans(
+  page: number,
+  limit: number,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   const skip = (page - 1) * limit;
+  const where = { target: { workspaceId } };
   const [total, scans] = await Promise.all([
-    prisma.scanJob.count(),
+    prisma.scanJob.count({ where }),
     prisma.scanJob.findMany({
+      where,
       skip,
       take: limit,
       orderBy: { createdAt: "desc" },
@@ -50,8 +57,12 @@ export async function queryScans(page: number, limit: number) {
   return { total, items };
 }
 
-export async function listRecentScans(take = 6) {
+export async function listRecentScans(
+  take = 6,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   return prisma.scanJob.findMany({
+    where: { target: { workspaceId } },
     take,
     orderBy: { createdAt: "desc" },
     include: {
@@ -65,9 +76,12 @@ export async function listRecentScans(take = 6) {
 export async function resolveOrCreateScanTarget(params: {
   targetId?: string;
   targetUrl?: string;
+  workspaceId?: string;
 }) {
+  const workspaceId = params.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
+
   if (params.targetId) {
-    return prisma.target.findUnique({ where: { id: params.targetId } });
+    return prisma.target.findFirst({ where: { id: params.targetId, workspaceId } });
   }
   if (!params.targetUrl || typeof params.targetUrl !== "string") {
     return null;
@@ -78,7 +92,7 @@ export async function resolveOrCreateScanTarget(params: {
     formattedUrl = `https://${formattedUrl}`;
   }
 
-  const existing = await prisma.target.findFirst({ where: { url: formattedUrl } });
+  const existing = await prisma.target.findFirst({ where: { workspaceId, url: formattedUrl } });
   if (existing) return existing;
 
   const probe = await inspectTargetTlsAndHealth(formattedUrl);
@@ -91,6 +105,7 @@ export async function resolveOrCreateScanTarget(params: {
 
   return prisma.target.create({
     data: {
+      workspaceId,
       name: parsedHost,
       url: formattedUrl,
       environment: "production",

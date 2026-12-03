@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { AUTH_CONSTANTS } from "@/constants";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
 
@@ -26,12 +27,18 @@ const TARGET_SUMMARY_INCLUDE = {
   },
 };
 
-export async function listTargetsWithSummary(page = 1, limit = 100) {
+export async function listTargetsWithSummary(
+  page = 1,
+  limit = 100,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   const safePage = Math.max(1, Math.trunc(page) || 1);
   const safeLimit = Math.min(250, Math.max(1, Math.trunc(limit) || 100));
+  const where = { workspaceId };
   const [total, items] = await Promise.all([
-    prisma.target.count(),
+    prisma.target.count({ where }),
     prisma.target.findMany({
+      where,
       orderBy: { createdAt: "desc" },
       skip: (safePage - 1) * safeLimit,
       take: safeLimit,
@@ -41,9 +48,14 @@ export async function listTargetsWithSummary(page = 1, limit = 100) {
   return { total, items };
 }
 
-export async function findTargetByNameOrUrlMatch(projectName: string, projectKey: string) {
+export async function findTargetByNameOrUrlMatch(
+  projectName: string,
+  projectKey: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   return prisma.target.findFirst({
     where: {
+      workspaceId,
       OR: [
         { name: { contains: projectName } },
         { url: { contains: projectKey } },
@@ -52,41 +64,59 @@ export async function findTargetByNameOrUrlMatch(projectName: string, projectKey
   });
 }
 
-export async function findTargetScores(targetId?: string | null) {
+export async function findTargetScores(
+  targetId?: string | null,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
   return prisma.target.findMany({
-    where: targetId ? { id: targetId } : {},
+    where: targetId ? { id: targetId } : { workspaceId },
     select: { securityScore: true },
   });
 }
 
-export async function countTargets(): Promise<number> {
-  return prisma.target.count();
+export async function countTargets(workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID): Promise<number> {
+  return prisma.target.count({ where: { workspaceId } });
 }
 
-export async function targetExistsById(id: string): Promise<boolean> {
-  const found = await prisma.target.findUnique({
-    where: { id },
+export async function targetExistsById(
+  id: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+): Promise<boolean> {
+  const found = await prisma.target.findFirst({
+    where: { id, workspaceId },
     select: { id: true },
   });
   return Boolean(found);
 }
 
-export async function findTargetById(id: string) {
-  return prisma.target.findUnique({ where: { id } });
+export async function findTargetById(
+  id: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  return prisma.target.findFirst({ where: { id, workspaceId } });
 }
 
-export async function findTargetByUrl(url: string) {
-  return prisma.target.findUnique({ where: { url } });
+export async function findTargetByUrl(
+  url: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  return prisma.target.findFirst({ where: { workspaceId, url } });
 }
 
 export async function createTargetRecord(data: {
+  workspaceId?: string;
   name: string;
   url: string;
   environment: string;
   securityScore: number;
   sslStatus: string;
 }) {
-  return prisma.target.create({ data });
+  return prisma.target.create({
+    data: {
+      ...data,
+      workspaceId: data.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+    },
+  });
 }
 
 /**
@@ -130,9 +160,18 @@ export async function recalculateTargetSecurityScore(
 export async function updateTargetHealthAndScore(
   id: string,
   sslStatus: string,
-  securityScore?: number
+  securityScore?: number,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
 ) {
   return prisma.$transaction(async (tx) => {
+    const owned = await tx.target.findFirst({
+      where: { id, workspaceId },
+      select: { id: true },
+    });
+    if (!owned) {
+      throw new Error("Target not found in active workspace");
+    }
+
     const finalScore =
       securityScore !== undefined
         ? securityScore
@@ -146,6 +185,16 @@ export async function updateTargetHealthAndScore(
   });
 }
 
-export async function deleteTargetById(id: string) {
+export async function deleteTargetById(
+  id: string,
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+) {
+  const owned = await prisma.target.findFirst({
+    where: { id, workspaceId },
+    select: { id: true },
+  });
+  if (!owned) {
+    throw new Error("Target not found in active workspace");
+  }
   return prisma.target.delete({ where: { id } });
 }

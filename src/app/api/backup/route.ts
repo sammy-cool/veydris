@@ -80,7 +80,7 @@ export async function GET(req: Request) {
       complianceAudits,
       auditLogs,
       webhookConfig,
-    } = await exportSystemBackupSnapshot();
+    } = await exportSystemBackupSnapshot(rbac.auth.workspaceId);
 
     const backupPayload = {
       platform: `${BRAND.name} Security Operations`,
@@ -200,10 +200,12 @@ export async function POST(req: Request) {
       }
       const { restoredTargets, restoredRules } = await restoreSystemBackupAtomic(
         body.data.targets,
-        body.data.customRules
+        body.data.customRules,
+        rbac.auth.workspaceId
       );
 
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         action: "DATABASE_RESTORE_EXECUTED",
         actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Administrator",
         targetId: "SYSTEM",

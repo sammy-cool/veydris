@@ -352,7 +352,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Vulnerability id is required" }, { status: 400 });
     }
 
-    const vuln = await findVulnerabilityWithTarget(id);
+    const vuln = await findVulnerabilityWithTarget(id, rbac.auth.workspaceId);
 
     if (!vuln) {
       return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });

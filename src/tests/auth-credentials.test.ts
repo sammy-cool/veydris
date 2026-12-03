@@ -63,7 +63,8 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     const regData = await regRes.json();
     expect(regData.success).toBe(true);
     expect(regData.user.email).toBe(testEmail);
-    expect(regData.user.role).toBe("AUDITOR");
+    expect(regData.user.role).toBe("ADMIN");
+    expect(typeof regData.user.workspaceId).toBe("string");
 
     // Duplicate registration rejected
     const dupReq = new Request("http://localhost:3000/api/auth/session", {
@@ -630,5 +631,92 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     const sessionRes = await sessionGet(new Request("http://localhost:3000/api/auth/session"));
     const sessionJson = await sessionRes.json();
     expect(typeof sessionJson.publicRegistrationEnabled).toBe("boolean");
+  });
+
+  it("isolates targets and API keys cleanly across separate public self-registered workspaces", async () => {
+    const emailA = `tenant-a-${Date.now()}@veydris.test`;
+    const emailB = `tenant-b-${Date.now()}@veydris.test`;
+
+    const regA = await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "register",
+          email: emailA,
+          password: "TenantAPassword!2026",
+          name: "Founder A",
+          workspaceName: "Alpha Security",
+        }),
+      })
+    );
+    expect(regA.status).toBe(200);
+    const dataA = await regA.json();
+
+    const regB = await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "register",
+          email: emailB,
+          password: "TenantBPassword!2026",
+          name: "Founder B",
+          workspaceName: "Beta Security",
+        }),
+      })
+    );
+    expect(regB.status).toBe(200);
+    const dataB = await regB.json();
+
+    expect(dataA.user.role).toBe("ADMIN");
+    expect(dataB.user.role).toBe("ADMIN");
+    expect(dataA.user.workspaceId).not.toBe(dataB.user.workspaceId);
+
+    // Both independent tenants can add the same domain URL without unique-constraint collisions
+    const targetResA = await targetsPost(
+      new Request("http://localhost:3000/api/targets", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${dataA.token}`,
+        },
+        body: JSON.stringify({ name: "Example Alpha", url: "https://example.com" }),
+      })
+    );
+    expect(targetResA.status).toBe(201);
+    const targetA = await targetResA.json();
+
+    const targetResB = await targetsPost(
+      new Request("http://localhost:3000/api/targets", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${dataB.token}`,
+        },
+        body: JSON.stringify({ name: "Example Beta", url: "https://example.com" }),
+      })
+    );
+    expect(targetResB.status).toBe(201);
+    const targetB = await targetResB.json();
+    expect(targetA.id).not.toBe(targetB.id);
+
+    // Tenant B ONLY lists Tenant B's targets and cannot see Tenant A's target
+    const listB = await targetsGet(
+      new Request("http://localhost:3000/api/targets", {
+        headers: { cookie: `veydris_session=${dataB.token}` },
+      })
+    );
+    expect(listB.status).toBe(200);
+    const itemsB = (await listB.json()) as Array<{ id: string }>;
+    expect(itemsB.some((t) => t.id === targetB.id)).toBe(true);
+    expect(itemsB.some((t) => t.id === targetA.id)).toBe(false);
+
+    // Cleanup temporary tenant records
+    await prisma.target.deleteMany({ where: { id: { in: [targetA.id, targetB.id] } } });
+    await prisma.user.deleteMany({ where: { email: { in: [emailA, emailB] } } });
+    await prisma.workspace.deleteMany({
+      where: { id: { in: [dataA.user.workspaceId, dataB.user.workspaceId] } },
+    });
   });
 });

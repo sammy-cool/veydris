@@ -18,7 +18,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const config = await getOrCreateSonarConfig();
+    const config = await getOrCreateSonarConfig(rbac.auth.workspaceId);
 
     return NextResponse.json({
       config: {
@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
         : undefined;
 
     const existing = await upsertSonarConfigAtomic({
+      workspaceId: rbac.auth.workspaceId,
       serverUrl: serverUrl.trim(),
       encryptedToken,
       organization: safeOrg,
@@ -104,7 +105,7 @@ export async function PUT(req: NextRequest) {
     let targetToken = typeof token === "string" ? token : "";
 
     if (!targetUrl) {
-      const config = await findSonarConfig();
+      const config = await findSonarConfig(rbac.auth.workspaceId);
       if (!config) {
         return NextResponse.json({ error: "No Sonar server configured" }, { status: 400 });
       }

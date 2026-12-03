@@ -36,26 +36,51 @@ async function main() {
           .split(";")
           .map((s) => s.trim())
           .filter((s) => s.length > 0);
-        for (const stmt of statements) {
+        const tableStatements = statements.filter((s) => s.toUpperCase().startsWith("CREATE TABLE"));
+        const indexStatements = statements.filter((s) => !s.toUpperCase().startsWith("CREATE TABLE"));
+
+        for (const stmt of tableStatements) {
           await prisma.$executeRawUnsafe(stmt);
         }
-        const userCols = await prisma.$queryRawUnsafe('PRAGMA table_info("User");');
-        const apiKeyCols = await prisma.$queryRawUnsafe('PRAGMA table_info("ApiKey");');
-        const colsByTable = {
-          User: new Set((userCols || []).map((c) => c.name)),
-          ApiKey: new Set((apiKeyCols || []).map((c) => c.name)),
-        };
+        const tables = [
+          "User",
+          "Target",
+          "ApiKey",
+          "CustomRule",
+          "WebhookConfig",
+          "ScanSchedule",
+          "CodeAnalysis",
+          "AuditLog",
+          "SonarConfig",
+        ];
+        const colsByTable = {};
+        for (const table of tables) {
+          const tableCols = await prisma.$queryRawUnsafe(`PRAGMA table_info("${table}");`);
+          colsByTable[table] = new Set((tableCols || []).map((c) => c.name));
+        }
         const colMigrations = [
+          ["User", "workspaceId", 'ALTER TABLE "User" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
           ["User", "disabled", 'ALTER TABLE "User" ADD COLUMN "disabled" BOOLEAN NOT NULL DEFAULT false'],
           ["User", "tokenVersion", 'ALTER TABLE "User" ADD COLUMN "tokenVersion" INTEGER NOT NULL DEFAULT 1'],
           ["User", "recoveryCodesHash", 'ALTER TABLE "User" ADD COLUMN "recoveryCodesHash" TEXT'],
+          ["Target", "workspaceId", 'ALTER TABLE "Target" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+          ["ApiKey", "workspaceId", 'ALTER TABLE "ApiKey" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
           ["ApiKey", "role", 'ALTER TABLE "ApiKey" ADD COLUMN "role" TEXT NOT NULL DEFAULT \'OPERATOR\''],
           ["ApiKey", "expiresAt", 'ALTER TABLE "ApiKey" ADD COLUMN "expiresAt" DATETIME'],
+          ["CustomRule", "workspaceId", 'ALTER TABLE "CustomRule" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+          ["WebhookConfig", "workspaceId", 'ALTER TABLE "WebhookConfig" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+          ["ScanSchedule", "workspaceId", 'ALTER TABLE "ScanSchedule" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+          ["CodeAnalysis", "workspaceId", 'ALTER TABLE "CodeAnalysis" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+          ["AuditLog", "workspaceId", 'ALTER TABLE "AuditLog" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+          ["SonarConfig", "workspaceId", 'ALTER TABLE "SonarConfig" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
         ];
         for (const [table, col, ddl] of colMigrations) {
           if (colsByTable[table] && !colsByTable[table].has(col)) {
             await prisma.$executeRawUnsafe(ddl);
           }
+        }
+        for (const stmt of indexStatements) {
+          await prisma.$executeRawUnsafe(stmt);
         }
         console.log(`[Turso] Synchronized ${statements.length} idempotent schema DDL statements.`);
       }

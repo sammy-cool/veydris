@@ -47,12 +47,12 @@ export function apiError(
 }
 
 export function isPrismaNotFoundError(err: unknown): boolean {
-  return Boolean(
-    err &&
-      typeof err === "object" &&
-      "code" in err &&
-      (err as { code?: unknown }).code === "P2025"
-  );
+  if (!err || typeof err !== "object") return false;
+  if ("code" in err && (err as { code?: unknown }).code === "P2025") return true;
+  if (err instanceof Error && err.message.toLowerCase().includes("not found in")) {
+    return true;
+  }
+  return false;
 }
 
 export function clampPaginationLimit(

@@ -30,12 +30,17 @@ export async function findUserTwoFactorAuthState(email: string) {
   });
 }
 
+export async function findWorkspaceById(id: string) {
+  return prisma.workspace.findUnique({ where: { id } });
+}
+
 export async function findActiveUserSessionState(opts: { uid?: string; email?: string }) {
   if (opts.uid) {
     return prisma.user.findUnique({
       where: { id: opts.uid },
       select: {
         id: true,
+        workspaceId: true,
         email: true,
         name: true,
         role: true,
@@ -49,6 +54,7 @@ export async function findActiveUserSessionState(opts: { uid?: string; email?: s
       where: { email: opts.email.toLowerCase().trim() },
       select: {
         id: true,
+        workspaceId: true,
         email: true,
         name: true,
         role: true,
@@ -103,10 +109,25 @@ export async function incrementUserTokenVersionByEmail(email: string): Promise<v
   });
 }
 
+function buildWorkspaceSlug(baseName: string): string {
+  const rawSlug = baseName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 32);
+  let start = 0;
+  let end = rawSlug.length;
+  while (start < end && rawSlug[start] === "-") start++;
+  while (end > start && rawSlug[end - 1] === "-") end--;
+  const normalized = rawSlug.slice(start, end);
+  const suffix = crypto.randomBytes(3).toString("hex");
+  return `${normalized || "workspace"}-${suffix}`;
+}
+
 export async function registerUserAtomic(params: {
   email: string;
   password: string;
   displayName?: string;
+  workspaceName?: string;
   allowProductionPublicRegistration: boolean;
 }) {
   return prisma.$transaction(async (tx) => {
@@ -130,17 +151,31 @@ export async function registerUserAtomic(params: {
       };
     }
 
-    const passwordHash = hashPassword(params.password);
-    const effectiveRole = isFirstUser
-      ? AUTH_CONSTANTS.DEFAULT_ROLE
-      : AUTH_CONSTANTS.PUBLIC_REGISTRATION_ROLE;
+    const effectiveName = params.displayName?.trim() || params.email.split("@")[0].toUpperCase();
+    const effectiveWorkspaceName = params.workspaceName?.trim() || `${effectiveName}'s Security Workspace`;
+    const workspaceId = isFirstUser
+      ? AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+      : `ws_${crypto.randomBytes(8).toString("hex")}`;
 
+    const workspace = await tx.workspace.upsert({
+      where: { id: workspaceId },
+      update: {},
+      create: {
+        id: workspaceId,
+        name: effectiveWorkspaceName,
+        slug: buildWorkspaceSlug(effectiveWorkspaceName),
+        plan: "FREE",
+      },
+    });
+
+    const passwordHash = hashPassword(params.password);
     const created = await tx.user.create({
       data: {
+        workspaceId: workspace.id,
         email: params.email,
-        name: params.displayName || params.email.split("@")[0].toUpperCase(),
+        name: effectiveName,
         passwordHash,
-        role: effectiveRole,
+        role: "ADMIN",
         tokenVersion: 1,
         disabled: false,
       },
@@ -149,6 +184,7 @@ export async function registerUserAtomic(params: {
     return {
       status: 200 as const,
       newUser: created,
+      workspace,
       isFirstUser,
     };
   });
@@ -179,11 +215,13 @@ export async function updateUserRecoveryCodesHash(
   });
 }
 
-export async function listWorkspaceUsers() {
+export async function listWorkspaceUsers(workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID) {
   return prisma.user.findMany({
+    where: { workspaceId },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,
+      workspaceId: true,
       email: true,
       name: true,
       role: true,
@@ -195,9 +233,13 @@ export async function listWorkspaceUsers() {
   });
 }
 
-export async function countActiveAdmins(excludeUserId?: string): Promise<number> {
+export async function countActiveAdmins(
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+  excludeUserId?: string
+): Promise<number> {
   return prisma.user.count({
     where: {
+      workspaceId,
       role: "ADMIN",
       disabled: false,
       ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
@@ -206,12 +248,14 @@ export async function countActiveAdmins(excludeUserId?: string): Promise<number>
 }
 
 export async function provisionInvitedUserAtomic(params: {
+  workspaceId?: string;
   email: string;
   name: string;
   role: "ADMIN" | "OPERATOR" | "AUDITOR";
   ttlHours?: number;
 }) {
   const normalizedEmail = params.email.toLowerCase().trim();
+  const targetWorkspaceId = params.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
   const lockedRandomPassword = crypto.randomBytes(32).toString("hex");
   const placeholderPasswordHash = hashPassword(lockedRandomPassword);
   const { rawToken, tokenHash } = generateOneTimeResetToken();
@@ -225,6 +269,7 @@ export async function provisionInvitedUserAtomic(params: {
 
     const user = await tx.user.create({
       data: {
+        workspaceId: targetWorkspaceId,
         email: normalizedEmail,
         name: params.name.trim(),
         passwordHash: placeholderPasswordHash,
@@ -234,6 +279,7 @@ export async function provisionInvitedUserAtomic(params: {
       },
       select: {
         id: true,
+        workspaceId: true,
         email: true,
         name: true,
         role: true,

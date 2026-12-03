@@ -9,6 +9,9 @@ export interface CurrentUserSession {
   email: string;
   role: RbacRole;
   initials: string;
+  workspaceId?: string;
+  workspaceName?: string;
+  plan?: string;
   loaded: boolean;
   publicRegistrationEnabled?: boolean;
 }
@@ -45,6 +48,9 @@ export function useCurrentUser(): CurrentUserSession {
             email: parsed.email,
             role,
             initials: computeInitials(name, parsed.email),
+            workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : undefined,
+            workspaceName: typeof parsed.workspaceName === "string" ? parsed.workspaceName : undefined,
+            plan: typeof parsed.plan === "string" ? parsed.plan : undefined,
             loaded: false,
           });
         }
@@ -67,15 +73,21 @@ export function useCurrentUser(): CurrentUserSession {
           const role = normalizeRbacRole(data.user.role);
           const name = data.user.name || data.user.email;
           const email = data.user.email;
+          const workspaceId = typeof data.user.workspaceId === "string" ? data.user.workspaceId : undefined;
+          const workspaceName = typeof data.user.workspaceName === "string" ? data.user.workspaceName : undefined;
+          const plan = typeof data.user.plan === "string" ? data.user.plan : undefined;
           localStorage.setItem(
             "veydris_user",
-            JSON.stringify({ email, name, role })
+            JSON.stringify({ email, name, role, workspaceId, workspaceName, plan })
           );
           setUser({
             name,
             email,
             role,
             initials: computeInitials(name, email),
+            workspaceId,
+            workspaceName,
+            plan,
             loaded: true,
             publicRegistrationEnabled: Boolean(data.publicRegistrationEnabled),
           });

@@ -45,7 +45,12 @@ export class SecurityScanOrchestrator {
   /**
    * Executes security scanning suite based on selected profile.
    */
-  public async runScan(targetUrl: string, profile: ScanProfile = "OWASP_TOP_10", mockMode = false): Promise<OrchestrationResult> {
+  public async runScan(
+    targetUrl: string,
+    profile: ScanProfile = "OWASP_TOP_10",
+    mockMode = false,
+    workspaceId?: string
+  ): Promise<OrchestrationResult> {
     const startTime = Date.now();
     const allFindings: ScanFindingInput[] = [];
     const executionLogs: string[] = [];
@@ -77,6 +82,7 @@ export class SecurityScanOrchestrator {
 
     const ctx: SecurityPluginContext = {
       targetUrl,
+      workspaceId,
       timeoutMs: 6000,
       mockMode,
       endpoints: crawlResult.endpoints.map((e) => e.url),

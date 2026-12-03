@@ -112,10 +112,15 @@ export default function LandingPage() {
               </p>
 
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1">
-                <Link href="/dashboard" className="w-full sm:w-auto">
+                <Link href="/register" className="w-full sm:w-auto">
                   <Button size="lg" variant="primary" className="w-full sm:w-auto min-h-[44px] shadow-lg shadow-brand-500/25">
-                    Open Security Console
+                    Create Free Workspace
                     <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                </Link>
+                <Link href="/dashboard" className="w-full sm:w-auto">
+                  <Button size="lg" variant="outline" className="w-full sm:w-auto min-h-[44px]">
+                    Open Console
                   </Button>
                 </Link>
                 <a
@@ -124,9 +129,9 @@ export default function LandingPage() {
                   rel="noopener noreferrer"
                   className="w-full sm:w-auto"
                 >
-                  <Button size="lg" variant="outline" className="w-full sm:w-auto min-h-[44px] gap-2">
+                  <Button size="lg" variant="ghost" className="w-full sm:w-auto min-h-[44px] gap-2">
                     <GitBranch className="w-4 h-4" />
-                    <span>Star on GitHub</span>
+                    <span>GitHub</span>
                   </Button>
                 </a>
               </div>

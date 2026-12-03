@@ -29,8 +29,8 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    await ensureDefaultCustomRules();
-    const rules = await listCustomRules();
+    await ensureDefaultCustomRules(rbac.auth.workspaceId);
+    const rules = await listCustomRules(rbac.auth.workspaceId);
     return NextResponse.json({
       rules: rules.map((r) => ({
         id: r.id,
@@ -57,13 +57,13 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    await ensureDefaultCustomRules();
+    await ensureDefaultCustomRules(rbac.auth.workspaceId);
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { action, rule, ruleId } = parsedBody.data;
 
     if (action === "toggle" && typeof ruleId === "string" && ruleId.trim()) {
-      const allRules = await toggleCustomRuleById(ruleId.trim());
+      const allRules = await toggleCustomRuleById(ruleId.trim(), rbac.auth.workspaceId);
       if (!allRules) {
         return NextResponse.json({ error: "Rule not found" }, { status: 404 });
       }
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
 
     if (action === "delete" && typeof ruleId === "string" && ruleId.trim()) {
       try {
-        await deleteCustomRuleById(ruleId.trim());
+        await deleteCustomRuleById(ruleId.trim(), rbac.auth.workspaceId);
       } catch (err) {
         if (isPrismaNotFoundError(err)) {
           return NextResponse.json({ error: "Custom rule not found" }, { status: 404 });
@@ -80,13 +80,14 @@ export async function POST(req: Request) {
         throw err;
       }
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
         action: "CUSTOM_RULE_DELETED",
         targetId: ruleId.trim(),
         severity: "WARNING",
         details: { ruleId: ruleId.trim() },
       });
-      const allRules = await listCustomRules();
+      const allRules = await listCustomRules(rbac.auth.workspaceId);
       return NextResponse.json({ success: true, rules: allRules });
     }
 
@@ -100,6 +101,7 @@ export async function POST(req: Request) {
       }
       const data = validated.data;
       const created = await createCustomRuleRecord({
+        workspaceId: rbac.auth.workspaceId,
         name: data.name,
         description: data.description,
         severity: data.severity,
@@ -109,6 +111,7 @@ export async function POST(req: Request) {
         remediation: data.remediation,
       });
       await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
         actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
         action: "CUSTOM_RULE_CREATED",
         targetId: created.id,
@@ -116,7 +119,7 @@ export async function POST(req: Request) {
         severity: "INFO",
         details: { severity: created.severity, matchType: created.matchType },
       });
-      const allRules = await listCustomRules();
+      const allRules = await listCustomRules(rbac.auth.workspaceId);
       return NextResponse.json({ success: true, rule: created, rules: allRules }, { status: 201 });
     }
 

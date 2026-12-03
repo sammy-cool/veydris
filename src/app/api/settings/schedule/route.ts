@@ -18,7 +18,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const schedule = await getOrCreateScanSchedule();
+    const schedule = await getOrCreateScanSchedule(rbac.auth.workspaceId);
 
     // Check count of targets due
     const windowHoursMap: Record<string, number> = {
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     const maxHours = windowHoursMap[schedule.frequency] || 24;
     const cutoffTime = new Date(Date.now() - maxHours * 3600 * 1000);
 
-    const targetsDueCount = await countTargetsDueBefore(cutoffTime);
+    const targetsDueCount = await countTargetsDueBefore(cutoffTime, rbac.auth.workspaceId);
 
     return NextResponse.json({
       frequency: schedule.frequency,
@@ -66,6 +66,7 @@ export async function POST(req: Request) {
     const safeEnabled = typeof enabled === "boolean" ? enabled : Boolean(enabled);
 
     const schedule = await upsertScanScheduleAtomic({
+      workspaceId: rbac.auth.workspaceId,
       frequency: safeFrequency,
       enabled: safeEnabled,
     });

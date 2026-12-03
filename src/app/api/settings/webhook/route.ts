@@ -14,7 +14,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const config = await getOrCreateWebhookConfig();
+    const config = await getOrCreateWebhookConfig(rbac.auth.workspaceId);
     return NextResponse.json(config);
   } catch {
     return NextResponse.json({ error: "Failed to load webhook configuration" }, { status: 500 });
@@ -44,6 +44,7 @@ export async function POST(req: Request) {
     }
 
     const result = await upsertWebhookConfigAtomic({
+      workspaceId: rbac.auth.workspaceId,
       trimmedUrl,
       enabled: Boolean(enabled),
       notifyOnCritical: Boolean(notifyOnCritical),

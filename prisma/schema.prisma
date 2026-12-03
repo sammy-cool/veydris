@@ -7,8 +7,18 @@ datasource db {
   url      = "file:./dev.db"
 }
 
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      String   @default("FREE") // FREE, PRO, ENTERPRISE
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model User {
   id                  String               @id @default(cuid())
+  workspaceId         String               @default("ws_default")
   email               String               @unique
   name                String
   passwordHash        String
@@ -22,12 +32,15 @@ model User {
   updatedAt           DateTime             @updatedAt
 
   passwordResetTokens PasswordResetToken[]
+
+  @@index([workspaceId])
 }
 
 model Target {
   id              String          @id @default(cuid())
+  workspaceId     String          @default("ws_default")
   name            String
-  url             String          @unique
+  url             String
   environment     String          @default("production") // production, staging, development
   securityScore   Int             @default(100)
   sslStatus       String          @default("Valid") // Valid, Expiring, Invalid, None, Unreachable
@@ -39,6 +52,9 @@ model Target {
   vulnerabilities Vulnerability[]
   complianceAudits ComplianceAudit[]
   codeAnalyses    CodeAnalysis[]
+
+  @@unique([workspaceId, url])
+  @@index([workspaceId])
 }
 
 model ScanJob {
@@ -112,6 +128,7 @@ model ComplianceAudit {
 
 model ApiKey {
   id              String          @id @default(cuid())
+  workspaceId     String          @default("ws_default")
   name            String
   prefix          String
   keyHash         String
@@ -120,6 +137,7 @@ model ApiKey {
   lastUsedAt      DateTime?
   createdAt       DateTime        @default(now())
 
+  @@index([workspaceId])
   @@index([keyHash])
   @@index([prefix])
 }
@@ -148,6 +166,7 @@ model PasswordResetToken {
 
 model CustomRule {
   id              String          @id @default(cuid())
+  workspaceId     String          @default("ws_default")
   name            String
   description     String
   severity        String          @default("HIGH")
@@ -159,6 +178,7 @@ model CustomRule {
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
+  @@index([workspaceId])
   @@index([enabled])
 }
 
@@ -174,6 +194,7 @@ model TeamMember {
 
 model WebhookConfig {
   id               String         @id @default(cuid())
+  workspaceId      String         @default("ws_default")
   url              String
   enabled          Boolean        @default(true)
   notifyOnCritical Boolean        @default(true)
@@ -182,20 +203,25 @@ model WebhookConfig {
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
+  @@index([workspaceId])
   @@index([enabled])
 }
 
 model ScanSchedule {
   id               String         @id @default(cuid())
+  workspaceId      String         @default("ws_default")
   frequency        String         @default("daily") // manual, 6h, daily, weekly
   enabled          Boolean        @default(true)
   lastRunAt        DateTime?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
+
+  @@index([workspaceId])
 }
 
 model CodeAnalysis {
   id                    String    @id @default(cuid())
+  workspaceId           String    @default("ws_default")
   targetId              String?
   target                Target?   @relation(fields: [targetId], references: [id], onDelete: SetNull)
   fileName              String    @default("source_snippet")
@@ -216,21 +242,24 @@ model CodeAnalysis {
   issuesJson            String    @default("[]")     // JSON array of CodeIssue findings
   analyzedAt            DateTime  @default(now())
 
+  @@index([workspaceId])
   @@index([targetId])
   @@index([analyzedAt])
   @@index([qualityGate])
 }
 
 model AuditLog {
-  id         String   @id @default(cuid())
-  actor      String   @default("System")
-  action     String
-  targetId   String?
-  targetName String?
-  severity   String   @default("INFO") // INFO, WARNING, CRITICAL
-  details    String
-  timestamp  DateTime @default(now())
+  id          String   @id @default(cuid())
+  workspaceId String   @default("ws_default")
+  actor       String   @default("System")
+  action      String
+  targetId    String?
+  targetName  String?
+  severity    String   @default("INFO") // INFO, WARNING, CRITICAL
+  details     String
+  timestamp   DateTime @default(now())
 
+  @@index([workspaceId])
   @@index([timestamp])
   @@index([targetId])
   @@index([severity])
@@ -248,6 +277,7 @@ model RateLimitRecord {
 
 model SonarConfig {
   id            String    @id @default(cuid())
+  workspaceId   String    @default("ws_default")
   serverUrl     String    @default("https://sonarcloud.io")
   token         String    @default("")
   organization  String?
@@ -256,6 +286,8 @@ model SonarConfig {
   lastSyncedAt  DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+
+  @@index([workspaceId])
 }
 
 

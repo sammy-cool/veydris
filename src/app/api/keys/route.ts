@@ -23,7 +23,7 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const keys = await listApiKeys();
+    const keys = await listApiKeys(rbac.auth.workspaceId);
 
     const mapped = keys.map((k) => ({
       id: k.id,
@@ -77,6 +77,7 @@ export async function POST(req: Request) {
     const keyHash = crypto.createHash("sha256").update(fullToken).digest("hex");
 
     const created = await createApiKeyRecord({
+      workspaceId: rbac.auth.workspaceId,
       name,
       prefix,
       keyHash,
@@ -85,6 +86,7 @@ export async function POST(req: Request) {
     });
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || "Admin",
       action: "API_KEY_CREATED",
       severity: "WARNING",
@@ -129,9 +131,10 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Key id required" }, { status: 400 });
     }
 
-    await deleteApiKeyById(id);
+    await deleteApiKeyById(id, rbac.auth.workspaceId);
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || "Admin",
       action: "API_KEY_REVOKED",
       severity: "WARNING",

@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const targetExists = await findTargetById(targetId.trim());
+    const targetExists = await findTargetById(targetId.trim(), rbac.auth.workspaceId);
     if (!targetExists) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
     }
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     let effectiveToken = typeof token === "string" ? token : "";
 
     if (!effectiveUrl) {
-      const config = await findSonarConfig();
+      const config = await findSonarConfig(rbac.auth.workspaceId);
       if (!config) {
         return NextResponse.json(
           { error: "No Sonar configuration found in settings" },

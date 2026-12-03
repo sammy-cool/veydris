@@ -23,6 +23,7 @@ export interface DiscoveredEndpointContext {
 
 export interface SecurityPluginContext {
   targetUrl: string;
+  workspaceId?: string;
   timeoutMs?: number;
   mockMode?: boolean;
   endpoints?: string[];

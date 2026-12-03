@@ -1,6 +1,11 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
-import { TURSO_COLUMN_MIGRATIONS, TURSO_SCHEMA_STATEMENTS } from "./tursoSchemaDdl";
+import {
+  TURSO_COLUMN_MIGRATIONS,
+  TURSO_INDEX_STATEMENTS,
+  TURSO_MIGRATED_TABLES,
+  TURSO_TABLE_STATEMENTS,
+} from "./tursoSchemaDdl";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -62,23 +67,28 @@ export async function ensureTursoSchema(): Promise<void> {
   if (!g.tursoSchemaPromise) {
     g.tursoSchemaPromise = (async () => {
       try {
-        for (const statement of TURSO_SCHEMA_STATEMENTS) {
+        for (const statement of TURSO_TABLE_STATEMENTS) {
           await prisma.$executeRawUnsafe(statement);
         }
 
         // Safely add new columns to pre-existing Turso tables without data loss
-        const userCols = await prisma.$queryRawUnsafe<Array<{ name: string }>>('PRAGMA table_info("User");');
-        const apiKeyCols = await prisma.$queryRawUnsafe<Array<{ name: string }>>('PRAGMA table_info("ApiKey");');
-        const colsByTable: Record<string, Set<string>> = {
-          User: new Set((userCols || []).map((c) => c.name)),
-          ApiKey: new Set((apiKeyCols || []).map((c) => c.name)),
-        };
+        const colsByTable: Record<string, Set<string>> = {};
+        for (const table of TURSO_MIGRATED_TABLES) {
+          const tableCols = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+            `PRAGMA table_info("${table}");`
+          );
+          colsByTable[table] = new Set((tableCols || []).map((c) => c.name));
+        }
 
         for (const migration of TURSO_COLUMN_MIGRATIONS) {
           const existingCols = colsByTable[migration.table];
           if (existingCols && !existingCols.has(migration.column)) {
             await prisma.$executeRawUnsafe(migration.ddl);
           }
+        }
+
+        for (const indexStmt of TURSO_INDEX_STATEMENTS) {
+          await prisma.$executeRawUnsafe(indexStmt);
         }
 
         globalForPrisma.tursoSchemaInitialized = true;

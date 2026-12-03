@@ -29,7 +29,7 @@ export async function GET(req: Request) {
       Math.max(1, Number.parseInt(url.searchParams.get("limit") || "100", 10) || 100)
     );
 
-    const { total, items } = await listTargetsWithSummary(page, limit);
+    const { total, items } = await listTargetsWithSummary(page, limit, rbac.auth.workspaceId);
 
     if (url.searchParams.get("format") === "paginated") {
       return NextResponse.json({
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const existing = await findTargetByUrl(formattedUrl);
+    const existing = await findTargetByUrl(formattedUrl, rbac.auth.workspaceId);
     if (existing) {
       return NextResponse.json(
         { error: `Target with URL '${formattedUrl}' is already registered.` },
@@ -100,6 +100,7 @@ export async function POST(req: Request) {
       ? { securityScore: 50, sslStatus: "Unreachable" as const }
       : await inspectTargetTlsAndHealth(formattedUrl);
     const target = await createTargetRecord({
+      workspaceId: rbac.auth.workspaceId,
       name,
       url: formattedUrl,
       environment: environment || "production",
@@ -108,6 +109,7 @@ export async function POST(req: Request) {
     });
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || "Operator",
       action: "TARGET_CREATED",
       targetId: target.id,
@@ -116,12 +118,16 @@ export async function POST(req: Request) {
       details: { url: target.url, environment: target.environment, score: target.securityScore },
     });
 
-    broadcastSystemEvent("TARGET_UPDATED", {
-      action: "CREATED",
-      targetId: target.id,
-      name: target.name,
-      score: target.securityScore,
-    });
+    broadcastSystemEvent(
+      "TARGET_UPDATED",
+      {
+        action: "CREATED",
+        targetId: target.id,
+        name: target.name,
+        score: target.securityScore,
+      },
+      rbac.auth.workspaceId
+    );
 
     return NextResponse.json({ ...target, probeDetails: probe }, { status: 201 });
   } catch {
@@ -146,13 +152,18 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Target id is required for health probe" }, { status: 400 });
     }
 
-    const existing = await findTargetById(id);
+    const existing = await findTargetById(id, rbac.auth.workspaceId);
     if (!existing) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
     }
 
     const probe = await inspectTargetTlsAndHealth(existing.url);
-    const updated = await updateTargetHealthAndScore(id, probe.sslStatus);
+    const updated = await updateTargetHealthAndScore(
+      id,
+      probe.sslStatus,
+      undefined,
+      rbac.auth.workspaceId
+    );
 
     return NextResponse.json({ ...updated, probeDetails: probe });
   } catch {
@@ -188,9 +199,10 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Target id is required for deletion" }, { status: 400 });
     }
 
-    await deleteTargetById(targetId);
+    await deleteTargetById(targetId, rbac.auth.workspaceId);
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || "Admin",
       action: "TARGET_DELETED",
       targetId,

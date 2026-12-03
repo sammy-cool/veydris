@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
+import { AUTH_CONSTANTS } from "@/constants";
 
 export type AuditSeverity = "INFO" | "WARNING" | "CRITICAL";
 
 export interface CreateAuditLogParams {
+  workspaceId?: string;
   actor?: string;
   action: string;
   targetId?: string | null;
@@ -24,6 +26,7 @@ export async function recordAuditEvent(params: CreateAuditLogParams) {
 
     return await prisma.auditLog.create({
       data: {
+        workspaceId: params.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
         actor: params.actor || "System",
         action: params.action,
         targetId: params.targetId || null,
@@ -42,10 +45,11 @@ export async function recordAuditEvent(params: CreateAuditLogParams) {
 /**
  * Query recent audit events for compliance dossiers and SOC 2 / ISO 27001 trail reviews.
  */
-export async function getRecentAuditLogs(limit = 50) {
+export async function getRecentAuditLogs(limit = 50, workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID) {
   try {
     const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 200) : 50;
     return await prisma.auditLog.findMany({
+      where: { workspaceId },
       orderBy: { timestamp: "desc" },
       take: safeLimit,
     });

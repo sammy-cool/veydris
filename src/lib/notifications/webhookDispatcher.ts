@@ -105,11 +105,12 @@ export async function dispatchScanWebhookAlert(
   targetName: string,
   targetUrl: string,
   findings: ScanFindingInput[],
-  newSecurityScore: number
+  newSecurityScore: number,
+  workspaceId = "ws_default"
 ): Promise<{ dispatched: boolean; message: string }> {
   try {
     const config = await prisma.webhookConfig.findFirst({
-      where: { enabled: true },
+      where: { workspaceId, enabled: true },
     });
 
     if (!config || !config.url) {
@@ -204,7 +205,9 @@ export async function dispatchScanWebhookAlert(
   } catch (err: unknown) {
     const errMessage = err instanceof Error ? err.message : "Unknown dispatch error";
     try {
-      const config = await prisma.webhookConfig.findFirst({ where: { enabled: true } });
+      const config = await prisma.webhookConfig.findFirst({
+        where: { workspaceId, enabled: true },
+      });
       if (config?.url) {
         WebhookDlqManager.enqueue(config.url, { targetName, targetUrl, findingsCount: findings.length }, errMessage);
       }

@@ -227,9 +227,9 @@ export default function LoginPage() {
 
           {setupRequired || publicRegEnabled ? (
             <p className="text-center text-xs text-slate-400 pt-2">
-              {setupRequired ? "Need to claim initial ownership?" : "Need a read-only AUDITOR account?"}{" "}
+              {setupRequired ? "Need to claim initial ownership?" : "New to Veydris?"}{" "}
               <Link href="/register" className="text-brand-400 hover:text-brand-300 font-medium">
-                {setupRequired ? "First-run setup" : "Register account"}
+                {setupRequired ? "First-run setup" : "Create Free Workspace"}
               </Link>
             </p>
           ) : (

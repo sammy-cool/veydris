@@ -24,6 +24,9 @@ export async function GET(req: Request) {
       );
 
       const onEvent = (event: SystemEvent) => {
+        if (event.workspaceId && event.workspaceId !== rbac.auth.workspaceId) {
+          return;
+        }
         try {
           controller.enqueue(
             encoder.encode(`event: ${event.type.toLowerCase()}\ndata: ${JSON.stringify(event)}\n\n`)
