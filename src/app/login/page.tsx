@@ -115,7 +115,7 @@ export default function LoginPage() {
             </h3>
             <p className="text-xs text-slate-400 mt-1">
               {requires2fa
-                ? "Enter the 6-digit code from your authenticator app."
+                ? "Enter your 6-digit authenticator code or a single-use backup recovery code."
                 : "Enter your registered credentials to access monitored perimeters."}
             </p>
           </div>
@@ -193,7 +193,7 @@ export default function LoginPage() {
             ) : (
               <div className="space-y-1.5">
                 <label htmlFor="login-totp" className="text-xs font-medium text-slate-300">
-                  Authenticator 6-Digit Code
+                  Authenticator Code or Backup Recovery Code
                 </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-brand-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -201,14 +201,17 @@ export default function LoginPage() {
                     id="login-totp"
                     type="text"
                     required
-                    maxLength={6}
+                    maxLength={12}
                     autoFocus
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value)}
-                    placeholder="123456"
+                    placeholder="123456 or ABCD-EFGH"
                     className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-brand-500/50 text-sm font-mono tracking-widest text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                   />
                 </div>
+                <p className="text-[11px] text-slate-400 pt-1">
+                  Lost your authenticator device? Enter any unused 8-character backup code issued during 2FA setup.
+                </p>
               </div>
             )}
 
@@ -221,8 +224,12 @@ export default function LoginPage() {
           <p className="text-center text-xs text-slate-400 pt-2">
             Don&apos;t have an account?{" "}
             <Link href="/register" className="text-brand-400 hover:text-brand-300 font-medium">
-              Create free workspace
+              First-run setup
             </Link>
+          </p>
+          <p className="text-center text-[11px] text-slate-500 leading-relaxed">
+            Forgot your password? Ask an Admin for a 15-minute reset link in Settings &rarr; Access Control, or run{" "}
+            <code className="text-slate-300 font-mono">veydris recover-admin</code> in your server shell.
           </p>
         </div>
       </div>

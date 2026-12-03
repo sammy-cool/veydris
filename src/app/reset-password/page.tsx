@@ -1,0 +1,209 @@
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Shield, Lock, ArrowRight, AlertCircle, CheckCircle2, KeyRound } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
+import { Button } from "@/components/ui/Button";
+
+interface TokenMetadata {
+  valid: boolean;
+  email: string;
+  name: string;
+  role: string;
+  purpose: string;
+  expiresAt: string;
+}
+
+function ResetPasswordForm() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const token = searchParams.get("token") || "";
+
+  const [meta, setMeta] = useState<TokenMetadata | null>(null);
+  const [validating, setValidating] = useState(true);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) {
+      setValidating(false);
+      setError("Missing recovery token. Request a fresh link from your workspace administrator.");
+      return;
+    }
+
+    fetch(`/api/auth/recovery?token=${encodeURIComponent(token)}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Invalid or expired recovery token.");
+        }
+        setMeta(data);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "Failed to validate recovery link.");
+      })
+      .finally(() => setValidating(false));
+  }, [token]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/recovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to update password.");
+        return;
+      }
+      if (data.user) {
+        localStorage.setItem("veydris_user", JSON.stringify(data.user));
+      }
+      router.push("/dashboard");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Network error updating password.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (validating) {
+    return (
+      <div className="p-6 text-center text-xs text-slate-400">
+        Verifying cryptographic recovery token...
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h3 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-brand-400" />
+          <span>{meta?.purpose === "INVITE" ? "Activate SecOps Account" : "Reset Account Password"}</span>
+        </h3>
+        {meta && (
+          <p className="text-xs text-slate-400 mt-1">
+            Account: <span className="text-white font-semibold">{meta.email}</span> &bull; Assigned Role:{" "}
+            <span className="text-brand-400 font-mono font-semibold">{meta.role}</span>
+          </p>
+        )}
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-400"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {meta ? (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <span>Single-use token verified. Prior sessions will be revoked upon confirmation.</span>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="reset-password" className="text-xs font-medium text-slate-300">
+              New Master Password
+            </label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                id="reset-password"
+                type="password"
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimum 8 characters"
+                className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="reset-password-confirm" className="text-xs font-medium text-slate-300">
+              Confirm Password
+            </label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                id="reset-password-confirm"
+                type="password"
+                required
+                minLength={8}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+          </div>
+
+          <Button type="submit" variant="primary" className="w-full" isLoading={submitting}>
+            Set Password &amp; Enter Console
+            <ArrowRight className="w-4 h-4 ml-2" />
+          </Button>
+        </form>
+      ) : (
+        <div className="pt-2">
+          <Link
+            href="/login"
+            className="text-xs text-brand-400 hover:text-brand-300 font-medium inline-flex items-center gap-1"
+          >
+            Return to Sign In &rarr;
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ResetPasswordPage() {
+  return (
+    <div className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-md rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl p-6 sm:p-8 space-y-6">
+        <div className="flex items-center justify-between">
+          <Link href="/">
+            <BrandLogo size="sm" />
+          </Link>
+          <span className="text-[11px] text-slate-400 flex items-center gap-1">
+            <Shield className="w-3.5 h-3.5 text-brand-400" />
+            Zero-Trust Recovery
+          </span>
+        </div>
+
+        <Suspense
+          fallback={
+            <div className="p-6 text-center text-xs text-slate-400">Loading recovery workflow...</div>
+          }
+        >
+          <ResetPasswordForm />
+        </Suspense>
+      </div>
+    </div>
+  );
+}

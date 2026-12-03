@@ -23,6 +23,9 @@ function getSessionSecret(): string {
 const enc = new TextEncoder();
 
 export interface SessionUser {
+  uid?: string;
+  jti?: string;
+  tv?: number;
   email: string;
   name: string;
   role: "ADMIN" | "OPERATOR" | "AUDITOR";
@@ -40,7 +43,7 @@ export interface SessionVerificationResult {
  * Creates a cryptographically signed HMAC-SHA256 session token.
  */
 export async function createSignedSessionToken(
-  user: { email: string; name?: string; role?: string },
+  user: { email: string; name?: string; role?: string; uid?: string; tv?: number; jti?: string },
   maxAgeMs = AUTH_CONSTANTS.SESSION_MAX_AGE_MS
 ): Promise<string> {
   const upperRole = user.role?.toUpperCase();
@@ -50,6 +53,9 @@ export async function createSignedSessionToken(
       : "AUDITOR";
 
   const payload: SessionUser = {
+    ...(user.uid ? { uid: user.uid } : {}),
+    jti: user.jti || crypto.randomUUID(),
+    ...(typeof user.tv === "number" ? { tv: user.tv } : {}),
     email: user.email.toLowerCase().trim(),
     name: user.name?.trim() || user.email.split("@")[0].toUpperCase() || "SecOps User",
     role: safeRole,

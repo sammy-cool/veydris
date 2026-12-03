@@ -7,11 +7,15 @@ import { auditWorkspaceDependencies } from "../lib/scanner/sbomSupplyChainEngine
 import { scanOrchestrator } from "../lib/scanner/orchestrator";
 import { BRAND } from "../config/brand";
 import { CodeIssue, IssueSeverity } from "../lib/sonar/types";
+import { AUTH_CONSTANTS } from "../constants";
 
 export interface CliOptions {
-  command: "sast" | "dast" | "help" | "version";
+  command: "sast" | "dast" | "recover-admin" | "help" | "version";
   dir?: string;
   target?: string;
+  email?: string;
+  password?: string;
+  disable2fa?: boolean;
   profile?: "FAST_RECON" | "OWASP_TOP_10" | "FULL_DAST" | "SSL_AUDIT";
   format?: "table" | "json" | "sarif";
   failOn?: IssueSeverity;
@@ -67,7 +71,7 @@ export function parseCliArgs(args: string[]): CliOptions {
   }
 
   const subCommand = args[0];
-  if (subCommand === "sast" || subCommand === "dast") {
+  if (subCommand === "sast" || subCommand === "dast" || subCommand === "recover-admin") {
     options.command = subCommand;
   }
 
@@ -77,6 +81,12 @@ export function parseCliArgs(args: string[]): CliOptions {
       options.dir = args[++i];
     } else if (arg === "--target" && args[i + 1]) {
       options.target = args[++i];
+    } else if (arg === "--email" && args[i + 1]) {
+      options.email = args[++i];
+    } else if (arg === "--password" && args[i + 1]) {
+      options.password = args[++i];
+    } else if (arg === "--disable-2fa") {
+      options.disable2fa = true;
     } else if (arg === "--profile" && args[i + 1]) {
       const parsedProfile = matchEnumOption(args[++i], VALID_CLI_PROFILES);
       if (parsedProfile) options.profile = parsedProfile;
@@ -285,10 +295,14 @@ USAGE:
 COMMANDS:
   sast               Execute AST-based Static Application Security Testing on codebase
   dast               Execute Dynamic Application Security Testing against live HTTP target
+  recover-admin      Break-glass sole-owner recovery: reset password/2FA & revoke sessions
 
 OPTIONS:
   --dir <path>       Directory to audit for SAST (default: current working directory)
   --target <url>     Target URL for DAST scan (e.g. ${BRAND.productionUrl})
+  --email <email>    Admin account email for recover-admin
+  --password <pw>    New password (min ${AUTH_CONSTANTS.MIN_PASSWORD_LENGTH} chars) for recover-admin
+  --disable-2fa      Clear lost TOTP/recovery codes during recover-admin
   --profile <mode>   DAST Profile: FAST_RECON | OWASP_TOP_10 | FULL_DAST (default: OWASP_TOP_10)
   --format <fmt>     Output format: table | json | sarif (default: table)
   --fail-on <sev>    Exit with code 1 if findings reach: BLOCKER | CRITICAL | MAJOR (default: BLOCKER)
@@ -297,6 +311,31 @@ OPTIONS:
   --version, -v      Show ${BRAND.name} CLI version
 `;
     return { exitCode: 0, output: helpText.trim() };
+  }
+
+  if (opts.command === "recover-admin") {
+    if (!opts.email || !opts.password || opts.password.length < AUTH_CONSTANTS.MIN_PASSWORD_LENGTH) {
+      return {
+        exitCode: 1,
+        output: `Error: --email <email> and --password <min ${AUTH_CONSTANTS.MIN_PASSWORD_LENGTH} chars> are required for recover-admin.`,
+      };
+    }
+
+    const { resetAdminViaCli } = await import("../lib/repositories/userRepository");
+    const updated = await resetAdminViaCli({
+      email: opts.email,
+      newPassword: opts.password,
+      disable2fa: Boolean(opts.disable2fa),
+    });
+
+    if (!updated) {
+      return { exitCode: 1, output: `Error: No user found for email '${opts.email}'.` };
+    }
+
+    return {
+      exitCode: 0,
+      output: `[${BRAND.name} Recovery] Password reset and all prior sessions revoked for ${updated.email} (${updated.role}). 2FA active: ${updated.totpEnabled}.`,
+    };
   }
 
   if (opts.command === "sast") {

@@ -2,9 +2,24 @@ import { describe, it, expect } from "vitest";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
-import { POST as sessionPost } from "@/app/api/auth/session/route";
+import {
+  POST as sessionPost,
+  GET as sessionGet,
+  DELETE as sessionDelete,
+} from "@/app/api/auth/session/route";
 import { POST as totpPost, GET as totpGet } from "@/app/api/auth/2fa/route";
+import { GET as recoveryGet, POST as recoveryPost } from "@/app/api/auth/recovery/route";
+import { POST as keysPost } from "@/app/api/keys/route";
+import { GET as targetsGet, POST as targetsPost } from "@/app/api/targets/route";
+import {
+  GET as teamGet,
+  POST as teamPost,
+  PATCH as teamPatch,
+  DELETE as teamDelete,
+} from "@/app/api/settings/team/route";
+import { prisma } from "@/lib/db/prisma";
 import { computeTotpToken } from "@/lib/auth/totp";
+import { runCli } from "@/cli/index";
 
 describe("Phase 1: Persistent Authentication & Credential Security", () => {
   it("securely hashes and verifies passwords using timing-safe scrypt", () => {
@@ -247,5 +262,329 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     expect(res.status).toBe(401);
     const data = await res.json();
     expect(data.error).toContain("Invalid credentials");
+  });
+
+  it("enforces least-privilege scoped API keys and rejects expired API keys", async () => {
+    const adminToken = await createSignedSessionToken({
+      email: "keys-admin@veydris.test",
+      role: "ADMIN",
+    });
+
+    const createRes = await keysPost(
+      new Request("http://localhost:3000/api/keys", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${adminToken}`,
+        },
+        body: JSON.stringify({
+          name: "Read-Only Compliance Pipeline",
+          role: "AUDITOR",
+          expiresInDays: 30,
+        }),
+      })
+    );
+    expect(createRes.status).toBe(201);
+    const createdKey = await createRes.json();
+    expect(createdKey.role).toBe("AUDITOR");
+    expect(createdKey.expiresAt).toBeTruthy();
+
+    // Scoped AUDITOR key can read targets
+    const readRes = await targetsGet(
+      new Request("http://localhost:3000/api/targets", {
+        headers: { Authorization: `Bearer ${createdKey.token}` },
+      })
+    );
+    expect(readRes.status).toBe(200);
+
+    // Scoped AUDITOR key is forbidden from mutating targets (403)
+    const writeRes = await targetsPost(
+      new Request("http://localhost:3000/api/targets", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${createdKey.token}`,
+        },
+        body: JSON.stringify({ name: "Blocked", url: "https://example.com" }),
+      })
+    );
+    expect(writeRes.status).toBe(403);
+
+    // Force expiration in DB -> key rejected with 401
+    await prisma.apiKey.update({
+      where: { id: createdKey.id },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    const expiredRead = await targetsGet(
+      new Request("http://localhost:3000/api/targets", {
+        headers: { Authorization: `Bearer ${createdKey.token}` },
+      })
+    );
+    expect(expiredRead.status).toBe(401);
+
+    await prisma.apiKey.delete({ where: { id: createdKey.id } }).catch(() => {});
+  });
+
+  it("revokes individual session jti on logout and invalidates all devices on global revocation / recovery", async () => {
+    const email = `revoke-test-${Date.now()}@veydris.io`;
+    await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "register",
+          email,
+          password: "InitialPassword123!",
+          name: "Revoke Test",
+        }),
+      })
+    );
+
+    // Issue two independent logins (Desktop & Mobile)
+    const loginARes = await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password: "InitialPassword123!" }),
+      })
+    );
+    const loginBRes = await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password: "InitialPassword123!" }),
+      })
+    );
+    const { token: tokenA } = await loginARes.json();
+    const { token: tokenB } = await loginBRes.json();
+
+    // Logout device A -> revokes tokenA's jti immediately, device B still works
+    const logoutARes = await sessionDelete(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "DELETE",
+        headers: { cookie: `veydris_session=${tokenA}` },
+      })
+    );
+    expect(logoutARes.status).toBe(200);
+
+    const checkA = await sessionGet(
+      new Request("http://localhost:3000/api/auth/session", {
+        headers: { cookie: `veydris_session=${tokenA}` },
+      })
+    );
+    expect(checkA.status).toBe(401);
+
+    const checkB = await sessionGet(
+      new Request("http://localhost:3000/api/auth/session", {
+        headers: { cookie: `veydris_session=${tokenB}` },
+      })
+    );
+    expect(checkB.status).toBe(200);
+
+    // Global logout (?all=true) bumps tokenVersion -> invalidates device B too
+    await sessionDelete(
+      new Request("http://localhost:3000/api/auth/session?all=true", {
+        method: "DELETE",
+        headers: { cookie: `veydris_session=${tokenB}` },
+      })
+    );
+
+    const checkBPostAll = await sessionGet(
+      new Request("http://localhost:3000/api/auth/session", {
+        headers: { cookie: `veydris_session=${tokenB}` },
+      })
+    );
+    expect(checkBPostAll.status).toBe(401);
+
+    await prisma.user.deleteMany({ where: { email } });
+  });
+
+  it("provisions real RBAC teammates via invite tokens, supports role updates/suspension, 2FA backup codes, and CLI break-glass recovery", async () => {
+    const adminToken = await createSignedSessionToken({
+      email: "workspace-admin@veydris.test",
+      role: "ADMIN",
+    });
+    const uniqueEmail = `teammate-${Date.now()}@veydris.io`;
+
+    // 1. Admin provisions a real OPERATOR teammate via /api/settings/team
+    const inviteRes = await teamPost(
+      new Request("http://localhost:3000/api/settings/team", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${adminToken}`,
+        },
+        body: JSON.stringify({
+          name: "Ops Teammate",
+          email: uniqueEmail,
+          role: "OPERATOR",
+        }),
+      })
+    );
+    expect(inviteRes.status).toBe(201);
+    const inviteData = await inviteRes.json();
+    expect(inviteData.member.role).toBe("OPERATOR");
+    expect(inviteData.inviteUrl).toContain("/reset-password?token=");
+
+    const rawInviteToken = new URL(`http://localhost:3000${inviteData.inviteUrl}`).searchParams.get("token")!;
+
+    // 2. Teammate verifies and redeems invite token to set password
+    const inspectRes = await recoveryGet(
+      new Request(`http://localhost:3000/api/auth/recovery?token=${encodeURIComponent(rawInviteToken)}`)
+    );
+    expect(inspectRes.status).toBe(200);
+    const inspectJson = await inspectRes.json();
+    expect(inspectJson.email).toBe(uniqueEmail);
+    expect(inspectJson.purpose).toBe("INVITE");
+
+    const activateRes = await recoveryPost(
+      new Request("http://localhost:3000/api/auth/recovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: rawInviteToken, password: "TeammatePassword123!" }),
+      })
+    );
+    expect(activateRes.status).toBe(200);
+    const activateData = await activateRes.json();
+    expect(activateData.user.role).toBe("OPERATOR");
+
+    // Reusing consumed token must fail
+    const reuseRes = await recoveryPost(
+      new Request("http://localhost:3000/api/auth/recovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: rawInviteToken, password: "AnotherPassword123!" }),
+      })
+    );
+    expect(reuseRes.status).toBe(400);
+
+    // 3. Teammate enrolls 2FA and receives 8 single-use recovery backup codes
+    const loginRes = await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: uniqueEmail, password: "TeammatePassword123!" }),
+      })
+    );
+    const { token: teammateToken } = await loginRes.json();
+
+    const mfaGetRes = await totpGet(
+      new Request(`http://localhost:3000/api/auth/2fa?email=${encodeURIComponent(uniqueEmail)}`, {
+        headers: { cookie: `veydris_session=${teammateToken}` },
+      })
+    );
+    const { secret } = await mfaGetRes.json();
+
+    const mfaActRes = await totpPost(
+      new Request("http://localhost:3000/api/auth/2fa", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${teammateToken}`,
+        },
+        body: JSON.stringify({
+          email: uniqueEmail,
+          secret,
+          token: computeTotpToken(secret),
+        }),
+      })
+    );
+    expect(mfaActRes.status).toBe(200);
+    const mfaActJson = await mfaActRes.json();
+    expect(Array.isArray(mfaActJson.recoveryCodes)).toBe(true);
+    expect(mfaActJson.recoveryCodes).toHaveLength(8);
+
+    // Log in using single-use backup code -> succeeds once, fails on replay
+    const backupCode = mfaActJson.recoveryCodes[0];
+    const backupLoginOk = await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: uniqueEmail,
+          password: "TeammatePassword123!",
+          totpCode: backupCode,
+        }),
+      })
+    );
+    expect(backupLoginOk.status).toBe(200);
+
+    const backupLoginReplay = await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: uniqueEmail,
+          password: "TeammatePassword123!",
+          totpCode: backupCode,
+        }),
+      })
+    );
+    expect(backupLoginReplay.status).toBe(401);
+
+    // 4. Admin lists team -> sees real provisioned user, updates role & suspends -> session blocked
+    const teamListRes = await teamGet(
+      new Request("http://localhost:3000/api/settings/team", {
+        headers: { cookie: `veydris_session=${adminToken}` },
+      })
+    );
+    expect(teamListRes.status).toBe(200);
+    const teamList = await teamListRes.json();
+    expect(teamList.some((u: { email: string }) => u.email === uniqueEmail)).toBe(true);
+
+    const suspendRes = await teamPatch(
+      new Request("http://localhost:3000/api/settings/team", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${adminToken}`,
+        },
+        body: JSON.stringify({
+          userId: inviteData.member.id,
+          action: "toggle_disabled",
+          disabled: true,
+        }),
+      })
+    );
+    expect(suspendRes.status).toBe(200);
+
+    const suspendedAuthCheck = await sessionGet(
+      new Request("http://localhost:3000/api/auth/session", {
+        headers: { cookie: `veydris_session=${teammateToken}` },
+      })
+    );
+    expect(suspendedAuthCheck.status).toBe(401);
+
+    // 5. CLI break-glass recover-admin resets password & disables lost 2FA cleanly
+    const cliResult = await runCli([
+      "recover-admin",
+      "--email",
+      uniqueEmail,
+      "--password",
+      "BreakGlassPass999!",
+      "--disable-2fa",
+    ]);
+    expect(cliResult.exitCode).toBe(0);
+    expect(cliResult.output).toContain("2FA active: false");
+
+    const postRecoveryLogin = await sessionPost(
+      new Request("http://localhost:3000/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: uniqueEmail,
+          password: "BreakGlassPass999!",
+        }),
+      })
+    );
+    expect(postRecoveryLogin.status).toBe(200);
+
+    const delRes = await teamDelete(
+      new Request(`http://localhost:3000/api/settings/team?id=${inviteData.member.id}`, {
+        method: "DELETE",
+        headers: { cookie: `veydris_session=${adminToken}` },
+      })
+    );
+    expect(delRes.status).toBe(200);
   });
 });

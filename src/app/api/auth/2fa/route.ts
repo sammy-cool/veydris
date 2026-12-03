@@ -9,6 +9,7 @@ import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { encryptSecretAtRest, decryptSecretAtRest } from "@/lib/security/secretBox";
+import { generateRecoveryBackupCodes } from "@/lib/auth/recovery";
 
 export async function GET(req: Request) {
   try {
@@ -36,6 +37,24 @@ export async function GET(req: Request) {
         { error: "Forbidden: Cannot provision 2FA secrets for another user." },
         { status: 403 }
       );
+    }
+
+    if (searchParams.get("status") === "true") {
+      const state = await findUserTwoFactorAuthState(email);
+      let remainingRecoveryCodes = 0;
+      if (state?.recoveryCodesHash) {
+        try {
+          const parsed: unknown = JSON.parse(state.recoveryCodesHash);
+          if (Array.isArray(parsed)) remainingRecoveryCodes = parsed.length;
+        } catch {
+          remainingRecoveryCodes = 0;
+        }
+      }
+      return NextResponse.json({
+        success: true,
+        totpEnabled: Boolean(state?.totpEnabled),
+        remainingRecoveryCodes,
+      });
     }
 
     const secret = generateTotpSecret();
@@ -131,9 +150,10 @@ export async function POST(req: Request) {
     }
 
     const encryptedSecret = encryptSecretAtRest(secret.trim());
+    const { plainCodes, hashesJson } = generateRecoveryBackupCodes(8);
 
-    // Persist TOTP secret and activation to user record
-    await activateUserTotpSecret(existingUser.id, encryptedSecret);
+    // Persist TOTP secret, recovery code hashes, and activation to user record
+    await activateUserTotpSecret(existingUser.id, encryptedSecret, hashesJson);
 
     await recordAuditEvent({
       actor: auth.userEmail || targetEmail,
@@ -144,8 +164,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      message: "Two-Factor Authentication (2FA) verified successfully.",
+      message: "Two-Factor Authentication (2FA) verified successfully. Save your one-time recovery backup codes securely.",
       status: "ACTIVE",
+      recoveryCodes: plainCodes,
     });
   } catch {
     return NextResponse.json(

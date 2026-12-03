@@ -39,6 +39,24 @@ async function main() {
         for (const stmt of statements) {
           await prisma.$executeRawUnsafe(stmt);
         }
+        const userCols = await prisma.$queryRawUnsafe('PRAGMA table_info("User");');
+        const apiKeyCols = await prisma.$queryRawUnsafe('PRAGMA table_info("ApiKey");');
+        const colsByTable = {
+          User: new Set((userCols || []).map((c) => c.name)),
+          ApiKey: new Set((apiKeyCols || []).map((c) => c.name)),
+        };
+        const colMigrations = [
+          ["User", "disabled", 'ALTER TABLE "User" ADD COLUMN "disabled" BOOLEAN NOT NULL DEFAULT false'],
+          ["User", "tokenVersion", 'ALTER TABLE "User" ADD COLUMN "tokenVersion" INTEGER NOT NULL DEFAULT 1'],
+          ["User", "recoveryCodesHash", 'ALTER TABLE "User" ADD COLUMN "recoveryCodesHash" TEXT'],
+          ["ApiKey", "role", 'ALTER TABLE "ApiKey" ADD COLUMN "role" TEXT NOT NULL DEFAULT \'ADMIN\''],
+          ["ApiKey", "expiresAt", 'ALTER TABLE "ApiKey" ADD COLUMN "expiresAt" DATETIME'],
+        ];
+        for (const [table, col, ddl] of colMigrations) {
+          if (colsByTable[table] && !colsByTable[table].has(col)) {
+            await prisma.$executeRawUnsafe(ddl);
+          }
+        }
         console.log(`[Turso] Synchronized ${statements.length} idempotent schema DDL statements.`);
       }
     } catch (err) {

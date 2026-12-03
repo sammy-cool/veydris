@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
@@ -8,6 +9,12 @@ import {
   deleteApiKeyById,
 } from "@/lib/repositories/settingsRepository";
 import crypto from "node:crypto";
+
+const createApiKeySchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  role: z.enum(["ADMIN", "OPERATOR", "AUDITOR"]).optional().default("OPERATOR"),
+  expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
+});
 
 export async function GET(req: Request) {
   try {
@@ -22,6 +29,9 @@ export async function GET(req: Request) {
       id: k.id,
       name: k.name,
       prefix: k.prefix,
+      role: k.role || "ADMIN",
+      expiresAt: k.expiresAt ? k.expiresAt.toISOString() : null,
+      isExpired: Boolean(k.expiresAt && k.expiresAt.getTime() <= Date.now()),
       createdAt: k.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
       lastUsed: k.lastUsedAt
         ? `${Math.round((Date.now() - k.lastUsedAt.getTime()) / 60000)}m ago`
@@ -46,11 +56,19 @@ export async function POST(req: Request) {
 
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
-    const rawName = parsedBody.data.name;
-    const name =
-      typeof rawName === "string" && rawName.trim().length > 0
-        ? rawName.trim().slice(0, 100)
-        : "Headless CI/CD Runner Token";
+    const parsed = createApiKeySchema.safeParse(parsedBody.data);
+    if (!parsed.success) {
+      return apiError(
+        parsed.error.issues[0]?.message || "Invalid API key configuration",
+        400
+      );
+    }
+
+    const name = parsed.data.name || "Headless CI/CD Runner Token";
+    const role = parsed.data.role;
+    const expiresAt = parsed.data.expiresInDays
+      ? new Date(Date.now() + parsed.data.expiresInDays * 24 * 60 * 60 * 1000)
+      : null;
 
     // Generate random secure token
     const randomBytes = crypto.randomBytes(16).toString("hex");
@@ -62,13 +80,21 @@ export async function POST(req: Request) {
       name,
       prefix,
       keyHash,
+      role,
+      expiresAt,
     });
 
     await recordAuditEvent({
       actor: rbac.auth.userEmail || "Admin",
       action: "API_KEY_CREATED",
       severity: "WARNING",
-      details: { keyId: created.id, name: created.name, prefix: created.prefix },
+      details: {
+        keyId: created.id,
+        name: created.name,
+        prefix: created.prefix,
+        role: created.role,
+        expiresAt: created.expiresAt?.toISOString() || "never",
+      },
     });
 
     return NextResponse.json(
@@ -76,6 +102,8 @@ export async function POST(req: Request) {
         id: created.id,
         name: created.name,
         prefix: created.prefix,
+        role: created.role,
+        expiresAt: created.expiresAt ? created.expiresAt.toISOString() : null,
         token: fullToken,
         createdAt: "Just now",
         lastUsed: "Never",

@@ -86,7 +86,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await page.goto("/register");
     await page.getByPlaceholder(/Alex Rivera/i).fill("E2E Security Lead");
     await page.getByPlaceholder(/admin@yourcompany\.com/i).fill(uniqueEmail);
-    await page.getByPlaceholder(/Minimum 6 characters/i).fill("StrongE2EPass!2026");
+    await page.getByPlaceholder(/Minimum 8 characters/i).fill("StrongE2EPass!2026");
     await page.locator('button[type="submit"]').click();
 
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });

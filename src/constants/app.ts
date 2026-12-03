@@ -11,8 +11,8 @@ export const APP_META = {
 
 export const AUTH_CONSTANTS = {
   SESSION_COOKIE_NAME: "veydris_session",
-  SESSION_MAX_AGE_SECONDS: 7 * 24 * 60 * 60, // 7 days
-  SESSION_MAX_AGE_MS: 7 * 24 * 60 * 60 * 1000,
+  SESSION_MAX_AGE_SECONDS: 24 * 60 * 60, // 24 hours (OWASP ASVS session lifetime)
+  SESSION_MAX_AGE_MS: 24 * 60 * 60 * 1000,
   MIN_PASSWORD_LENGTH: 8,
   ROLES: ["ADMIN", "OPERATOR", "AUDITOR"] as const,
   DEFAULT_ROLE: "ADMIN",
@@ -25,6 +25,7 @@ export const PERIMETER_CONSTANTS = {
     "/api/docs",
     "/api/badge",
     "/api/auth/session",
+    "/api/auth/recovery",
     "/api/oast/callback",
     "/api/sonar/webhook",
   ] as const,

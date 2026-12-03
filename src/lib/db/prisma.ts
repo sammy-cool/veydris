@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
-import { TURSO_SCHEMA_STATEMENTS } from "./tursoSchemaDdl";
+import { TURSO_COLUMN_MIGRATIONS, TURSO_SCHEMA_STATEMENTS } from "./tursoSchemaDdl";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -65,6 +65,22 @@ export async function ensureTursoSchema(): Promise<void> {
         for (const statement of TURSO_SCHEMA_STATEMENTS) {
           await prisma.$executeRawUnsafe(statement);
         }
+
+        // Safely add new columns to pre-existing Turso tables without data loss
+        const userCols = await prisma.$queryRawUnsafe<Array<{ name: string }>>('PRAGMA table_info("User");');
+        const apiKeyCols = await prisma.$queryRawUnsafe<Array<{ name: string }>>('PRAGMA table_info("ApiKey");');
+        const colsByTable: Record<string, Set<string>> = {
+          User: new Set((userCols || []).map((c) => c.name)),
+          ApiKey: new Set((apiKeyCols || []).map((c) => c.name)),
+        };
+
+        for (const migration of TURSO_COLUMN_MIGRATIONS) {
+          const existingCols = colsByTable[migration.table];
+          if (existingCols && !existingCols.has(migration.column)) {
+            await prisma.$executeRawUnsafe(migration.ddl);
+          }
+        }
+
         globalForPrisma.tursoSchemaInitialized = true;
       } catch (err: unknown) {
         console.warn("[DB] Turso schema sync notice:", (err as Error).message);

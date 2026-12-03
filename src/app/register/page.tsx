@@ -51,8 +51,8 @@ export default function RegisterPage() {
       return;
     }
 
-    if (!password || password.length < 6) {
-      setError("Password must be at least 6 characters long.");
+    if (!password || password.length < 8) {
+      setError("Password must be at least 8 characters long.");
       setIsLoading(false);
       return;
     }
@@ -126,7 +126,7 @@ export default function RegisterPage() {
             <p className="text-xs text-slate-400 mt-1">
               {isFirstRun
                 ? "Configure your primary Super-Administrator credentials to take full ownership of this deployment."
-                : "Get started with automated vulnerability intelligence and attack surface mapping."}
+                : "In hardened production deployments, workspace Administrators provision teammates via Settings -> Team & RBAC invite links."}
             </p>
           </div>
 
@@ -189,7 +189,7 @@ export default function RegisterPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder="Minimum 8 characters"
                   className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                 />
               </div>

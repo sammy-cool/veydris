@@ -2,52 +2,111 @@ import crypto from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
 import { verifySignedSessionToken } from "./sessionToken";
+import {
+  findActiveUserSessionState,
+  isSessionJtiRevoked,
+} from "@/lib/repositories/userRepository";
+
+export type AuthRole = "ADMIN" | "OPERATOR" | "AUDITOR";
 
 export interface AuthValidationResult {
   authenticated: boolean;
   keyId?: string;
   keyName?: string;
-  userRole?: "ADMIN" | "OPERATOR" | "AUDITOR";
+  userId?: string;
+  userRole?: AuthRole;
   userEmail?: string;
   source: "api_key" | "internal_session" | "unauthenticated";
 }
 
+function normalizeAuthRole(raw?: string | null, fallback: AuthRole = "AUDITOR"): AuthRole {
+  const upper = raw?.toUpperCase();
+  if (upper === "ADMIN" || upper === "OPERATOR" || upper === "AUDITOR") {
+    return upper;
+  }
+  return fallback;
+}
+
+function extractSessionCookieToken(req: Request): string | null {
+  const cookieHeader = req.headers.get("cookie");
+  const cookiePrefix = `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=`;
+  if (!cookieHeader || !cookieHeader.includes(cookiePrefix)) {
+    return null;
+  }
+  const rawCookie = cookieHeader
+    .split(";")
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(cookiePrefix));
+  if (!rawCookie) return null;
+  try {
+    return decodeURIComponent(rawCookie.slice(cookiePrefix.length));
+  } catch {
+    return null;
+  }
+}
+
+async function validateSessionCookieAuth(req: Request): Promise<AuthValidationResult> {
+  const token = extractSessionCookieToken(req);
+  const verified = await verifySignedSessionToken(token);
+  if (!verified.valid || !verified.user) {
+    return { authenticated: false, source: "unauthenticated" };
+  }
+
+  const sessionUser = verified.user;
+  if (await isSessionJtiRevoked(sessionUser.jti)) {
+    return { authenticated: false, source: "unauthenticated" };
+  }
+
+  let effectiveRole: AuthRole = sessionUser.role;
+  let effectiveEmail = sessionUser.email;
+  let resolvedUserId: string | undefined = sessionUser.uid;
+
+  try {
+    const dbUser = await findActiveUserSessionState({
+      uid: sessionUser.uid,
+      email: sessionUser.email,
+    });
+
+    if (sessionUser.uid && !dbUser) {
+      return { authenticated: false, source: "unauthenticated" };
+    }
+
+    if (dbUser) {
+      if (dbUser.disabled) {
+        return { authenticated: false, source: "unauthenticated" };
+      }
+      if (typeof sessionUser.tv === "number" && dbUser.tokenVersion !== sessionUser.tv) {
+        return { authenticated: false, source: "unauthenticated" };
+      }
+      resolvedUserId = dbUser.id;
+      effectiveEmail = dbUser.email;
+      effectiveRole = normalizeAuthRole(dbUser.role);
+    }
+  } catch {
+    // Allow non-DB-backed stateless test tokens if database is unavailable in unit tests
+    if (sessionUser.uid) {
+      return { authenticated: false, source: "unauthenticated" };
+    }
+  }
+
+  return {
+    authenticated: true,
+    userId: resolvedUserId,
+    userRole: effectiveRole,
+    userEmail: effectiveEmail,
+    source: "internal_session",
+  };
+}
+
 /**
- * Validates request authorization header against registered API keys in SQLite.
- * Also validates internal UI requests with signed session tokens while providing API gate for external headless requests.
+ * Validates Bearer API keys (scoped role + expiry enforced) or HMAC-SHA256 session cookies
+ * (with DB session revocation + tokenVersion + live RBAC role enforcement).
  */
 export async function validateRequestAuth(req: Request): Promise<AuthValidationResult> {
   const authHeader = req.headers.get("authorization");
 
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    // 1. Authenticated browser session cookie with cryptographic signature verification
-    const cookieHeader = req.headers.get("cookie");
-    const cookiePrefix = `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=`;
-    if (cookieHeader && cookieHeader.includes(cookiePrefix)) {
-      const rawCookie = cookieHeader
-        .split(";")
-        .map((c) => c.trim())
-        .find((c) => c.startsWith(cookiePrefix));
-      let token: string | null = null;
-      if (rawCookie) {
-        try {
-          token = decodeURIComponent(rawCookie.slice(cookiePrefix.length));
-        } catch {
-          token = null;
-        }
-      }
-      const verified = await verifySignedSessionToken(token);
-      if (verified.valid && verified.user) {
-        return {
-          authenticated: true,
-          userRole: verified.user.role,
-          userEmail: verified.user.email,
-          source: "internal_session",
-        };
-      }
-    }
-
-    return { authenticated: false, source: "unauthenticated" };
+    return validateSessionCookieAuth(req);
   }
 
   const token = authHeader.replace("Bearer ", "").trim();
@@ -63,17 +122,23 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
     });
 
     if (matchedKey) {
+      if (matchedKey.expiresAt && matchedKey.expiresAt.getTime() <= Date.now()) {
+        return { authenticated: false, source: "unauthenticated" };
+      }
+
       // Asynchronously bump last used timestamp
-      prisma.apiKey.update({
-        where: { id: matchedKey.id },
-        data: { lastUsedAt: new Date() },
-      }).catch(() => null);
+      prisma.apiKey
+        .update({
+          where: { id: matchedKey.id },
+          data: { lastUsedAt: new Date() },
+        })
+        .catch(() => null);
 
       return {
         authenticated: true,
         keyId: matchedKey.id,
         keyName: matchedKey.name,
-        userRole: "ADMIN",
+        userRole: normalizeAuthRole(matchedKey.role, "ADMIN"),
         source: "api_key",
       };
     }

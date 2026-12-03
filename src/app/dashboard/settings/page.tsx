@@ -21,6 +21,8 @@ import {
   Sliders,
   ShieldCheck,
   Upload,
+  LogOut,
+  Link2,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { BRAND } from "@/config/brand";
@@ -31,19 +33,27 @@ import { Modal } from "@/components/ui/Modal";
 import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
 import { copyTextToClipboard } from "@/lib/utils";
 
+type RbacRole = "ADMIN" | "OPERATOR" | "AUDITOR";
+
 interface TeamMember {
   id: string;
   name: string;
   email: string;
-  role: string;
+  role: RbacRole;
   roleBadge: string;
-  status: "Active" | "Pending";
+  status: "Active" | "Suspended";
+  disabled?: boolean;
+  totpEnabled?: boolean;
+  isCurrentUser?: boolean;
 }
 
 interface ApiKeyItem {
   id: string;
   name: string;
   prefix: string;
+  role?: RbacRole;
+  expiresAt?: string | null;
+  isExpired?: boolean;
   createdAt: string;
   lastUsed: string;
 }
@@ -167,6 +177,10 @@ interface TwoFactorCardProps {
   handleGenerate2fa: () => void;
   handleVerify2fa: (e: React.FormEvent) => void;
   mfaMessage: string | null;
+  recoveryCodes: string[] | null;
+  remainingRecoveryCodes: number | null;
+  revokingAllSessions: boolean;
+  handleRevokeAllOwnSessions: () => void;
 }
 
 function TwoFactorAuthCard({
@@ -183,6 +197,10 @@ function TwoFactorAuthCard({
   handleGenerate2fa,
   handleVerify2fa,
   mfaMessage,
+  recoveryCodes,
+  remainingRecoveryCodes,
+  revokingAllSessions,
+  handleRevokeAllOwnSessions,
 }: TwoFactorCardProps) {
   const isSuccessMessage = mfaMessage?.includes("activated") || mfaMessage?.includes("success");
 
@@ -198,9 +216,27 @@ function TwoFactorAuthCard({
             Strengthen console access with hardware or software-based time-based one-time passwords (Google Authenticator, Authy, 1Password).
           </p>
         </div>
-        <Badge variant={mfaStatus === "ACTIVE" ? "success" : "default"}>
-          {mfaStatus === "ACTIVE" ? "2FA Enforced" : "Not Enrolled"}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={mfaStatus === "ACTIVE" ? "success" : "default"}>
+            {mfaStatus === "ACTIVE" ? "2FA Enforced" : "Not Enrolled"}
+          </Badge>
+          {typeof remainingRecoveryCodes === "number" && mfaStatus === "ACTIVE" && (
+            <span className="text-[11px] font-mono text-slate-400">
+              {remainingRecoveryCodes} backup codes left
+            </span>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            type="button"
+            onClick={handleRevokeAllOwnSessions}
+            disabled={revokingAllSessions}
+            className="gap-1.5 text-xs"
+          >
+            <LogOut className="w-3.5 h-3.5 text-rose-400" />
+            <span>{revokingAllSessions ? "Revoking..." : "Sign Out All Devices"}</span>
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="p-5 space-y-4">
         {!totpSecret ? (
@@ -294,6 +330,61 @@ function TwoFactorAuthCard({
             <span>{mfaMessage}</span>
           </div>
         )}
+
+        {recoveryCodes && recoveryCodes.length > 0 && (
+          <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-500/30 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-amber-300">
+                Single-Use 2FA Backup Recovery Codes (Shown Once)
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copyTextToClipboard(recoveryCodes.join("\n"))}
+                  className="h-7 text-[11px] gap-1"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>Copy Codes</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const blob = new Blob([recoveryCodes.join("\n")], { type: "text/plain;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "veydris-2fa-recovery-codes.txt";
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="h-7 text-[11px] gap-1"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>Download .txt</span>
+                </Button>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-300">
+              Store these 8 codes safely offline. If you lose your authenticator app, enter any unused code on the login 2FA prompt.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              {recoveryCodes.map((code) => (
+                <code
+                  key={code}
+                  className="px-2.5 py-1.5 rounded bg-navy-950 border border-navy-800 text-xs font-mono text-amber-200 text-center select-all"
+                >
+                  {code}
+                </code>
+              ))}
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -309,7 +400,7 @@ function renderApiKeyRows(
   if (isKeysLoading) {
     return (
       <tr>
-        <td colSpan={5} className="py-6 text-center text-slate-500">
+        <td colSpan={7} className="py-6 text-center text-slate-500">
           Loading API tokens from database...
         </td>
       </tr>
@@ -318,48 +409,62 @@ function renderApiKeyRows(
   if (apiKeys.length === 0) {
     return (
       <tr>
-        <td colSpan={5} className="py-6 text-center text-slate-500">
-          No active API keys found. Click &quot;Generate API Key&quot; to issue a token.
+        <td colSpan={7} className="py-6 text-center text-slate-500">
+          No active API keys found. Click &quot;Generate API Key&quot; to issue a scoped token.
         </td>
       </tr>
     );
   }
-  return apiKeys.map((key) => (
-    <tr key={key.id} className="hover:bg-navy-850/50 transition-colors">
-      <td className="py-3.5 px-5 font-semibold text-white">{key.name}</td>
-      <td className="py-3.5 px-5 font-mono text-slate-400">{key.prefix}</td>
-      <td className="py-3.5 px-5 text-slate-400">{key.createdAt}</td>
-      <td className="py-3.5 px-5 text-slate-400">{key.lastUsed}</td>
-      <td className="py-3.5 px-5 text-right flex items-center justify-end gap-2">
-        <button
-          onClick={() => handleCopy(key.id, key.prefix)}
-          className="text-slate-400 hover:text-white p-1.5 rounded hover:bg-navy-800 transition-colors"
-          title="Copy Prefix"
-        >
-          {copiedKey === key.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-        </button>
-        <button
-          onClick={() => handleDeleteKey(key.id)}
-          className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
-          title="Revoke Token"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      </td>
-    </tr>
-  ));
+  return apiKeys.map((key) => {
+    const expiryLabel = key.expiresAt
+      ? new Date(key.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+      : "Never";
+    return (
+      <tr key={key.id} className="hover:bg-navy-850/50 transition-colors">
+        <td className="py-3.5 px-5 font-semibold text-white">{key.name}</td>
+        <td className="py-3.5 px-5">
+          <Badge variant={key.role === "ADMIN" ? "CRITICAL" : "INFO"}>{key.role || "ADMIN"}</Badge>
+        </td>
+        <td className="py-3.5 px-5 font-mono text-slate-400">{key.prefix}</td>
+        <td className="py-3.5 px-5 text-slate-400">{key.createdAt}</td>
+        <td className="py-3.5 px-5 text-slate-400">
+          <span className={key.isExpired ? "text-rose-400 font-semibold" : "text-slate-400"}>
+            {key.isExpired ? `Expired (${expiryLabel})` : expiryLabel}
+          </span>
+        </td>
+        <td className="py-3.5 px-5 text-slate-400">{key.lastUsed}</td>
+        <td className="py-3.5 px-5 text-right flex items-center justify-end gap-2">
+          <button
+            onClick={() => handleCopy(key.id, key.prefix)}
+            className="text-slate-400 hover:text-white p-1.5 rounded hover:bg-navy-800 transition-colors"
+            title="Copy Prefix"
+          >
+            {copiedKey === key.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            onClick={() => handleDeleteKey(key.id)}
+            className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+            title="Revoke Token"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </td>
+      </tr>
+    );
+  });
 }
 
 function renderTeamMemberRows(
   isTeamLoading: boolean,
   teamMembers: TeamMember[],
+  handleUserAction: (userId: string, action: "update_role" | "toggle_disabled" | "revoke_sessions" | "create_reset_link", role?: string) => void,
   handleRemoveTeamMember: (id: string) => void
 ) {
   if (isTeamLoading) {
     return (
       <tr>
         <td colSpan={4} className="py-6 text-center text-slate-500">
-          Loading workspace team members from database...
+          Loading workspace users from database...
         </td>
       </tr>
     );
@@ -368,7 +473,7 @@ function renderTeamMemberRows(
     return (
       <tr>
         <td colSpan={4} className="py-6 text-center text-slate-500">
-          No additional team members invited yet. Click &quot;Invite Member&quot; to persist workspace access in database.
+          No registered workspace accounts found. Click &quot;Invite Member&quot; to provision an RBAC user.
         </td>
       </tr>
     );
@@ -376,29 +481,74 @@ function renderTeamMemberRows(
   return teamMembers.map((member) => (
     <tr key={member.id} className="hover:bg-navy-850/50">
       <td className="py-3.5 px-5">
-        <div className="font-semibold text-white">{member.name}</div>
+        <div className="font-semibold text-white flex items-center gap-2">
+          <span>{member.name}</span>
+          {member.isCurrentUser && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-500/10 text-brand-300 border border-brand-500/20">
+              You
+            </span>
+          )}
+        </div>
         <div className="text-[11px] text-slate-400">{member.email}</div>
       </td>
       <td className="py-3.5 px-5">
-        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${member.roleBadge}`}>
-          {member.role}
-        </span>
+        <select
+          aria-label={`Role for ${member.email}`}
+          value={member.role}
+          disabled={member.isCurrentUser}
+          onChange={(e) => handleUserAction(member.id, "update_role", e.target.value)}
+          className="h-8 px-2 rounded bg-navy-950 border border-navy-800 text-[11px] font-mono text-white disabled:opacity-60 focus:outline-none focus:border-brand-500"
+        >
+          <option value="AUDITOR">AUDITOR</option>
+          <option value="OPERATOR">OPERATOR</option>
+          <option value="ADMIN">ADMIN</option>
+        </select>
       </td>
       <td className="py-3.5 px-5">
-        <Badge variant="success">{member.status}</Badge>
+        <div className="flex items-center gap-1.5">
+          <Badge variant={member.disabled ? "CRITICAL" : "success"}>{member.status}</Badge>
+          {member.totpEnabled && <Badge variant="INFO">2FA</Badge>}
+        </div>
       </td>
       <td className="py-3.5 px-5 text-right">
-        {member.role !== "Owner / SecOps" ? (
+        <div className="inline-flex items-center gap-1.5">
           <button
-            onClick={() => handleRemoveTeamMember(member.id)}
-            className="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-navy-800 transition-colors"
-            title="Remove Team Member"
+            type="button"
+            onClick={() => handleUserAction(member.id, "create_reset_link")}
+            className="text-slate-400 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
+            title="Issue 15m Password Reset Link"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Link2 className="w-3.5 h-3.5" />
           </button>
-        ) : (
-          <span className="text-[10px] text-slate-500 italic">Primary</span>
-        )}
+          <button
+            type="button"
+            onClick={() => handleUserAction(member.id, "revoke_sessions")}
+            className="text-slate-400 hover:text-amber-300 p-1 rounded hover:bg-navy-800 transition-colors"
+            title="Revoke All Active Sessions"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          {!member.isCurrentUser && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleUserAction(member.id, "toggle_disabled")}
+                className="text-slate-400 hover:text-amber-400 px-1.5 py-0.5 text-[10px] rounded hover:bg-navy-800 transition-colors font-mono"
+                title={member.disabled ? "Reactivate User" : "Suspend User"}
+              >
+                {member.disabled ? "Activate" : "Suspend"}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRemoveTeamMember(member.id)}
+                className="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-navy-800 transition-colors"
+                title="Delete User"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+        </div>
       </td>
     </tr>
   ));
@@ -490,6 +640,9 @@ export default function SettingsPage() {
   const [enrolling2fa, setEnrolling2fa] = useState(false);
   const [verifying2fa, setVerifying2fa] = useState(false);
   const [copiedTotpSecret, setCopiedTotpSecret] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [remainingRecoveryCodes, setRemainingRecoveryCodes] = useState<number | null>(null);
+  const [revokingAllSessions, setRevokingAllSessions] = useState(false);
 
   // Backup Restore State
   const [restoring, setRestoring] = useState(false);
@@ -506,10 +659,13 @@ export default function SettingsPage() {
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState("Security Auditor");
+  const [inviteRole, setInviteRole] = useState<RbacRole>("AUDITOR");
+  const [teamActionNotice, setTeamActionNotice] = useState<{ label: string; link?: string } | null>(null);
 
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
   const [isKeysLoading, setIsKeysLoading] = useState(true);
+  const [newKeyRole, setNewKeyRole] = useState<RbacRole>("OPERATOR");
+  const [newKeyExpiresDays, setNewKeyExpiresDays] = useState<string>("90");
 
   const [orgName, setOrgName] = useState(`${BRAND.name} Security Operations`);
   const [primaryDomain, setPrimaryDomain] = useState<string>(BRAND.productionHost);
@@ -775,7 +931,18 @@ export default function SettingsPage() {
       const stored = localStorage.getItem("veydris_user");
       if (stored) {
         const u = JSON.parse(stored);
-        if (u.email) setCurrentUserEmail(u.email);
+        if (u.email) {
+          setCurrentUserEmail(u.email);
+          fetch(`/api/auth/2fa?status=true&email=${encodeURIComponent(u.email)}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((statusData) => {
+              if (statusData?.totpEnabled) {
+                setMfaStatus("ACTIVE");
+                setRemainingRecoveryCodes(statusData.remainingRecoveryCodes ?? 0);
+              }
+            })
+            .catch(() => null);
+        }
       }
     } catch (err) {
       console.warn("Failed to parse saved user session metadata", err);
@@ -818,10 +985,19 @@ export default function SettingsPage() {
           role: inviteRole,
         }),
       });
-      if (!res.ok) return;
       const data = await res.json();
+      if (!res.ok) {
+        setTeamActionNotice({ label: data.error || "Failed to provision user." });
+        return;
+      }
       if (data.members) {
         setTeamMembers(data.members);
+      }
+      if (data.inviteUrl) {
+        setTeamActionNotice({
+          label: `User created (${inviteRole}). Share this 24-hour one-time activation link:`,
+          link: `${instanceOrigin}${data.inviteUrl}`,
+        });
       }
       setInviteName("");
       setInviteEmail("");
@@ -831,14 +1007,46 @@ export default function SettingsPage() {
     }
   };
 
+  const handleUserAction = async (
+    userId: string,
+    action: "update_role" | "toggle_disabled" | "revoke_sessions" | "create_reset_link",
+    role?: string
+  ) => {
+    try {
+      const res = await fetch("/api/settings/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, action, ...(role ? { role } : {}) }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setTeamActionNotice({ label: data.error || "Action denied." });
+        return;
+      }
+      if (data.members) {
+        setTeamMembers(data.members);
+      }
+      if (data.resetUrl) {
+        setTeamActionNotice({
+          label: `15-minute single-use password reset link for ${data.email}:`,
+          link: `${instanceOrigin}${data.resetUrl}`,
+        });
+      } else if (action === "revoke_sessions") {
+        setTeamActionNotice({ label: "All active sessions revoked for user." });
+      }
+    } catch (err) {
+      console.error("Failed to update user", err);
+    }
+  };
+
   const handleRemoveTeamMember = async (id: string) => {
     try {
       const res = await fetch(`/api/settings/team?id=${id}`, { method: "DELETE" });
       const data = await res.json();
       if (res.ok && data.members) {
         setTeamMembers(data.members);
-      } else {
-        setTeamMembers((prev) => prev.filter((m) => m.id !== id));
+      } else if (!res.ok) {
+        setTeamActionNotice({ label: data.error || "Cannot remove user." });
       }
     } catch (err) {
       console.error("Failed to remove team member", err);
@@ -867,10 +1075,15 @@ export default function SettingsPage() {
 
   const handleCreateKey = async () => {
     try {
+      const expiresInDays = newKeyExpiresDays === "never" ? null : Number.parseInt(newKeyExpiresDays, 10);
       const res = await fetch("/api/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "CI/CD Security Runner Token" }),
+        body: JSON.stringify({
+          name: `CI/CD ${newKeyRole} Token`,
+          role: newKeyRole,
+          expiresInDays,
+        }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -933,8 +1146,12 @@ export default function SettingsPage() {
       const data = await res.json();
       if (res.ok && data.success) {
         setMfaStatus("ACTIVE");
-        setMfaMessage("Two-Factor Authentication successfully activated!");
+        setMfaMessage(data.message || "Two-Factor Authentication successfully activated!");
         setTotpCode("");
+        if (Array.isArray(data.recoveryCodes)) {
+          setRecoveryCodes(data.recoveryCodes);
+          setRemainingRecoveryCodes(data.recoveryCodes.length);
+        }
       } else {
         setMfaMessage(data.error || "Invalid 2FA verification code.");
       }
@@ -942,6 +1159,21 @@ export default function SettingsPage() {
       setMfaMessage(err instanceof Error ? err.message : "Failed to verify 2FA code.");
     } finally {
       setVerifying2fa(false);
+    }
+  };
+
+  const handleRevokeAllOwnSessions = async () => {
+    setRevokingAllSessions(true);
+    try {
+      const res = await fetch("/api/auth/session?all=true", { method: "DELETE" });
+      if (res.ok) {
+        localStorage.removeItem("veydris_user");
+        window.location.href = "/login";
+      }
+    } catch (err) {
+      console.error("Failed to revoke all sessions", err);
+    } finally {
+      setRevokingAllSessions(false);
     }
   };
 
@@ -1096,24 +1328,51 @@ export default function SettingsPage() {
           handleGenerate2fa={handleGenerate2fa}
           handleVerify2fa={handleVerify2fa}
           mfaMessage={mfaMessage}
+          recoveryCodes={recoveryCodes}
+          remainingRecoveryCodes={remainingRecoveryCodes}
+          revokingAllSessions={revokingAllSessions}
+          handleRevokeAllOwnSessions={handleRevokeAllOwnSessions}
         />
 
         {/* API Tokens */}
         <Card>
-          <CardHeader className="flex items-center justify-between">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Key className="w-4 h-4 text-brand-400" />
-                API Access Tokens
+                API Access Tokens (Scoped &amp; Expiring)
               </CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">
-                Use these tokens to trigger headless scans from GitHub Actions or GitLab CI.
+                Issue least-privilege Bearer tokens for GitHub Actions, GitLab CI, or headless auditors.
               </p>
             </div>
-            <Button size="sm" variant="primary" onClick={handleCreateKey} className="gap-1.5">
-              <Plus className="w-4 h-4" />
-              <span>Generate API Key</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="API Key Role Scope"
+                value={newKeyRole}
+                onChange={(e) => setNewKeyRole(e.target.value as RbacRole)}
+                className="h-9 px-2.5 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+              >
+                <option value="AUDITOR">AUDITOR (Read-Only)</option>
+                <option value="OPERATOR">OPERATOR (Scans)</option>
+                <option value="ADMIN">ADMIN (Full)</option>
+              </select>
+              <select
+                aria-label="API Key Expiration"
+                value={newKeyExpiresDays}
+                onChange={(e) => setNewKeyExpiresDays(e.target.value)}
+                className="h-9 px-2.5 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+              >
+                <option value="30">30 Days</option>
+                <option value="90">90 Days</option>
+                <option value="365">1 Year</option>
+                <option value="never">No Expiry</option>
+              </select>
+              <Button size="sm" variant="primary" onClick={handleCreateKey} className="gap-1.5">
+                <Plus className="w-4 h-4" />
+                <span>Generate API Key</span>
+              </Button>
+            </div>
           </CardHeader>
           {newlyGeneratedToken && (
             <div className="mx-5 mb-4 p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/30 space-y-2">
@@ -1162,8 +1421,10 @@ export default function SettingsPage() {
               <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
                 <tr>
                   <th className="py-3 px-5">Token Identifier</th>
+                  <th className="py-3 px-5">Scope</th>
                   <th className="py-3 px-5">Key Prefix</th>
                   <th className="py-3 px-5">Created</th>
+                  <th className="py-3 px-5">Expires</th>
                   <th className="py-3 px-5">Last Used</th>
                   <th className="py-3 px-5 text-right">Action</th>
                 </tr>
@@ -1425,18 +1686,54 @@ export default function SettingsPage() {
               Invite Member
             </Button>
           </CardHeader>
+          {teamActionNotice && (
+            <div className="mx-5 mb-4 p-3.5 rounded-xl bg-brand-950/40 border border-brand-500/30 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-brand-200 font-medium">{teamActionNotice.label}</span>
+                <button
+                  type="button"
+                  onClick={() => setTeamActionNotice(null)}
+                  className="text-slate-400 hover:text-white font-mono text-[11px]"
+                >
+                  Dismiss
+                </button>
+              </div>
+              {teamActionNotice.link && (
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 px-2.5 py-1.5 rounded bg-navy-950 border border-navy-800 font-mono text-[11px] text-emerald-300 truncate select-all">
+                    {teamActionNotice.link}
+                  </code>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void copyTextToClipboard(teamActionNotice.link || "")}
+                    className="h-7 text-[11px] shrink-0 gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Copy Link</span>
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
           <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
                 <tr>
                   <th className="py-3 px-5">Name &amp; Email</th>
-                  <th className="py-3 px-5">Role Permission</th>
+                  <th className="py-3 px-5">RBAC Role</th>
                   <th className="py-3 px-5">Status</th>
                   <th className="py-3 px-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {renderTeamMemberRows(isTeamLoading, teamMembers, handleRemoveTeamMember)}
+                {renderTeamMemberRows(
+                  isTeamLoading,
+                  teamMembers,
+                  handleUserAction,
+                  handleRemoveTeamMember
+                )}
               </tbody>
             </table>
           </CardContent>
@@ -1446,8 +1743,8 @@ export default function SettingsPage() {
         <Modal
           isOpen={isInviteModalOpen}
           onClose={() => setIsInviteModalOpen(false)}
-          title="Invite SecOps Team Member"
-          description="Grant team access with granular role-based security permissions."
+          title="Provision RBAC User Account"
+          description="Create a real authenticated user account and generate a 24-hour single-use password activation link."
         >
           <form onSubmit={handleAddTeamMember} className="space-y-4">
             <div className="space-y-1.5">
@@ -1478,12 +1775,12 @@ export default function SettingsPage() {
               <label className="text-xs font-medium text-slate-300">Role &amp; Permission Level</label>
               <select
                 value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value)}
+                onChange={(e) => setInviteRole(e.target.value as RbacRole)}
                 className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
               >
-                <option value="Security Auditor">Security Auditor (Read-only + Reports)</option>
-                <option value="DevOps Engineer">DevOps Engineer (Target &amp; Scan Runner)</option>
-                <option value="Security Admin">Security Admin (Full Management)</option>
+                <option value="AUDITOR">AUDITOR (Read-only Dashboards &amp; Reports)</option>
+                <option value="OPERATOR">OPERATOR (Targets, Scans &amp; Triage)</option>
+                <option value="ADMIN">ADMIN (Full Workspace &amp; User Control)</option>
               </select>
             </div>
 

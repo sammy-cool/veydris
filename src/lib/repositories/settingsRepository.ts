@@ -9,8 +9,18 @@ export async function createApiKeyRecord(data: {
   name: string;
   prefix: string;
   keyHash: string;
+  role?: "ADMIN" | "OPERATOR" | "AUDITOR";
+  expiresAt?: Date | null;
 }) {
-  return prisma.apiKey.create({ data });
+  return prisma.apiKey.create({
+    data: {
+      name: data.name,
+      prefix: data.prefix,
+      keyHash: data.keyHash,
+      role: data.role || "ADMIN",
+      expiresAt: data.expiresAt ?? null,
+    },
+  });
 }
 
 export async function deleteApiKeyById(id: string) {

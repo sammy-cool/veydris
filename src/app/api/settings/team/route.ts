@@ -1,17 +1,77 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { BRAND } from "@/config/brand";
 import { enforceRbac } from "@/lib/auth/rbac";
-import { parseJsonBody, isPrismaNotFoundError } from "@/lib/api/apiResponse";
+import { isPrismaNotFoundError, parseJsonBody } from "@/lib/api/apiResponse";
+import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { AUTH_CONSTANTS } from "@/constants";
 import {
-  listTeamMembers,
-  findTeamMemberByEmail,
-  findTeamMemberById,
-  createTeamMemberRecord,
-  deleteTeamMemberById,
-} from "@/lib/repositories/settingsRepository";
+  countActiveAdmins,
+  createPasswordResetTokenRecord,
+  deleteWorkspaceUserById,
+  findUserById,
+  incrementUserTokenVersion,
+  listWorkspaceUsers,
+  provisionInvitedUserAtomic,
+  setWorkspaceUserDisabled,
+  updateWorkspaceUserRole,
+} from "@/lib/repositories/userRepository";
 
 const teamEmailSchema = z.string().trim().toLowerCase().email();
+
+type RbacRole = "ADMIN" | "OPERATOR" | "AUDITOR";
+
+const ROLE_LABELS: Record<RbacRole, string> = {
+  ADMIN: "ADMIN (Full Control)",
+  OPERATOR: "OPERATOR (Scans & Triage)",
+  AUDITOR: "AUDITOR (Read-Only & Compliance)",
+};
+
+const ROLE_BADGES: Record<RbacRole, string> = {
+  ADMIN: "bg-brand-500/10 text-brand-400 border-brand-500/20",
+  OPERATOR: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+  AUDITOR: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+};
+
+function normalizeInviteRole(raw: unknown): RbacRole {
+  const val = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+  if (val === "ADMIN" || val.includes("ADMIN") || val.includes("OWNER")) return "ADMIN";
+  if (val === "OPERATOR" || val.includes("DEVOPS") || val.includes("ENGINEER")) return "OPERATOR";
+  return "AUDITOR";
+}
+
+function serializeWorkspaceUser(
+  u: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    disabled: boolean;
+    totpEnabled: boolean;
+    createdAt: Date;
+  },
+  currentEmail?: string
+) {
+  const canonicalRole: RbacRole =
+    u.role === "ADMIN" || u.role === "OPERATOR" ? u.role : "AUDITOR";
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: canonicalRole,
+    roleLabel: ROLE_LABELS[canonicalRole],
+    roleBadge: ROLE_BADGES[canonicalRole],
+    status: u.disabled ? "Suspended" : "Active",
+    disabled: u.disabled,
+    totpEnabled: u.totpEnabled,
+    createdAt: u.createdAt.toISOString(),
+    isCurrentUser: Boolean(currentEmail && currentEmail.toLowerCase() === u.email.toLowerCase()),
+  };
+}
+
+async function listSerializedWorkspaceUsers(currentEmail?: string) {
+  const users = await listWorkspaceUsers();
+  return users.map((u) => serializeWorkspaceUser(u, currentEmail));
+}
 
 export async function GET(req: Request) {
   try {
@@ -20,10 +80,10 @@ export async function GET(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const members = await listTeamMembers();
+    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail);
     return NextResponse.json(members);
   } catch {
-    return NextResponse.json({ error: "Failed to load team members" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to load workspace users" }, { status: 500 });
   }
 }
 
@@ -46,35 +106,149 @@ export async function POST(req: Request) {
     if (!parsedEmail.success) {
       return NextResponse.json({ error: "A valid email address is required" }, { status: 400 });
     }
-    const normalizedEmail = parsedEmail.data;
-    const trimmedName = name.trim();
 
-    const existing = await findTeamMemberByEmail(normalizedEmail);
-    if (existing) {
-      return NextResponse.json({ error: "Team member with this email already exists" }, { status: 409 });
-    }
-
-    const roleBadgeMap: Record<string, string> = {
-      "Security Admin": "bg-brand-500/10 text-brand-400 border-brand-500/20",
-      "DevOps Engineer": "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
-      "Security Auditor": "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
-      "Service Account": "bg-slate-800 text-slate-300 border-slate-700",
-    };
-
-    const safeRole = typeof role === "string" && role.trim() ? role.trim() : "Security Auditor";
-
-    const newMember = await createTeamMemberRecord({
-      name: trimmedName,
-      email: normalizedEmail,
-      role: safeRole,
-      roleBadge: roleBadgeMap[safeRole] || "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
-      status: "Active",
+    const canonicalRole = normalizeInviteRole(role || AUTH_CONSTANTS.PUBLIC_REGISTRATION_ROLE);
+    const provisioned = await provisionInvitedUserAtomic({
+      email: parsedEmail.data,
+      name: name.trim(),
+      role: canonicalRole,
+      ttlHours: 24,
     });
 
-    const allMembers = await listTeamMembers();
-    return NextResponse.json({ success: true, member: newMember, members: allMembers }, { status: 201 });
+    if (provisioned.conflict) {
+      return NextResponse.json(
+        { error: "A user with this email address already exists" },
+        { status: 409 }
+      );
+    }
+
+    await recordAuditEvent({
+      actor: rbac.auth.userEmail || rbac.auth.keyName || "Admin",
+      action: "RBAC_USER_PROVISIONED",
+      severity: "WARNING",
+      details: {
+        userId: provisioned.user.id,
+        email: provisioned.user.email,
+        role: canonicalRole,
+      },
+    });
+
+    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail);
+    return NextResponse.json(
+      {
+        success: true,
+        member: serializeWorkspaceUser(provisioned.user, rbac.auth.userEmail),
+        inviteUrl: `/reset-password?token=${encodeURIComponent(provisioned.rawToken)}`,
+        expiresAt: provisioned.expiresAt.toISOString(),
+        members,
+      },
+      { status: 201 }
+    );
   } catch {
-    return NextResponse.json({ error: "Failed to invite team member" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to provision team user" }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const rbac = await enforceRbac(req, ["ADMIN"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const { userId, action, role, disabled } = parsedBody.data;
+
+    if (typeof userId !== "string" || !userId.trim()) {
+      return NextResponse.json({ error: "userId is required" }, { status: 400 });
+    }
+
+    const targetUser = await findUserById(userId.trim());
+    if (!targetUser) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    const isSelf = Boolean(
+      rbac.auth.userEmail && rbac.auth.userEmail.toLowerCase() === targetUser.email.toLowerCase()
+    );
+
+    if (action === "update_role") {
+      const nextRole = normalizeInviteRole(role);
+      if (targetUser.role === "ADMIN" && nextRole !== "ADMIN") {
+        const otherAdmins = await countActiveAdmins(targetUser.id);
+        if (otherAdmins === 0) {
+          return NextResponse.json(
+            { error: "Cannot demote the last active ADMIN account." },
+            { status: 403 }
+          );
+        }
+      }
+      await updateWorkspaceUserRole(targetUser.id, nextRole);
+      await recordAuditEvent({
+        actor: rbac.auth.userEmail || "Admin",
+        action: "RBAC_ROLE_UPDATED",
+        severity: "WARNING",
+        details: { userId: targetUser.id, email: targetUser.email, newRole: nextRole },
+      });
+    } else if (action === "toggle_disabled") {
+      const nextDisabled = typeof disabled === "boolean" ? disabled : !targetUser.disabled;
+      if (nextDisabled && isSelf) {
+        return NextResponse.json(
+          { error: "Cannot suspend your own active session account." },
+          { status: 403 }
+        );
+      }
+      if (nextDisabled && targetUser.role === "ADMIN") {
+        const otherAdmins = await countActiveAdmins(targetUser.id);
+        if (otherAdmins === 0) {
+          return NextResponse.json(
+            { error: "Cannot suspend the last active ADMIN account." },
+            { status: 403 }
+          );
+        }
+      }
+      await setWorkspaceUserDisabled(targetUser.id, nextDisabled);
+      await recordAuditEvent({
+        actor: rbac.auth.userEmail || "Admin",
+        action: nextDisabled ? "RBAC_USER_SUSPENDED" : "RBAC_USER_REACTIVATED",
+        severity: "WARNING",
+        details: { userId: targetUser.id, email: targetUser.email },
+      });
+    } else if (action === "revoke_sessions") {
+      await incrementUserTokenVersion(targetUser.id);
+      await recordAuditEvent({
+        actor: rbac.auth.userEmail || "Admin",
+        action: "USER_SESSIONS_REVOKED",
+        severity: "WARNING",
+        details: { userId: targetUser.id, email: targetUser.email },
+      });
+    } else if (action === "create_reset_link") {
+      const { rawToken, expiresAt } = await createPasswordResetTokenRecord(
+        targetUser.id,
+        "RESET",
+        15
+      );
+      await recordAuditEvent({
+        actor: rbac.auth.userEmail || "Admin",
+        action: "PASSWORD_RESET_LINK_ISSUED",
+        severity: "WARNING",
+        details: { userId: targetUser.id, email: targetUser.email },
+      });
+      return NextResponse.json({
+        success: true,
+        resetUrl: `/reset-password?token=${encodeURIComponent(rawToken)}`,
+        expiresAt: expiresAt.toISOString(),
+        email: targetUser.email,
+      });
+    } else {
+      return NextResponse.json({ error: "Unsupported user action" }, { status: 400 });
+    }
+
+    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail);
+    return NextResponse.json({ success: true, members });
+  } catch {
+    return NextResponse.json({ error: "Failed to update workspace user" }, { status: 500 });
   }
 }
 
@@ -92,25 +266,45 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Member id is required" }, { status: 400 });
     }
 
-    const targetMember = await findTeamMemberById(id);
-    if (targetMember && (targetMember.role === "Owner / SecOps" || targetMember.email === BRAND.defaultAdminEmail)) {
+    const targetUser = await findUserById(id);
+    if (!targetUser) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    if (
+      rbac.auth.userEmail &&
+      rbac.auth.userEmail.toLowerCase() === targetUser.email.toLowerCase()
+    ) {
       return NextResponse.json(
-        { error: "Cannot remove the primary workspace owner." },
+        { error: "Cannot delete your own currently signed-in account." },
         { status: 403 }
       );
     }
 
-    try {
-      await deleteTeamMemberById(id);
-    } catch (err) {
-      if (isPrismaNotFoundError(err)) {
-        return NextResponse.json({ error: "Team member not found" }, { status: 404 });
+    if (targetUser.role === "ADMIN" && !targetUser.disabled) {
+      const otherAdmins = await countActiveAdmins(targetUser.id);
+      if (otherAdmins === 0) {
+        return NextResponse.json(
+          { error: "Cannot remove the primary / last active ADMIN account." },
+          { status: 403 }
+        );
       }
-      throw err;
     }
-    const allMembers = await listTeamMembers();
-    return NextResponse.json({ success: true, members: allMembers });
-  } catch {
-    return NextResponse.json({ error: "Failed to remove team member" }, { status: 500 });
+
+    await deleteWorkspaceUserById(id);
+    await recordAuditEvent({
+      actor: rbac.auth.userEmail || "Admin",
+      action: "RBAC_USER_DELETED",
+      severity: "WARNING",
+      details: { userId: id, email: targetUser.email },
+    });
+
+    const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail);
+    return NextResponse.json({ success: true, members });
+  } catch (err) {
+    if (isPrismaNotFoundError(err)) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+    return NextResponse.json({ error: "Failed to remove workspace user" }, { status: 500 });
   }
 }
