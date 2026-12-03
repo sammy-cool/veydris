@@ -32,6 +32,8 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
 import { copyTextToClipboard } from "@/lib/utils";
+import { isAdminRole, ROLE_CAPABILITIES } from "@/config/rbac";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 type RbacRole = "ADMIN" | "OPERATOR" | "AUDITOR";
 
@@ -423,7 +425,7 @@ function renderApiKeyRows(
       <tr key={key.id} className="hover:bg-navy-850/50 transition-colors">
         <td className="py-3.5 px-5 font-semibold text-white">{key.name}</td>
         <td className="py-3.5 px-5">
-          <Badge variant={key.role === "ADMIN" ? "CRITICAL" : "INFO"}>{key.role || "ADMIN"}</Badge>
+          <Badge variant={key.role === "ADMIN" ? "CRITICAL" : "INFO"}>{key.role || "OPERATOR"}</Badge>
         </td>
         <td className="py-3.5 px-5 font-mono text-slate-400">{key.prefix}</td>
         <td className="py-3.5 px-5 text-slate-400">{key.createdAt}</td>
@@ -457,6 +459,7 @@ function renderApiKeyRows(
 function renderTeamMemberRows(
   isTeamLoading: boolean,
   teamMembers: TeamMember[],
+  isAdmin: boolean,
   handleUserAction: (userId: string, action: "update_role" | "toggle_disabled" | "revoke_sessions" | "create_reset_link", role?: string) => void,
   handleRemoveTeamMember: (id: string) => void
 ) {
@@ -492,17 +495,23 @@ function renderTeamMemberRows(
         <div className="text-[11px] text-slate-400">{member.email}</div>
       </td>
       <td className="py-3.5 px-5">
-        <select
-          aria-label={`Role for ${member.email}`}
-          value={member.role}
-          disabled={member.isCurrentUser}
-          onChange={(e) => handleUserAction(member.id, "update_role", e.target.value)}
-          className="h-8 px-2 rounded bg-navy-950 border border-navy-800 text-[11px] font-mono text-white disabled:opacity-60 focus:outline-none focus:border-brand-500"
-        >
-          <option value="AUDITOR">AUDITOR</option>
-          <option value="OPERATOR">OPERATOR</option>
-          <option value="ADMIN">ADMIN</option>
-        </select>
+        {isAdmin ? (
+          <select
+            aria-label={`Role for ${member.email}`}
+            value={member.role}
+            disabled={member.isCurrentUser}
+            onChange={(e) => handleUserAction(member.id, "update_role", e.target.value)}
+            className="h-8 px-2 rounded bg-navy-950 border border-navy-800 text-[11px] font-mono text-white disabled:opacity-60 focus:outline-none focus:border-brand-500"
+          >
+            <option value="AUDITOR">AUDITOR</option>
+            <option value="OPERATOR">OPERATOR</option>
+            <option value="ADMIN">ADMIN</option>
+          </select>
+        ) : (
+          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold font-mono border ${member.roleBadge}`}>
+            {member.role}
+          </span>
+        )}
       </td>
       <td className="py-3.5 px-5">
         <div className="flex items-center gap-1.5">
@@ -511,44 +520,48 @@ function renderTeamMemberRows(
         </div>
       </td>
       <td className="py-3.5 px-5 text-right">
-        <div className="inline-flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => handleUserAction(member.id, "create_reset_link")}
-            className="text-slate-400 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
-            title="Issue 15m Password Reset Link"
-          >
-            <Link2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleUserAction(member.id, "revoke_sessions")}
-            className="text-slate-400 hover:text-amber-300 p-1 rounded hover:bg-navy-800 transition-colors"
-            title="Revoke All Active Sessions"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          {!member.isCurrentUser && (
-            <>
-              <button
-                type="button"
-                onClick={() => handleUserAction(member.id, "toggle_disabled")}
-                className="text-slate-400 hover:text-amber-400 px-1.5 py-0.5 text-[10px] rounded hover:bg-navy-800 transition-colors font-mono"
-                title={member.disabled ? "Reactivate User" : "Suspend User"}
-              >
-                {member.disabled ? "Activate" : "Suspend"}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleRemoveTeamMember(member.id)}
-                className="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-navy-800 transition-colors"
-                title="Delete User"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
-        </div>
+        {isAdmin ? (
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleUserAction(member.id, "create_reset_link")}
+              className="text-slate-400 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
+              title="Issue 15m Password Reset Link"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleUserAction(member.id, "revoke_sessions")}
+              className="text-slate-400 hover:text-amber-300 p-1 rounded hover:bg-navy-800 transition-colors"
+              title="Revoke All Active Sessions"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            {!member.isCurrentUser && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleUserAction(member.id, "toggle_disabled")}
+                  className="text-slate-400 hover:text-amber-400 px-1.5 py-0.5 text-[10px] rounded hover:bg-navy-800 transition-colors font-mono"
+                  title={member.disabled ? "Reactivate User" : "Suspend User"}
+                >
+                  {member.disabled ? "Activate" : "Suspend"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveTeamMember(member.id)}
+                  className="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-navy-800 transition-colors"
+                  title="Delete User"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <span className="text-[10px] text-slate-500 font-mono">Read-only</span>
+        )}
       </td>
     </tr>
   ));
@@ -622,6 +635,9 @@ function renderCustomRuleRows(
 }
 
 export default function SettingsPage() {
+  const sessionUser = useCurrentUser();
+  const isAdmin = isAdminRole(sessionUser.role);
+  const roleSpec = ROLE_CAPABILITIES[sessionUser.role];
   const [instanceOrigin, setInstanceOrigin] = useState<string>(BRAND.productionUrl);
 
   useEffect(() => {
@@ -660,7 +676,11 @@ export default function SettingsPage() {
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<RbacRole>("AUDITOR");
-  const [teamActionNotice, setTeamActionNotice] = useState<{ label: string; link?: string } | null>(null);
+  const [teamActionNotice, setTeamActionNotice] = useState<{
+    label: string;
+    link?: string;
+    shareMessage?: string;
+  } | null>(null);
 
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
   const [isKeysLoading, setIsKeysLoading] = useState(true);
@@ -921,37 +941,35 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
-    fetchKeys();
     fetchRules();
     fetchTeam();
     fetchSchedule();
     fetchWebhook();
     fetchSonarConfig();
-    try {
-      const stored = localStorage.getItem("veydris_user");
-      if (stored) {
-        const u = JSON.parse(stored);
-        if (u.email) {
-          setCurrentUserEmail(u.email);
-          fetch(`/api/auth/2fa?status=true&email=${encodeURIComponent(u.email)}`)
-            .then((r) => (r.ok ? r.json() : null))
-            .then((statusData) => {
-              if (statusData?.totpEnabled) {
-                setMfaStatus("ACTIVE");
-                setRemainingRecoveryCodes(statusData.remainingRecoveryCodes ?? 0);
-              }
-            })
-            .catch(() => null);
-        }
-      }
-    } catch (err) {
-      console.warn("Failed to parse saved user session metadata", err);
-    }
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
     if (savedOrg) setOrgName(savedOrg);
     if (savedDomain) setPrimaryDomain(savedDomain);
   }, []);
+
+  useEffect(() => {
+    if (!sessionUser.loaded) return;
+    setCurrentUserEmail(sessionUser.email);
+    if (isAdminRole(sessionUser.role)) {
+      fetchKeys();
+    } else {
+      setIsKeysLoading(false);
+    }
+    fetch(`/api/auth/2fa?status=true&email=${encodeURIComponent(sessionUser.email)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((statusData) => {
+        if (statusData?.totpEnabled) {
+          setMfaStatus("ACTIVE");
+          setRemainingRecoveryCodes(statusData.remainingRecoveryCodes ?? 0);
+        }
+      })
+      .catch(() => null);
+  }, [sessionUser.loaded, sessionUser.email, sessionUser.role]);
 
   const handleSaveSchedule = async (freq: string) => {
     setScanSchedule(freq);
@@ -994,9 +1012,12 @@ export default function SettingsPage() {
         setTeamMembers(data.members);
       }
       if (data.inviteUrl) {
+        const fullLink = `${instanceOrigin}${data.inviteUrl}`;
+        const spec = ROLE_CAPABILITIES[inviteRole];
         setTeamActionNotice({
           label: `User created (${inviteRole}). Share this 24-hour one-time activation link:`,
-          link: `${instanceOrigin}${data.inviteUrl}`,
+          link: fullLink,
+          shareMessage: `You have been invited to ${BRAND.name} SecOps Console as ${spec.role} (${spec.title}).\nCapabilities: ${spec.summary}\nActivate your account & set password (valid 24h): ${fullLink}`,
         });
       }
       setInviteName("");
@@ -1267,6 +1288,27 @@ export default function SettingsPage() {
       />
 
       <div className="p-6 space-y-6 max-w-5xl">
+        {/* Live Session RBAC Banner */}
+        <Card className="border-brand-500/20 bg-navy-900/80">
+          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-white">Your Active Session Access:</span>
+                <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${roleSpec.badgeClasses}`}>
+                  {sessionUser.role}
+                </span>
+                <span className="text-xs text-slate-300">({sessionUser.email})</span>
+              </div>
+              <p className="text-xs text-slate-400">
+                {roleSpec.title} &mdash; {roleSpec.summary}
+              </p>
+            </div>
+            {!isAdmin && (
+              <Badge variant="INFO">Admin Settings Locked</Badge>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Workspace Profile */}
         <Card>
           <CardHeader>
@@ -1334,7 +1376,8 @@ export default function SettingsPage() {
           handleRevokeAllOwnSessions={handleRevokeAllOwnSessions}
         />
 
-        {/* API Tokens */}
+        {/* API Tokens (ADMIN Only) */}
+        {isAdmin && (
         <Card>
           <CardHeader className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1435,6 +1478,7 @@ export default function SettingsPage() {
             </table>
           </CardContent>
         </Card>
+        )}
 
         {/* CI/CD Pipeline Security Gate Automation */}
         <Card className="border-brand-500/20">
@@ -1674,17 +1718,23 @@ export default function SettingsPage() {
                 <Users className="w-4 h-4 text-blue-400" />
                 SecOps Team Members &amp; RBAC
               </CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">Configured roles and access permissions</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {sessionUser.publicRegistrationEnabled
+                  ? "Public registration is ENABLED (self-signups join as AUDITOR; Admin can upgrade roles here)."
+                  : "Invite-only workspace perimeter (ALLOW_PUBLIC_REGISTRATION is closed): Admin provisions accounts here via 24h links."}
+              </p>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setIsInviteModalOpen(true)}
-              className="gap-1.5 text-xs"
-            >
-              <Plus className="w-3.5 h-3.5 text-brand-400" />
-              Invite Member
-            </Button>
+            {isAdmin && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsInviteModalOpen(true)}
+                className="gap-1.5 text-xs"
+              >
+                <Plus className="w-3.5 h-3.5 text-brand-400" />
+                Invite Member
+              </Button>
+            )}
           </CardHeader>
           {teamActionNotice && (
             <div className="mx-5 mb-4 p-3.5 rounded-xl bg-brand-950/40 border border-brand-500/30 space-y-2 text-xs">
@@ -1699,8 +1749,8 @@ export default function SettingsPage() {
                 </button>
               </div>
               {teamActionNotice.link && (
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 px-2.5 py-1.5 rounded bg-navy-950 border border-navy-800 font-mono text-[11px] text-emerald-300 truncate select-all">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded bg-navy-950 border border-navy-800 font-mono text-[11px] text-emerald-300 truncate select-all">
                     {teamActionNotice.link}
                   </code>
                   <Button
@@ -1713,6 +1763,18 @@ export default function SettingsPage() {
                     <Copy className="w-3 h-3" />
                     <span>Copy Link</span>
                   </Button>
+                  {teamActionNotice.shareMessage && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      onClick={() => void copyTextToClipboard(teamActionNotice.shareMessage || "")}
+                      className="h-7 text-[11px] shrink-0 gap-1"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>Copy Invite Message</span>
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -1731,6 +1793,7 @@ export default function SettingsPage() {
                 {renderTeamMemberRows(
                   isTeamLoading,
                   teamMembers,
+                  isAdmin,
                   handleUserAction,
                   handleRemoveTeamMember
                 )}
@@ -2112,16 +2175,17 @@ export default function SettingsPage() {
               </Button>
             </div>
 
-            {/* Restore Database Backup Snapshot */}
+            {/* Restore Database Backup Snapshot (ADMIN Only) */}
+            {isAdmin && (
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
               <div className="space-y-1">
                 <div className="text-xs font-semibold text-white flex items-center gap-2">
                   <Upload className="w-3.5 h-3.5 text-cyan-400" />
-                  Restore Disaster Recovery Backup (.json)
-                </div>
-                <p className="text-xs text-slate-400 max-w-lg">
-                  Upload a previously exported Veydris JSON backup snapshot to restore targets and custom rules with cryptographic verification.
-                </p>
+                <span>Restore Database Backup</span>
+              </div>
+              <p className="text-xs text-slate-400 max-w-lg">
+                Upload a previously exported Veydris JSON backup snapshot to restore targets and custom rules with cryptographic verification.
+              </p>
               </div>
               <label className="inline-flex items-center justify-center h-8 px-3 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 cursor-pointer transition-colors whitespace-nowrap gap-1.5">
                 <Upload className={`w-3.5 h-3.5 text-cyan-400 ${restoring ? "animate-spin" : ""}`} />
@@ -2135,6 +2199,7 @@ export default function SettingsPage() {
                 />
               </label>
             </div>
+            )}
 
             {restoreResult && (
               <div
@@ -2153,6 +2218,7 @@ export default function SettingsPage() {
               </div>
             )}
 
+            {isAdmin && (
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
               <div className="space-y-1">
                 <div className="text-xs font-semibold text-white flex items-center gap-2">
@@ -2183,6 +2249,7 @@ export default function SettingsPage() {
                 )}
               </Button>
             </div>
+            )}
 
             {seedResult && (
               <div

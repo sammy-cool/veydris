@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Shield, Lock, ArrowRight, AlertCircle, CheckCircle2, KeyRound } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/Button";
+import { normalizeRbacRole, ROLE_CAPABILITIES } from "@/config/rbac";
 
 interface TokenMetadata {
   valid: boolean;
@@ -124,6 +125,22 @@ function ResetPasswordForm() {
             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
             <span>Single-use token verified. Prior sessions will be revoked upon confirmation.</span>
           </div>
+
+          {(() => {
+            const spec = ROLE_CAPABILITIES[normalizeRbacRole(meta.role)];
+            return (
+              <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1.5 text-xs">
+                <div className="font-semibold text-white">
+                  Assigned Access Level: <span className="text-brand-400 font-mono">{spec.role}</span> ({spec.title})
+                </div>
+                <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-400">
+                  {spec.permissions.map((perm) => (
+                    <li key={perm}>{perm}</li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
 
           <div className="space-y-1.5">
             <label htmlFor="reset-password" className="text-xs font-medium text-slate-300">

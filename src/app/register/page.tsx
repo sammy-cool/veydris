@@ -13,20 +13,27 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isFirstRun, setIsFirstRun] = useState(false);
+  const [publicRegEnabled, setPublicRegEnabled] = useState(true);
+  const [statusLoaded, setStatusLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/auth/session", { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => res.json().catch(() => null))
       .then((data) => {
         if (data?.setupRequired) {
           setIsFirstRun(true);
         }
+        if (typeof data?.publicRegistrationEnabled === "boolean") {
+          setPublicRegEnabled(data.publicRegistrationEnabled);
+        }
+        setStatusLoaded(true);
       })
       .catch((err) => {
         if (err instanceof Error && err.name === "AbortError") return;
+        setStatusLoaded(true);
       });
     return () => controller.abort();
   }, []);
@@ -84,6 +91,16 @@ export default function RegisterPage() {
     }
   };
 
+  let registrationSubtitle =
+    "Public registration is closed in production. Ask a workspace Admin for an invite link from Settings -> Team & RBAC.";
+  if (isFirstRun) {
+    registrationSubtitle =
+      "Configure your primary Super-Administrator credentials to take full ownership of this deployment.";
+  } else if (publicRegEnabled) {
+    registrationSubtitle =
+      "Public self-registration is enabled: new accounts start with read-only AUDITOR permissions until an Admin upgrades their role.";
+  }
+
   return (
     <div className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6 lg:p-8">
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-2 rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl overflow-hidden">
@@ -124,11 +141,28 @@ export default function RegisterPage() {
               )}
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              {isFirstRun
-                ? "Configure your primary Super-Administrator credentials to take full ownership of this deployment."
-                : "In hardened production deployments, workspace Administrators provision teammates via Settings -> Team & RBAC invite links."}
+              {registrationSubtitle}
             </p>
           </div>
+
+          {statusLoaded && !isFirstRun && !publicRegEnabled ? (
+            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2 text-xs text-slate-300">
+              <div className="font-semibold text-amber-300">Invite-Only Workspace Perimeter</div>
+              <p className="leading-relaxed">
+                This deployment already has an administrator and public registration is disabled (<code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=false</code>).
+              </p>
+              <p className="leading-relaxed">
+                To join this workspace, request a 24-hour onboarding link from your Administrator. To allow anyone to self-register as a read-only <code className="text-white font-mono">AUDITOR</code>, set <code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=true</code> in Render env vars.
+              </p>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1 font-semibold text-brand-400 hover:text-brand-300 pt-1"
+              >
+                Go to Sign In &rarr;
+              </Link>
+            </div>
+          ) : (
+            <>
 
           {error && (
             <div
@@ -196,7 +230,7 @@ export default function RegisterPage() {
             </div>
 
             <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>
-              {isFirstRun ? "Initialize Super-Admin Account" : "Initialize SecOps Workspace"}
+              {isFirstRun ? "Initialize Super-Admin Account" : "Register Account (AUDITOR)"}
               <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </form>
@@ -207,6 +241,8 @@ export default function RegisterPage() {
               Sign in to console
             </Link>
           </p>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -49,7 +49,7 @@ async function main() {
           ["User", "disabled", 'ALTER TABLE "User" ADD COLUMN "disabled" BOOLEAN NOT NULL DEFAULT false'],
           ["User", "tokenVersion", 'ALTER TABLE "User" ADD COLUMN "tokenVersion" INTEGER NOT NULL DEFAULT 1'],
           ["User", "recoveryCodesHash", 'ALTER TABLE "User" ADD COLUMN "recoveryCodesHash" TEXT'],
-          ["ApiKey", "role", 'ALTER TABLE "ApiKey" ADD COLUMN "role" TEXT NOT NULL DEFAULT \'ADMIN\''],
+          ["ApiKey", "role", 'ALTER TABLE "ApiKey" ADD COLUMN "role" TEXT NOT NULL DEFAULT \'OPERATOR\''],
           ["ApiKey", "expiresAt", 'ALTER TABLE "ApiKey" ADD COLUMN "expiresAt" DATETIME'],
         ];
         for (const [table, col, ddl] of colMigrations) {

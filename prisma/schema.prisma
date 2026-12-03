@@ -115,7 +115,7 @@ model ApiKey {
   name            String
   prefix          String
   keyHash         String
-  role            String          @default("ADMIN") // ADMIN, OPERATOR, AUDITOR
+  role            String          @default("OPERATOR") // ADMIN, OPERATOR, AUDITOR
   expiresAt       DateTime?
   lastUsedAt      DateTime?
   createdAt       DateTime        @default(now())

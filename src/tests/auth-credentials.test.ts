@@ -587,4 +587,20 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     );
     expect(delRes.status).toBe(200);
   });
+
+  it("defaults newly created ApiKey rows to least-privilege OPERATOR and exposes publicRegistrationEnabled on session status", async () => {
+    const rawKey = await prisma.apiKey.create({
+      data: {
+        name: "Default Least-Privilege Check",
+        prefix: "vyd_lp...",
+        keyHash: `lp-${Date.now()}`,
+      },
+    });
+    expect(rawKey.role).toBe("OPERATOR");
+    await prisma.apiKey.delete({ where: { id: rawKey.id } });
+
+    const sessionRes = await sessionGet(new Request("http://localhost:3000/api/auth/session"));
+    const sessionJson = await sessionRes.json();
+    expect(typeof sessionJson.publicRegistrationEnabled).toBe("boolean");
+  });
 });

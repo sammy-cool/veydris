@@ -1,14 +1,15 @@
 "use client";
 
-import React, { useCallback, useState, useEffect, useRef } from "react";
+import React, { useCallback, useState, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut, X } from "lucide-react";
+import { ChevronUp, LogOut, Shield, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { BRAND } from "@/config/brand";
+import { ROLE_CAPABILITIES } from "@/config/rbac";
 import { DASHBOARD_NAV_ITEMS } from "@/config/navigation";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 const navigationItems = DASHBOARD_NAV_ITEMS;
 
@@ -25,34 +26,9 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   }, [onCloseMobile]);
   useDialogLifecycle(Boolean(mobileOpen && onCloseMobile), handleCloseMobile, mobileDrawerRef);
 
-  const [currentUser, setCurrentUser] = useState({
-    name: "Security Admin",
-    email: BRAND.defaultAdminEmail,
-    initials: "SA",
-  });
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("veydris_user");
-      if (stored) {
-        const u = JSON.parse(stored);
-        if (typeof u?.name === "string" && u.name.trim()) {
-          const parts = u.name.trim().split(/\s+/).filter(Boolean);
-          const initials =
-            parts.length > 1
-              ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-              : parts[0].slice(0, 2).toUpperCase();
-          setCurrentUser({
-            name: u.name,
-            email: typeof u.email === "string" && u.email ? u.email : BRAND.defaultAdminEmail,
-            initials,
-          });
-        }
-      }
-    } catch (err: unknown) {
-      console.warn("Unable to read stored user profile in sidebar", err);
-    }
-  }, []);
+  const currentUser = useCurrentUser();
+  const [showRoleDetails, setShowRoleDetails] = useState(false);
+  const roleSpec = ROLE_CAPABILITIES[currentUser.role];
 
   const handleLogout = async () => {
     try {
@@ -118,7 +94,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
       </nav>
 
       {/* Telemetry Status Banner */}
-      <div className="p-3 mx-3 mb-3 rounded-lg bg-navy-900 border border-navy-800 space-y-1.5">
+      <div className="p-3 mx-3 mb-2 rounded-lg bg-navy-900 border border-navy-800 space-y-1.5">
         <div className="flex items-center justify-between text-xs font-medium text-slate-300">
           <span className="flex items-center gap-1.5">
             <span className="relative flex h-2 w-2">
@@ -132,17 +108,56 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         <p className="text-[11px] text-slate-400">Continuous heuristics enabled</p>
       </div>
 
-      {/* User Footer */}
-      <div className="p-4 border-t border-navy-800 flex items-center justify-between bg-navy-950/60">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Live RBAC Role Permissions Drawer (On Demand) */}
+      {showRoleDetails && (
+        <div className="mx-3 mb-2 p-3 rounded-lg bg-navy-900 border border-navy-700 space-y-1.5 text-[11px]">
+          <div className="font-semibold text-white flex items-center gap-1.5">
+            <Shield className="w-3.5 h-3.5 text-brand-400" />
+            <span>{roleSpec.title}</span>
+          </div>
+          <ul className="space-y-1 text-slate-300 list-disc pl-4">
+            {roleSpec.permissions.map((perm) => (
+              <li key={perm} className="leading-snug">{perm}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* User Footer with Live RBAC Role Badge */}
+      <div className="p-4 border-t border-navy-800 flex items-center justify-between gap-2 bg-navy-950/60">
+        <button
+          type="button"
+          onClick={() => setShowRoleDetails((prev) => !prev)}
+          aria-expanded={showRoleDetails}
+          title="Inspect your assigned RBAC permissions"
+          className="flex items-center gap-2.5 min-w-0 text-left rounded-lg hover:bg-navy-850/70 p-1 -m-1 transition-colors flex-1"
+        >
           <div className="w-8 h-8 rounded-full bg-navy-800 border border-navy-700 flex items-center justify-center text-xs font-bold text-brand-400 flex-shrink-0">
             {currentUser.initials}
           </div>
-          <div className="flex flex-col min-w-0 truncate">
-            <span className="text-xs font-semibold text-white truncate">{currentUser.name}</span>
-            <span className="text-[10px] text-slate-400 truncate">{currentUser.email}</span>
+          <div className="flex flex-col min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs font-semibold text-white truncate">{currentUser.name}</span>
+              <span
+                className={cn(
+                  "px-1.5 py-0.2 rounded text-[9px] font-mono font-bold border flex-shrink-0",
+                  roleSpec.badgeClasses
+                )}
+              >
+                {currentUser.role}
+              </span>
+            </div>
+            <span className="text-[10px] text-slate-400 truncate flex items-center gap-1">
+              <span className="truncate">{currentUser.email}</span>
+              <ChevronUp
+                className={cn(
+                  "w-3 h-3 flex-shrink-0 transition-transform",
+                  showRoleDetails ? "rotate-180" : ""
+                )}
+              />
+            </span>
           </div>
-        </div>
+        </button>
         <button
           onClick={handleLogout}
           title="Sign out of console"

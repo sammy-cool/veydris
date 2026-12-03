@@ -16,14 +16,18 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [setupRequired, setSetupRequired] = useState(false);
+  const [publicRegEnabled, setPublicRegEnabled] = useState(true);
 
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/auth/session", { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => res.json().catch(() => null))
       .then((data) => {
         if (data?.setupRequired) {
           setSetupRequired(true);
+        }
+        if (typeof data?.publicRegistrationEnabled === "boolean") {
+          setPublicRegEnabled(data.publicRegistrationEnabled);
         }
       })
       .catch((err) => {
@@ -221,12 +225,18 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <p className="text-center text-xs text-slate-400 pt-2">
-            Don&apos;t have an account?{" "}
-            <Link href="/register" className="text-brand-400 hover:text-brand-300 font-medium">
-              First-run setup
-            </Link>
-          </p>
+          {setupRequired || publicRegEnabled ? (
+            <p className="text-center text-xs text-slate-400 pt-2">
+              {setupRequired ? "Need to claim initial ownership?" : "Need a read-only AUDITOR account?"}{" "}
+              <Link href="/register" className="text-brand-400 hover:text-brand-300 font-medium">
+                {setupRequired ? "First-run setup" : "Register account"}
+              </Link>
+            </p>
+          ) : (
+            <p className="text-center text-xs text-slate-400 pt-2">
+              Invite-only workspace. Ask an Administrator for an account activation link.
+            </p>
+          )}
           <p className="text-center text-[11px] text-slate-500 leading-relaxed">
             Forgot your password? Ask an Admin for a 15-minute reset link in Settings &rarr; Access Control, or run{" "}
             <code className="text-slate-300 font-mono">veydris recover-admin</code> in your server shell.

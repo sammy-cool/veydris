@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS "ApiKey" (
     "name" TEXT NOT NULL,
     "prefix" TEXT NOT NULL,
     "keyHash" TEXT NOT NULL,
-    "role" TEXT NOT NULL DEFAULT 'ADMIN',
+    "role" TEXT NOT NULL DEFAULT 'OPERATOR',
     "expiresAt" DATETIME,
     "lastUsedAt" DATETIME,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP

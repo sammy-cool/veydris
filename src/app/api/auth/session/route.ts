@@ -196,12 +196,20 @@ export async function POST(req: Request) {
 
 export async function GET(req: Request) {
   try {
+    const publicRegistrationEnabled =
+      process.env.NODE_ENV !== "production" ||
+      process.env.ALLOW_PUBLIC_REGISTRATION === "true";
+
     const token = extractCookieToken(req);
     const result = await verifySignedSessionToken(token);
     if (!result.valid || !result.user || (await isSessionJtiRevoked(result.user.jti))) {
       const userCount = await countUsers();
       const res = NextResponse.json(
-        { authenticated: false, setupRequired: userCount === 0 },
+        {
+          authenticated: false,
+          setupRequired: userCount === 0,
+          publicRegistrationEnabled,
+        },
         { status: 401 }
       );
       if (token) clearSessionCookie(res);
@@ -219,7 +227,11 @@ export async function GET(req: Request) {
     ) {
       const userCount = await countUsers();
       const res = NextResponse.json(
-        { authenticated: false, setupRequired: userCount === 0 },
+        {
+          authenticated: false,
+          setupRequired: userCount === 0,
+          publicRegistrationEnabled,
+        },
         { status: 401 }
       );
       clearSessionCookie(res);
@@ -228,6 +240,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       authenticated: true,
+      publicRegistrationEnabled,
       user: dbUser
         ? { email: dbUser.email, name: dbUser.name, role: dbUser.role }
         : result.user,

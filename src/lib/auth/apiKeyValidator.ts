@@ -138,7 +138,7 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
         authenticated: true,
         keyId: matchedKey.id,
         keyName: matchedKey.name,
-        userRole: normalizeAuthRole(matchedKey.role, "ADMIN"),
+        userRole: normalizeAuthRole(matchedKey.role, "OPERATOR"),
         source: "api_key",
       };
     }

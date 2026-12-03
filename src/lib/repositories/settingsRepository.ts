@@ -17,7 +17,7 @@ export async function createApiKeyRecord(data: {
       name: data.name,
       prefix: data.prefix,
       keyHash: data.keyHash,
-      role: data.role || "ADMIN",
+      role: data.role || "OPERATOR",
       expiresAt: data.expiresAt ?? null,
     },
   });
