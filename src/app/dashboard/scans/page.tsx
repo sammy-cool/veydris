@@ -18,6 +18,8 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { ScanJobDto, TargetDto, ScanProfile } from "@/types";
 import { formatDuration, formatDate, copyTextToClipboard } from "@/lib/utils";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isOperatorOrAdmin } from "@/config/rbac";
 
 function getLogLineClasses(line: string): string {
   if (line.includes("CRITICAL") || line.includes("ERROR")) return "text-red-400 font-semibold";
@@ -144,6 +146,8 @@ function renderScanTableRows(
 }
 
 export default function ScansPage() {
+  const sessionUser = useCurrentUser();
+  const canOperate = isOperatorOrAdmin(sessionUser.role);
   const [scans, setScans] = useState<ScanJobDto[]>([]);
   const [targets, setTargets] = useState<TargetDto[]>([]);
   const [selectedScan, setSelectedScan] = useState<ScanJobDto | null>(null);
@@ -299,7 +303,7 @@ export default function ScansPage() {
       <TopHeader
         title="Security Scan Orchestrator"
         description="Autonomous DAST execution logs, heuristic traces, and findings telemetry"
-        onNewScanClick={() => setIsModalOpen(true)}
+        onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
       />
 
       <div className="p-6 space-y-6 flex-1">

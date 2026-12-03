@@ -9,7 +9,7 @@ import {
 } from "@/app/api/auth/session/route";
 import { POST as totpPost, GET as totpGet } from "@/app/api/auth/2fa/route";
 import { GET as recoveryGet, POST as recoveryPost } from "@/app/api/auth/recovery/route";
-import { POST as keysPost } from "@/app/api/keys/route";
+import { GET as keysGet, POST as keysPost } from "@/app/api/keys/route";
 import { GET as targetsGet, POST as targetsPost } from "@/app/api/targets/route";
 import {
   GET as teamGet,
@@ -597,7 +597,35 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
       },
     });
     expect(rawKey.role).toBe("OPERATOR");
+
+    const adminEmail = `keys-check-${Date.now()}@veydris.test`;
+    const adminUser = await prisma.user.create({
+      data: {
+        email: adminEmail,
+        name: "Keys Check Admin",
+        role: "ADMIN",
+        passwordHash: hashPassword("AdminKeysCheck!123"),
+      },
+    });
+    const adminToken = await createSignedSessionToken({
+      uid: adminUser.id,
+      tv: adminUser.tokenVersion,
+      email: adminUser.email,
+      name: adminUser.name,
+      role: "ADMIN",
+    });
+    const keysRes = await keysGet(
+      new Request("http://localhost:3000/api/keys", {
+        headers: { cookie: `veydris_session=${adminToken}` },
+      })
+    );
+    expect(keysRes.status).toBe(200);
+    const keysList = (await keysRes.json()) as Array<{ id: string; role: string }>;
+    const matched = keysList.find((k) => k.id === rawKey.id);
+    expect(matched?.role).toBe("OPERATOR");
+
     await prisma.apiKey.delete({ where: { id: rawKey.id } });
+    await prisma.user.delete({ where: { id: adminUser.id } });
 
     const sessionRes = await sessionGet(new Request("http://localhost:3000/api/auth/session"));
     const sessionJson = await sessionRes.json();

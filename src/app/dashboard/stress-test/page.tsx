@@ -32,6 +32,8 @@ import {
 } from "recharts";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { BRAND } from "@/config/brand";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isOperatorOrAdmin } from "@/config/rbac";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -207,6 +209,8 @@ const TARGET_SLAS = [
 ];
 
 function StressTestContent() {
+  const sessionUser = useCurrentUser();
+  const canOperate = isOperatorOrAdmin(sessionUser.role);
   const searchParams = useSearchParams();
   const urlParam = searchParams.get("targetUrl") || searchParams.get("url") || "";
 
@@ -662,8 +666,17 @@ function StressTestContent() {
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-navy-800">
                 <span className="text-xs text-slate-400">
                   Estimated Load: ~<strong className="text-white">{concurrency * 8 * durationSec}</strong> HTTP probes
+                  {!canOperate && " • AUDITOR (Read-Only)"}
                 </span>
-                <Button type="submit" variant="primary" size="md" isLoading={isRunning} className="w-full sm:w-auto gap-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  disabled={!canOperate}
+                  isLoading={isRunning}
+                  title={!canOperate ? "OPERATOR or ADMIN role required to run BAS simulations" : undefined}
+                  className="w-full sm:w-auto gap-2"
+                >
                   <Play className="w-4 h-4 fill-current" />
                   <span>Execute Traffic Simulation</span>
                 </Button>

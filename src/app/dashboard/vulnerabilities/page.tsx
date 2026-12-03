@@ -17,10 +17,13 @@ import { VulnerabilityDrawer } from "@/components/ui/Drawer";
 import { RemediationStudioModal } from "@/components/remediation/RemediationStudioModal";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
 import { formatDate } from "@/lib/utils";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isAdminRole, isOperatorOrAdmin } from "@/config/rbac";
 
 function renderVulnerabilityTableRows(
   isLoading: boolean,
   vulnerabilities: VulnerabilityDto[],
+  canOperate: boolean,
   handleRowClick: (vuln: VulnerabilityDto) => void,
   handleOpenRemediation: (vuln: VulnerabilityDto) => void
 ) {
@@ -91,17 +94,19 @@ function renderVulnerabilityTableRows(
       </td>
       <td className="py-3.5 px-5 text-right">
         <div className="flex items-center justify-end gap-1.5">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              handleOpenRemediation(vuln);
-            }}
-            className="text-brand-400 hover:text-white px-2 py-1 rounded hover:bg-brand-500/20 transition-colors inline-flex items-center gap-1 text-[11px] font-semibold border border-brand-500/30"
-            title="Open 1-Click Remediation Studio"
-          >
-            <Sparkles className="w-3 h-3 text-brand-400" />
-            <span>Auto-Fix</span>
-          </button>
+          {canOperate && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenRemediation(vuln);
+              }}
+              className="text-brand-400 hover:text-white px-2 py-1 rounded hover:bg-brand-500/20 transition-colors inline-flex items-center gap-1 text-[11px] font-semibold border border-brand-500/30"
+              title="Open 1-Click Remediation Studio"
+            >
+              <Sparkles className="w-3 h-3 text-brand-400" />
+              <span>Auto-Fix</span>
+            </button>
+          )}
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -119,6 +124,9 @@ function renderVulnerabilityTableRows(
 }
 
 function VulnerabilitiesContent() {
+  const sessionUser = useCurrentUser();
+  const canOperate = isOperatorOrAdmin(sessionUser.role);
+  const canAdmin = isAdminRole(sessionUser.role);
   const searchParams = useSearchParams();
   const initialQ = searchParams.get("q") || "";
   const initialTargetId = searchParams.get("targetId") || "ALL";
@@ -472,7 +480,7 @@ function VulnerabilitiesContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {renderVulnerabilityTableRows(isLoading, vulnerabilities, handleRowClick, handleOpenRemediation)}
+                {renderVulnerabilityTableRows(isLoading, vulnerabilities, canOperate, handleRowClick, handleOpenRemediation)}
               </tbody>
             </table>
           </CardContent>
@@ -484,9 +492,10 @@ function VulnerabilitiesContent() {
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         vulnerability={selectedVuln}
-        onStatusChange={handleStatusChange}
-        onDelete={handleDeleteVuln}
-        onOpenRemediationStudio={handleOpenRemediation}
+        canVerify={canOperate}
+        onStatusChange={canOperate ? handleStatusChange : undefined}
+        onDelete={canAdmin ? handleDeleteVuln : undefined}
+        onOpenRemediationStudio={canOperate ? handleOpenRemediation : undefined}
       />
 
       {/* Interactive 1-Click Remediation Studio Modal */}

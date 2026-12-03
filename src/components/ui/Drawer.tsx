@@ -26,9 +26,10 @@ interface DrawerProps {
   onStatusChange?: (vulnId: string, newStatus: VulnerabilityStatus) => void;
   onDelete?: (vulnId: string) => void;
   onOpenRemediationStudio?: (vuln: VulnerabilityDto) => void;
+  canVerify?: boolean;
 }
 
-export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete, onOpenRemediationStudio }: DrawerProps) {
+export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete, onOpenRemediationStudio, canVerify = true }: DrawerProps) {
   const [copied, setCopied] = useState(false);
   const [selectedFramework, setSelectedFramework] = useState<FrameworkKey>("nextjs");
   const [copiedPatch, setCopiedPatch] = useState(false);
@@ -388,7 +389,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                   <span>Remediation Studio</span>
                 </Button>
               )}
-              {vulnerability.status !== "RESOLVED" && (
+              {canVerify && vulnerability.status !== "RESOLVED" && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -401,39 +402,39 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                   {verifying ? "Probing Target..." : "Verify Fix Now"}
                 </Button>
               )}
-              {vulnerability.status !== "OPEN" && (
+              {onStatusChange && vulnerability.status !== "OPEN" && (
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => onStatusChange?.(vulnerability.id, "OPEN")}
+                  onClick={() => onStatusChange(vulnerability.id, "OPEN")}
                 >
                   Reopen Issue
                 </Button>
               )}
-              {vulnerability.status !== "RESOLVED" && (
+              {onStatusChange && vulnerability.status !== "RESOLVED" && (
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() => onStatusChange?.(vulnerability.id, "RESOLVED")}
+                  onClick={() => onStatusChange(vulnerability.id, "RESOLVED")}
                 >
                   <CheckCircle2 className="w-4 h-4 mr-1.5" />
                   Mark as Resolved
                 </Button>
               )}
-              {vulnerability.status === "OPEN" && (
+              {onStatusChange && vulnerability.status === "OPEN" && (
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => onStatusChange?.(vulnerability.id, "IN_REVIEW")}
+                  onClick={() => onStatusChange(vulnerability.id, "IN_REVIEW")}
                 >
                   Move to In Review
                 </Button>
               )}
-              {vulnerability.status !== "FALSE_POSITIVE" && (
+              {onStatusChange && vulnerability.status !== "FALSE_POSITIVE" && (
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => onStatusChange?.(vulnerability.id, "FALSE_POSITIVE")}
+                  onClick={() => onStatusChange(vulnerability.id, "FALSE_POSITIVE")}
                 >
                   False Positive
                 </Button>

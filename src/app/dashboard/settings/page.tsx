@@ -32,7 +32,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
 import { copyTextToClipboard } from "@/lib/utils";
-import { isAdminRole, ROLE_CAPABILITIES } from "@/config/rbac";
+import { isAdminRole, isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 type RbacRole = "ADMIN" | "OPERATOR" | "AUDITOR";
@@ -570,6 +570,7 @@ function renderTeamMemberRows(
 function renderCustomRuleRows(
   isRulesLoading: boolean,
   customRules: CustomSecurityRule[],
+  isAdmin: boolean,
   handleToggleRule: (id: string) => void,
   handleDeleteRule: (id: string) => void
 ) {
@@ -596,12 +597,13 @@ function renderCustomRuleRows(
       <td className="py-3.5 px-5">
         <button
           type="button"
+          disabled={!isAdmin}
           onClick={() => handleToggleRule(rule.id)}
           className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
             rule.enabled
               ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
               : "bg-navy-950 text-slate-500 border border-navy-800"
-          }`}
+          } ${!isAdmin ? "opacity-70 cursor-not-allowed" : ""}`}
         >
           {rule.enabled ? "Active" : "Disabled"}
         </button>
@@ -621,14 +623,18 @@ function renderCustomRuleRows(
         {rule.pattern && <span className="text-slate-400">&quot;{rule.pattern}&quot;</span>}
       </td>
       <td className="py-3.5 px-5 text-right">
-        <button
-          type="button"
-          onClick={() => handleDeleteRule(rule.id)}
-          className="text-slate-500 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
-          title="Delete Rule"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={() => handleDeleteRule(rule.id)}
+            className="text-slate-500 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+            title="Delete Rule"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        ) : (
+          <span className="text-[10px] text-slate-500 font-mono">Read-only</span>
+        )}
       </td>
     </tr>
   ));
@@ -637,6 +643,7 @@ function renderCustomRuleRows(
 export default function SettingsPage() {
   const sessionUser = useCurrentUser();
   const isAdmin = isAdminRole(sessionUser.role);
+  const canOperate = isOperatorOrAdmin(sessionUser.role);
   const roleSpec = ROLE_CAPABILITIES[sessionUser.role];
   const [instanceOrigin, setInstanceOrigin] = useState<string>(BRAND.productionUrl);
 
@@ -1583,7 +1590,8 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Webhooks & Alerts */}
+        {/* Webhooks & Alerts (ADMIN / OPERATOR Test Ping) */}
+        {canOperate && (
         <Card>
           <CardHeader>
             <div>
@@ -1642,6 +1650,7 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
         {/* Scheduled Headless Continuous Audits */}
         <Card>
@@ -1673,12 +1682,13 @@ export default function SettingsPage() {
                     <button
                       key={freq.key}
                       type="button"
+                      disabled={!canOperate}
                       onClick={() => handleSaveSchedule(freq.key)}
                       className={`py-2 px-2.5 rounded-lg text-xs font-medium border text-center transition-all ${
                         scanSchedule === freq.key
                           ? "bg-brand-600 border-brand-500 text-white font-semibold shadow-sm"
                           : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                      }`}
+                      } ${!canOperate ? "opacity-60 cursor-not-allowed" : ""}`}
                     >
                       {freq.label}
                     </button>
@@ -1875,15 +1885,17 @@ export default function SettingsPage() {
                 Define bespoke compliance checks, mandated headers, and data leakage matchers evaluated during all automated DAST scans.
               </p>
             </div>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => setIsRuleModalOpen(true)}
-              className="gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create Rule</span>
-            </Button>
+            {isAdmin && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setIsRuleModalOpen(true)}
+                className="gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Rule</span>
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-300">
@@ -1897,7 +1909,7 @@ export default function SettingsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {renderCustomRuleRows(isRulesLoading, customRules, handleToggleRule, handleDeleteRule)}
+                {renderCustomRuleRows(isRulesLoading, customRules, isAdmin, handleToggleRule, handleDeleteRule)}
               </tbody>
             </table>
           </CardContent>
@@ -2021,7 +2033,8 @@ export default function SettingsPage() {
           </form>
         </Modal>
 
-        {/* SonarQube & SonarCloud Server Integration */}
+        {/* SonarQube & SonarCloud Server Integration (ADMIN Only) */}
+        {isAdmin && (
         <Card>
           <CardHeader className="flex items-center justify-between">
             <div>
@@ -2136,8 +2149,10 @@ export default function SettingsPage() {
             )}
           </CardContent>
         </Card>
+        )}
 
-        {/* Database & Demo Telemetry Operations */}
+        {/* Database & Demo Telemetry Operations (ADMIN Only) */}
+        {isAdmin && (
         <Card className="border-navy-700 bg-navy-900/90">
           <CardHeader>
             <div>
@@ -2176,7 +2191,6 @@ export default function SettingsPage() {
             </div>
 
             {/* Restore Database Backup Snapshot (ADMIN Only) */}
-            {isAdmin && (
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
               <div className="space-y-1">
                 <div className="text-xs font-semibold text-white flex items-center gap-2">
@@ -2199,7 +2213,6 @@ export default function SettingsPage() {
                 />
               </label>
             </div>
-            )}
 
             {restoreResult && (
               <div
@@ -2269,6 +2282,7 @@ export default function SettingsPage() {
             )}
           </CardContent>
         </Card>
+        )}
       </div>
     </div>
   );

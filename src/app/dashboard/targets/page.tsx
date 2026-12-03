@@ -30,6 +30,8 @@ import { formatDate } from "@/lib/utils";
 import { getScoreGrade } from "@/lib/domain/calculator";
 import { AttackPathGraph } from "@/components/attack-surface/AttackPathGraph";
 import { BRAND } from "@/config/brand";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isAdminRole, isOperatorOrAdmin } from "@/config/rbac";
 
 function getTargetCardScoreStyle(score: number): string {
   if (score < 70) return "border-red-500/30 bg-red-950/10";
@@ -83,6 +85,8 @@ interface DiscoveredSubdomain {
 function renderTableContent(
   isLoading: boolean,
   targets: TargetDto[],
+  canOperate: boolean,
+  canAdmin: boolean,
   scanningTargetId: string | null,
   recheckingTargetId: string | null,
   handleRecheckHealth: (id: string) => void,
@@ -177,18 +181,20 @@ function renderTableContent(
           <Badge variant={getSslBadgeVariant(target.sslStatus)}>
             {target.sslStatus}
           </Badge>
-          <button
-            onClick={() => handleRecheckHealth(target.id)}
-            disabled={recheckingTargetId === target.id}
-            title="Re-probe SSL & live endpoint health"
-            className="text-slate-500 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
-          >
-            <RefreshCw
-              className={`w-3 h-3 ${
-                recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""
-              }`}
-            />
-          </button>
+          {canOperate && (
+            <button
+              onClick={() => handleRecheckHealth(target.id)}
+              disabled={recheckingTargetId === target.id}
+              title="Re-probe SSL & live endpoint health"
+              className="text-slate-500 hover:text-brand-300 p-1 rounded hover:bg-navy-800 transition-colors"
+            >
+              <RefreshCw
+                className={`w-3 h-3 ${
+                  recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""
+                }`}
+              />
+            </button>
+          )}
         </div>
       </td>
       <td className="py-3.5 px-5 font-semibold text-white">
@@ -199,16 +205,18 @@ function renderTableContent(
       </td>
       <td className="py-3.5 px-5 text-right">
         <div className="flex items-center justify-end gap-1.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => handleOpenSubdomainDiscovery(target)}
-            className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
-            title="Discover Subdomains & Shadow IT"
-          >
-            <Radar className="w-3 h-3 text-brand-400" />
-            <span>Subdomains</span>
-          </Button>
+          {canOperate && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => handleOpenSubdomainDiscovery(target)}
+              className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
+              title="Discover Subdomains & Shadow IT"
+            >
+              <Radar className="w-3 h-3 text-brand-400" />
+              <span>Subdomains</span>
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -219,32 +227,36 @@ function renderTableContent(
             <Shield className="w-3 h-3" />
             <span>WAF</span>
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={scanningTargetId === target.id}
-            onClick={() => handleQuickScan(target.id)}
-            className="h-7 text-[11px] px-2.5 gap-1"
-          >
-            {scanningTargetId === target.id ? (
-              <>
-                <RefreshCw className="w-3 h-3 text-brand-400 animate-spin" />
-                <span>Auditing...</span>
-              </>
-            ) : (
-              <>
-                <Radio className="w-3 h-3 text-brand-400" />
-                <span>Audit Now</span>
-              </>
-            )}
-          </Button>
-          <button
-            onClick={() => setTargetToDelete({ id: target.id, name: target.name })}
-            className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
-            title="Delete Target"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          {canOperate && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={scanningTargetId === target.id}
+              onClick={() => handleQuickScan(target.id)}
+              className="h-7 text-[11px] px-2.5 gap-1"
+            >
+              {scanningTargetId === target.id ? (
+                <>
+                  <RefreshCw className="w-3 h-3 text-brand-400 animate-spin" />
+                  <span>Auditing...</span>
+                </>
+              ) : (
+                <>
+                  <Radio className="w-3 h-3 text-brand-400" />
+                  <span>Audit Now</span>
+                </>
+              )}
+            </Button>
+          )}
+          {canAdmin && (
+            <button
+              onClick={() => setTargetToDelete({ id: target.id, name: target.name })}
+              className="text-slate-400 hover:text-red-400 p-1.5 rounded hover:bg-navy-800 transition-colors"
+              title="Delete Target"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </td>
     </tr>
@@ -349,6 +361,9 @@ function renderSubdomainContent(
 }
 
 export default function TargetsPage() {
+  const sessionUser = useCurrentUser();
+  const canOperate = isOperatorOrAdmin(sessionUser.role);
+  const canAdmin = isAdminRole(sessionUser.role);
   const [targets, setTargets] = useState<TargetDto[]>([]);
   const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -596,7 +611,7 @@ export default function TargetsPage() {
       <TopHeader
         title="Monitored Targets & Attack Surfaces"
         description="Continuous asset discovery and perimeter health monitoring"
-        onNewScanClick={() => setIsModalOpen(true)}
+        onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
       />
 
       <div className="p-6 space-y-6 flex-1">
@@ -688,7 +703,7 @@ export default function TargetsPage() {
                 <span>Attack Path Topology</span>
               </button>
             </div>
-            {targets.length === 0 && (
+            {canAdmin && targets.length === 0 && (
               <Button
                 size="sm"
                 variant="outline"
@@ -699,10 +714,12 @@ export default function TargetsPage() {
                 <span>Load Demo Sandbox</span>
               </Button>
             )}
-            <Button size="sm" variant="primary" onClick={() => setIsModalOpen(true)} className="gap-1.5">
-              <Plus className="w-4 h-4" />
-              <span>Add Target Domain</span>
-            </Button>
+            {canOperate && (
+              <Button size="sm" variant="primary" onClick={() => setIsModalOpen(true)} className="gap-1.5">
+                <Plus className="w-4 h-4" />
+                <span>Add Target Domain</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -800,34 +817,38 @@ export default function TargetsPage() {
                         <span className="font-semibold text-white">{target._count?.vulnerabilities || 0}</span> findings
                       </Link>
                       <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => handleRecheckHealth(target.id)}
-                          disabled={recheckingTargetId === target.id}
-                          className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-navy-800"
-                          title="Re-probe TLS Health"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""}`} />
-                        </button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleOpenSubdomainDiscovery(target)}
-                          className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
-                          title="Discover Subdomains & Shadow IT"
-                        >
-                          <Radar className="w-3 h-3 text-brand-400" />
-                          <span>Subdomains</span>
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={scanningTargetId === target.id}
-                          onClick={() => handleQuickScan(target.id)}
-                          className="h-7 text-[11px] px-2 gap-1"
-                        >
-                          <Radio className="w-3 h-3 text-brand-400" />
-                          <span>Audit</span>
-                        </Button>
+                        {canOperate && (
+                          <>
+                            <button
+                              onClick={() => handleRecheckHealth(target.id)}
+                              disabled={recheckingTargetId === target.id}
+                              className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-navy-800"
+                              title="Re-probe TLS Health"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""}`} />
+                            </button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleOpenSubdomainDiscovery(target)}
+                              className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
+                              title="Discover Subdomains & Shadow IT"
+                            >
+                              <Radar className="w-3 h-3 text-brand-400" />
+                              <span>Subdomains</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={scanningTargetId === target.id}
+                              onClick={() => handleQuickScan(target.id)}
+                              className="h-7 text-[11px] px-2 gap-1"
+                            >
+                              <Radio className="w-3 h-3 text-brand-400" />
+                              <span>Audit</span>
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </CardContent>
@@ -858,6 +879,8 @@ export default function TargetsPage() {
                 {renderTableContent(
                   isLoading,
                   targets,
+                  canOperate,
+                  canAdmin,
                   scanningTargetId,
                   recheckingTargetId,
                   handleRecheckHealth,

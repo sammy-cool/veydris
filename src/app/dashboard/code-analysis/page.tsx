@@ -37,6 +37,8 @@ import {
   IssueCategory,
   IssueSeverity,
 } from "@/lib/sonar/types";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isAdminRole, isOperatorOrAdmin } from "@/config/rbac";
 
 interface SerializedAuditEntry {
   id?: string;
@@ -345,6 +347,9 @@ function renderPromoteButtonContent(isPromoted: boolean, isPromoting: boolean) {
 }
 
 export default function CodeAnalysisPage() {
+  const sessionUser = useCurrentUser();
+  const canOperate = isOperatorOrAdmin(sessionUser.role);
+  const canAdmin = isAdminRole(sessionUser.role);
   const [sourceCode, setSourceCode] = useState(CODE_PRESETS[0].code);
   const [fileName, setFileName] = useState(CODE_PRESETS[0].fileName);
   const [language, setLanguage] = useState(CODE_PRESETS[0].language);
@@ -876,7 +881,8 @@ export default function CodeAnalysisPage() {
 
                 <Button
                   onClick={handleRunAnalysis}
-                  disabled={loading || !sourceCode.trim()}
+                  disabled={!canOperate || loading || !sourceCode.trim()}
+                  title={!canOperate ? "OPERATOR or ADMIN role required to run SAST analysis" : undefined}
                   className="flex items-center gap-2 px-6"
                 >
                   {loading ? (
@@ -1282,24 +1288,26 @@ export default function CodeAnalysisPage() {
                                   Rule Reference: <code className="text-brand-400">{issue.ruleId}</code> • Severity: <span className="font-semibold text-white">{issue.severity}</span>
                                 </span>
 
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handlePromoteToVulnerability(issue);
-                                  }}
-                                  disabled={promotedIssues.has(issue.id) || promotingIssueId === issue.id}
-                                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
-                                    promotedIssues.has(issue.id)
-                                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                      : "bg-brand-500 hover:bg-brand-600 text-white shadow-sm"
-                                  }`}
-                                >
-                                  {renderPromoteButtonContent(
-                                    promotedIssues.has(issue.id),
-                                    promotingIssueId === issue.id
-                                  )}
-                                </button>
+                                {canOperate && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handlePromoteToVulnerability(issue);
+                                    }}
+                                    disabled={promotedIssues.has(issue.id) || promotingIssueId === issue.id}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+                                      promotedIssues.has(issue.id)
+                                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                        : "bg-brand-500 hover:bg-brand-600 text-white shadow-sm"
+                                    }`}
+                                  >
+                                    {renderPromoteButtonContent(
+                                      promotedIssues.has(issue.id),
+                                      promotingIssueId === issue.id
+                                    )}
+                                  </button>
+                                )}
                               </div>
                             </div>
                           )}
@@ -1466,7 +1474,8 @@ export default function CodeAnalysisPage() {
               <div className="pt-2 flex justify-end">
                 <Button
                   onClick={handleRunBatchAnalysis}
-                  disabled={batchLoading || batchFiles.length === 0}
+                  disabled={!canOperate || batchLoading || batchFiles.length === 0}
+                  title={!canOperate ? "OPERATOR or ADMIN role required for batch SAST" : undefined}
                   className="flex items-center gap-2 px-6"
                 >
                   {batchLoading ? (
@@ -1763,7 +1772,7 @@ jobs:
                   ))}
                 </select>
 
-                {history.length > 0 && (
+                {canAdmin && history.length > 0 && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -1851,16 +1860,18 @@ jobs:
                               <Eye className="w-3 h-3 text-brand-400" />
                               Inspect
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={deletingAuditId === record.id}
-                              onClick={() => handleDeleteAudit(record.id)}
-                              className="h-7 w-7 p-0 text-slate-400 hover:text-rose-400"
-                              title="Delete record"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
+                            {canAdmin && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={deletingAuditId === record.id}
+                                onClick={() => handleDeleteAudit(record.id)}
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-400"
+                                title="Delete record"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1967,7 +1978,7 @@ jobs:
                                 {iss.title || iss.metric || `Finding #${idx + 1}`}
                               </span>
                             </div>
-                            {isRealIssue && (
+                            {canOperate && isRealIssue && (
                               <Button
                                 size="sm"
                                 variant={promotedIssues.has(iss.id || `hist-${idx}`) ? "outline" : "primary"}
@@ -2028,15 +2039,19 @@ jobs:
 
             {/* Modal Actions */}
             <div className="flex items-center justify-between pt-3 border-t border-navy-800">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => handleDeleteAudit(inspectingAudit.id)}
-                className="text-xs text-rose-400 hover:text-rose-300 gap-1"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete Audit
-              </Button>
+              {canAdmin ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleDeleteAudit(inspectingAudit.id)}
+                  className="text-xs text-rose-400 hover:text-rose-300 gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Audit
+                </Button>
+              ) : (
+                <span className="text-[11px] text-slate-500 font-mono">Read-only inspection</span>
+              )}
               <div className="flex items-center gap-2">
                 <Button
                   variant="outline"

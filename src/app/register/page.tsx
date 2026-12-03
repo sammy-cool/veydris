@@ -152,7 +152,7 @@ export default function RegisterPage() {
                 This deployment already has an administrator and public registration is disabled (<code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=false</code>).
               </p>
               <p className="leading-relaxed">
-                To join this workspace, request a 24-hour onboarding link from your Administrator. To allow anyone to self-register as a read-only <code className="text-white font-mono">AUDITOR</code>, set <code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=true</code> in Render env vars.
+                To join this workspace, request a 24-hour onboarding link from your Administrator. To allow anyone to self-register as a read-only <code className="text-white font-mono">AUDITOR</code>, set <code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=true</code> in your deployment environment variables.
               </p>
               <Link
                 href="/login"

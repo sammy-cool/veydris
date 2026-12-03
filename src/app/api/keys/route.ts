@@ -29,7 +29,7 @@ export async function GET(req: Request) {
       id: k.id,
       name: k.name,
       prefix: k.prefix,
-      role: k.role || "ADMIN",
+      role: k.role || "OPERATOR",
       expiresAt: k.expiresAt ? k.expiresAt.toISOString() : null,
       isExpired: Boolean(k.expiresAt && k.expiresAt.getTime() <= Date.now()),
       createdAt: k.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),

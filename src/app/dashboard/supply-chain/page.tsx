@@ -5,6 +5,8 @@ import { TopHeader } from "@/components/layout/TopHeader";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isOperatorOrAdmin } from "@/config/rbac";
 import {
   PackageCheck,
   Download,
@@ -95,6 +97,8 @@ function getA06BadgeVariant(status: "PASS" | "WARN" | "FAIL") {
 }
 
 export default function SupplyChainPage() {
+  const sessionUser = useCurrentUser();
+  const canOperate = isOperatorOrAdmin(sessionUser.role);
   const [audit, setAudit] = useState<SupplyChainResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -344,7 +348,13 @@ export default function SupplyChainPage() {
                 <option value="pypi">Python (requirements.txt)</option>
                 <option value="go">Go (go.mod)</option>
               </select>
-              <Button onClick={handleCustomManifestAudit} disabled={isLoading} size="sm" className="min-h-[44px]">
+              <Button
+                onClick={handleCustomManifestAudit}
+                disabled={!canOperate || isLoading}
+                title={!canOperate ? "OPERATOR or ADMIN role required to run custom manifest audits" : undefined}
+                size="sm"
+                className="min-h-[44px]"
+              >
                 Run Manifest Audit
               </Button>
             </div>
@@ -389,7 +399,7 @@ export default function SupplyChainPage() {
                 </button>
               </div>
 
-              {activeView === "vulnerabilities" && audit.vulnerabilities.length > 0 && targets.length > 0 && (
+              {canOperate && activeView === "vulnerabilities" && audit.vulnerabilities.length > 0 && targets.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     aria-label="Select target for backlog promotion"
