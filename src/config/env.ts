@@ -44,26 +44,64 @@ export interface EnvManifestEntry {
   key: string;
   tier: "critical" | "optional";
   purpose: string;
+  aliases?: readonly string[];
+  hasBuiltinDefault?: boolean;
 }
 
 export const ENV_MANIFEST: readonly EnvManifestEntry[] = [
   { key: "SESSION_SECRET", tier: "critical", purpose: "HMAC-SHA256 session cookie signing key" },
   { key: "ENCRYPTION_KEY", tier: "optional", purpose: "Dedicated AES-256-GCM at-rest encryption key (separated from SESSION_SECRET)" },
-  { key: "NEXT_PUBLIC_APP_URL", tier: "optional", purpose: "Public canonical app URL for badges, SEO & callbacks" },
-  { key: "APP_URL", tier: "optional", purpose: "Server-side canonical base URL override" },
-  { key: "RENDER_EXTERNAL_URL", tier: "optional", purpose: "Render platform external URL for heartbeat & OAST" },
-  { key: "DATABASE_URL", tier: "optional", purpose: "Primary database URL (SQLite file or libSQL endpoint)" },
-  { key: "TURSO_DATABASE_URL", tier: "optional", purpose: "Turso libSQL cloud URL (falls back to local SQLite WAL)" },
-  { key: "TURSO_AUTH_TOKEN", tier: "optional", purpose: "Turso libSQL authentication token" },
-  { key: "TURSO_TOKEN", tier: "optional", purpose: "Alternate Turso libSQL authentication token" },
+  {
+    key: "TURSO_DATABASE_URL",
+    aliases: ["DATABASE_URL"],
+    tier: "optional",
+    purpose: "Turso libSQL cloud URL (falls back to local SQLite WAL)",
+  },
+  {
+    key: "TURSO_AUTH_TOKEN",
+    aliases: ["TURSO_TOKEN"],
+    tier: "optional",
+    purpose: "Turso libSQL authentication token (also reads TURSO_TOKEN alias)",
+  },
+  {
+    key: "NEXT_PUBLIC_APP_URL",
+    aliases: ["APP_URL", "RENDER_EXTERNAL_URL"],
+    tier: "optional",
+    purpose: "Public canonical app URL (Render automatically provides RENDER_EXTERNAL_URL)",
+  },
   { key: "ALLOW_PUBLIC_REGISTRATION", tier: "optional", purpose: "Allow self-service Workspace creation in production" },
   { key: "WEBHOOK_SECRET", tier: "optional", purpose: "HMAC-SHA256 signing secret for outbound alert webhooks" },
   { key: "MAX_CONCURRENT_SCANS", tier: "optional", purpose: "Max concurrent DAST scan slots" },
-  { key: "NEXT_PUBLIC_SENTINEL_ENABLED", tier: "optional", purpose: "Enable/disable Sentinel browser telemetry SDK ('false' to disable)" },
-  { key: "NEXT_PUBLIC_SENTINEL_URL", tier: "optional", purpose: "Sentinel telemetry SDK script URL" },
-  { key: "NEXT_PUBLIC_SENTINEL_PROJECT_ID", tier: "optional", purpose: "Sentinel telemetry project identifier" },
-  { key: "NEXT_PUBLIC_SENTINEL_KEY", tier: "optional", purpose: "Sentinel telemetry public ingest key" },
-  { key: "NEXT_PUBLIC_SENTINEL_SERVICE", tier: "optional", purpose: "Sentinel telemetry service tag" },
+  {
+    key: "NEXT_PUBLIC_SENTINEL_ENABLED",
+    hasBuiltinDefault: true,
+    tier: "optional",
+    purpose: "Enable/disable Sentinel browser telemetry SDK ('false' to disable)",
+  },
+  {
+    key: "NEXT_PUBLIC_SENTINEL_URL",
+    hasBuiltinDefault: true,
+    tier: "optional",
+    purpose: "Sentinel telemetry SDK script URL (has built-in production default)",
+  },
+  {
+    key: "NEXT_PUBLIC_SENTINEL_PROJECT_ID",
+    hasBuiltinDefault: true,
+    tier: "optional",
+    purpose: "Sentinel telemetry project identifier (has built-in default)",
+  },
+  {
+    key: "NEXT_PUBLIC_SENTINEL_KEY",
+    hasBuiltinDefault: true,
+    tier: "optional",
+    purpose: "Sentinel telemetry public ingest key (has built-in default)",
+  },
+  {
+    key: "NEXT_PUBLIC_SENTINEL_SERVICE",
+    hasBuiltinDefault: true,
+    tier: "optional",
+    purpose: "Sentinel telemetry service tag (defaults to 'veydris')",
+  },
   { key: "STRICT_ENV_CHECK", tier: "optional", purpose: "Fail server boot if critical production env vars are missing" },
 ] as const;
 
@@ -76,6 +114,14 @@ export interface EnvAuditReport {
   strictModeEnabled: boolean;
 }
 
+function isEnvEntryConfigured(entry: EnvManifestEntry): boolean {
+  const keys = entry.aliases ? [entry.key, ...entry.aliases] : [entry.key];
+  return keys.some((k) => {
+    const val = process.env[k];
+    return Boolean(val && val.trim().length > 0);
+  });
+}
+
 /**
  * Audits all system environment variables without exposing any secret values.
  */
@@ -85,8 +131,7 @@ export function getEnvAudit(): EnvAuditReport {
   let configuredCount = 0;
 
   for (const entry of ENV_MANIFEST) {
-    const val = process.env[entry.key];
-    if (val && val.trim().length > 0) {
+    if (isEnvEntryConfigured(entry) || entry.hasBuiltinDefault) {
       configuredCount++;
     } else if (entry.tier === "critical") {
       missingCritical.push(entry.key);

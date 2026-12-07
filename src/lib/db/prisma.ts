@@ -114,7 +114,8 @@ export async function ensureSqlitePragmas(): Promise<void> {
 
   if (isTursoActive()) {
     globalForPrisma.sqlitePragmasInitialized = true;
-    await ensureTursoSchema();
+    // Sync Turso DDL asynchronously in the background so cold-start /api/health checks never stall >5s
+    void ensureTursoSchema().catch(() => {});
     return;
   }
 

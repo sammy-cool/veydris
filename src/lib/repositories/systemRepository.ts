@@ -21,11 +21,24 @@ export interface BackupCustomRuleInput {
   enabled?: boolean;
 }
 
-export async function probeDatabaseLatencyMs(): Promise<number> {
+export async function probeDatabaseLatencyMs(timeoutMs = 2500): Promise<number> {
   await ensureSqlitePragmas();
   const startTime = Date.now();
-  await prisma.$queryRaw`SELECT 1`;
-  return Date.now() - startTime;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    await Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`Database probe timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+    return Date.now() - startTime;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export function getDatabaseDriverLabel(): string {

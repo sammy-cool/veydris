@@ -51,8 +51,15 @@ export async function register() {
 
     try {
       const { reconcileOrphanedScanJobs, registerGracefulShutdown } = await import("@/lib/services/lifecycleManager");
-      await reconcileOrphanedScanJobs();
       registerGracefulShutdown();
+      // Execute startup reconciliation asynchronously so slow remote DB cold-wakes never block Render boot/health checks
+      void (async () => {
+        const { ensureTursoSchema } = await import("@/lib/db/prisma");
+        await ensureTursoSchema().catch(() => {});
+        await reconcileOrphanedScanJobs();
+      })().catch((err) => {
+        logger.error("[Instrumentation] Async startup reconciliation failed", { error: err });
+      });
       logger.info("[Instrumentation] Veydris Lifecycle & Graceful Shutdown hooks initialized.");
     } catch (err) {
       logger.error("[Instrumentation] Failed to initialize lifecycle hooks", { error: err });

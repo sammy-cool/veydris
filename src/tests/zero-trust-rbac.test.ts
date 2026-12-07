@@ -224,8 +224,18 @@ describe("Live Wire BAS Probes, CSP Headers & Telemetry Configuration", () => {
     expect(csp?.value).toContain("frame-ancestors 'none'");
     expect(csp?.value).toContain("object-src 'none'");
 
-    const telemetry = getTelemetryConfig();
-    expect(telemetry.enabled).toBe(false);
-    expect(telemetry.serviceName).toBe("veydris");
+    const prevFlag = process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
+    try {
+      delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
+      const telemetry = getTelemetryConfig();
+      expect(telemetry.enabled).toBe(true);
+      expect(telemetry.serviceName).toBe("veydris");
+
+      process.env.NEXT_PUBLIC_SENTINEL_ENABLED = "false";
+      expect(getTelemetryConfig().enabled).toBe(false);
+    } finally {
+      if (prevFlag !== undefined) process.env.NEXT_PUBLIC_SENTINEL_ENABLED = prevFlag;
+      else delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
+    }
   });
 });

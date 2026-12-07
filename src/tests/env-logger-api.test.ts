@@ -121,15 +121,36 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
     ).toBe(true);
   });
 
-  it("audits system environment variables without leaking secret values", () => {
+  it("audits system environment variables without leaking secret values or duplicate alias warnings", () => {
     const prevSecret = process.env.SESSION_SECRET;
-    delete process.env.SESSION_SECRET;
-    const audit = getEnvAudit();
-    expect(audit.missingCritical).toContain("SESSION_SECRET");
-    expect(audit.totalVars).toBeGreaterThanOrEqual(10);
-    expect(JSON.stringify(audit)).not.toContain("dev_2026");
+    const prevTursoUrl = process.env.TURSO_DATABASE_URL;
+    const prevTursoToken = process.env.TURSO_AUTH_TOKEN;
+    const prevRenderUrl = process.env.RENDER_EXTERNAL_URL;
+    try {
+      delete process.env.SESSION_SECRET;
+      process.env.TURSO_DATABASE_URL = "libsql://example.turso.io";
+      process.env.TURSO_AUTH_TOKEN = "dummy-token";
+      process.env.RENDER_EXTERNAL_URL = "https://veydris.onrender.com";
 
-    if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret;
+      const audit = getEnvAudit();
+      expect(audit.missingCritical).toContain("SESSION_SECRET");
+      expect(audit.totalVars).toBeGreaterThanOrEqual(10);
+      expect(audit.missingOptional).not.toContain("TURSO_TOKEN");
+      expect(audit.missingOptional).not.toContain("DATABASE_URL");
+      expect(audit.missingOptional).not.toContain("APP_URL");
+      expect(audit.missingOptional).not.toContain("NEXT_PUBLIC_APP_URL");
+      expect(audit.missingOptional).not.toContain("NEXT_PUBLIC_SENTINEL_PROJECT_ID");
+      expect(JSON.stringify(audit)).not.toContain("dev_2026");
+    } finally {
+      if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret;
+      else delete process.env.SESSION_SECRET;
+      if (prevTursoUrl !== undefined) process.env.TURSO_DATABASE_URL = prevTursoUrl;
+      else delete process.env.TURSO_DATABASE_URL;
+      if (prevTursoToken !== undefined) process.env.TURSO_AUTH_TOKEN = prevTursoToken;
+      else delete process.env.TURSO_AUTH_TOKEN;
+      if (prevRenderUrl !== undefined) process.env.RENDER_EXTERNAL_URL = prevRenderUrl;
+      else delete process.env.RENDER_EXTERNAL_URL;
+    }
   });
 
   it("safely parses malformed JSON arrays and objects without throwing", () => {

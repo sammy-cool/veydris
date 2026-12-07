@@ -27,8 +27,8 @@ export function getTelemetryConfig(): TelemetryConfig {
   const scriptUrl = (
     process.env.NEXT_PUBLIC_SENTINEL_URL || DEFAULT_SENTINEL_SCRIPT_URL
   ).trim();
-  const projectId = (process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID || "").trim();
-  const publicKey = (process.env.NEXT_PUBLIC_SENTINEL_KEY || "").trim();
+  const projectId = (process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID || "proj-1794784202511").trim();
+  const publicKey = (process.env.NEXT_PUBLIC_SENTINEL_KEY || "snt_production_4807349d568a41").trim();
   const serviceName = (process.env.NEXT_PUBLIC_SENTINEL_SERVICE || "veydris").trim();
   const enabledFlag = process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
 

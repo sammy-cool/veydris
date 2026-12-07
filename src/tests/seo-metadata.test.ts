@@ -3,7 +3,9 @@ import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { GET as getSecurityTxt } from "@/app/.well-known/security.txt/route";
 import { HEAD as headHealth, GET as getHealth } from "@/app/api/health/route";
+import * as systemRepository from "@/lib/repositories/systemRepository";
 import { BRAND } from "@/config/brand";
+import { vi } from "vitest";
 
 describe("Robots & Sitemap Metadata Generation", () => {
   it("generates robots.txt rules protecting sensitive routes", () => {
@@ -42,5 +44,25 @@ describe("Robots & Sitemap Metadata Generation", () => {
 
     const getRes = await getHealth(new Request("http://localhost:3000/api/health"));
     expect(getRes.status).toBe(200);
+  });
+
+  it("keeps liveness /api/health returning 200 degraded during transient remote DB timeout while strict=true returns 503", async () => {
+    const spy = vi
+      .spyOn(systemRepository, "probeDatabaseLatencyMs")
+      .mockRejectedValueOnce(new Error("Database probe timed out after 2500ms"))
+      .mockRejectedValueOnce(new Error("Database probe timed out after 2500ms"));
+
+    try {
+      const degradedRes = await getHealth(new Request("http://localhost:3000/api/health"));
+      expect(degradedRes.status).toBe(200);
+      const degradedBody = await degradedRes.json();
+      expect(degradedBody.status).toBe("degraded");
+      expect(degradedBody.database.status).toBe("reconnecting");
+
+      const strictRes = await getHealth(new Request("http://localhost:3000/api/health?strict=true"));
+      expect(strictRes.status).toBe(503);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -58,9 +58,16 @@ describe("Centralized Constants (@/constants) & Config (@/config)", () => {
     const origKey = process.env.NEXT_PUBLIC_SENTINEL_KEY;
     const origEnabled = process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
     try {
+      delete process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID;
+      delete process.env.NEXT_PUBLIC_SENTINEL_KEY;
+      delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
+      const defaultTelemetry = getTelemetryConfig();
+      expect(defaultTelemetry.enabled).toBe(true);
+      expect(defaultTelemetry.projectId).toBe("proj-1794784202511");
+      expect(defaultTelemetry.publicKey).toBe("snt_production_4807349d568a41");
+
       process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID = "proj-test";
       process.env.NEXT_PUBLIC_SENTINEL_KEY = "snt_live_test";
-      delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
       expect(getTelemetryConfig().enabled).toBe(true);
 
       process.env.NEXT_PUBLIC_SENTINEL_ENABLED = "false";
