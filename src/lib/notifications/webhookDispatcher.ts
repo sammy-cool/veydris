@@ -168,6 +168,7 @@ export async function dispatchScanWebhookAlert(
     try {
       res = await fetch(config.url, {
         method: "POST",
+        redirect: "manual",
         signal: controller.signal,
         headers: {
           "Content-Type": "application/json",

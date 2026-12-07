@@ -12,6 +12,7 @@ import {
   listWorkspaceUsers,
   provisionInvitedUserAtomic,
   setWorkspaceUserDisabled,
+  updateWorkspaceName,
   updateWorkspaceUserRole,
 } from "@/lib/repositories/userRepository";
 
@@ -33,8 +34,8 @@ const ROLE_BADGES: Record<RbacRole, string> = {
 
 function normalizeInviteRole(raw: unknown): RbacRole {
   const val = typeof raw === "string" ? raw.trim().toUpperCase() : "";
-  if (val === "ADMIN" || val.includes("ADMIN") || val.includes("OWNER")) return "ADMIN";
-  if (val === "OPERATOR" || val.includes("DEVOPS") || val.includes("ENGINEER")) return "OPERATOR";
+  if (val === "ADMIN" || val === "WORKSPACE ADMINISTRATOR") return "ADMIN";
+  if (val === "OPERATOR" || val === "SECURITY OPERATOR" || val === "DEVOPS ENGINEER") return "OPERATOR";
   return "AUDITOR";
 }
 
@@ -159,7 +160,28 @@ export async function PATCH(req: Request) {
 
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
-    const { userId, action, role, disabled } = parsedBody.data;
+    const { userId, action, role, disabled, workspaceName } = parsedBody.data;
+
+    if (action === "update_workspace") {
+      if (typeof workspaceName !== "string" || !workspaceName.trim() || workspaceName.trim().length > 80) {
+        return NextResponse.json(
+          { error: "Workspace name must be between 1 and 80 characters." },
+          { status: 400 }
+        );
+      }
+      const updatedWorkspace = await updateWorkspaceName(
+        rbac.auth.workspaceId,
+        workspaceName.trim()
+      );
+      await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
+        actor: rbac.auth.userEmail || "Admin",
+        action: "WORKSPACE_PROFILE_UPDATED",
+        severity: "INFO",
+        details: { workspaceName: updatedWorkspace.name },
+      });
+      return NextResponse.json({ success: true, workspace: updatedWorkspace });
+    }
 
     if (typeof userId !== "string" || !userId.trim()) {
       return NextResponse.json({ error: "userId is required" }, { status: 400 });

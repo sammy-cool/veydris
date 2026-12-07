@@ -7,6 +7,8 @@ import { POST as sessionPost, DELETE as sessionDelete } from "@/app/api/auth/ses
 import { GET as scheduleGet, POST as schedulePost } from "@/app/api/settings/schedule/route";
 import { POST as teamPost } from "@/app/api/settings/team/route";
 import { POST as recoveryPost } from "@/app/api/auth/recovery/route";
+import { GET as totpGet, POST as totpPost } from "@/app/api/auth/2fa/route";
+import { POST as verifyVulnPost } from "@/app/api/vulnerabilities/verify/route";
 import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 import { hashPassword } from "@/lib/auth/password";
@@ -232,8 +234,122 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
 
   it("passes ?confirm=true when clearing all historical code-analysis audits from the UI", () => {
     const codeAnalysisSource = readRepoFile("src/app/dashboard/code-analysis/page.tsx");
+    const errorSource = readRepoFile("src/app/error.tsx");
+    const notFoundSource = readRepoFile("src/app/not-found.tsx");
+    const loginSource = readRepoFile("src/app/login/page.tsx");
+    const sidebarSource = readRepoFile("src/components/layout/Sidebar.tsx");
+
     expect(codeAnalysisSource).toContain('/api/code-analysis?confirm=true');
     expect(codeAnalysisSource).toContain("<TopHeader");
     expect(codeAnalysisSource).toContain('<option value="dockerfile">Dockerfile</option>');
+    expect(codeAnalysisSource).toContain("mapIssueSeverityToBacklog");
+
+    expect(errorSource).not.toMatch(/<Link\s+href="\/dashboard[^"]*"(?![^>]*prefetch=\{false\})/);
+    expect(notFoundSource).not.toMatch(/<Link\s+href="\/dashboard[^"]*"(?![^>]*prefetch=\{false\})/);
+    expect(loginSource).toContain("window.location.origin");
+    expect(sidebarSource).toContain("window.location.assign(\"/login\")");
+  });
+
+  it("blocks cross-workspace ADMIN 2FA inspection & enrollment across tenants", async () => {
+    const ts = Date.now();
+    const wsA = await prisma.workspace.create({ data: { name: "Tenant A", slug: `ws-a-${ts}`, plan: "FREE" } });
+    const wsB = await prisma.workspace.create({ data: { name: "Tenant B", slug: `ws-b-${ts}`, plan: "FREE" } });
+
+    const adminA = await prisma.user.create({
+      data: {
+        workspaceId: wsA.id,
+        email: `admin-a-${ts}@example.com`,
+        name: "Admin A",
+        passwordHash: hashPassword("AdminAPass!2026"),
+        role: "ADMIN",
+      },
+    });
+    const victimB = await prisma.user.create({
+      data: {
+        workspaceId: wsB.id,
+        email: `victim-b-${ts}@example.com`,
+        name: "Victim B",
+        passwordHash: hashPassword("VictimBPass!2026"),
+        role: "ADMIN",
+      },
+    });
+
+    const tokenA = await createSignedSessionToken({
+      uid: adminA.id,
+      wid: wsA.id,
+      tv: adminA.tokenVersion,
+      email: adminA.email,
+      role: "ADMIN",
+    });
+
+    try {
+      const getCross = await totpGet(
+        new Request(`http://localhost:3000/api/auth/2fa?status=true&email=${encodeURIComponent(victimB.email)}`, {
+          headers: { cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${tokenA}` },
+        })
+      );
+      expect(getCross.status).toBe(403);
+
+      const postCross = await totpPost(
+        new Request("http://localhost:3000/api/auth/2fa", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${tokenA}`,
+          },
+          body: JSON.stringify({
+            email: victimB.email,
+            secret: "JBSWY3DPEHPK3PXP",
+            token: "123456",
+          }),
+        })
+      );
+      expect(postCross.status).toBe(403);
+    } finally {
+      await prisma.user.deleteMany({ where: { workspaceId: { in: [wsA.id, wsB.id] } } });
+      await prisma.workspace.deleteMany({ where: { id: { in: [wsA.id, wsB.id] } } });
+    }
+  });
+
+  it("handles SBOM findings gracefully on POST /api/vulnerabilities/verify without invalid fetch method errors", async () => {
+    const ts = Date.now();
+    const ws = await prisma.workspace.create({ data: { name: "Verify WS", slug: `verify-ws-${ts}`, plan: "FREE" } });
+    const target = await prisma.target.create({
+      data: { workspaceId: ws.id, name: "Verify Target", url: `https://verify-${ts}.example.com`, environment: "production" },
+    });
+    const vuln = await prisma.vulnerability.create({
+      data: {
+        targetId: target.id,
+        title: "Vulnerable npm dependency lodash",
+        severity: "HIGH",
+        cvssScore: 7.5,
+        status: "OPEN",
+        affectedUrl: "package.json",
+        httpMethod: "SBOM",
+        description: "Test SBOM dependency vulnerability",
+      },
+    });
+    const token = await createSignedSessionToken({ wid: ws.id, email: `op-${ts}@example.com`, role: "OPERATOR" });
+
+    try {
+      const res = await verifyVulnPost(
+        new Request("http://localhost:3000/api/vulnerabilities/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${token}`,
+          },
+          body: JSON.stringify({ id: vuln.id }),
+        })
+      );
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.resolved).toBe(false);
+      expect(data.message).toContain("SBOM");
+    } finally {
+      await prisma.vulnerability.deleteMany({ where: { id: vuln.id } });
+      await prisma.target.deleteMany({ where: { id: target.id } });
+      await prisma.workspace.deleteMany({ where: { id: ws.id } });
+    }
   });
 });

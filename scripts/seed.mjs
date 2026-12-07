@@ -314,19 +314,23 @@ async function main() {
     },
   });
 
-  // Seed Default API Keys
+  // Seed Default API Keys (unguessable random key hashes for local demo metadata)
+  const demoKeyHash1 = crypto.createHash("sha256").update(crypto.randomBytes(32)).digest("hex");
+  const demoKeyHash2 = crypto.createHash("sha256").update(crypto.randomBytes(32)).digest("hex");
   await prisma.apiKey.createMany({
     data: [
       {
         name: "CI/CD GitHub Action Runner",
         prefix: "vyd_live_9a7f...",
-        keyHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        keyHash: demoKeyHash1,
+        role: "OPERATOR",
         lastUsedAt: new Date(Date.now() - 1000 * 60 * 10),
       },
       {
         name: "Production Kubernetes Ingress Probe",
         prefix: "vyd_live_4b2c...",
-        keyHash: "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+        keyHash: demoKeyHash2,
+        role: "OPERATOR",
         lastUsedAt: new Date(Date.now() - 1000 * 60 * 60),
       },
     ],

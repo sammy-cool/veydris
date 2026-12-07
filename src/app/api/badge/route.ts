@@ -1,4 +1,5 @@
 import { findTargetScores } from "@/lib/repositories/targetRepository";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { BRAND } from "@/config/brand";
 import { getScoreGrade } from "@/lib/domain/calculator";
 
@@ -66,7 +67,9 @@ export async function GET(req: Request) {
     const targetId = searchParams.get("targetId");
     const customLabel = (searchParams.get("label") || BRAND.name).slice(0, 32);
 
-    const targets = await findTargetScores(targetId);
+    const auth = await validateRequestAuth(req).catch(() => null);
+    const scopedWorkspaceId = auth?.authenticated ? auth.workspaceId : undefined;
+    const targets = await findTargetScores(targetId, scopedWorkspaceId);
 
     if (targets.length === 0) {
       const svg = renderSvgBadge(customLabel, "No Targets", "#64748b");

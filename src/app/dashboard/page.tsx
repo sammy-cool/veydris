@@ -353,7 +353,11 @@ export default function DashboardOverviewPage() {
                 </div>
                 <div className="flex items-center gap-1 text-[11px] text-emerald-400">
                   <TrendingUp className="w-3 h-3" />
-                  <span>100% telemetry coverage</span>
+                  <span>
+                    {stats && stats.totalTargets > 0
+                      ? "Active perimeter telemetry"
+                      : "Add target to start monitoring"}
+                  </span>
                 </div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-navy-800 border border-navy-700 flex items-center justify-center text-slate-300">

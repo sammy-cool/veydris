@@ -177,22 +177,27 @@ function VulnerabilitiesContent() {
     window.history.replaceState(null, "", newUrl);
   };
 
-  const fetchTargetsList = async () => {
+  const fetchTargetsList = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/targets");
-      if (!res.ok) return;
+      const res = await fetch("/api/targets", { signal });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        setLoadError(errData?.error || `Failed to load targets filter list (HTTP ${res.status}).`);
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (Array.isArray(data)) {
         setTargetsList(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })));
       }
     } catch (err) {
-      console.error("Failed to load targets list", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setLoadError("Failed to load targets filter list.");
     }
   };
 
-  const fetchGlobalCounts = async () => {
+  const fetchGlobalCounts = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/vulnerabilities?limit=500");
+      const res = await fetch("/api/vulnerabilities?limit=250", { signal });
       if (!res.ok) return;
       const all: VulnerabilityDto[] = await res.json().catch(() => []);
       if (Array.isArray(all)) {
@@ -205,7 +210,8 @@ function VulnerabilitiesContent() {
         });
       }
     } catch (err) {
-      console.error("Failed to load global vulnerability counts", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      // Non-fatal background summary count
     }
   };
 
@@ -246,39 +252,33 @@ function VulnerabilitiesContent() {
   };
 
   useEffect(() => {
-    fetchTargetsList();
-    fetchGlobalCounts();
+    const controller = new AbortController();
+    fetchTargetsList(controller.signal);
+    fetchGlobalCounts(controller.signal);
     return () => {
+      controller.abort();
       activeFetchRef.current?.abort();
     };
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
     const qFromUrl = searchParams.get("q") || "";
     const targetFromUrl = searchParams.get("targetId") || "ALL";
     const severityFromUrl = searchParams.get("severity") || "ALL";
     const statusFromUrl = searchParams.get("status") || "ALL";
 
-    if (targetFromUrl !== selectedTargetId) {
-      setSelectedTargetId(targetFromUrl);
-    }
-    if (severityFromUrl !== selectedSeverity) {
-      setSelectedSeverity(severityFromUrl);
-    }
-    if (statusFromUrl !== selectedStatus) {
-      setSelectedStatus(statusFromUrl);
-    }
+    setSelectedTargetId(targetFromUrl);
+    setSelectedSeverity(severityFromUrl);
+    setSelectedStatus(statusFromUrl);
+    setSearchQuery(qFromUrl);
+  }, [searchParams]);
 
-    if (qFromUrl !== searchQuery) {
-      setSearchQuery(qFromUrl);
-      fetchVulnerabilities(qFromUrl, controller.signal);
-    } else {
-      fetchVulnerabilities(undefined, controller.signal);
-    }
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchVulnerabilities(undefined, controller.signal);
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, selectedSeverity, selectedStatus, selectedTargetId]);
+  }, [selectedSeverity, selectedStatus, selectedTargetId]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();

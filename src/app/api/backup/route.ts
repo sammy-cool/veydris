@@ -10,6 +10,7 @@ import {
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 const backupTargetSchema = z
   .object({
@@ -114,8 +115,9 @@ export async function GET(req: Request) {
       checksum,
     };
 
-    // Log the backup operation in the audit trail
+    // Log the backup operation in the audit trail scoped to the caller's workspace
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       action: "DATABASE_BACKUP_EXPORTED",
       actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Administrator",
       targetId: "SYSTEM",
@@ -190,13 +192,25 @@ export async function POST(req: Request) {
     }
     const body = validatedBundle.data;
 
-    // If action is "restore", require and verify integrity checksum before performing transactional restore
+    // If action is "restore", require and verify integrity checksum & SSRF policy before performing transactional restore
     if (body.action === "restore") {
       if (!body.checksum || typeof body.checksum !== "string") {
         return NextResponse.json(
           { error: "Backup integrity violation: SHA-256 checksum is required for restore." },
           { status: 400 }
         );
+      }
+      if (Array.isArray(body.data.targets)) {
+        for (const t of body.data.targets) {
+          const ssrf = await validateSsrfTarget(t.url);
+          const isDnsUnresolvable = !ssrf.valid && Boolean(ssrf.error?.startsWith("DNS resolution failed"));
+          if (!ssrf.valid && !isDnsUnresolvable) {
+            return NextResponse.json(
+              { error: `SSRF Security Violation in backup target '${t.url}': ${ssrf.error}` },
+              { status: 403 }
+            );
+          }
+        }
       }
       const { restoredTargets, restoredRules } = await restoreSystemBackupAtomic(
         body.data.targets,

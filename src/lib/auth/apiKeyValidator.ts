@@ -130,9 +130,9 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
         return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
       }
 
-      // Asynchronously bump last used timestamp
+      // Asynchronously bump last used timestamp (updateMany avoids P2025 stderr noise if deleted concurrently)
       prisma.apiKey
-        .update({
+        .updateMany({
           where: { id: matchedKey.id },
           data: { lastUsedAt: new Date() },
         })

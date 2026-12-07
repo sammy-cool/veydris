@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AUTH_CONSTANTS } from "@/constants";
 import { logger } from "@/lib/logger";
 import { decryptSecretAtRest } from "@/lib/security/secretBox";
 import {
@@ -17,7 +18,11 @@ function timingSafeMatch(received: string, expected: string): boolean {
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
-    const config = await findSonarConfig();
+    const workspaceId =
+      req.nextUrl.searchParams.get("workspaceId")?.trim() ||
+      req.headers.get("x-veydris-workspace-id")?.trim() ||
+      AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
+    const config = await findSonarConfig(workspaceId);
     const secret = config?.token ? decryptSecretAtRest(config.token).trim() : "";
 
     if (!secret && process.env.NODE_ENV === "production") {
@@ -89,8 +94,8 @@ export async function POST(req: NextRequest) {
     const projectName = project.name || projectKey;
     const qgStatus = qualityGate.status === "OK" ? "PASSED" : "FAILED";
 
-    // Attempt to match an existing Target by project name, key, or repository URL
-    const matchedTarget = await findTargetByNameOrUrlMatch(projectName, projectKey);
+    // Attempt to match an existing Target by project name, key, or repository URL within the webhook's workspace
+    const matchedTarget = await findTargetByNameOrUrlMatch(projectName, projectKey, workspaceId);
 
     // Parse conditions into issues or summary
     const conditions = Array.isArray(qualityGate.conditions)
@@ -115,6 +120,7 @@ export async function POST(req: NextRequest) {
     const branchSuffix = branch?.name ? ` [${branch.name}]` : "";
     const parsedAnalysedAt = analysedAt ? new Date(analysedAt) : null;
     const record = await createSonarWebhookAnalysisRecord({
+      workspaceId,
       targetId: matchedTarget ? matchedTarget.id : null,
       fileName: `${projectKey}${branchSuffix}`,
       qualityGate: qgStatus,

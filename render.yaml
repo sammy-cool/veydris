@@ -1,18 +1,35 @@
+# Render.com Blueprint — 100% Free Tier (Zero Credit Card)
+# Note: Only variables with `sync: false` need to be entered manually in the Render Dashboard.
+# Render automatically injects `RENDER=true` and `RENDER_EXTERNAL_URL` into every Web Service.
 services:
   - type: web
     name: veydris
     env: node
     plan: free
     region: oregon
+    # Run sequential typecheck + lint before Next.js bundling; runtime heap capped in startCommand only
     buildCommand: npm install --include=dev && npm run build
     startCommand: NODE_OPTIONS="--max-old-space-size=384" npm run start
     healthCheckPath: /api/health
     envVars:
+      # Platform runtime mode (required for production security & telemetry defaults)
       - key: NODE_ENV
         value: production
+      # Server HTTP port
       - key: PORT
         value: 3000
+      # Multi-Tenant SaaS mode ("true" = open signup with isolated Workspaces; "false" = invite-only)
+      - key: ALLOW_PUBLIC_REGISTRATION
+        value: "true"
+      # Critical: HMAC-SHA256 cookie signing secret (generate 64-char hex via `openssl rand -hex 32`)
+      - key: SESSION_SECRET
+        sync: false
+      # Recommended: Separate AES-256-GCM at-rest key for 2FA & Sonar secrets (`openssl rand -hex 32`)
+      - key: ENCRYPTION_KEY
+        sync: false
+      # Required for persistent cloud storage: Turso libSQL endpoint (`libsql://...turso.io`)
       - key: TURSO_DATABASE_URL
         sync: false
+      # Required with TURSO_DATABASE_URL: Turso read/write auth token
       - key: TURSO_AUTH_TOKEN
         sync: false

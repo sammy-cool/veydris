@@ -44,6 +44,7 @@ export async function POST(req: Request) {
     }
 
     const result = await GitHubPrBot.createSecurityPr({
+      workspaceId: rbac.auth.workspaceId,
       repo: repo.trim(),
       githubToken: typeof githubToken === "string" ? githubToken : undefined,
       baseBranch: typeof baseBranch === "string" ? baseBranch : "main",

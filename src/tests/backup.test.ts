@@ -86,7 +86,7 @@ describe("Database Backup & Disaster Recovery Engine", () => {
         targets: [
           {
             name: "Restored Test Target",
-            url: "https://test-restore.veydris.internal",
+            url: "https://test-restore.example.com",
             environment: "staging",
             securityScore: 95,
             sslStatus: "Valid",

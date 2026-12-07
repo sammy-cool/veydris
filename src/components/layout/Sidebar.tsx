@@ -28,16 +28,23 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
 
   const currentUser = useCurrentUser();
   const [showRoleDetails, setShowRoleDetails] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const roleSpec = ROLE_CAPABILITIES[currentUser.role];
 
   const handleLogout = async () => {
+    setLogoutError(null);
     try {
+      const res = await fetch("/api/auth/session", { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setLogoutError(data?.error || `Sign out failed (HTTP ${res.status}).`);
+        return;
+      }
       localStorage.removeItem("veydris_user");
-      await fetch("/api/auth/session", { method: "DELETE" });
-    } catch (err: unknown) {
-      console.warn("Session cleanup encountered an error during logout", err);
+      window.location.assign("/login");
+    } catch {
+      setLogoutError("Network error during sign out. Please retry.");
     }
-    window.location.href = "/login";
   };
 
   const content = (
@@ -138,6 +145,11 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
       )}
 
       {/* User Footer with Live RBAC Role Badge */}
+      {logoutError && (
+        <div role="alert" className="mx-3 mb-2 px-2.5 py-1.5 rounded bg-rose-950/60 border border-rose-500/30 text-[11px] text-rose-300">
+          {logoutError}
+        </div>
+      )}
       <div className="p-4 border-t border-navy-800 flex items-center justify-between gap-2 bg-navy-950/60">
         <button
           type="button"
@@ -173,6 +185,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           </div>
         </button>
         <button
+          type="button"
           onClick={handleLogout}
           title="Sign out of console"
           aria-label="Sign out of console"

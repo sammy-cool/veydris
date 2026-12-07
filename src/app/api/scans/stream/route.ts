@@ -5,6 +5,9 @@ import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
 import { ExposureScannerPlugin } from "@/lib/scanner/plugins/exposure";
 import { OwaspTop10Plugin } from "@/lib/scanner/plugins/owasp";
 import { CustomRulesScannerPlugin } from "@/lib/scanner/customRulesEngine";
+import { WebSocketSecurityPlugin } from "@/lib/scanner/plugins/websocket";
+import { SsrfOastCanaryPlugin } from "@/lib/scanner/plugins/ssrfOast";
+import { CorsExploitPocPlugin } from "@/lib/scanner/plugins/corsPoc";
 import { WebCrawlerSpider } from "@/lib/scanner/spider";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { ScanProfile } from "@/types";
@@ -45,11 +48,18 @@ async function runStreamPluginStep(params: {
 }): Promise<void> {
   const { plugin, ctx, startMessage, progress, emit, allFindings, allLogs } = params;
   emit({ type: "LOG", message: startMessage, progress });
-  const res = await plugin.execute(ctx);
-  allFindings.push(...res.findings);
-  allLogs.push(...res.logs);
-  for (const f of res.findings) {
-    emit({ type: "FINDING", finding: f });
+  try {
+    const res = await plugin.execute(ctx);
+    allFindings.push(...res.findings);
+    allLogs.push(...res.logs);
+    for (const f of res.findings) {
+      emit({ type: "FINDING", finding: f });
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const errLine = `[Orchestrator] Plugin error in ${plugin.name}: ${msg}`;
+    allLogs.push(errLine);
+    emit({ type: "LOG", message: errLine, progress });
   }
 }
 
@@ -185,52 +195,80 @@ export async function POST(req: Request) {
           });
 
           // Step 2: DNS Security & Spoofing
-          await runStreamPluginStep({
-            plugin: new DnsSecurityPlugin(),
-            ctx,
-            startMessage: "[DnsPlugin] Resolving SPF / DMARC records for domain security posture...",
-            progress: 45,
-            emit,
-            allFindings,
-            allLogs,
-          });
-
-          // Step 3: Sensitive Exposure Check
-          if (safeProfile !== "FAST_RECON") {
+          if (safeProfile !== "SSL_AUDIT") {
             await runStreamPluginStep({
-              plugin: new ExposureScannerPlugin(),
+              plugin: new DnsSecurityPlugin(),
               ctx,
-              startMessage: "[ExposurePlugin] Scanning sensitive paths (/.env, /.git/HEAD, backups)...",
-              progress: 70,
+              startMessage: "[DnsPlugin] Resolving SPF / DMARC records for domain security posture...",
+              progress: 35,
               emit,
               allFindings,
               allLogs,
             });
           }
 
-          // Step 4: OWASP Top 10 Injection
+          // Step 3: Exposure, OWASP Top 10, WebSocket, OAST, CORS & Custom Rules (aligned with SecurityScanOrchestrator)
           if (safeProfile === "OWASP_TOP_10" || safeProfile === "FULL_DAST") {
+            await runStreamPluginStep({
+              plugin: new ExposureScannerPlugin(),
+              ctx,
+              startMessage: "[ExposurePlugin] Scanning sensitive paths (/.env, /.git/HEAD, backups)...",
+              progress: 50,
+              emit,
+              allFindings,
+              allLogs,
+            });
+
             await runStreamPluginStep({
               plugin: new OwaspTop10Plugin(),
               ctx,
               startMessage: "[OwaspPlugin] Simulating SQL injection & reflected XSS input reflection...",
+              progress: 65,
+              emit,
+              allFindings,
+              allLogs,
+            });
+
+            await runStreamPluginStep({
+              plugin: new WebSocketSecurityPlugin(),
+              ctx,
+              startMessage: "[WebSocketPlugin] Auditing WebSocket upgrade origin & transport posture...",
+              progress: 75,
+              emit,
+              allFindings,
+              allLogs,
+            });
+
+            await runStreamPluginStep({
+              plugin: new SsrfOastCanaryPlugin(),
+              ctx,
+              startMessage: "[SsrfOastPlugin] Probing blind SSRF parameters with OAST canary verification...",
+              progress: 82,
+              emit,
+              allFindings,
+              allLogs,
+            });
+
+            await runStreamPluginStep({
+              plugin: new CorsExploitPocPlugin(),
+              ctx,
+              startMessage: "[CorsPocPlugin] Auditing cross-origin reflection & credential leakage...",
               progress: 88,
               emit,
               allFindings,
               allLogs,
             });
-          }
 
-          // Step 4b: Custom Enterprise Security Rules
-          await runStreamPluginStep({
-            plugin: new CustomRulesScannerPlugin(),
-            ctx,
-            startMessage: "[CustomRules] Evaluating custom enterprise security policies and data matchers...",
-            progress: 92,
-            emit,
-            allFindings,
-            allLogs,
-          });
+            await runStreamPluginStep({
+              plugin: new CustomRulesScannerPlugin(),
+              ctx,
+              startMessage: "[CustomRules] Evaluating custom enterprise security policies and data matchers...",
+              progress: 92,
+              emit,
+              allFindings,
+              allLogs,
+            });
+          }
 
           // Step 5: Perform TLS probe BEFORE opening database transaction (API-10)
           emit({

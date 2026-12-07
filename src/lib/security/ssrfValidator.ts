@@ -9,7 +9,9 @@ function isPrivateIPv4(parts: number[]): boolean {
   if (p0 === 172 && p1 >= 16 && p1 <= 31) return true;
   if (p0 === 192 && p1 === 168) return true;
   if (p0 === 100 && p1 >= 64 && p1 <= 127) return true;
+  if (p0 === 192 && p1 === 0 && p2 === 0) return true; // IETF Protocol Assignments (192.0.0.0/24)
   if (p0 === 192 && p1 === 0 && p2 === 2) return true;
+  if (p0 === 198 && (p1 === 18 || p1 === 19)) return true; // Benchmarking (198.18.0.0/15)
   if (p0 === 198 && p1 === 51 && p2 === 100) return true;
   if (p0 === 203 && p1 === 0 && p2 === 113) return true;
   return false;
@@ -76,6 +78,18 @@ function isPrivateIPv6(ip: string): boolean {
     return isPrivateIPv4(parts);
   }
 
+  // ::/96 (Deprecated IPv4-compatible IPv6 addresses e.g. ::127.0.0.1)
+  if ((addr >> 32n) === 0n) {
+    const v4Val = Number(addr & 0xffffffffn);
+    const parts = [
+      (v4Val >>> 24) & 0xff,
+      (v4Val >>> 16) & 0xff,
+      (v4Val >>> 8) & 0xff,
+      v4Val & 0xff,
+    ];
+    return isPrivateIPv4(parts);
+  }
+
   const top16 = Number((addr >> 112n) & 0xffffn);
   // fc00::/7 (Unique Local Addresses: fc00..fdff)
   if ((top16 & 0xfe00) === 0xfc00) return true;
@@ -83,12 +97,16 @@ function isPrivateIPv6(ip: string): boolean {
   if ((top16 & 0xffc0) === 0xfe80) return true;
   // ff00::/8 (Multicast)
   if ((top16 & 0xff00) === 0xff00) return true;
-  // 2001:db8::/32 (Documentation)
-  if (Number((addr >> 96n) & 0xffffffffn) === 0x20010db8) return true;
+  // 2002::/16 (6to4 tunneling)
+  if (top16 === 0x2002) return true;
+  // 2001::/32 (Teredo tunneling) & 2001:db8::/32 (Documentation)
+  const top32 = Number((addr >> 96n) & 0xffffffffn);
+  if (top32 === 0x20010000 || top32 === 0x20010db8) return true;
   // 100::/64 (Discard-Only)
   if ((addr >> 64n) === 0x0100000000000000n) return true;
-  // 64:ff9b::/96 (NAT64)
+  // 64:ff9b::/96 (NAT64) & 64:ff9b:1::/48 (Local-Use NAT64)
   if ((addr >> 32n) === 0x0064ff9b0000000000000000n) return true;
+  if ((addr >> 80n) === 0x0064ff9b0001n) return true;
 
   return false;
 }
@@ -155,12 +173,13 @@ export async function validateSsrfTarget(urlStr: string): Promise<SsrfValidation
     }
 
     // Domain name: Resolve all DNS records with timeout to prevent DNS rebinding / dual-stack bypass
+    let dnsTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const addresses = await Promise.race([
         lookup(hostname, { all: true }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("DNS lookup timed out")), 3000)
-        ),
+        new Promise<never>((_, reject) => {
+          dnsTimer = setTimeout(() => reject(new Error("DNS lookup timed out")), 3000);
+        }),
       ]);
       if (!addresses || addresses.length === 0) {
         return { valid: false, error: `DNS resolution returned no records for ${hostname}.` };
@@ -178,6 +197,8 @@ export async function validateSsrfTarget(urlStr: string): Promise<SsrfValidation
     } catch (dnsErr: unknown) {
       const msg = dnsErr instanceof Error ? dnsErr.message : String(dnsErr);
       return { valid: false, error: `DNS resolution failed for host ${hostname}: ${msg}` };
+    } finally {
+      if (dnsTimer) clearTimeout(dnsTimer);
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

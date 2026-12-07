@@ -113,7 +113,7 @@ function hasNestedQuantifier(pattern: string): boolean {
     if (ch === "(") {
       groupQuantifierStack.push(false);
     } else if (
-      (ch === "+" || ch === "*" || ch === "}") &&
+      (ch === "+" || ch === "*" || ch === "}" || ch === "|") &&
       groupQuantifierStack.length > 0
     ) {
       groupQuantifierStack[groupQuantifierStack.length - 1] = true;
@@ -271,24 +271,23 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
 
     // Attempt to load live rules persisted in database for the active workspace
     try {
-      const dbRules = await prisma.customRule.findMany({
-        where: {
-          enabled: true,
-          ...(ctx.workspaceId ? { workspaceId: ctx.workspaceId } : {}),
-        },
+      const workspaceRules = await prisma.customRule.findMany({
+        where: ctx.workspaceId ? { workspaceId: ctx.workspaceId } : undefined,
       });
-      if (dbRules && dbRules.length > 0) {
-        activeRules = dbRules.map((r) => ({
-          id: r.id,
-          name: r.name,
-          description: r.description,
-          severity: r.severity as CustomSecurityRule["severity"],
-          matchType: r.matchType as CustomSecurityRule["matchType"],
-          targetHeader: r.targetHeader || undefined,
-          pattern: r.pattern,
-          remediation: r.remediation,
-          enabled: r.enabled,
-        }));
+      if (workspaceRules && workspaceRules.length > 0) {
+        activeRules = workspaceRules
+          .filter((r) => r.enabled)
+          .map((r) => ({
+            id: r.id,
+            name: r.name,
+            description: r.description,
+            severity: r.severity as CustomSecurityRule["severity"],
+            matchType: r.matchType as CustomSecurityRule["matchType"],
+            targetHeader: r.targetHeader || undefined,
+            pattern: r.pattern,
+            remediation: r.remediation,
+            enabled: r.enabled,
+          }));
       }
     } catch {
       // Fallback to constructor rules if DB inaccessible during isolated unit testing

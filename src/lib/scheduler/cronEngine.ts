@@ -17,14 +17,20 @@ export interface ScheduleStatus {
  * Checks targets and runs automated continuous scans if their audit window has elapsed.
  */
 export async function triggerScheduledAuditsIfDue(
-  options: { mockMode?: boolean } = {}
+  options: { mockMode?: boolean; workspaceId?: string } = {}
 ): Promise<{
   scansTriggered: number;
   targetsScanned: string[];
 }> {
-  const { mockMode = false } = options;
-  const schedule = await prisma.scanSchedule.findFirst();
-  if (!schedule || !schedule.enabled || schedule.frequency === "manual") {
+  const { mockMode = false, workspaceId } = options;
+  const schedules = await prisma.scanSchedule.findMany({
+    where: {
+      enabled: true,
+      frequency: { not: "manual" },
+      ...(workspaceId ? { workspaceId } : {}),
+    },
+  });
+  if (schedules.length === 0) {
     return { scansTriggered: 0, targetsScanned: [] };
   }
 
@@ -34,75 +40,92 @@ export async function triggerScheduledAuditsIfDue(
     weekly: 168,
   };
 
-  const maxHours = windowHoursMap[schedule.frequency] || 24;
-  const cutoffTime = new Date(Date.now() - maxHours * 3600 * 1000);
-
-  // Find targets that have never been scanned or were scanned before the cutoff
-  const dueTargets = await prisma.target.findMany({
-    where: {
-      OR: [
-        { lastScannedAt: null },
-        { lastScannedAt: { lt: cutoffTime } },
-      ],
-    },
-    take: 5, // Run up to 5 targets per pass to maintain smooth background execution
-  });
-
   const scannedTargets: string[] = [];
 
-  for (const target of dueTargets) {
-    let scanJobId: string | null = null;
-    try {
-      const scanJob = await prisma.scanJob.create({
-        data: {
+  for (const schedule of schedules) {
+    const maxHours = windowHoursMap[schedule.frequency] || 24;
+    const cutoffTime = new Date(Date.now() - maxHours * 3600 * 1000);
+
+    // Scope scheduled targets strictly to the schedule's owning workspace
+    const dueTargets = await prisma.target.findMany({
+      where: {
+        workspaceId: schedule.workspaceId,
+        OR: [
+          { lastScannedAt: null },
+          { lastScannedAt: { lt: cutoffTime } },
+        ],
+      },
+      take: 5, // Run up to 5 targets per workspace pass to maintain smooth background execution
+    });
+
+    let workspaceScannedCount = 0;
+
+    for (const target of dueTargets) {
+      let scanJobId: string | null = null;
+      try {
+        const scanJob = await prisma.scanJob.create({
+          data: {
+            targetId: target.id,
+            profile: "OWASP_TOP_10",
+            status: "RUNNING",
+            startedAt: new Date(),
+          },
+        });
+        scanJobId = scanJob.id;
+
+        const result = await scanOrchestrator.runScan(
+          target.url,
+          "OWASP_TOP_10",
+          mockMode,
+          target.workspaceId
+        );
+        const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
+        const sslProbe = mockMode
+          ? { sslStatus: "Valid" as const }
+          : await inspectTargetTlsAndHealth(target.url);
+
+        const { newScore } = await persistScanCompletion({
+          scanJobId: scanJob.id,
           targetId: target.id,
-          profile: "OWASP_TOP_10",
-          status: "RUNNING",
-          startedAt: new Date(),
-        },
-      });
-      scanJobId = scanJob.id;
+          findings: result.findings,
+          durationSec,
+          logs: result.logs,
+          sslStatus: sslProbe.sslStatus,
+        });
 
-      const result = await scanOrchestrator.runScan(target.url, "OWASP_TOP_10", mockMode);
-      const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
-      const sslProbe = mockMode
-        ? { sslStatus: "Valid" as const }
-        : await inspectTargetTlsAndHealth(target.url);
+        // Dispatch webhook alert scoped to target's workspace
+        dispatchScanWebhookAlert(
+          target.name,
+          target.url,
+          result.findings,
+          newScore,
+          target.workspaceId
+        ).catch(() => null);
 
-      const { newScore } = await persistScanCompletion({
-        scanJobId: scanJob.id,
-        targetId: target.id,
-        findings: result.findings,
-        durationSec,
-        logs: result.logs,
-        sslStatus: sslProbe.sslStatus,
-      });
-
-      // Dispatch webhook alert if critical/high vulnerabilities discovered
-      dispatchScanWebhookAlert(target.name, target.url, result.findings, newScore).catch(() => null);
-
-      scannedTargets.push(target.name);
-    } catch (err: unknown) {
-      if (scanJobId) {
-        await prisma.scanJob
-          .update({
-            where: { id: scanJobId },
-            data: {
-              status: "FAILED",
-              completedAt: new Date(),
-              logs: JSON.stringify([`[CronEngine] Scheduled scan failed: ${err instanceof Error ? err.message : String(err)}`]),
-            },
-          })
-          .catch(() => null);
+        scannedTargets.push(target.name);
+        workspaceScannedCount++;
+      } catch (err: unknown) {
+        if (scanJobId) {
+          await prisma.scanJob
+            .update({
+              where: { id: scanJobId },
+              data: {
+                status: "FAILED",
+                completedAt: new Date(),
+                logs: JSON.stringify([`[CronEngine] Scheduled scan failed: ${err instanceof Error ? err.message : String(err)}`]),
+              },
+            })
+            .catch(() => null);
+        }
       }
     }
-  }
 
-  if (scannedTargets.length > 0) {
-    await prisma.scanSchedule.update({
-      where: { id: schedule.id },
-      data: { lastRunAt: new Date() },
-    });
+    if (workspaceScannedCount > 0) {
+      await prisma.scanSchedule.update({
+        where: { id: schedule.id },
+        data: { lastRunAt: new Date() },
+      });
+    }
   }
 
   return {

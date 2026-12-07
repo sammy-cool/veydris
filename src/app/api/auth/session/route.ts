@@ -22,11 +22,18 @@ import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 
 function extractCookieToken(req: Request): string | null {
-  const cookieHeader = req.headers.get("cookie") || "";
-  const match = cookieHeader.match(new RegExp(`${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=([^;]+)`));
-  if (!match?.[1]) return null;
+  const cookieHeader = req.headers.get("cookie");
+  const cookiePrefix = `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=`;
+  if (!cookieHeader || !cookieHeader.includes(cookiePrefix)) {
+    return null;
+  }
+  const rawCookie = cookieHeader
+    .split(";")
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(cookiePrefix));
+  if (!rawCookie) return null;
   try {
-    return decodeURIComponent(match[1]);
+    return decodeURIComponent(rawCookie.slice(cookiePrefix.length));
   } catch {
     return null;
   }
@@ -45,10 +52,12 @@ export async function POST(req: Request) {
     const normalizedEmail = email.toLowerCase().trim();
     const clientIp = getClientIp(req);
     const rl = checkRateLimit(`auth_${clientIp}_${normalizedEmail}`, 15, 60000);
-    if (!rl.allowed) {
+    const accountRl = checkRateLimit(`auth_acct_${normalizedEmail}`, 30, 60000);
+    if (!rl.allowed || !accountRl.allowed) {
+      const retryAfter = Math.max(rl.resetSeconds, accountRl.resetSeconds);
       return NextResponse.json(
-        { error: `Too many authentication attempts. Try again in ${rl.resetSeconds}s.` },
-        { status: 429, headers: { "Retry-After": String(rl.resetSeconds) } }
+        { error: `Too many authentication attempts. Try again in ${retryAfter}s.` },
+        { status: 429, headers: { "Retry-After": String(retryAfter) } }
       );
     }
 
@@ -180,7 +189,7 @@ export async function POST(req: Request) {
         plan: workspace?.plan || "FREE",
       },
     });
-    attachSessionCookie(response, token);
+    attachSessionCookie(response, token, req);
     return response;
   } catch {
     return NextResponse.json({ error: "Failed to generate session" }, { status: 500 });
@@ -267,10 +276,10 @@ export async function DELETE(req: Request) {
       const result = await verifySignedSessionToken(token);
       if (result.valid && result.user) {
         if (result.user.jti) {
-          await revokeSessionJti(result.user.jti, new Date(result.user.exp));
+          await revokeSessionJti(result.user.jti, new Date(result.user.exp)).catch(() => null);
         }
         if (revokeAllDevices && result.user.uid) {
-          await incrementUserTokenVersion(result.user.uid);
+          await incrementUserTokenVersion(result.user.uid).catch(() => null);
         }
       }
     }

@@ -225,7 +225,7 @@ export default function ApiDocsPage() {
         description="Interactive developer portal, automated webhook integrations, and OASIS schema endpoints"
       />
 
-      <div className="p-6 space-y-6 flex-1">
+      <div className="p-4 sm:p-6 space-y-6 flex-1">
         {/* Banner with OpenAPI download */}
         <Card className="border-brand-500/30 bg-gradient-to-r from-navy-900 via-navy-900 to-indigo-950/40">
           <CardContent className="p-6">
@@ -315,7 +315,7 @@ export default function ApiDocsPage() {
                     onClick={() => setExpandedKey(isExpanded ? null : epKey)}
                     className="w-full p-4 min-h-[44px] flex items-center justify-between text-left gap-4 bg-navy-900/40 hover:bg-navy-900/80 transition-colors"
                   >
-                    <div className="flex items-center gap-3 flex-wrap">
+                    <div className="flex items-center gap-3 flex-wrap min-w-0">
                       <span
                         className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold tracking-wide ${getHttpMethodBadgeClasses(ep.method)}`}
                       >

@@ -67,6 +67,7 @@ export class SonarQubeClient {
       // Try authentication validate first
       const authRes = await fetch(`${cleanUrl}/api/authentication/validate`, {
         headers,
+        redirect: "manual",
         signal: AbortSignal.timeout(5000),
       });
 
@@ -80,6 +81,7 @@ export class SonarQubeClient {
       // Try system status endpoint
       const statusRes = await fetch(`${cleanUrl}/api/system/status`, {
         headers,
+        redirect: "manual",
         signal: AbortSignal.timeout(5000),
       });
 
@@ -145,7 +147,7 @@ export class SonarQubeClient {
       `${cleanUrl}/api/measures/component?component=${encodeURIComponent(
         projectKey
       )}&metricKeys=${metricKeys}`,
-      { headers, signal: AbortSignal.timeout(8000) }
+      { headers, redirect: "manual", signal: AbortSignal.timeout(8000) }
     );
 
     if (!res.ok) {
@@ -199,6 +201,7 @@ export class SonarQubeClient {
     const record = await prisma.$transaction(async (tx) => {
       const created = await tx.codeAnalysis.create({
         data: {
+          workspaceId: target.workspaceId,
           targetId: target.id,
           fileName: projectKey,
           language: "sonar-synced",

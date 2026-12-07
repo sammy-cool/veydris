@@ -6,7 +6,7 @@ import { parseJsonBody } from "@/lib/api/apiResponse";
 
 export async function POST(req: Request) {
   try {
-    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    const rbac = await enforceRbac(req, ["ADMIN"]);
     if (!rbac.allowed) {
       return rbac.errorResponse!;
     }

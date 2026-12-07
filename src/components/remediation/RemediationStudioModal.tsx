@@ -228,8 +228,8 @@ export function RemediationStudioModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: vulnerability.id }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Sandbox verification probe failed");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `Sandbox verification probe failed (HTTP ${res.status}).`);
       setVerifyResult(data);
       if (data.resolved && onResolved) {
         onResolved(vulnerability.id);

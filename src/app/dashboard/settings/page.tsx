@@ -30,7 +30,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
-import { CustomSecurityRule, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
+import { CustomSecurityRule } from "@/lib/scanner/customRulesDefaults";
 import { copyTextToClipboard } from "@/lib/utils";
 import { isAdminRole, isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -318,6 +318,7 @@ function TwoFactorAuthCard({
               <div className="flex flex-wrap items-center gap-3">
                 <input
                   type="text"
+                  aria-label="6-digit authenticator verification code"
                   maxLength={6}
                   pattern="[0-9]{6}"
                   required
@@ -764,18 +765,23 @@ export default function SettingsPage() {
   const [sonarSaving, setSonarSaving] = useState(false);
   const [sonarSaveSuccess, setSonarSaveSuccess] = useState(false);
 
-  const fetchSonarConfig = async () => {
+  const fetchSonarConfig = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/settings/sonar");
-      const data = await res.json();
-      if (data.config) {
+      const res = await fetch("/api/settings/sonar", { signal });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSettingsError(data?.error || `Failed to load Sonar configuration (HTTP ${res.status}).`);
+        return;
+      }
+      if (data?.config) {
         setSonarServerUrl(data.config.serverUrl || "https://sonarcloud.io");
         setSonarOrg(data.config.organization || "");
         setSonarGate(data.config.defaultGate || "Sonar way");
         setSonarAutoSync(Boolean(data.config.autoSync));
       }
     } catch (err) {
-      console.error("Failed to fetch Sonar config", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setSettingsError("Network error loading Sonar configuration.");
     }
   };
 
@@ -788,8 +794,8 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ serverUrl: sonarServerUrl, token: sonarToken }),
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         setSonarTestResult({
           success: true,
           message: `Connected successfully! (Server: ${data.serverVersion || "Online"}, Status: ${data.status || "UP"})`,
@@ -797,7 +803,7 @@ export default function SettingsPage() {
       } else {
         setSonarTestResult({
           success: false,
-          message: data.error || "Connection test failed",
+          message: data?.error || `Connection test failed (HTTP ${res.status}).`,
         });
       }
     } catch (err: unknown) {
@@ -837,7 +843,7 @@ export default function SettingsPage() {
   };
 
   // Custom Enterprise Rules Engine State
-  const [customRules, setCustomRules] = useState<CustomSecurityRule[]>(DEFAULT_ENTERPRISE_RULES);
+  const [customRules, setCustomRules] = useState<CustomSecurityRule[]>([]);
   const [isRulesLoading, setIsRulesLoading] = useState(false);
   const [isRuleModalOpen, setIsRuleModalOpen] = useState(false);
   const [newRuleName, setNewRuleName] = useState("");
@@ -850,23 +856,29 @@ export default function SettingsPage() {
   const [newRulePattern, setNewRulePattern] = useState("");
   const [newRuleRemediation, setNewRuleRemediation] = useState("");
 
-  const fetchRules = async () => {
+  const fetchRules = async (signal?: AbortSignal) => {
     try {
       setIsRulesLoading(true);
-      const res = await fetch("/api/settings/rules");
-      const data = await res.json();
-      if (data.rules && Array.isArray(data.rules)) {
+      const res = await fetch("/api/settings/rules", { signal });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSettingsError(data?.error || `Failed to fetch custom security rules (HTTP ${res.status}).`);
+        return;
+      }
+      if (data?.rules && Array.isArray(data.rules)) {
         setCustomRules(data.rules);
       }
     } catch (err) {
-      console.error("Failed to fetch custom rules", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setSettingsError("Network error while fetching custom security rules.");
     } finally {
-      setIsRulesLoading(false);
+      if (!signal?.aborted) setIsRulesLoading(false);
     }
   };
 
   const handleToggleRule = async (ruleId: string) => {
     const prevRules = customRules;
+    setSettingsError(null);
     try {
       setCustomRules((prev) =>
         prev.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r))
@@ -877,16 +889,19 @@ export default function SettingsPage() {
         body: JSON.stringify({ action: "toggle", ruleId }),
       });
       if (!res.ok) {
+        const errData = await res.json().catch(() => null);
         setCustomRules(prevRules);
+        setSettingsError(errData?.error || `Failed to toggle custom rule (HTTP ${res.status}).`);
       }
-    } catch (err) {
+    } catch {
       setCustomRules(prevRules);
-      console.error("Failed to toggle rule", err);
+      setSettingsError("Network error while toggling custom rule.");
     }
   };
 
   const handleDeleteRule = async (ruleId: string) => {
     const prevRules = customRules;
+    setSettingsError(null);
     try {
       setCustomRules((prev) => prev.filter((r) => r.id !== ruleId));
       const res = await fetch("/api/settings/rules", {
@@ -895,11 +910,13 @@ export default function SettingsPage() {
         body: JSON.stringify({ action: "delete", ruleId }),
       });
       if (!res.ok) {
+        const errData = await res.json().catch(() => null);
         setCustomRules(prevRules);
+        setSettingsError(errData?.error || `Failed to delete custom rule (HTTP ${res.status}).`);
       }
-    } catch (err) {
+    } catch {
       setCustomRules(prevRules);
-      console.error("Failed to delete rule", err);
+      setSettingsError("Network error while deleting custom rule.");
     }
   };
 
@@ -942,79 +959,108 @@ export default function SettingsPage() {
     }
   };
 
-  const fetchKeys = async () => {
+  const fetchKeys = async (signal?: AbortSignal) => {
     try {
       setIsKeysLoading(true);
-      const res = await fetch("/api/keys");
-      const data = await res.json();
+      const res = await fetch("/api/keys", { signal });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSettingsError(data?.error || `Failed to load API keys (HTTP ${res.status}).`);
+        return;
+      }
       setApiKeys(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error("Failed to load API keys", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setSettingsError("Network error while loading API keys.");
     } finally {
-      setIsKeysLoading(false);
+      if (!signal?.aborted) setIsKeysLoading(false);
     }
   };
 
-  const fetchTeam = async () => {
+  const fetchTeam = async (signal?: AbortSignal) => {
     try {
       setIsTeamLoading(true);
-      const res = await fetch("/api/settings/team");
-      const data = await res.json();
+      const res = await fetch("/api/settings/team", { signal });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSettingsError(data?.error || `Failed to load workspace members (HTTP ${res.status}).`);
+        setTeamMembers([]);
+        return;
+      }
       setTeamMembers(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error("Failed to load team members", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setSettingsError("Network error while loading workspace members.");
       setTeamMembers([]);
     } finally {
-      setIsTeamLoading(false);
+      if (!signal?.aborted) setIsTeamLoading(false);
     }
   };
 
-  const fetchSchedule = async () => {
+  const fetchSchedule = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/settings/schedule");
-      const data = await res.json();
-      if (data.frequency) {
+      const res = await fetch("/api/settings/schedule", { signal });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSettingsError(data?.error || `Failed to load scan schedule (HTTP ${res.status}).`);
+        return;
+      }
+      if (data?.frequency) {
         setScanSchedule(data.frequency);
       }
     } catch (err) {
-      console.error("Failed to load schedule", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setSettingsError("Network error while loading scan schedule.");
     }
   };
 
-  const fetchWebhook = async () => {
+  const fetchWebhook = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/settings/webhook");
-      const data = await res.json();
-      if (data.url) {
+      const res = await fetch("/api/settings/webhook", { signal });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSettingsError(data?.error || `Failed to load webhook settings (HTTP ${res.status}).`);
+        return;
+      }
+      if (data?.url) {
         setWebhookUrl(data.url);
       }
     } catch (err) {
-      console.error("Failed to load webhook", err);
+      if (err instanceof Error && err.name === "AbortError") return;
+      setSettingsError("Network error while loading webhook settings.");
     }
   };
 
   useEffect(() => {
-    fetchRules();
-    fetchTeam();
-    fetchSchedule();
+    const controller = new AbortController();
+    fetchRules(controller.signal);
+    fetchTeam(controller.signal);
+    fetchSchedule(controller.signal);
     const savedOrg = localStorage.getItem("veydris_org_name");
     const savedDomain = localStorage.getItem("veydris_org_domain");
     if (savedOrg) setOrgName(savedOrg);
     if (savedDomain) setPrimaryDomain(savedDomain);
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
     if (!sessionUser.loaded) return;
+    const controller = new AbortController();
     setCurrentUserEmail(sessionUser.email);
+    if (sessionUser.workspaceName) {
+      setOrgName(sessionUser.workspaceName);
+    }
     if (isAdminRole(sessionUser.role)) {
-      fetchKeys();
-      fetchWebhook();
-      fetchSonarConfig();
+      fetchKeys(controller.signal);
+      fetchWebhook(controller.signal);
+      fetchSonarConfig(controller.signal);
     } else {
       setIsKeysLoading(false);
     }
-    fetch(`/api/auth/2fa?status=true&email=${encodeURIComponent(sessionUser.email)}`)
-      .then((r) => (r.ok ? r.json() : null))
+    fetch(`/api/auth/2fa?status=true&email=${encodeURIComponent(sessionUser.email)}`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json().catch(() => null) : null))
       .then((statusData) => {
         if (statusData?.totpEnabled) {
           setMfaStatus("ACTIVE");
@@ -1022,7 +1068,8 @@ export default function SettingsPage() {
         }
       })
       .catch(() => null);
-  }, [sessionUser.loaded, sessionUser.email, sessionUser.role]);
+    return () => controller.abort();
+  }, [sessionUser.loaded, sessionUser.email, sessionUser.role, sessionUser.workspaceName]);
 
   const handleSaveSchedule = async (freq: string) => {
     const prevSchedule = scanSchedule;
@@ -1103,15 +1150,15 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId, action, ...(role ? { role } : {}) }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setTeamActionNotice({ label: data.error || "Action denied." });
+        setTeamActionNotice({ label: data?.error || `Action denied (HTTP ${res.status}).` });
         return;
       }
-      if (data.members) {
+      if (data?.members) {
         setTeamMembers(data.members);
       }
-      if (data.resetUrl) {
+      if (data?.resetUrl) {
         setTeamActionNotice({
           label: `15-minute single-use password reset link for ${data.email}:`,
           link: `${instanceOrigin}${data.resetUrl}`,
@@ -1119,31 +1166,48 @@ export default function SettingsPage() {
       } else if (action === "revoke_sessions") {
         setTeamActionNotice({ label: "All active sessions revoked for user." });
       }
-    } catch (err) {
-      console.error("Failed to update user", err);
+    } catch {
+      setTeamActionNotice({ label: "Network error while updating workspace user." });
     }
   };
 
   const handleRemoveTeamMember = async (id: string) => {
     try {
-      const res = await fetch(`/api/settings/team?id=${id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (res.ok && data.members) {
+      const res = await fetch(`/api/settings/team?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.members) {
         setTeamMembers(data.members);
       } else if (!res.ok) {
-        setTeamActionNotice({ label: data.error || "Cannot remove user." });
+        setTeamActionNotice({ label: data?.error || `Cannot remove user (HTTP ${res.status}).` });
       }
-    } catch (err) {
-      console.error("Failed to remove team member", err);
+    } catch {
+      setTeamActionNotice({ label: "Network error while removing workspace user." });
     }
   };
 
-  const handleSaveOrg = (e: React.FormEvent) => {
+  const handleSaveOrg = async (e: React.FormEvent) => {
     e.preventDefault();
-    localStorage.setItem("veydris_org_name", orgName);
-    localStorage.setItem("veydris_org_domain", primaryDomain);
-    setIsSavedOrg(true);
-    setTimeout(() => setIsSavedOrg(false), 2500);
+    if (!isAdmin) return;
+    setSettingsError(null);
+    try {
+      const res = await fetch("/api/settings/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_workspace", workspaceName: orgName }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setSettingsError(data?.error || `Failed to save workspace profile (HTTP ${res.status}).`);
+        return;
+      }
+      localStorage.setItem("veydris_org_name", orgName.trim());
+      localStorage.setItem("veydris_org_domain", primaryDomain);
+      window.dispatchEvent(new Event("veydris:session-updated"));
+      setIsSavedOrg(true);
+      setTimeout(() => setIsSavedOrg(false), 2500);
+    } catch {
+      setSettingsError("Network error while saving workspace profile.");
+    }
   };
 
   const handleCopy = (id: string, text: string) => {
@@ -1212,12 +1276,12 @@ export default function SettingsPage() {
     try {
       const email = currentUserEmail || BRAND.defaultAdminEmail;
       const res = await fetch(`/api/auth/2fa?email=${encodeURIComponent(email)}`);
-      const data = await res.json();
-      if (res.ok && data.secret) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.secret) {
         setTotpSecret(data.secret);
         setTotpUri(data.otpauthUri);
       } else {
-        setMfaMessage(data.error || "Failed to generate 2FA credentials");
+        setMfaMessage(data?.error || `Failed to generate 2FA credentials (HTTP ${res.status}).`);
       }
     } catch (err: unknown) {
       setMfaMessage(err instanceof Error ? err.message : "Network error generating 2FA credentials");
@@ -1297,13 +1361,14 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "restore", ...backupJson }),
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         setRestoreResult(data.message || "Database successfully restored from backup snapshot.");
         await fetchKeys();
         await fetchRules();
       } else {
-        setRestoreResult(`Error: ${data.error || "Failed to restore backup."}`);
+        const errMsg = data?.error || `Failed to restore backup (HTTP ${res.status}).`;
+        setRestoreResult(`Error: ${errMsg}`);
       }
     } catch (err: unknown) {
       setRestoreResult(`Error: ${err instanceof Error ? err.message : "Failed to parse backup JSON file."}`);
@@ -1338,8 +1403,11 @@ export default function SettingsPage() {
       });
       const data = await res.json().catch(() => null);
       setWebhookResult({
-        success: Boolean(data?.success),
-        message: data?.message || data?.error || "Webhook test complete",
+        success: Boolean(res.ok && data?.success),
+        message:
+          data?.message ||
+          data?.error ||
+          (res.ok ? "Webhook test complete" : `Webhook test failed (HTTP ${res.status}).`),
       });
     } catch (err: unknown) {
       setWebhookResult({
@@ -1358,11 +1426,12 @@ export default function SettingsPage() {
     setSeedResult(null);
     try {
       const res = await fetch("/api/seed", { method: "POST" });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         setSeedResult(`Database successfully restored! (Targets: ${data.targetsCount}, Scans: ${data.scansCount}, Findings: ${data.findingsCount})`);
       } else {
-        setSeedResult(`Error: ${data.error || "Failed to reset database"}`);
+        const errMsg = data?.error || `Failed to reset database (HTTP ${res.status}).`;
+        setSeedResult(`Error: ${errMsg}`);
       }
     } catch (err: unknown) {
       setSeedResult(`Error: ${err instanceof Error ? err.message : "Unknown error"}`);
@@ -1428,26 +1497,40 @@ export default function SettingsPage() {
             <form onSubmit={handleSaveOrg} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">Organization Name</label>
+                  <label htmlFor="settings-org-name" className="text-xs font-medium text-slate-300">
+                    Workspace / Organization Name
+                  </label>
                   <input
+                    id="settings-org-name"
                     type="text"
+                    disabled={!isAdmin}
                     value={orgName}
                     onChange={(e) => setOrgName(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 disabled:opacity-60"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">Primary Domain</label>
+                  <label htmlFor="settings-primary-domain" className="text-xs font-medium text-slate-300">
+                    Primary Domain (Report Header)
+                  </label>
                   <input
+                    id="settings-primary-domain"
                     type="text"
+                    disabled={!isAdmin}
                     value={primaryDomain}
                     onChange={(e) => setPrimaryDomain(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+                    className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 disabled:opacity-60"
                   />
                 </div>
               </div>
               <div className="flex items-center justify-between pt-1">
-                <Button size="sm" variant="secondary" type="submit">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  type="submit"
+                  disabled={!isAdmin}
+                  title={!isAdmin ? "ADMIN role required to modify workspace settings" : undefined}
+                >
                   Save Organization Settings
                 </Button>
                 {isSavedOrg && (
@@ -1533,6 +1616,7 @@ export default function SettingsPage() {
                   New API Token Generated: {newlyGeneratedToken.name}
                 </span>
                 <button
+                  type="button"
                   onClick={() => setNewlyGeneratedToken(null)}
                   className="text-slate-400 hover:text-white text-xs font-mono"
                 >
@@ -1543,7 +1627,7 @@ export default function SettingsPage() {
                 Copy this secret token now. For security purposes, this secret will <strong>never be shown again</strong>.
               </p>
               <div className="flex items-center gap-2 pt-1">
-                <code className="flex-1 px-3 py-2 rounded-lg bg-navy-950 border border-navy-800 text-xs font-mono text-emerald-300 truncate select-all">
+                <code className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-navy-950 border border-navy-800 text-xs font-mono text-emerald-300 truncate select-all">
                   {newlyGeneratedToken.token}
                 </code>
                 <Button

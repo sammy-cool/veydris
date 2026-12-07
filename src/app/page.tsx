@@ -139,7 +139,7 @@ export default function LandingPage() {
               {/* 1-Click Copyable Docker Quickstart Pill */}
               <div className="max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1 py-1 text-left">
                 <span className="text-brand-400 font-mono text-xs shrink-0">$</span>
-                <code className="text-[11px] sm:text-xs font-mono text-slate-300 overflow-x-auto whitespace-nowrap max-w-[205px] xs:max-w-[260px] sm:max-w-none">
+                <code className="text-[11px] sm:text-xs font-mono text-slate-300 overflow-x-auto whitespace-nowrap max-w-[220px] sm:max-w-none">
                   {dockerCommand}
                 </code>
                 <button
@@ -277,8 +277,9 @@ export default function LandingPage() {
                   bash - curl scan trigger
                 </span>
                 <button
+                  type="button"
                   onClick={handleCopyCurl}
-                  className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-navy-900 border border-navy-800 transition-colors"
+                  className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-0.5 min-h-[44px] sm:min-h-0 rounded bg-navy-900 border border-navy-800 transition-colors"
                 >
                   {copiedCurl ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-400" />}
                   <span>{copiedCurl ? "Copied" : "Copy cURL"}</span>
@@ -439,8 +440,10 @@ export default function LandingPage() {
                 className="rounded-lg bg-navy-900 border border-navy-800 overflow-hidden transition-colors"
               >
                 <button
+                  type="button"
+                  aria-expanded={activeFaq === idx}
                   onClick={() => setActiveFaq(activeFaq === idx ? null : idx)}
-                  className="w-full p-4 text-left flex items-center justify-between text-sm font-medium text-white hover:bg-navy-850"
+                  className="w-full p-4 min-h-[44px] text-left flex items-center justify-between text-sm font-medium text-white hover:bg-navy-850"
                 >
                   <span>{faq.q}</span>
                   <ChevronDown

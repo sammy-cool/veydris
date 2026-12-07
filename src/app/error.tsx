@@ -50,6 +50,7 @@ export default function AppError({
           </button>
           <Link
             href="/dashboard"
+            prefetch={false}
             className="w-full sm:w-1/2 min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs transition-colors border border-slate-700"
           >
             <Home className="w-4 h-4" />

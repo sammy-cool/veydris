@@ -7,9 +7,11 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: ["/", "/dashboard/api-docs", "/login", "/register", "/.well-known/security.txt"],
+      allow: ["/", "/login", "/register", "/.well-known/security.txt"],
       disallow: [
         "/api/",
+        "/reset-password",
+        "/dashboard/",
         "/dashboard/targets",
         "/dashboard/scans",
         "/dashboard/vulnerabilities",
@@ -19,6 +21,9 @@ export default function robots(): MetadataRoute.Robots {
         "/dashboard/code-analysis",
         "/dashboard/remediation",
         "/dashboard/reports",
+        "/dashboard/stress-test",
+        "/dashboard/supply-chain",
+        "/dashboard/api-docs",
         "/dashboard/settings",
       ],
     },

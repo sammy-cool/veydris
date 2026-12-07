@@ -91,7 +91,9 @@ async function executeScanJob(
     );
 
     const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
-    const sslProbe = await inspectTargetTlsAndHealth(targetUrl);
+    const sslProbe = mockMode
+      ? { sslStatus: "Valid" as const }
+      : await inspectTargetTlsAndHealth(targetUrl);
 
     const { updatedScan, newScore } = await persistScanCompletion({
       scanJobId,
@@ -186,8 +188,10 @@ export async function POST(req: Request) {
     }
     const validProfile = profile as ScanProfile;
 
-    if (!mockMode && typeof targetUrl === "string" && targetUrl.trim()) {
-      const ssrfCheck = await validateSsrfTarget(targetUrl.trim());
+    const normalizedTargetUrl = typeof targetUrl === "string" ? targetUrl.trim() : "";
+
+    if (!mockMode && normalizedTargetUrl) {
+      const ssrfCheck = await validateSsrfTarget(normalizedTargetUrl);
       if (!ssrfCheck.valid) {
         return NextResponse.json(
           { error: `SSRF Security Violation: ${ssrfCheck.error}` },
@@ -197,8 +201,8 @@ export async function POST(req: Request) {
     }
 
     const target = await resolveOrCreateScanTarget({
-      targetId: typeof targetId === "string" ? targetId : undefined,
-      targetUrl: typeof targetUrl === "string" ? targetUrl : undefined,
+      targetId: typeof targetId === "string" && targetId.trim() ? targetId.trim() : undefined,
+      targetUrl: normalizedTargetUrl || undefined,
       workspaceId: rbac.auth.workspaceId,
     });
     if (!target) {
@@ -240,6 +244,7 @@ export async function POST(req: Request) {
     }
 
     const queueResult = submitScanToQueue({
+      workspaceId: rbac.auth.workspaceId,
       scanJobId: scanJob.id,
       targetId: target.id,
       targetUrl: target.url,

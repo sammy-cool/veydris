@@ -49,60 +49,94 @@ export interface EnvManifestEntry {
 }
 
 export const ENV_MANIFEST: readonly EnvManifestEntry[] = [
-  { key: "SESSION_SECRET", tier: "critical", purpose: "HMAC-SHA256 session cookie signing key" },
-  { key: "ENCRYPTION_KEY", tier: "optional", purpose: "Dedicated AES-256-GCM at-rest encryption key (separated from SESSION_SECRET)" },
+  // Required in production: ensures Edge Middleware & Node runtime share one signing key across restarts
+  {
+    key: "SESSION_SECRET",
+    tier: "critical",
+    purpose: "HMAC-SHA256 session cookie signing key (Add manually in Render/Prod)",
+  },
+  // Recommended in production: isolates DB TOTP/Sonar encryption key from SESSION_SECRET rotation
+  {
+    key: "ENCRYPTION_KEY",
+    tier: "optional",
+    purpose: "Dedicated AES-256-GCM at-rest encryption key (Recommended in Render/Prod)",
+  },
+  // Required on Render for persistent storage; unset locally falls back to SQLite file:./dev.db
   {
     key: "TURSO_DATABASE_URL",
     aliases: ["DATABASE_URL"],
     tier: "optional",
-    purpose: "Turso libSQL cloud URL (falls back to local SQLite WAL)",
+    purpose: "Turso libSQL cloud URL (Add on Render; falls back to local SQLite WAL)",
   },
+  // Required whenever TURSO_DATABASE_URL is set (legacy TURSO_TOKEN alias also supported)
   {
     key: "TURSO_AUTH_TOKEN",
     aliases: ["TURSO_TOKEN"],
     tier: "optional",
-    purpose: "Turso libSQL authentication token (also reads TURSO_TOKEN alias)",
+    purpose: "Turso libSQL authentication token (Add on Render; covers TURSO_TOKEN alias)",
   },
+  // Optional: Render auto-injects RENDER_EXTERNAL_URL; set manually only for custom domains
   {
     key: "NEXT_PUBLIC_APP_URL",
     aliases: ["APP_URL", "RENDER_EXTERNAL_URL"],
     tier: "optional",
-    purpose: "Public canonical app URL (Render automatically provides RENDER_EXTERNAL_URL)",
+    purpose: "Public canonical app URL (Auto-covered by Render RENDER_EXTERNAL_URL)",
   },
-  { key: "ALLOW_PUBLIC_REGISTRATION", tier: "optional", purpose: "Allow self-service Workspace creation in production" },
-  { key: "WEBHOOK_SECRET", tier: "optional", purpose: "HMAC-SHA256 signing secret for outbound alert webhooks" },
-  { key: "MAX_CONCURRENT_SCANS", tier: "optional", purpose: "Max concurrent DAST scan slots" },
+  // Public SaaS perimeter toggle: "true" = open self-service Workspaces, "false" = invite-only after 1st Admin
+  {
+    key: "ALLOW_PUBLIC_REGISTRATION",
+    tier: "optional",
+    purpose: "Allow self-service Workspace signup in prod ('true' SaaS / 'false' invite-only)",
+  },
+  // Optional: signs outbound Slack/custom alert webhooks (`X-Veydris-Signature`); not needed unless verifying HMAC
+  {
+    key: "WEBHOOK_SECRET",
+    tier: "optional",
+    purpose: "HMAC-SHA256 signing secret for outbound alert webhooks (Optional)",
+  },
+  // Optional: concurrency guard for 512 MiB pods (defaults cleanly to 2)
+  {
+    key: "MAX_CONCURRENT_SCANS",
+    tier: "optional",
+    purpose: "Max concurrent DAST scan slots (Optional; defaults to 2)",
+  },
+  // Optional telemetry controls: production defaults already built into src/config/telemetry.ts
   {
     key: "NEXT_PUBLIC_SENTINEL_ENABLED",
     hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Enable/disable Sentinel browser telemetry SDK ('false' to disable)",
+    purpose: "Enable/disable Sentinel browser telemetry SDK ('false' to opt out; built-in default)",
   },
   {
     key: "NEXT_PUBLIC_SENTINEL_URL",
     hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Sentinel telemetry SDK script URL (has built-in production default)",
+    purpose: "Sentinel telemetry SDK script URL (Built-in default; override only for custom instance)",
   },
   {
     key: "NEXT_PUBLIC_SENTINEL_PROJECT_ID",
     hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Sentinel telemetry project identifier (has built-in default)",
+    purpose: "Sentinel telemetry project identifier (Built-in default; no manual Render var needed)",
   },
   {
     key: "NEXT_PUBLIC_SENTINEL_KEY",
     hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Sentinel telemetry public ingest key (has built-in default)",
+    purpose: "Sentinel telemetry public ingest key (Built-in default; no manual Render var needed)",
   },
   {
     key: "NEXT_PUBLIC_SENTINEL_SERVICE",
     hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Sentinel telemetry service tag (defaults to 'veydris')",
+    purpose: "Sentinel telemetry service tag (Built-in default 'veydris')",
   },
-  { key: "STRICT_ENV_CHECK", tier: "optional", purpose: "Fail server boot if critical production env vars are missing" },
+  // Optional fail-fast startup gate (defaults to warning log so pod boots cleanly unless set "true")
+  {
+    key: "STRICT_ENV_CHECK",
+    tier: "optional",
+    purpose: "Fail server boot if critical production env vars are missing (Optional; default false)",
+  },
 ] as const;
 
 export interface EnvAuditReport {

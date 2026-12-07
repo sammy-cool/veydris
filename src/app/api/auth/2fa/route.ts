@@ -41,6 +41,20 @@ export async function GET(req: Request) {
 
     if (searchParams.get("status") === "true") {
       const state = await findUserTwoFactorAuthState(email);
+      if (
+        state &&
+        auth.userEmail &&
+        email !== auth.userEmail.toLowerCase() &&
+        state.workspaceId !== auth.workspaceId
+      ) {
+        return NextResponse.json(
+          { error: "Forbidden: Cannot inspect 2FA status for a user outside your workspace." },
+          { status: 403 }
+        );
+      }
+      if (!state && (!auth.userEmail || email !== auth.userEmail.toLowerCase())) {
+        return NextResponse.json({ error: "User account not found in workspace" }, { status: 404 });
+      }
       let remainingRecoveryCodes = 0;
       if (state?.recoveryCodesHash) {
         try {
@@ -122,6 +136,13 @@ export async function POST(req: Request) {
       );
     }
 
+    if (existingUser.workspaceId !== auth.workspaceId) {
+      return NextResponse.json(
+        { error: "Forbidden: Cannot modify 2FA settings for a user outside your workspace." },
+        { status: 403 }
+      );
+    }
+
     if (existingUser.totpEnabled && existingUser.totpSecret) {
       const hasValidPassword =
         typeof currentPassword === "string" &&
@@ -156,6 +177,7 @@ export async function POST(req: Request) {
     await activateUserTotpSecret(existingUser.id, encryptedSecret, hashesJson);
 
     await recordAuditEvent({
+      workspaceId: existingUser.workspaceId,
       actor: auth.userEmail || targetEmail,
       action: "MFA_VERIFIED",
       severity: "INFO",

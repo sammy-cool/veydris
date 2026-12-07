@@ -1,6 +1,7 @@
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 
 export interface SecurityPrOptions {
+  workspaceId?: string;
   repo: string; // e.g. "veydris/security-target"
   githubToken?: string;
   baseBranch?: string; // default "main"
@@ -31,6 +32,7 @@ export interface SecurityPrResult {
 export class GitHubPrBot {
   public static async createSecurityPr(options: SecurityPrOptions): Promise<SecurityPrResult> {
     const {
+      workspaceId,
       repo,
       githubToken,
       baseBranch = "main",
@@ -56,6 +58,7 @@ git push origin ${branchName}
 # Create PR targeting '${baseBranch}'`;
 
       await recordAuditEvent({
+        workspaceId,
         actor: "GitHub Remediation Bot",
         action: "REMEDIATION_PR_SIMULATED",
         targetName: repo,
@@ -208,6 +211,7 @@ git push origin ${branchName}
       const prData = await prRes.json();
 
       await recordAuditEvent({
+        workspaceId,
         actor: "GitHub Remediation Bot",
         action: "REMEDIATION_PR_CREATED",
         targetName: repo,

@@ -2,7 +2,7 @@ const DEFAULT_WORKSPACE_EVENT_TYPES = [
   "SCAN_PROGRESS",
   "TARGET_UPDATED",
   "VULN_STATUS_CHANGED",
-  "AUDIT_CREATED",
+  "AUDIT_RECORDED",
 ] as const;
 
 export function subscribeWorkspaceEvents(

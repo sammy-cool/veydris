@@ -82,7 +82,7 @@ export async function POST(req: Request) {
 
     let auditExecution = null;
     if (triggerNow) {
-      auditExecution = await triggerScheduledAuditsIfDue();
+      auditExecution = await triggerScheduledAuditsIfDue({ workspaceId: rbac.auth.workspaceId });
     }
 
     return NextResponse.json({

@@ -1,7 +1,7 @@
 import { resolve4, resolve6, resolveCname } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
 import net from "node:net";
-import { isPrivateOrReservedIp } from "@/lib/security/ssrfValidator";
+import { isPrivateOrReservedIp, validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 export interface DiscoveredSubdomain {
   subdomain: string;
@@ -108,11 +108,19 @@ export async function enumerateSubdomains(
     return [];
   }
 
-  const withDnsTimeout = <T>(p: Promise<T>, ms = 3000): Promise<T> =>
-    Promise.race([
-      p,
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("DNS timeout")), ms)),
-    ]);
+  const withDnsTimeout = async <T>(p: Promise<T>, ms = 3000): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        p,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("DNS timeout")), ms);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
 
   // Baseline Wildcard DNS resolution probe
   const wildcardIps = new Set<string>();
@@ -171,8 +179,13 @@ export async function enumerateSubdomains(
       return null;
     }
 
-    // SSRF Prevention: Do not probe private/internal networks via HTTP
-    if (ipAddresses.some((ip) => isPrivateOrReservedIp(ip))) {
+    // SSRF Prevention: Verify both resolved IPs and CNAME targets before HTTP probing
+    const ssrfHostCheck =
+      ipAddresses.some((ip) => isPrivateOrReservedIp(ip))
+        ? { valid: false }
+        : await validateSsrfTarget(`https://${fqdn}`);
+
+    if (!ssrfHostCheck.valid) {
       return {
         subdomain: sub,
         fqdn,

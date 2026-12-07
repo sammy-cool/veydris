@@ -15,7 +15,9 @@ describe("Robots & Sitemap Metadata Generation", () => {
 
     const rules = Array.isArray(config.rules) ? config.rules[0] : config.rules;
     expect(rules.disallow).toContain("/api/");
+    expect(rules.disallow).toContain("/dashboard/api-docs");
     expect(rules.allow).toContain("/.well-known/security.txt");
+    expect(rules.allow).not.toContain("/dashboard/api-docs");
   });
 
   it("generates sitemap entries with priority and changeFrequency", () => {
@@ -24,6 +26,7 @@ describe("Robots & Sitemap Metadata Generation", () => {
     expect(entries.length).toBeGreaterThan(0);
     expect(entries[0].priority).toBe(1.0);
     expect(entries.some((e) => e.url.includes("/login"))).toBe(true);
+    expect(entries.some((e) => e.url.includes("/dashboard"))).toBe(false);
   });
 
   it("serves standard RFC 9116 security.txt vulnerability disclosure policy", async () => {

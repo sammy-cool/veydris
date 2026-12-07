@@ -66,10 +66,12 @@ export async function findTargetByNameOrUrlMatch(
 
 export async function findTargetScores(
   targetId?: string | null,
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+  workspaceId?: string
 ) {
   return prisma.target.findMany({
-    where: targetId ? { id: targetId } : { workspaceId },
+    where: targetId
+      ? { id: targetId, ...(workspaceId ? { workspaceId } : {}) }
+      : { workspaceId: workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID },
     select: { securityScore: true },
   });
 }

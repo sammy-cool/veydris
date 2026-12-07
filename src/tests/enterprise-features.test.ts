@@ -65,6 +65,12 @@ describe("Advanced Enterprise Features Suite", () => {
       expect(isPrivateOrReservedIp("169.254.169.254")).toBe(true);
       expect(isPrivateOrReservedIp("172.16.5.4")).toBe(true);
       expect(isPrivateOrReservedIp("::1")).toBe(true);
+      expect(isPrivateOrReservedIp("::127.0.0.1")).toBe(true);
+      expect(isPrivateOrReservedIp("198.18.0.1")).toBe(true);
+      expect(isPrivateOrReservedIp("192.0.0.1")).toBe(true);
+      expect(isPrivateOrReservedIp("2002:7f00:0001::1")).toBe(true);
+      expect(isPrivateOrReservedIp("2001::1")).toBe(true);
+      expect(isPrivateOrReservedIp("64:ff9b:1::1")).toBe(true);
       expect(isPrivateOrReservedIp("8.8.8.8")).toBe(false);
       expect(isPrivateOrReservedIp("1.1.1.1")).toBe(false);
       // Domain names must never be classified as private IP literals

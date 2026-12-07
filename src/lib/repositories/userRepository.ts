@@ -21,12 +21,21 @@ export async function findUserTwoFactorAuthState(email: string) {
     where: { email },
     select: {
       id: true,
+      workspaceId: true,
       passwordHash: true,
       totpEnabled: true,
       totpSecret: true,
       recoveryCodesHash: true,
       tokenVersion: true,
     },
+  });
+}
+
+export async function updateWorkspaceName(workspaceId: string, name: string) {
+  return prisma.workspace.update({
+    where: { id: workspaceId },
+    data: { name: name.trim() },
+    select: { id: true, name: true, slug: true, plan: true },
   });
 }
 

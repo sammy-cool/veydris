@@ -16,10 +16,11 @@ export async function POST(req: Request) {
       return apiError("Database re-seed is disabled in production unless ALLOW_DB_RESEED=true.", 403);
     }
 
-    // 1-6. Execute clean & seed sequence atomically inside a transaction
-    await resetAndSeedDemoDatabaseAtomic();
+    // 1-6. Execute clean & seed sequence atomically scoped to the caller's workspace
+    await resetAndSeedDemoDatabaseAtomic(rbac.auth.workspaceId);
 
     await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || rbac.auth.keyName || "Admin",
       action: "DATABASE_RESEED_EXECUTED",
       severity: "CRITICAL",

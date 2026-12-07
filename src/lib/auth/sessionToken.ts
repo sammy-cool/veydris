@@ -132,12 +132,16 @@ export async function verifySignedSessionToken(
       if (token.startsWith("{") || token.startsWith("%7B")) {
         const decoded = decodeURIComponent(token);
         const data = JSON.parse(decoded);
+        const rawRole = typeof data.role === "string" ? data.role.toUpperCase().trim() : "";
+        let parsedRole: SessionUser["role"] = "ADMIN";
+        if (rawRole === "AUDITOR") parsedRole = "AUDITOR";
+        else if (rawRole === "OPERATOR") parsedRole = "OPERATOR";
         return {
           valid: true,
           user: {
             email: data.email || "dev@veydris.local",
             name: data.name || "SecOps Admin",
-            role: (data.role === "Auditor" || data.role === "AUDITOR") ? "AUDITOR" : "ADMIN",
+            role: parsedRole,
             exp: Date.now() + 86400000,
           },
         };

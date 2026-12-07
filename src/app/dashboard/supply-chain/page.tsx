@@ -114,7 +114,13 @@ export default function SupplyChainPage() {
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/targets", { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : []))
+      .then(async (r) => {
+        if (!r.ok) {
+          const errData = await r.json().catch(() => null);
+          throw new Error(errData?.error || `Failed to load targets (HTTP ${r.status}).`);
+        }
+        return r.json().catch(() => []);
+      })
       .then((list) => {
         if (Array.isArray(list)) {
           setTargets(list);
@@ -123,7 +129,7 @@ export default function SupplyChainPage() {
       })
       .catch((err) => {
         if (err instanceof Error && err.name === "AbortError") return;
-        console.error("Failed to load targets", err);
+        setError(err instanceof Error ? err.message : "Failed to load monitored targets.");
       });
     return () => controller.abort();
   }, []);
@@ -133,14 +139,14 @@ export default function SupplyChainPage() {
     setError(null);
     try {
       const res = await fetch(`/api/supply-chain?liveOsv=${liveOsv ? "true" : "false"}`, { signal });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load supply chain audit");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `Failed to load supply chain audit (HTTP ${res.status}).`);
       setAudit(data);
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Failed to load audit");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   }, [liveOsv]);
 
@@ -201,8 +207,8 @@ export default function SupplyChainPage() {
           promoteToBacklog: true,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to promote CVEs to backlog");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `Failed to promote CVEs to backlog (HTTP ${res.status}).`);
       setAudit(data);
       const p = data.promotion;
       if (p) {
@@ -444,6 +450,7 @@ export default function SupplyChainPage() {
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
+                    aria-label="Filter SBOM packages or PURL"
                     value={componentSearch}
                     onChange={(e) => setComponentSearch(e.target.value)}
                     placeholder="Filter packages or purl..."

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { ensureSqlitePragmas, isTursoActive, prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
 
@@ -116,14 +117,14 @@ export async function restoreSystemBackupAtomic(
 
     if (Array.isArray(customRules)) {
       for (const r of customRules) {
-        const scopedId =
-          workspaceId === AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+        let scopedId =
+          workspaceId === AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID || r.id.startsWith(`${workspaceId}_`)
             ? r.id
             : `${workspaceId}_${r.id}`;
-        const existingRule = await tx.customRule.findFirst({
+        const existingInWorkspace = await tx.customRule.findFirst({
           where: { id: scopedId, workspaceId },
         });
-        if (existingRule) {
+        if (existingInWorkspace) {
           await tx.customRule.update({
             where: { id: scopedId },
             data: {
@@ -138,6 +139,13 @@ export async function restoreSystemBackupAtomic(
             },
           });
         } else {
+          const collidingRule = await tx.customRule.findUnique({
+            where: { id: scopedId },
+            select: { id: true },
+          });
+          if (collidingRule) {
+            scopedId = `${workspaceId}_rule_${crypto.randomBytes(4).toString("hex")}`;
+          }
           await tx.customRule.create({
             data: {
               id: scopedId,
@@ -161,16 +169,19 @@ export async function restoreSystemBackupAtomic(
   });
 }
 
-export async function resetAndSeedDemoDatabaseAtomic(): Promise<void> {
+export async function resetAndSeedDemoDatabaseAtomic(
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await tx.apiKey.deleteMany();
-    await tx.vulnerability.deleteMany();
-    await tx.scanJob.deleteMany();
-    await tx.complianceAudit.deleteMany();
-    await tx.target.deleteMany();
+    await tx.apiKey.deleteMany({ where: { workspaceId } });
+    await tx.vulnerability.deleteMany({ where: { target: { workspaceId } } });
+    await tx.scanJob.deleteMany({ where: { target: { workspaceId } } });
+    await tx.complianceAudit.deleteMany({ where: { target: { workspaceId } } });
+    await tx.target.deleteMany({ where: { workspaceId } });
 
     const prodApi = await tx.target.create({
       data: {
+        workspaceId,
         name: "Core Gateway API",
         url: "https://api.veydris.io",
         environment: "production",
@@ -182,6 +193,7 @@ export async function resetAndSeedDemoDatabaseAtomic(): Promise<void> {
 
     const stagingApp = await tx.target.create({
       data: {
+        workspaceId,
         name: "Staging Dashboard & Web App",
         url: "https://staging.veydris.io",
         environment: "staging",
@@ -193,6 +205,7 @@ export async function resetAndSeedDemoDatabaseAtomic(): Promise<void> {
 
     await tx.target.create({
       data: {
+        workspaceId,
         name: "Auth & Identity Provider",
         url: "https://auth.veydris.io",
         environment: "production",
@@ -365,18 +378,24 @@ export async function resetAndSeedDemoDatabaseAtomic(): Promise<void> {
       },
     });
 
+    const demoKeyHash1 = crypto.createHash("sha256").update(crypto.randomBytes(32)).digest("hex");
+    const demoKeyHash2 = crypto.createHash("sha256").update(crypto.randomBytes(32)).digest("hex");
     await tx.apiKey.createMany({
       data: [
         {
+          workspaceId,
           name: "CI/CD GitHub Action Runner",
           prefix: "vyd_live_9a7f...",
-          keyHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          keyHash: demoKeyHash1,
+          role: "OPERATOR",
           lastUsedAt: new Date(Date.now() - 1000 * 60 * 10),
         },
         {
+          workspaceId,
           name: "Production Kubernetes Ingress Probe",
           prefix: "vyd_live_4b2c...",
-          keyHash: "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+          keyHash: demoKeyHash2,
+          role: "OPERATOR",
           lastUsedAt: new Date(Date.now() - 1000 * 60 * 60),
         },
       ],

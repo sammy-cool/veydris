@@ -496,18 +496,39 @@ export default function CodeAnalysisPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const historyAbortRef = React.useRef<AbortController | null>(null);
+
   const fetchTargets = async (signal?: AbortSignal) => {
     try {
       const res = await fetch("/api/targets", { signal });
-      if (!res.ok) return;
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        setAnalysisError(errData?.error || `Failed to load monitored targets (HTTP ${res.status}).`);
+        return;
+      }
       const data = await res.json().catch(() => null);
       const list = parseTargetList(data);
       setTargets(list);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
-      console.error("Failed to load targets:", err);
+      setAnalysisError("Failed to load monitored targets.");
     }
   };
+
+  function mapIssueSeverityToBacklog(sev: CodeIssue["severity"]): "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" {
+    switch (sev) {
+      case "BLOCKER":
+      case "CRITICAL":
+        return "CRITICAL";
+      case "MAJOR":
+        return "HIGH";
+      case "MINOR":
+        return "MEDIUM";
+      case "INFO":
+      default:
+        return "INFO";
+    }
+  }
 
   const handlePromoteToVulnerability = async (
     issue: CodeIssue,
@@ -533,7 +554,7 @@ export default function CodeAnalysisPage() {
         body: JSON.stringify({
           targetId,
           title: issue.title,
-          severity: issue.severity === "BLOCKER" ? "CRITICAL" : issue.severity,
+          severity: mapIssueSeverityToBacklog(issue.severity),
           cweId: issue.cweId,
           cvssScore: getIssueCvssScore(issue.severity),
           affectedUrl: `${issue.filePath || fileName} (line ${issue.line})`,
@@ -585,11 +606,18 @@ export default function CodeAnalysisPage() {
   };
 
   const fetchHistory = async (targetIdFilter = historyTargetFilter, signal?: AbortSignal) => {
+    let localController: AbortController | null = null;
+    if (!signal) {
+      historyAbortRef.current?.abort();
+      localController = new AbortController();
+      historyAbortRef.current = localController;
+    }
+    const effectiveSignal = signal ?? localController?.signal;
     try {
       const url = targetIdFilter
         ? `/api/code-analysis?targetId=${encodeURIComponent(targetIdFilter)}`
         : "/api/code-analysis";
-      const res = await fetch(url, { signal });
+      const res = await fetch(url, { signal: effectiveSignal });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         setAnalysisError(data?.error || `Failed to load analysis history (HTTP ${res.status}).`);
@@ -786,6 +814,7 @@ export default function CodeAnalysisPage() {
                   {CODE_PRESETS.map((p, idx) => (
                     <button
                       key={p.name}
+                      type="button"
                       onClick={() => loadPreset(idx)}
                       className="text-[11px] px-2.5 py-1 rounded bg-navy-800 hover:bg-navy-700 text-slate-300 border border-navy-700 transition"
                     >
@@ -859,6 +888,7 @@ export default function CodeAnalysisPage() {
                   {report.issues.slice(0, 8).map((issue) => (
                     <button
                       key={issue.id}
+                      type="button"
                       onClick={() => setExpandedIssue(issue.id)}
                       className={`px-2 py-0.5 rounded text-[11px] font-mono border transition flex items-center gap-1.5 shrink-0 ${getMarkerSeverityClass(
                         issue.severity
@@ -890,7 +920,7 @@ export default function CodeAnalysisPage() {
                         {lineIssues ? (
                           <span
                             title={`Line ${lineNum}: ${lineIssues.length} issue(s) - ${worstIssue?.title}`}
-                            className={`w-2 h-2 rounded-full cursor-pointer animate-pulse ${
+                            className={`w-2 h-2 rounded-full animate-pulse ${
                               hasBlocker ? "bg-rose-500 ring-2 ring-rose-500/30" : "bg-amber-400"
                             }`}
                           />
@@ -923,6 +953,7 @@ export default function CodeAnalysisPage() {
               {/* Action Button */}
               <div className="flex items-center justify-between">
                 <button
+                  type="button"
                   onClick={() => {
                     setSourceCode("");
                     setReport(null);
@@ -1510,9 +1541,11 @@ export default function CodeAnalysisPage() {
 
                       {batchFiles.length > 1 && (
                         <button
+                          type="button"
                           onClick={() => setBatchFiles(batchFiles.filter((_, i) => i !== idx))}
-                          className="text-slate-500 hover:text-red-400 p-1"
+                          className="text-slate-500 hover:text-red-400 p-1 min-h-[44px] min-w-[44px] flex items-center justify-center"
                           title="Remove file"
+                          aria-label={`Remove file ${f.path || idx + 1}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

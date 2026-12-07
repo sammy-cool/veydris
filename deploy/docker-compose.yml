@@ -29,12 +29,20 @@ services:
     container_name: veydris-security-engine
     restart: unless-stopped
     environment:
+      # Production Next.js runtime mode
       - NODE_ENV=production
       - PORT=3000
+      # Local SQLite fallback inside mounted volume (used when TURSO_DATABASE_URL is empty)
       - DATABASE_URL=${DATABASE_URL:-file:/app/data/prod.db}
+      # Optional Turso Cloud DB (leave empty for container volume SQLite)
       - TURSO_DATABASE_URL=${TURSO_DATABASE_URL:-}
       - TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN:-}
-      - SESSION_SECRET=${SESSION_SECRET:-veydris_enterprise_production_secret_32bytes}
+      # Required cryptographic secrets (set in host .env; never ship a hardcoded fallback)
+      - SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET in .env before starting Docker Compose}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
+      # Multi-Tenant SaaS registration mode ("true" for open self-service, "false" for invite-only)
+      - ALLOW_PUBLIC_REGISTRATION=${ALLOW_PUBLIC_REGISTRATION:-true}
+      # Internal health probe URL
       - KEEP_ALIVE_URL=http://localhost:3000
     volumes:
       - app_db_data:/app/data

@@ -236,8 +236,15 @@ function StressTestContent() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/targets")
-      .then((res) => (res.ok ? res.json() : []))
+    const controller = new AbortController();
+    fetch("/api/targets", { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null);
+          throw new Error(errData?.error || `Failed to load targets (HTTP ${res.status}).`);
+        }
+        return res.json().catch(() => []);
+      })
       .then((data) => {
         const list = Array.isArray(data) ? data : [];
         setTargets(list);
@@ -246,9 +253,11 @@ function StressTestContent() {
         }
       })
       .catch((err) => {
-        console.error(err);
+        if (err instanceof Error && err.name === "AbortError") return;
+        setError(err instanceof Error ? err.message : "Failed to load targets inventory.");
         setTargets([]);
       });
+    return () => controller.abort();
   }, [urlParam]);
 
   const handleRunSimulation = async (e: React.FormEvent) => {
@@ -293,9 +302,9 @@ function StressTestContent() {
           baselineResult: baselineResult || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        setError(data.error || "Simulation failed to execute.");
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.error) {
+        setError(data?.error || `Simulation failed to execute (HTTP ${res.status}).`);
         setResult(null);
         return;
       }

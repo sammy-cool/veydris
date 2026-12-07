@@ -69,7 +69,17 @@ export default function LoginPage() {
         if (data.user) {
           localStorage.setItem("veydris_user", JSON.stringify(data.user));
           const fromParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("from") : null;
-          const dest = fromParam && fromParam.startsWith("/") && !fromParam.startsWith("//") ? fromParam : "/dashboard";
+          let dest = "/dashboard";
+          if (fromParam && fromParam.startsWith("/") && !/^\/[\\/]/.test(fromParam)) {
+            try {
+              const resolved = new URL(fromParam, window.location.origin);
+              if (resolved.origin === window.location.origin) {
+                dest = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+              }
+            } catch {
+              dest = "/dashboard";
+            }
+          }
           // Full document navigation guarantees middleware & RSC receive the new HttpOnly cookie cleanly
           window.location.assign(dest);
           return;

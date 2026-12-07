@@ -127,8 +127,9 @@ function renderScanTableRows(
       <td className="py-3.5 px-5 text-right">
         <div className="flex items-center justify-end gap-2.5" onClick={(e) => e.stopPropagation()}>
           <button
+            type="button"
             onClick={() => setSelectedScan(scan)}
-            className="text-brand-400 hover:text-brand-300 text-[11px] font-medium"
+            className="text-brand-400 hover:text-brand-300 text-[11px] font-medium min-h-[44px] sm:min-h-0 flex items-center"
           >
             View Logs
           </button>
@@ -376,8 +377,8 @@ export default function ScansPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-400">Heuristic Engine Health</span>
-                <div className="text-2xl font-bold text-emerald-400 mt-1">100% Operational</div>
+                <span className="text-xs text-slate-400">DAST &amp; OAST Orchestrator</span>
+                <div className="text-2xl font-bold text-emerald-400 mt-1">8 Active Engines</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
                 <CheckCircle2 className="w-5 h-5" />

@@ -146,9 +146,9 @@ export default function ReportsPage() {
     });
   }, []);
 
-  const fetchTargetsList = async () => {
+  const fetchTargetsList = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/targets");
+      const res = await fetch("/api/targets", { signal });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setReportError(data?.error || `Failed to load targets (HTTP ${res.status}).`);
@@ -158,12 +158,13 @@ export default function ReportsPage() {
         setAllTargets(data);
         setTargetsList(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })));
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
       setReportError("Network error loading targets inventory.");
     }
   };
 
-  const fetchDynamicReport = async (targetId = selectedTargetId) => {
+  const fetchDynamicReport = async (targetId = selectedTargetId, signal?: AbortSignal) => {
     setReportError(null);
     try {
       setIsLoading(true);
@@ -171,7 +172,7 @@ export default function ReportsPage() {
         targetId !== "ALL"
           ? `/api/reports?format=json&targetId=${encodeURIComponent(targetId)}`
           : "/api/reports?format=json";
-      const res = await fetch(url);
+      const res = await fetch(url, { signal });
       if (res.status === 401) {
         window.location.assign("/login");
         return;
@@ -184,18 +185,21 @@ export default function ReportsPage() {
       if (data && !data.error && data.summary) {
         setReport(data);
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
       setReportError("Network error while loading compliance dossier.");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchTargetsList();
-    fetchDynamicReport();
+    const controller = new AbortController();
+    fetchTargetsList(controller.signal);
+    fetchDynamicReport(selectedTargetId, controller.signal);
     const saved = localStorage.getItem("veydris_org_name");
     if (saved) setOrgName(saved);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -246,7 +250,9 @@ export default function ReportsPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(dlUrl);
     } catch (err) {
-      console.error("Failed to download JSON compliance report", err);
+      setReportError(
+        err instanceof Error ? err.message : "Failed to download JSON compliance report."
+      );
     } finally {
       setDownloadingFormat(null);
     }

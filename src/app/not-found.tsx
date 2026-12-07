@@ -19,6 +19,7 @@ export default function NotFound() {
       <div className="flex flex-wrap justify-center items-center gap-3">
         <Link
           href="/dashboard"
+          prefetch={false}
           className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 text-sm font-medium rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-lg shadow-brand-600/20 transition-all focus:outline-none focus:ring-2 focus:ring-brand-500/40"
         >
           <ArrowLeft className="w-4 h-4" />

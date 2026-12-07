@@ -11,6 +11,7 @@ import { getEnv } from "@/config/env";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 
 export interface QueuedScanTask {
+  workspaceId?: string;
   scanJobId: string;
   targetId: string;
   targetUrl: string;
@@ -80,13 +81,17 @@ function processNextInQueue(): void {
 
   queueGlobal.__veydris_scan_queue_active.add(nextTask.scanJobId);
 
-  broadcastSystemEvent("SCAN_PROGRESS", {
-    scanId: nextTask.scanJobId,
-    targetId: nextTask.targetId,
-    status: "RUNNING",
-    progress: 5,
-    message: "Capacity available. Starting queued audit run...",
-  });
+  broadcastSystemEvent(
+    "SCAN_PROGRESS",
+    {
+      scanId: nextTask.scanJobId,
+      targetId: nextTask.targetId,
+      status: "RUNNING",
+      progress: 5,
+      message: "Capacity available. Starting queued audit run...",
+    },
+    nextTask.workspaceId
+  );
 
   void nextTask
     .executeFn(
@@ -166,14 +171,18 @@ export function submitScanToQueue(task: QueuedScanTask): {
   queueGlobal.__veydris_scan_queue_pending.push(task);
   const position = queueGlobal.__veydris_scan_queue_pending.length;
 
-  broadcastSystemEvent("SCAN_PROGRESS", {
-    scanId: task.scanJobId,
-    targetId: task.targetId,
-    status: "QUEUED",
-    progress: 0,
-    queuePosition: position,
-    message: `Scan queued (Position ${position}). Will execute automatically when active audit runs complete.`,
-  });
+  broadcastSystemEvent(
+    "SCAN_PROGRESS",
+    {
+      scanId: task.scanJobId,
+      targetId: task.targetId,
+      status: "QUEUED",
+      progress: 0,
+      queuePosition: position,
+      message: `Scan queued (Position ${position}). Will execute automatically when active audit runs complete.`,
+    },
+    task.workspaceId
+  );
 
   return {
     executedImmediately: false,

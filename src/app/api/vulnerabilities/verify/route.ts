@@ -88,9 +88,13 @@ async function verifyDnsFinding(vuln: VerifyVulnContext, titleLower: string): Pr
   }
 }
 
-async function verifySastFinding(vuln: VerifyVulnContext, titleLower: string): Promise<VerificationOutcome> {
+async function verifySastFinding(
+  vuln: VerifyVulnContext,
+  titleLower: string,
+  workspaceId?: string
+): Promise<VerificationOutcome> {
   try {
-    const latestAnalysis = await findLatestCodeAnalysisByTarget(vuln.targetId);
+    const latestAnalysis = await findLatestCodeAnalysisByTarget(vuln.targetId, workspaceId);
 
     const evidence = `SAST Code Verification on ${vuln.affectedUrl} against target ${vuln.target.name}`;
 
@@ -205,6 +209,7 @@ async function checkActiveExploitRemediation(effectiveUrl: string, titleLower: s
     const testUrl = new URL(effectiveUrl);
     testUrl.searchParams.set("q", canary);
     const xssRes = await fetch(testUrl.toString(), {
+      redirect: "manual",
       headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
       signal: AbortSignal.timeout(10_000),
     });
@@ -220,6 +225,7 @@ async function checkActiveExploitRemediation(effectiveUrl: string, titleLower: s
     const testUrl = new URL(effectiveUrl);
     testUrl.searchParams.set("q", "' OR '1'='1");
     const sqlRes = await fetch(testUrl.toString(), {
+      redirect: "manual",
       headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
       signal: AbortSignal.timeout(10_000),
     });
@@ -255,6 +261,7 @@ async function verifyHttpFinding(vuln: VerifyVulnContext, titleLower: string, cw
 
     const res = await fetch(effectiveUrl, {
       method: vuln.httpMethod || "GET",
+      redirect: "manual",
       signal: controller.signal,
       headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
     }).catch(() => null);
@@ -308,6 +315,7 @@ async function verifyHttpFinding(vuln: VerifyVulnContext, titleLower: string, cw
     if (titleLower.includes("trace")) {
       const optRes = await fetch(effectiveUrl, {
         method: "OPTIONS",
+        redirect: "manual",
         headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
         signal: AbortSignal.timeout(10_000),
       });
@@ -367,16 +375,27 @@ export async function POST(req: Request) {
     if (vuln.affectedUrl.startsWith("dns://") || titleLower.includes("dmarc") || titleLower.includes("spf")) {
       outcome = await verifyDnsFinding(vuln, titleLower);
     }
-    // 2. SAST / Source Code Finding Verification
+    // 2. Supply-Chain / SBOM Dependency Verification (avoid invalid fetch method "SBOM")
+    else if (
+      (vuln.httpMethod || "").toUpperCase() === "SBOM" ||
+      /\b(?:package\.json|package-lock\.json|requirements\.txt|go\.mod)\b/i.test(vuln.affectedUrl)
+    ) {
+      outcome = {
+        isResolved: false,
+        verificationNote: `Supply-chain dependency finding in '${vuln.affectedUrl}' requires re-auditing the upgraded manifest in SBOM & Supply Chain before marking resolved.`,
+        evidence: `SBOM manifest verification (${vuln.affectedUrl})`,
+      };
+    }
+    // 3. SAST / Source Code Finding Verification
     else if (
       vuln.affectedUrl.includes("(line ") ||
       /\.(?:ts|js|jsx|tsx|py|go|java|sh|sql)\b/i.test(vuln.affectedUrl) ||
       vuln.description.includes("[Sonar Rule:") ||
       !vuln.affectedUrl.startsWith("http")
     ) {
-      outcome = await verifySastFinding(vuln, titleLower);
+      outcome = await verifySastFinding(vuln, titleLower, rbac.auth.workspaceId);
     }
-    // 3. HTTP / Endpoint Probes
+    // 4. HTTP / Endpoint Probes
     else {
       outcome = await verifyHttpFinding(vuln, titleLower, cwe, startTime);
     }
