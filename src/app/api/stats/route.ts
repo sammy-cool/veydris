@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { countTargets } from "@/lib/repositories/targetRepository";
+import { countTargets, findTargetById } from "@/lib/repositories/targetRepository";
 import { listVulnerabilitiesForStats } from "@/lib/repositories/vulnerabilityRepository";
 import { listRecentScans } from "@/lib/repositories/scanRepository";
 import { getCodeAnalysisAggregateStats } from "@/lib/repositories/codeAnalysisRepository";
@@ -28,9 +28,21 @@ export async function GET(req: Request) {
     }
 
     const workspaceId = rbac.auth.workspaceId;
+    const rawTargetId = new URL(req.url).searchParams.get("targetId")?.trim();
+    const filterTargetId = rawTargetId && rawTargetId !== "ALL" ? rawTargetId : undefined;
+
+    let scopedTarget: { id: string; name: string; url: string } | null = null;
+    if (filterTargetId) {
+      const target = await findTargetById(filterTargetId, workspaceId);
+      if (!target) {
+        return apiError("Selected target not found in workspace", 404);
+      }
+      scopedTarget = { id: target.id, name: target.name, url: target.url };
+    }
+
     const totalTargets = await countTargets(workspaceId);
 
-    const allVulns = await listVulnerabilitiesForStats(5000, workspaceId);
+    const allVulns = await listVulnerabilitiesForStats(5000, workspaceId, filterTargetId);
 
     const activeVulns = allVulns.filter(
       (v) => v.status === "OPEN" || v.status === "IN_REVIEW"
@@ -90,9 +102,9 @@ export async function GET(req: Request) {
       };
     });
 
-    const recentScans = await listRecentScans(6, workspaceId);
+    const recentScans = await listRecentScans(6, workspaceId, filterTargetId);
 
-    const { codeTotals, gateGroups } = await getCodeAnalysisAggregateStats(workspaceId);
+    const { codeTotals, gateGroups } = await getCodeAnalysisAggregateStats(workspaceId, filterTargetId);
 
     const totalAudits = codeTotals._count._all;
     const passedGates =
@@ -140,6 +152,7 @@ export async function GET(req: Request) {
       },
       postureTrends,
       codeQuality,
+      scopedTarget,
       recentScans: recentScans.map((s) => ({
         id: s.id,
         targetId: s.targetId,

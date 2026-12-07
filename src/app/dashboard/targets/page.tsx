@@ -654,10 +654,16 @@ export default function TargetsPage() {
       <TopHeader
         title="Monitored Targets & Attack Surfaces"
         description="Continuous asset discovery and perimeter health monitoring"
+        glossaryKey="asm"
         onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
+        <div className="p-3 rounded-xl bg-navy-900/90 border border-brand-500/20 text-xs text-slate-300 flex items-center justify-between gap-2">
+          <span>
+            <strong className="text-white">Authorized Assets Scope:</strong> Register only domains, staging apps, and APIs you own or hold written authorization to monitor.
+          </span>
+        </div>
         {targetError && (
           <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
             <span>{targetError}</span>

@@ -84,6 +84,8 @@ export function useCurrentUser(): CurrentUserSession {
               "veydris_user",
               JSON.stringify({ email, name, role, workspaceId, workspaceName, plan })
             );
+            localStorage.setItem("veydris_last_email", email);
+            localStorage.setItem("veydris_last_name", name);
             setUser({
               name,
               email,

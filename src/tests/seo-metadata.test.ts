@@ -3,6 +3,8 @@ import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { GET as getSecurityTxt } from "@/app/.well-known/security.txt/route";
 import { HEAD as headHealth, GET as getHealth } from "@/app/api/health/route";
+import OpenGraphImage, { size as ogSize } from "@/app/opengraph-image";
+import TwitterImage, { size as twitterSize } from "@/app/twitter-image";
 import * as systemRepository from "@/lib/repositories/systemRepository";
 import { BRAND } from "@/config/brand";
 import { vi } from "vitest";
@@ -37,8 +39,20 @@ describe("Robots & Sitemap Metadata Generation", () => {
     const text = await res.text();
     expect(text).toContain("RFC 9116");
     expect(text).toContain(`Contact: mailto:${BRAND.securityEmail}`);
+    expect(text).toContain("priyanshu.alt191@gmail.com");
+    expect(text).toContain(`Policy: ${BRAND.githubRepoUrl}/blob/main/SECURITY.md`);
     expect(text).toContain("Expires:");
     expect(text).toContain("Canonical:");
+  });
+
+  it("renders dynamic 1200x630 OpenGraph and Twitter social share cards", () => {
+    expect(ogSize).toEqual({ width: 1200, height: 630 });
+    expect(twitterSize).toEqual({ width: 1200, height: 630 });
+
+    const ogResp = OpenGraphImage();
+    const twResp = TwitterImage();
+    expect(ogResp).toBeInstanceOf(Response);
+    expect(twResp).toBeInstanceOf(Response);
   });
 
   it("supports zero-overhead HEAD liveness probe on /api/health", async () => {

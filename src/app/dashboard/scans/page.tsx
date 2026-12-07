@@ -336,10 +336,14 @@ export default function ScansPage() {
       <TopHeader
         title="Security Scan Orchestrator"
         description="Autonomous DAST execution logs, heuristic traces, and findings telemetry"
+        glossaryKey="dast"
         onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
+        <div className="p-3 rounded-xl bg-navy-900/90 border border-brand-500/20 text-xs text-slate-300">
+          <strong className="text-white">Active DAST &amp; OAST Policy:</strong> Select any registered target below to inspect its scan history, HTTP evidence traces, or trigger an authorized live probe.
+        </div>
         {scanError && (
           <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
             <span>{scanError}</span>

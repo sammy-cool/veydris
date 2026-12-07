@@ -340,11 +340,15 @@ function StressTestContent() {
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
-        title="Cyber Attack &amp; Threat Simulation Engine (BAS &amp; Chaos)"
-        description="Autonomous Breach &amp; Attack Simulation (BAS) engine: Live SQL Injection, XSS Polyglot storms, Brute Force attacks, and Port Recon to test WAF rules and perimeter resilience"
+        title="Cyber Attack & Threat Simulation Engine (BAS & Chaos)"
+        description="Autonomous Breach & Attack Simulation (BAS) engine: Live SQL Injection, XSS Polyglot storms, Brute Force attacks, and Port Recon to test WAF rules and perimeter resilience"
+        glossaryKey="bas"
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
+        <div className="p-3 rounded-xl bg-amber-950/25 border border-amber-500/25 text-xs text-slate-300">
+          <strong className="text-amber-300">Authorized Target Safety Notice:</strong> Live traffic bursts are server-capped (max 100 concurrent workers / 60s) and SSRF-filtered. Execute only against endpoints you own or hold permission to test.
+        </div>
         {/* Simulation Configuration Card */}
         <Card className="border-brand-500/20">
           <CardHeader>

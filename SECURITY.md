@@ -15,7 +15,7 @@ Veydris maintains active security updates for the latest stable release on `main
 
 Veydris follows responsible, coordinated vulnerability disclosure. Please **do not** open public GitHub Issues for undisclosed security vulnerabilities.
 
-- **Security Contact**: Open a private [GitHub Security Advisory](https://github.com/sammy-cool/veydris/security/advisories/new) or check our live RFC 9116 disclosure endpoint at `https://veydris.onrender.com/.well-known/security.txt`.
+- **Security Contact**: Open a private [GitHub Security Advisory](https://github.com/sammy-cool/veydris/security/advisories/new), email [priyanshu.alt191@gmail.com](mailto:priyanshu.alt191@gmail.com), or check our live RFC 9116 disclosure endpoint at `https://veydris.onrender.com/.well-known/security.txt`.
 - **Response SLA**:
   - **Acknowledgement**: Within 48 hours of receipt.
   - **Triage & Assessment**: Within 5 business days.

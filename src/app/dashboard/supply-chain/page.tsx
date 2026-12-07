@@ -249,6 +249,7 @@ export default function SupplyChainPage() {
       <TopHeader
         title="SBOM & Supply Chain Security (OWASP A06)"
         description="CycloneDX v1.5 Software Bill of Materials & CVE dependency auditing"
+        glossaryKey="sbom"
       />
 
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">

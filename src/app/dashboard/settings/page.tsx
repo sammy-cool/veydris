@@ -750,7 +750,7 @@ export default function SettingsPage() {
   const [copiedCiSnippet, setCopiedCiSnippet] = useState(false);
 
   // Scheduled Audit State
-  const [scanSchedule, setScanSchedule] = useState("daily");
+  const [scanSchedule, setScanSchedule] = useState("manual");
   const [scheduleSaved, setScheduleSaved] = useState(false);
   const [copiedCron, setCopiedCron] = useState(false);
 
@@ -1445,6 +1445,7 @@ export default function SettingsPage() {
       <TopHeader
         title="Settings & Workspace Integrations"
         description="Manage API access tokens, alerting webhooks, and team role permissions"
+        glossaryKey="devsecops"
       />
 
       <div className="p-4 sm:p-6 space-y-6 max-w-5xl">

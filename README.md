@@ -1,7 +1,7 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Security Platform
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 282/282 Passing](https://img.shields.io/badge/tests-282%2F282%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 315/315 Passing](https://img.shields.io/badge/tests-315%2F315%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![E2E: 14/14 Playwright](https://img.shields.io/badge/E2E-14%2F14%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![Security Posture](https://veydris.onrender.com/api/badge)](https://veydris.onrender.com/api/badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -174,7 +174,7 @@ The included workflow [`.github/workflows/keepalive.yml`](.github/workflows/keep
 Run the project's verification pipeline:
 
 ```bash
-# 1. Automated Vitest Suite (35 test suites, 226 passing tests)
+# 1. Automated Vitest Suite (47 test suites, 315+ passing tests)
 npx vitest run
 
 # 2. Strict TypeScript Compiler Check (0 errors)
@@ -183,10 +183,10 @@ npx tsc --noEmit
 # 3. Code Linting & SonarJS Clean Code (0 warnings, 0 errors)
 npm run lint
 
-# 4. Production Build Gate (All 55 routes compiled)
+# 4. Production Build Gate (All 58+ routes compiled)
 npm run build
 
-# 5. Playwright E2E, 320px Mobile Responsiveness & Accessibility Gate (12/12 passing)
+# 5. Playwright E2E, 320px Mobile Responsiveness & Accessibility Gate (14/14 passing)
 npm run test:e2e
 ```
 
@@ -231,7 +231,7 @@ src/
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 46 Vitest suites (282 tests) + 14 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # 47 Vitest suites (315+ tests) + 14 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.

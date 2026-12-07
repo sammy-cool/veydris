@@ -378,6 +378,7 @@ function VulnerabilitiesContent() {
       <TopHeader
         title="Vulnerabilities & Findings Triage"
         description="Deep inspection of active security risks, CVE records, and HTTP proof-of-concept evidence"
+        glossaryKey="cvss"
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">

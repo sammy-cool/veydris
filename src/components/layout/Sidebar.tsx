@@ -3,7 +3,7 @@
 import React, { useCallback, useState, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronUp, LogOut, Shield, X } from "lucide-react";
+import { ChevronUp, Compass, LogOut, Shield, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ROLE_CAPABILITIES } from "@/config/rbac";
 import { DASHBOARD_NAV_ITEMS } from "@/config/navigation";
@@ -113,6 +113,24 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           );
         })}
       </nav>
+
+      {/* Quickstart Guide Re-Trigger + Telemetry Status Banner */}
+      <div className="px-3 mb-2">
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile?.();
+            window.dispatchEvent(new CustomEvent("veydris:open-onboarding"));
+          }}
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[40px] rounded-lg bg-brand-500/10 hover:bg-brand-500/20 border border-brand-500/25 text-xs font-medium text-brand-300 hover:text-white transition-colors"
+        >
+          <span className="flex items-center gap-2">
+            <Compass className="w-4 h-4 text-brand-400 shrink-0" />
+            <span>Quickstart Guide</span>
+          </span>
+          <span className="text-[10px] font-mono text-brand-400">4 Steps</span>
+        </button>
+      </div>
 
       {/* Telemetry Status Banner */}
       <div className="p-3 mx-3 mb-2 rounded-lg bg-navy-900 border border-navy-800 space-y-1.5">

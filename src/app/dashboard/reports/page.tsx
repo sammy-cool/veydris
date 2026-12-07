@@ -298,6 +298,7 @@ export default function ReportsPage() {
         <TopHeader
           title="Compliance & Regulatory Reports"
           description="Audit scorecards, gap analysis, and one-click compliance export engine"
+          glossaryKey="compliance"
         />
       </div>
 

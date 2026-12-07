@@ -115,6 +115,11 @@ export interface DashboardStatsDto {
     resolvedIssues: number;
   }[];
   codeQuality?: CodeQualityStatsDto;
+  scopedTarget?: {
+    id: string;
+    name: string;
+    url: string;
+  } | null;
 }
 
 export interface ComplianceAuditDto {

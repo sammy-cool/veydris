@@ -3,6 +3,7 @@
 import React from "react";
 import { ShieldCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/Card";
+import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { DashboardStatsDto } from "@/types";
 import { getScoreGrade } from "@/lib/domain/calculator";
 
@@ -34,24 +35,48 @@ function getPostureGradeLabel(score: number): string {
   return labels[grade] ?? labels.F;
 }
 
-export function PostureMetricCard({ stats }: { stats: DashboardStatsDto | null }) {
+export function PostureMetricCard({
+  stats,
+  scopeLabel,
+}: {
+  stats: DashboardStatsDto | null;
+  scopeLabel?: string;
+}) {
+  const hasTargets = (stats?.totalTargets ?? 0) > 0;
   const score = stats?.securityPostureScore ?? 100;
-  const scoreColor = getPostureScoreColor(score);
-  const iconBoxClass = getPostureIconBoxClass(score);
-  const gradeLabel = stats ? getPostureGradeLabel(stats.securityPostureScore) : "Calculating Posture...";
+  const scoreColor = !hasTargets && stats ? "text-slate-300" : getPostureScoreColor(score);
+  const iconBoxClass = !hasTargets && stats
+    ? "bg-navy-800/80 border-navy-700 text-slate-300"
+    : getPostureIconBoxClass(score);
+  let gradeLabel = "Calculating Posture...";
+  if (stats) {
+    gradeLabel = hasTargets
+      ? getPostureGradeLabel(stats.securityPostureScore)
+      : "No targets scanned yet";
+  }
+
+  let displayedScore: string | number = "—";
+  if (stats && hasTargets) {
+    displayedScore = stats.securityPostureScore;
+  }
 
   return (
     <Card>
-      <CardContent className="p-5 flex items-center justify-between">
-        <div className="space-y-1">
-          <span className="text-xs font-medium text-slate-400">Security Posture Score</span>
+      <CardContent className="p-5 flex items-center justify-between gap-2">
+        <div className="space-y-1 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-slate-400">Security Posture Score</span>
+            <InfoTooltip glossaryKey="cvss" />
+          </div>
           <div className={`text-2xl font-bold flex items-baseline gap-1.5 ${scoreColor}`}>
-            {stats ? stats.securityPostureScore : "—"}
+            {displayedScore}
             <span className="text-xs text-slate-400 font-normal">/ 100</span>
           </div>
-          <div className={`text-[11px] font-medium ${scoreColor}`}>{gradeLabel}</div>
+          <div className={`text-[11px] font-medium truncate ${scoreColor}`}>
+            {scopeLabel && hasTargets ? `${gradeLabel} • ${scopeLabel}` : gradeLabel}
+          </div>
         </div>
-        <div className={`w-10 h-10 rounded-lg flex items-center justify-center border ${iconBoxClass}`}>
+        <div className={`w-10 h-10 rounded-lg flex items-center justify-center border shrink-0 ${iconBoxClass}`}>
           <ShieldCheck className="w-5 h-5" />
         </div>
       </CardContent>

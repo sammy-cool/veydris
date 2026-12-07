@@ -107,6 +107,7 @@ export default function CompliancePage() {
       <TopHeader
         title="Enterprise Compliance & Regulatory Audit Matrix"
         description="Continuous mapping of technical vulnerabilities against SOC 2 Type II, ISO 27001, PCI-DSS v4.0, and HIPAA Security Rule controls"
+        glossaryKey="compliance"
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">

@@ -15,8 +15,19 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [setupRequired, setSetupRequired] = useState(false);
   const [publicRegEnabled, setPublicRegEnabled] = useState(true);
+  const [rememberedEmail, setRememberedEmail] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      const savedEmail = localStorage.getItem("veydris_last_email")?.trim();
+      if (savedEmail) {
+        setEmail((prev) => prev || savedEmail);
+        setRememberedEmail(savedEmail);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
     const controller = new AbortController();
     fetch("/api/auth/session", { signal: controller.signal })
       .then((res) => res.json().catch(() => null))
@@ -68,6 +79,10 @@ export default function LoginPage() {
 
         if (data.user) {
           localStorage.setItem("veydris_user", JSON.stringify(data.user));
+          localStorage.setItem("veydris_last_email", effectiveEmail);
+          if (typeof data.user.name === "string" && data.user.name.trim()) {
+            localStorage.setItem("veydris_last_name", data.user.name.trim());
+          }
           const fromParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("from") : null;
           let dest = "/dashboard";
           if (fromParam && fromParam.startsWith("/") && !/^\/[\\/]/.test(fromParam)) {
@@ -163,14 +178,35 @@ export default function LoginPage() {
             {!requires2fa ? (
               <>
                 <div className="space-y-1.5">
-                  <label htmlFor="login-email" className="text-xs font-medium text-slate-300">
-                    Work Email Address
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="login-email" className="text-xs font-medium text-slate-300">
+                      Work Email Address
+                    </label>
+                    {rememberedEmail && email === rememberedEmail && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmail("");
+                          setRememberedEmail(null);
+                          try {
+                            localStorage.removeItem("veydris_last_email");
+                          } catch {
+                            // Ignore
+                          }
+                        }}
+                        className="text-[11px] text-slate-400 hover:text-white transition-colors"
+                      >
+                        Switch account
+                      </button>
+                    )}
+                  </div>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       id="login-email"
+                      name="email"
                       type="email"
+                      autoComplete="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -195,7 +231,9 @@ export default function LoginPage() {
                     <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       id="login-password"
+                      name="password"
                       type="password"
+                      autoComplete="current-password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -203,6 +241,11 @@ export default function LoginPage() {
                       className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                     />
                   </div>
+                  {rememberedEmail && (
+                    <p className="text-[11px] text-slate-400">
+                      Last email prefilled safely. Browser password managers autofill your saved password without storing secrets in browser storage.
+                    </p>
+                  )}
                 </div>
               </>
             ) : (

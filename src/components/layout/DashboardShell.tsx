@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { CommandPalette } from "./CommandPalette";
+import { OnboardingModal } from "@/components/dashboard/OnboardingModal";
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -37,6 +38,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
           <main className="flex-1 min-w-0">{children}</main>
         </div>
         <CommandPalette />
+        <OnboardingModal />
       </div>
     </MobileNavContext.Provider>
   );

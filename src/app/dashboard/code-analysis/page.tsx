@@ -731,6 +731,7 @@ export default function CodeAnalysisPage() {
       <TopHeader
         title="Code Quality & Sonar SAST Engine"
         description="Static Application Security Testing, Technical Debt, Clean Code Standards & Quality Gates"
+        glossaryKey="sast"
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">

@@ -29,6 +29,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { DashboardStatsDto, ScanJobDto, TargetDto, ScanProfile } from "@/types";
 import { DefconThreatBanner } from "@/components/dashboard/DefconThreatBanner";
 import { PostureMetricCard } from "@/components/dashboard/PostureMetricCard";
@@ -59,6 +60,7 @@ export default function DashboardOverviewPage() {
   const [recentScans, setRecentScans] = useState<ScanJobDto[]>([]);
   const [targets, setTargets] = useState<TargetDto[]>([]);
   const [targetsLoaded, setTargetsLoaded] = useState(false);
+  const [scopeTargetId, setScopeTargetId] = useState<string>("ALL");
   const [dashboardError, setDashboardError] = useState<string | null>(null);
 
   // New Scan Modal State
@@ -75,15 +77,22 @@ export default function DashboardOverviewPage() {
   const [isQuickScanning, setIsQuickScanning] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const scopeTargetRef = useRef<string>("ALL");
+  scopeTargetRef.current = scopeTargetId;
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (explicitScopeId?: string) => {
+    const activeScope = explicitScopeId ?? scopeTargetRef.current;
     if (fetchAbortRef.current) fetchAbortRef.current.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
     setDashboardError(null);
+    const statsUrl =
+      activeScope && activeScope !== "ALL"
+        ? `/api/stats?targetId=${encodeURIComponent(activeScope)}`
+        : "/api/stats";
     try {
       const [statsRes, targetsRes] = await Promise.all([
-        fetch("/api/stats", { signal: controller.signal }),
+        fetch(statsUrl, { signal: controller.signal }),
         fetch("/api/targets", { signal: controller.signal }),
       ]);
       if (statsRes.status === 401 || targetsRes.status === 401) {
@@ -224,11 +233,19 @@ export default function DashboardOverviewPage() {
       ]
     : [];
 
+  let activeScopeLabel: string | undefined;
+  if (stats?.scopedTarget) {
+    activeScopeLabel = `${stats.scopedTarget.name} (${stats.scopedTarget.url})`;
+  } else if (targets.length > 0) {
+    activeScopeLabel = `All ${targets.length} Monitored Targets`;
+  }
+
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
         title="Security Operations Overview"
         description="Continuous attack surface telemetry and active vulnerability triage"
+        glossaryKey="devsecops"
         onNewScanClick={canOperate ? () => setIsScanModalOpen(true) : undefined}
       />
 
@@ -236,7 +253,7 @@ export default function DashboardOverviewPage() {
         {dashboardError && (
           <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
             <span>{dashboardError}</span>
-            <Button size="sm" variant="outline" onClick={fetchDashboardData} className="shrink-0">
+            <Button size="sm" variant="outline" onClick={() => fetchDashboardData()} className="shrink-0">
               Retry
             </Button>
           </div>
@@ -254,15 +271,42 @@ export default function DashboardOverviewPage() {
             </span>
             <span className="text-slate-400 hidden md:inline">&bull; {roleSpec.summary}</span>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportExecutiveBrief}
-            className="gap-1.5 text-xs border-navy-700 text-slate-200 hover:text-white"
-          >
-            <Download className="w-3.5 h-3.5 text-brand-400" />
-            <span>Export Executive Brief</span>
-          </Button>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {targets.length > 0 && (
+              <div className="flex items-center gap-2">
+                <label htmlFor="dashboard-scope-select" className="text-[11px] font-medium text-slate-400">
+                  Target Scope:
+                </label>
+                <select
+                  id="dashboard-scope-select"
+                  value={scopeTargetId}
+                  onChange={(e) => {
+                    const nextScope = e.target.value;
+                    setScopeTargetId(nextScope);
+                    void fetchDashboardData(nextScope);
+                  }}
+                  className="h-9 px-2.5 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white focus:outline-none focus:border-brand-500 max-w-[260px]"
+                >
+                  <option value="ALL">All Monitored Targets ({targets.length})</option>
+                  {targets.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.url})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportExecutiveBrief}
+              className="gap-1.5 text-xs border-navy-700 text-slate-200 hover:text-white"
+            >
+              <Download className="w-3.5 h-3.5 text-brand-400" />
+              <span>Export Executive Brief</span>
+            </Button>
+          </div>
         </div>
 
         {/* Multi-Tenant Quickstart Onboarding Card */}
@@ -334,9 +378,10 @@ export default function DashboardOverviewPage() {
         )}
 
         {/* Real-Time SOC Threat Level Banner (DEFCON Posture) */}
-        {stats && targets.length > 0 && (
+        {stats && (
           <DefconThreatBanner
             stats={stats}
+            targetLabel={activeScopeLabel}
             onRunAuditClick={canOperate ? () => setIsScanModalOpen(true) : undefined}
           />
         )}
@@ -347,7 +392,10 @@ export default function DashboardOverviewPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div className="space-y-1">
-                <span className="text-xs font-medium text-slate-400">Monitored Targets</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-medium text-slate-400">Monitored Targets</span>
+                  <InfoTooltip glossaryKey="asm" />
+                </div>
                 <div className="text-2xl font-bold text-white">
                   {stats ? stats.totalTargets : "—"}
                 </div>
@@ -370,7 +418,10 @@ export default function DashboardOverviewPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div className="space-y-1">
-                <span className="text-xs font-medium text-slate-400">Active Vulnerabilities</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-medium text-slate-400">Active Vulnerabilities</span>
+                  <InfoTooltip glossaryKey="dast" />
+                </div>
                 <div className="text-2xl font-bold text-white">
                   {stats ? stats.activeVulnerabilities : "—"}
                 </div>
@@ -387,7 +438,10 @@ export default function DashboardOverviewPage() {
           </Card>
 
           {/* Card 3: Posture Score */}
-          <PostureMetricCard stats={stats} />
+          <PostureMetricCard
+            stats={stats}
+            scopeLabel={stats?.scopedTarget?.name || (targets.length > 0 ? `All ${targets.length} Targets` : undefined)}
+          />
 
           {/* Card 4: Remediated Issues */}
           <Card>
@@ -538,6 +592,7 @@ export default function DashboardOverviewPage() {
                   <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
                     Clean as You Code Posture
                   </span>
+                  <InfoTooltip glossaryKey="sast" />
                   <Badge variant="primary">Sonar SAST Engine</Badge>
                   {stats?.codeQuality && stats.codeQuality.totalAudits > 0 && (
                     <Badge

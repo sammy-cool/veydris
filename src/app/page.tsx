@@ -21,6 +21,7 @@ import { HeroControlPlane } from "@/components/landing/HeroControlPlane";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
+import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { BRAND } from "@/config/brand";
 
 export default function LandingPage() {
@@ -97,7 +98,8 @@ export default function LandingPage() {
             <div className="lg:col-span-7 text-center lg:text-left space-y-5 min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium max-w-full">
                 <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse shrink-0" />
-                <span className="truncate">{BRAND.name} v1.0.0 • Autonomous AppSec & DevSecOps • 100% Free</span>
+                <span className="truncate">{BRAND.name} v1.0.0 • Autonomous AppSec &amp; DevSecOps • 100% Free</span>
+                <InfoTooltip glossaryKey="devsecops" />
               </div>
 
               <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-white tracking-tight leading-[1.14]">
@@ -110,6 +112,30 @@ export default function LandingPage() {
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl mx-auto lg:mx-0">
                 Automate DAST, AST SAST, Secret Detection, CycloneDX SBOM + CISA KEV, WAF Virtual Patching, and Breach &amp; Attack Simulation in one self-hosted console.
               </p>
+
+              {/* Clickable Claim Explainers (i) for Public Users & Teams */}
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2 text-[11px] text-slate-300">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
+                  <span>DAST</span>
+                  <InfoTooltip glossaryKey="dast" />
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
+                  <span>AST SAST</span>
+                  <InfoTooltip glossaryKey="sast" />
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
+                  <span>SBOM</span>
+                  <InfoTooltip glossaryKey="sbom" />
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
+                  <span>Attack Surface</span>
+                  <InfoTooltip glossaryKey="asm" />
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
+                  <span>Next.js 15</span>
+                  <InfoTooltip glossaryKey="nextjs" />
+                </span>
+              </div>
 
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1">
                 <Link href="/register" className="w-full sm:w-auto">
@@ -177,11 +203,17 @@ export default function LandingPage() {
               <div className="text-xs sm:text-sm text-slate-400 font-medium">Average Scan Latency</div>
             </div>
             <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-white">OWASP Top 10</div>
+              <div className="text-3xl sm:text-4xl font-extrabold text-white inline-flex items-center gap-1.5">
+                <span>OWASP Top 10</span>
+                <InfoTooltip glossaryKey="cvss" />
+              </div>
               <div className="text-xs sm:text-sm text-slate-400 font-medium">Full Coverage Heuristics</div>
             </div>
             <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-emerald-400">0 CC</div>
+              <div className="text-3xl sm:text-4xl font-extrabold text-emerald-400 inline-flex items-center gap-1.5">
+                <span>0 CC</span>
+                <InfoTooltip glossaryKey="zeroCc" />
+              </div>
               <div className="text-xs sm:text-sm text-slate-400 font-medium">No Credit Card Required</div>
             </div>
           </div>
@@ -193,8 +225,9 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto space-y-4 mb-16">
             <Badge variant="INFO">Enterprise Security Standards</Badge>
-            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
-              Engineered for DevSecOps & Security Engineers
+            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight inline-flex flex-wrap items-center justify-center gap-2">
+              <span>Engineered for DevSecOps &amp; Security Engineers</span>
+              <InfoTooltip glossaryKey="devsecops" />
             </h2>
             <p className="text-slate-400 text-sm sm:text-base">
               A comprehensive toolkit to discover, evaluate, and remediate web vulnerabilities before attackers exploit them.
@@ -207,7 +240,10 @@ export default function LandingPage() {
                 <div className="w-10 h-10 rounded-lg bg-brand-500/10 border border-brand-500/20 flex items-center justify-center text-brand-400">
                   <Zap className="w-5 h-5" />
                 </div>
-                <h3 className="text-lg font-semibold text-white">Automated DAST Probing</h3>
+                <h3 className="text-lg font-semibold text-white inline-flex items-center gap-1.5">
+                  <span>Automated DAST Probing</span>
+                  <InfoTooltip glossaryKey="dast" />
+                </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
                   Deep inspection for missing HSTS, CSP, insecure CORS wildcard reflection, and Clickjacking headers on every deployment.
                 </p>
@@ -219,7 +255,10 @@ export default function LandingPage() {
                 <div className="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
                   <Lock className="w-5 h-5" />
                 </div>
-                <h3 className="text-lg font-semibold text-white">Sensitive Secret Exposure</h3>
+                <h3 className="text-lg font-semibold text-white inline-flex items-center gap-1.5">
+                  <span>Sensitive Secret Exposure</span>
+                  <InfoTooltip glossaryKey="sast" />
+                </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
                   Proactively detects exposed <code className="text-amber-400">.env</code> files, <code className="text-amber-400">.git/HEAD</code> repositories, and database backup dumps left on web servers.
                 </p>
@@ -231,7 +270,10 @@ export default function LandingPage() {
                 <div className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
                   <FileCheck className="w-5 h-5" />
                 </div>
-                <h3 className="text-lg font-semibold text-white">Compliance Readiness</h3>
+                <h3 className="text-lg font-semibold text-white inline-flex items-center gap-1.5">
+                  <span>Compliance Readiness</span>
+                  <InfoTooltip glossaryKey="compliance" />
+                </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
                   Instant mapping to OWASP Top 10 (2021) and SOC 2 Type II audit scorecards with one-click PDF, JSON, and CSV exports.
                 </p>
@@ -485,28 +527,36 @@ export default function LandingPage() {
 
       {/* Footer */}
       <footer className="py-12 bg-navy-950 border-t border-navy-800 text-xs text-slate-400">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-3">
-            <div className="w-7 h-7 rounded bg-brand-600 flex items-center justify-center text-white font-bold text-sm">
-              {BRAND.shortMark}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
+            <div className="flex items-center gap-3">
+              <div className="w-7 h-7 rounded bg-brand-600 flex items-center justify-center text-white font-bold text-sm">
+                {BRAND.shortMark}
+              </div>
+              <span className="text-white font-semibold">{BRAND.name} Security Platform</span>
             </div>
-            <span className="text-white font-semibold">{BRAND.name} Security Platform</span>
+            <div className="flex flex-wrap justify-center items-center gap-6">
+              <Link href="/dashboard" prefetch={false} className="hover:text-white transition-colors">
+                Console
+              </Link>
+              <Link href="/dashboard/vulnerabilities" prefetch={false} className="hover:text-white transition-colors">
+                Vulnerabilities
+              </Link>
+              <Link href="/dashboard/targets" prefetch={false} className="hover:text-white transition-colors">
+                Targets
+              </Link>
+              <Link href="/dashboard/compliance" prefetch={false} className="hover:text-white transition-colors">
+                Compliance
+              </Link>
+              <a href="/.well-known/security.txt" className="hover:text-white transition-colors">
+                security.txt
+              </a>
+            </div>
+            <p>© {new Date().getFullYear()} {BRAND.name}. Open-source under MIT License.</p>
           </div>
-          <div className="flex flex-wrap justify-center items-center gap-6">
-            <Link href="/dashboard" prefetch={false} className="hover:text-white transition-colors">
-              Console
-            </Link>
-            <Link href="/dashboard/vulnerabilities" prefetch={false} className="hover:text-white transition-colors">
-              Vulnerabilities
-            </Link>
-            <Link href="/dashboard/targets" prefetch={false} className="hover:text-white transition-colors">
-              Targets
-            </Link>
-            <Link href="/dashboard/compliance" prefetch={false} className="hover:text-white transition-colors">
-              Compliance
-            </Link>
-          </div>
-          <p>© {new Date().getFullYear()} {BRAND.name}. Open-source under MIT License.</p>
+          <p className="text-[11px] text-slate-500 text-center sm:text-left border-t border-navy-900 pt-4">
+            Responsible Use Policy: Execute {BRAND.name} DAST, OAST, and BAS checks strictly against domains, APIs, and repositories you own or hold explicit written authorization to assess.
+          </p>
         </div>
       </footer>
     </div>

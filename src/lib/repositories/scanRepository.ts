@@ -59,10 +59,11 @@ export async function queryScans(
 
 export async function listRecentScans(
   take = 6,
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+  targetId?: string
 ) {
   return prisma.scanJob.findMany({
-    where: { target: { workspaceId } },
+    where: targetId ? { targetId, target: { workspaceId } } : { target: { workspaceId } },
     take,
     orderBy: { createdAt: "desc" },
     include: {

@@ -9,7 +9,9 @@ import { POST as teamPost } from "@/app/api/settings/team/route";
 import { POST as recoveryPost } from "@/app/api/auth/recovery/route";
 import { GET as totpGet, POST as totpPost } from "@/app/api/auth/2fa/route";
 import { POST as verifyVulnPost } from "@/app/api/vulnerabilities/verify/route";
+import { GET as statsGet } from "@/app/api/stats/route";
 import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
+import { SECURITY_GLOSSARY } from "@/config/glossary";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 import { hashPassword } from "@/lib/auth/password";
 import { prisma } from "@/lib/db/prisma";
@@ -351,5 +353,99 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
       await prisma.target.deleteMany({ where: { id: target.id } });
       await prisma.workspace.deleteMany({ where: { id: ws.id } });
     }
+  });
+
+  it("defaults new workspace ScanSchedule to manual/disabled and supports scoped /api/stats?targetId= filtering", async () => {
+    const ts = Date.now();
+    const ws = await prisma.workspace.create({ data: { name: "Scoped Stats WS", slug: `scope-ws-${ts}`, plan: "FREE" } });
+    const targetA = await prisma.target.create({
+      data: { workspaceId: ws.id, name: "App Alpha", url: `https://alpha-${ts}.example.com`, environment: "production" },
+    });
+    const targetB = await prisma.target.create({
+      data: { workspaceId: ws.id, name: "App Beta", url: `https://beta-${ts}.example.com`, environment: "staging" },
+    });
+    await prisma.vulnerability.createMany({
+      data: [
+        {
+          targetId: targetA.id,
+          title: "Critical Header Missing",
+          severity: "CRITICAL",
+          cvssScore: 9.1,
+          status: "OPEN",
+          affectedUrl: targetA.url,
+          httpMethod: "GET",
+          description: "Target A vuln",
+        },
+        {
+          targetId: targetB.id,
+          title: "Low Info Leakage",
+          severity: "LOW",
+          cvssScore: 2.0,
+          status: "OPEN",
+          affectedUrl: targetB.url,
+          httpMethod: "GET",
+          description: "Target B vuln",
+        },
+      ],
+    });
+    const token = await createSignedSessionToken({ wid: ws.id, email: `scope-${ts}@example.com`, role: "OPERATOR" });
+
+    try {
+      const schedRes = await scheduleGet(
+        new Request("http://localhost:3000/api/settings/schedule", {
+          headers: { cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${token}` },
+        })
+      );
+      expect(schedRes.status).toBe(200);
+      const sched = await schedRes.json();
+      expect(sched.frequency).toBe("manual");
+      expect(sched.enabled).toBe(false);
+
+      const scopedRes = await statsGet(
+        new Request(`http://localhost:3000/api/stats?targetId=${targetA.id}`, {
+          headers: { cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${token}` },
+        })
+      );
+      expect(scopedRes.status).toBe(200);
+      const scopedStats = await scopedRes.json();
+      expect(scopedStats.scopedTarget?.id).toBe(targetA.id);
+      expect(scopedStats.criticalVulnerabilities).toBe(1);
+      expect(scopedStats.lowVulnerabilities).toBe(0);
+
+      const invalidScope = await statsGet(
+        new Request("http://localhost:3000/api/stats?targetId=nonexistent-target-id", {
+          headers: { cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${token}` },
+        })
+      );
+      expect(invalidScope.status).toBe(404);
+    } finally {
+      await prisma.scanSchedule.deleteMany({ where: { workspaceId: ws.id } });
+      await prisma.vulnerability.deleteMany({ where: { targetId: { in: [targetA.id, targetB.id] } } });
+      await prisma.target.deleteMany({ where: { id: { in: [targetA.id, targetB.id] } } });
+      await prisma.workspace.deleteMany({ where: { id: ws.id } });
+    }
+  });
+
+  it("enforces UX clarity glossary tooltips, onboarding controls, live TopHeader notifications & safe email prefill", () => {
+    expect(Object.keys(SECURITY_GLOSSARY)).toEqual(
+      expect.arrayContaining(["devsecops", "dast", "sast", "sbom", "asm", "nextjs"])
+    );
+
+    const onboardingSource = readRepoFile("src/components/dashboard/OnboardingModal.tsx");
+    const topHeaderSource = readRepoFile("src/components/layout/TopHeader.tsx");
+    const loginSource = readRepoFile("src/app/login/page.tsx");
+    const registerSource = readRepoFile("src/app/register/page.tsx");
+
+    expect(onboardingSource).toContain("Remind Me Later");
+    expect(onboardingSource).toContain("Show Automatically");
+    expect(topHeaderSource).toContain("subscribeWorkspaceEvents");
+    expect(topHeaderSource).toContain("activeVulnerabilities");
+    expect(loginSource).toContain('localStorage.getItem("veydris_last_email")');
+    expect(loginSource).toContain('autoComplete="current-password"');
+    expect(registerSource).toContain('localStorage.getItem("veydris_last_email")');
+    expect(registerSource).toContain('autoComplete="new-password"');
+    // Never store raw passwords in localStorage
+    expect(loginSource).not.toMatch(/localStorage\.setItem\([^)]*password/i);
+    expect(registerSource).not.toMatch(/localStorage\.setItem\([^)]*password/i);
   });
 });

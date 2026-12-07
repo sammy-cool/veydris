@@ -3,15 +3,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
 import { useRouter } from "next/navigation";
-import { Search, ShieldAlert, Terminal, Award, CornerDownLeft, X } from "lucide-react";
+import {
+  Search,
+  ShieldAlert,
+  Terminal,
+  Award,
+  CornerDownLeft,
+  X,
+  Compass,
+  Bell,
+  LogOut,
+  Activity,
+  ExternalLink,
+  ShieldCheck,
+} from "lucide-react";
 import { DASHBOARD_NAV_ITEMS } from "@/config/navigation";
 
 interface CommandItem {
   id: string;
   label: string;
   category: string;
-  href: string;
+  href?: string;
   external?: boolean;
+  action?: () => void | boolean | Promise<void>;
   keywords: string;
   icon: React.ComponentType<{ className?: string }>;
 }
@@ -25,10 +39,97 @@ const COMMAND_ITEMS: CommandItem[] = [
     keywords: item.keywords,
     icon: item.icon,
   })),
-  { id: "triage-crit", label: "Filter Critical Vulnerabilities", category: "Quick Triage", href: "/dashboard/vulnerabilities?severity=CRITICAL", keywords: "urgent emergency defcon 1", icon: ShieldAlert },
-  { id: "triage-high", label: "Filter High Severity Findings", category: "Quick Triage", href: "/dashboard/vulnerabilities?severity=HIGH", keywords: "high risk patch", icon: ShieldAlert },
-  { id: "ext-openapi", label: "OpenAPI 3.1 JSON Spec", category: "Endpoints", href: "/api/docs", external: true, keywords: "swagger schema openapi", icon: Terminal },
-  { id: "ext-badge", label: "Live Security Posture SVG Badge", category: "Endpoints", href: "/api/badge", external: true, keywords: "readme github shields svg", icon: Award },
+  {
+    id: "act-onboarding",
+    label: "Open Quickstart Guide (4-Step Walkthrough)",
+    category: "Quick Actions",
+    action: () => window.dispatchEvent(new CustomEvent("veydris:open-onboarding")),
+    keywords: "help start guide tutorial onboarding",
+    icon: Compass,
+  },
+  {
+    id: "act-notifications",
+    label: "Open Active Security Notifications",
+    category: "Quick Actions",
+    action: () => window.dispatchEvent(new CustomEvent("veydris:open-notifications")),
+    keywords: "alerts bell live events scans",
+    icon: Bell,
+  },
+  {
+    id: "triage-crit",
+    label: "Filter Critical Vulnerabilities",
+    category: "Quick Triage",
+    href: "/dashboard/vulnerabilities?severity=CRITICAL",
+    keywords: "urgent emergency defcon 1",
+    icon: ShieldAlert,
+  },
+  {
+    id: "triage-high",
+    label: "Filter High Severity Findings",
+    category: "Quick Triage",
+    href: "/dashboard/vulnerabilities?severity=HIGH",
+    keywords: "high risk patch",
+    icon: ShieldAlert,
+  },
+  {
+    id: "ext-openapi",
+    label: "OpenAPI 3.1 JSON Spec",
+    category: "Endpoints",
+    href: "/api/docs",
+    external: true,
+    keywords: "swagger schema openapi",
+    icon: Terminal,
+  },
+  {
+    id: "ext-health",
+    label: "Live System Health Endpoint",
+    category: "Endpoints",
+    href: "/api/health",
+    external: true,
+    keywords: "status database latency engines",
+    icon: Activity,
+  },
+  {
+    id: "ext-badge",
+    label: "Live Security Posture SVG Badge",
+    category: "Endpoints",
+    href: "/api/badge",
+    external: true,
+    keywords: "readme github shields svg",
+    icon: Award,
+  },
+  {
+    id: "ext-security-txt",
+    label: "RFC 9116 security.txt",
+    category: "Endpoints",
+    href: "/.well-known/security.txt",
+    external: true,
+    keywords: "disclosure vulnerability contact pgp",
+    icon: ShieldCheck,
+  },
+  {
+    id: "nav-landing",
+    label: "Public Product Landing Page",
+    category: "Account",
+    href: "/",
+    keywords: "home overview marketing docs",
+    icon: ExternalLink,
+  },
+  {
+    id: "act-logout",
+    label: "Sign Out of Console",
+    category: "Account",
+    action: async () => {
+      try {
+        await fetch("/api/auth/session", { method: "DELETE" });
+      } finally {
+        localStorage.removeItem("veydris_user");
+        window.location.assign("/login");
+      }
+    },
+    keywords: "logout exit switch account session",
+    icon: LogOut,
+  },
 ];
 
 export function CommandPalette() {
@@ -90,10 +191,16 @@ export function CommandPalette() {
 
   const executeItem = (item: CommandItem) => {
     setOpen(false);
-    if (item.external) {
-      window.open(item.href, "_blank", "noopener,noreferrer");
-    } else {
-      router.push(item.href);
+    if (item.action) {
+      void item.action();
+      return;
+    }
+    if (item.href) {
+      if (item.external) {
+        window.open(item.href, "_blank", "noopener,noreferrer");
+      } else {
+        router.push(item.href);
+      }
     }
   };
 

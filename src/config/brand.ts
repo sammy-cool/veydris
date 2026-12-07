@@ -12,6 +12,6 @@ export const BRAND = {
   githubRepoUrl: "https://github.com/sammy-cool/veydris",
   githubSecurityAdvisoryUrl: "https://github.com/sammy-cool/veydris/security/advisories/new",
   dockerImage: "ghcr.io/sammy-cool/veydris:latest",
-  securityEmail: "security@veydris.onrender.com",
+  securityEmail: "priyanshu.alt191@gmail.com",
   defaultAdminEmail: "admin@veydris.local",
 } as const;

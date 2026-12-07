@@ -215,8 +215,9 @@ export async function getOrCreateScanSchedule(
 ) {
   const existing = await prisma.scanSchedule.findFirst({ where: { workspaceId } });
   if (existing) return existing;
+  // Opt-in manual default protects shared Free-Tier pods from unbounded background scans across public workspaces
   return prisma.scanSchedule.create({
-    data: { workspaceId, frequency: "daily", enabled: true },
+    data: { workspaceId, frequency: "manual", enabled: false },
   });
 }
 

@@ -3,13 +3,16 @@
 import React from "react";
 import { Radio, ShieldCheck, PackageCheck, Shield, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { BRAND } from "@/config/brand";
+import type { SecurityGlossaryKey } from "@/config/glossary";
 import type { HeroTabId } from "./ThreatShield3D";
 
 interface TabMetrics {
   label: string;
+  glossaryKey: SecurityGlossaryKey;
   icon: React.ComponentType<{ className?: string }>;
-  kpis: { title: string; value: string; accentClass: string; cardClass: string }[];
+  kpis: { title: string; value: string; accentClass: string; cardClass: string; glossaryKey: SecurityGlossaryKey }[];
   streamText: string;
   badgeText: string;
 }
@@ -17,6 +20,7 @@ interface TabMetrics {
 const TAB_DATA: Record<HeroTabId, TabMetrics> = {
   dast: {
     label: "DAST & ASM",
+    glossaryKey: "dast",
     icon: Shield,
     kpis: [
       {
@@ -24,31 +28,36 @@ const TAB_DATA: Record<HeroTabId, TabMetrics> = {
         value: "94/100 (Grade A)",
         accentClass: "text-emerald-400",
         cardClass: "border-emerald-500/35 bg-emerald-950/20",
+        glossaryKey: "cvss",
       },
       {
         title: "DEFCON Status",
         value: "DEFCON 5 · Hardened",
         accentClass: "text-cyan-400",
         cardClass: "border-cyan-500/35 bg-cyan-950/20",
+        glossaryKey: "defcon",
       },
       {
         title: "SAST & Secrets",
         value: "0 Blockers",
         accentClass: "text-emerald-400",
         cardClass: "border-emerald-500/35 bg-emerald-950/20",
+        glossaryKey: "sast",
       },
       {
         title: "WAF & BAS Shield",
         value: "98% Deflected",
         accentClass: "text-indigo-400",
         cardClass: "border-indigo-500/35 bg-indigo-950/20",
+        glossaryKey: "bas",
       },
     ],
-    streamText: `[${BRAND.name} Engine] Continuous DAST + AST SAST + SBOM audit active • TLS 1.3 Valid`,
-    badgeText: "Passing",
+    streamText: `[${BRAND.name} Engine] Sample preview: DAST + AST SAST + SBOM audit active • TLS 1.3 Valid`,
+    badgeText: "Preview",
   },
   sast: {
     label: "SAST & WAF Patch",
+    glossaryKey: "sast",
     icon: Wrench,
     kpis: [
       {
@@ -56,31 +65,36 @@ const TAB_DATA: Record<HeroTabId, TabMetrics> = {
         value: "0 Blockers",
         accentClass: "text-emerald-400",
         cardClass: "border-emerald-500/35 bg-emerald-950/20",
+        glossaryKey: "sast",
       },
       {
         title: "CIS Docker Audit",
         value: "Hardened",
         accentClass: "text-blue-400",
         cardClass: "border-blue-500/35 bg-blue-950/20",
+        glossaryKey: "devsecops",
       },
       {
         title: "WAF Virtual Patch",
         value: "Nginx / Cloudflare",
         accentClass: "text-indigo-400",
         cardClass: "border-indigo-500/35 bg-indigo-950/20",
+        glossaryKey: "waf",
       },
       {
         title: "GitHub PR Bot",
         value: "SARIF v2.1.0",
         accentClass: "text-slate-200",
         cardClass: "border-cyan-500/35 bg-cyan-950/20",
+        glossaryKey: "compliance",
       },
     ],
-    streamText: `[${BRAND.name} SAST] Audited AST nodes & secrets; synthesized ModSecurity + Nginx virtual patch rules.`,
+    streamText: `[${BRAND.name} SAST] Sample preview: AST nodes & secrets audited; ModSecurity + Nginx virtual patch synthesized.`,
     badgeText: "Zero Leaks",
   },
   sbom: {
     label: "SBOM & BAS",
+    glossaryKey: "sbom",
     icon: PackageCheck,
     kpis: [
       {
@@ -88,27 +102,31 @@ const TAB_DATA: Record<HeroTabId, TabMetrics> = {
         value: "v1.5 Polyglot",
         accentClass: "text-cyan-400",
         cardClass: "border-cyan-500/35 bg-cyan-950/20",
+        glossaryKey: "sbom",
       },
       {
         title: "CISA KEV Check",
         value: "0 Active KEVs",
         accentClass: "text-emerald-400",
         cardClass: "border-emerald-500/35 bg-emerald-950/20",
+        glossaryKey: "sbom",
       },
       {
         title: "BAS Deflection",
         value: "98% Deflected",
         accentClass: "text-indigo-400",
         cardClass: "border-indigo-500/35 bg-indigo-950/20",
+        glossaryKey: "bas",
       },
       {
         title: "Compliance Ready",
         value: "SOC2 · ISO · HIPAA",
         accentClass: "text-slate-200",
         cardClass: "border-blue-500/35 bg-blue-950/20",
+        glossaryKey: "compliance",
       },
     ],
-    streamText: `[${BRAND.name} BAS] Executed SQLi/XSS/L7 DDoS storm & CycloneDX npm/PyPI/Go supply-chain audit.`,
+    streamText: `[${BRAND.name} BAS] Sample preview: SQLi/XSS/L7 storm & CycloneDX npm/PyPI/Go supply-chain audit.`,
     badgeText: "Hardened",
   },
 };
@@ -170,7 +188,7 @@ export function HeroControlPlane({
             <div className="hidden lg:flex items-center gap-2 shrink-0">
               <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
               <span className="text-xs font-semibold text-emerald-400">
-                Monitored: {BRAND.productionHost}
+                Sample View · Self-Audit ({BRAND.productionHost})
               </span>
             </div>
           </div>
@@ -182,7 +200,10 @@ export function HeroControlPlane({
                 key={kpi.title}
                 className={`p-3.5 rounded-xl border min-w-0 shadow-sm ${kpi.cardClass}`}
               >
-                <span className="text-[11px] text-slate-300 block truncate">{kpi.title}</span>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] text-slate-300 truncate">{kpi.title}</span>
+                  <InfoTooltip glossaryKey={kpi.glossaryKey} />
+                </div>
                 <div className={`text-base sm:text-lg font-bold mt-1 truncate ${kpi.accentClass}`}>
                   {kpi.value}
                 </div>

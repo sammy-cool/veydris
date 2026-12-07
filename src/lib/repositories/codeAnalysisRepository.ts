@@ -106,9 +106,10 @@ export async function listCodeAnalysesSummary(
 }
 
 export async function getCodeAnalysisAggregateStats(
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+  targetId?: string
 ) {
-  const where = { workspaceId };
+  const where = targetId ? { workspaceId, targetId } : { workspaceId };
   const [codeTotals, gateGroups] = await Promise.all([
     prisma.codeAnalysis.aggregate({
       where,

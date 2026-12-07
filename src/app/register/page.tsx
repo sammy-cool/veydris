@@ -16,8 +16,23 @@ export default function RegisterPage() {
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [prefilledEmail, setPrefilledEmail] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      const savedEmail = localStorage.getItem("veydris_last_email")?.trim();
+      const savedName = localStorage.getItem("veydris_last_name")?.trim();
+      if (savedEmail) {
+        setEmail((prev) => prev || savedEmail);
+        setPrefilledEmail(savedEmail);
+      }
+      if (savedName) {
+        setName((prev) => prev || savedName);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
     const controller = new AbortController();
     fetch("/api/auth/session", { signal: controller.signal })
       .then((res) => res.json().catch(() => null))
@@ -79,6 +94,8 @@ export default function RegisterPage() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.user) {
         localStorage.setItem("veydris_user", JSON.stringify(data.user));
+        localStorage.setItem("veydris_last_email", effectiveEmail);
+        localStorage.setItem("veydris_last_name", effectiveName);
         // Full document navigation avoids stale pre-auth Router Cache redirects to /login
         window.location.assign("/dashboard");
         return;
@@ -184,7 +201,9 @@ export default function RegisterPage() {
                 <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   id="register-name"
+                  name="name"
                   type="text"
+                  autoComplete="name"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -202,7 +221,9 @@ export default function RegisterPage() {
                 <Building2 className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   id="register-workspace"
+                  name="organization"
                   type="text"
+                  autoComplete="organization"
                   value={workspaceName}
                   onChange={(e) => setWorkspaceName(e.target.value)}
                   placeholder="Acme Security or My Side Project"
@@ -212,14 +233,37 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="register-email" className="text-xs font-medium text-slate-300">
-                Work Email Address
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="register-email" className="text-xs font-medium text-slate-300">
+                  Work Email Address
+                </label>
+                {prefilledEmail && email === prefilledEmail && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail("");
+                      setName("");
+                      setPrefilledEmail(null);
+                      try {
+                        localStorage.removeItem("veydris_last_email");
+                        localStorage.removeItem("veydris_last_name");
+                      } catch {
+                        // Ignore
+                      }
+                    }}
+                    className="text-[11px] text-slate-400 hover:text-white transition-colors"
+                  >
+                    Use new email
+                  </button>
+                )}
+              </div>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   id="register-email"
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -237,7 +281,9 @@ export default function RegisterPage() {
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   id="register-password"
+                  name="password"
                   type="password"
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={password}
@@ -246,6 +292,15 @@ export default function RegisterPage() {
                   className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                 />
               </div>
+              {prefilledEmail && (
+                <p className="text-[11px] text-slate-400">
+                  Last email prefilled safely after sign-out. Browser autofill handles saved credentials securely; plaintext passwords are never saved in browser storage.
+                </p>
+              )}
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-navy-950 border border-navy-800 text-[11px] text-slate-400 leading-relaxed">
+              <strong className="text-slate-200">Authorized Use Policy:</strong> By creating a workspace, you attest that you will scan only targets, APIs, and code repositories you own or have explicit authorization to test.
             </div>
 
             <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>
