@@ -121,10 +121,12 @@ const COMMAND_ITEMS: CommandItem[] = [
     category: "Account",
     action: async () => {
       try {
-        await fetch("/api/auth/session", { method: "DELETE" });
-      } finally {
+        const res = await fetch("/api/auth/session", { method: "DELETE" });
+        if (!res.ok) return;
         localStorage.removeItem("veydris_user");
         window.location.assign("/login");
+      } catch {
+        // Network error — keep user on page rather than assuming sign out succeeded
       }
     },
     keywords: "logout exit switch account session",
@@ -242,6 +244,10 @@ export function CommandPalette() {
           <input
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={open}
+            aria-controls="command-palette-listbox"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleInputKeyDown}
@@ -262,7 +268,7 @@ export function CommandPalette() {
           </button>
         </div>
 
-        <ul role="listbox" aria-label="Command results" className="max-h-80 overflow-y-auto p-2 space-y-1">
+        <ul id="command-palette-listbox" role="listbox" aria-label="Command results" className="max-h-80 overflow-y-auto p-2 space-y-1">
           {filtered.length === 0 ? (
             <li className="px-4 py-6 text-center text-sm text-slate-400">
               No matching routes or actions found.

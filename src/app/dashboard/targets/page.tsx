@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
+import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { TargetDto, VulnerabilityDto } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { getScoreGrade } from "@/lib/domain/calculator";
@@ -701,7 +702,10 @@ export default function TargetsPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-400">Perimeter TLS Cipher Health</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-slate-400">Perimeter TLS Cipher Health</span>
+                  <InfoTooltip glossaryKey="dast" />
+                </div>
                 <div className="text-2xl font-bold text-blue-400 mt-1">
                   {targets.length === 0
                     ? "—"

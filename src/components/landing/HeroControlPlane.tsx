@@ -161,16 +161,33 @@ export function HeroControlPlane({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Control Plane Views">
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="tablist"
+              aria-label="Control Plane Views"
+              onKeyDown={(e) => {
+                const keys = Object.keys(TAB_DATA) as HeroTabId[];
+                const idx = keys.indexOf(activeTab);
+                if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  onSelectTab(keys[(idx + 1) % keys.length]);
+                } else if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  onSelectTab(keys[(idx - 1 + keys.length) % keys.length]);
+                }
+              }}
+            >
               {(Object.keys(TAB_DATA) as HeroTabId[]).map((tabId) => {
                 const isActive = activeTab === tabId;
                 const Icon = TAB_DATA[tabId].icon;
                 return (
                   <button
                     key={tabId}
+                    id={`hero-tab-${tabId}`}
                     type="button"
                     role="tab"
                     aria-selected={isActive}
+                    aria-controls={`hero-tabpanel-${tabId}`}
                     onClick={() => onSelectTab(tabId)}
                     className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
                       isActive
@@ -194,7 +211,12 @@ export function HeroControlPlane({
           </div>
 
           {/* KPI Highlights */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div
+            id={`hero-tabpanel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`hero-tab-${activeTab}`}
+            className="grid grid-cols-2 lg:grid-cols-4 gap-3"
+          >
             {current.kpis.map((kpi) => (
               <div
                 key={kpi.title}

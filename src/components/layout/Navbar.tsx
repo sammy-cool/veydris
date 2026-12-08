@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight, Menu, X } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { Button, getButtonClassName } from "@/components/ui/Button";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const NAV_LINKS = [
@@ -76,13 +76,13 @@ export function Navbar() {
       {/* Mobile Slide-down Drawer */}
       {isMobileMenuOpen && (
         <div className="md:hidden bg-navy-950 border-b border-navy-800 px-4 pt-3 pb-6 space-y-4 animate-in slide-in-from-top duration-200">
-          <div className="flex flex-col space-y-2">
+          <div className="flex flex-col space-y-1">
             {NAV_LINKS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white hover:bg-navy-900 transition-colors"
+                className="min-h-[44px] flex items-center px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white hover:bg-navy-900 transition-colors"
               >
                 {item.label}
               </Link>
@@ -90,16 +90,21 @@ export function Navbar() {
           </div>
 
           <div className="pt-3 border-t border-navy-800 flex flex-col gap-2.5">
-            <Link href="/login" onClick={() => setIsMobileMenuOpen(false)} className="w-full">
-              <Button variant="ghost" size="md" className="w-full justify-center">
-                Sign In
-              </Button>
+            <Link
+              href="/login"
+              onClick={() => setIsMobileMenuOpen(false)}
+              className={getButtonClassName({ variant: "ghost", size: "md", className: "w-full justify-center" })}
+            >
+              Sign In
             </Link>
-            <Link href="/dashboard" prefetch={false} onClick={() => setIsMobileMenuOpen(false)} className="w-full">
-              <Button variant="primary" size="md" className="w-full justify-center">
-                Launch Console
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
+            <Link
+              href="/dashboard"
+              prefetch={false}
+              onClick={() => setIsMobileMenuOpen(false)}
+              className={getButtonClassName({ variant: "primary", size: "md", className: "w-full justify-center" })}
+            >
+              Launch Console
+              <ArrowRight className="w-4 h-4 ml-2" />
             </Link>
           </div>
         </div>

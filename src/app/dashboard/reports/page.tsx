@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { getScoreGrade } from "@/lib/domain/calculator";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 interface ControlItem {
   id: string;
@@ -101,6 +102,7 @@ function getControlBadgeVariant(status: string): "success" | "warning" | "CRITIC
 }
 
 export default function ReportsPage() {
+  const sessionUser = useCurrentUser();
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
@@ -199,34 +201,49 @@ export default function ReportsPage() {
     fetchDynamicReport(selectedTargetId, controller.signal);
     const saved = localStorage.getItem("veydris_org_name");
     if (saved) setOrgName(saved);
+    else if (sessionUser.workspaceName) setOrgName(sessionUser.workspaceName);
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [sessionUser.workspaceName]);
 
   const handleTargetChange = (newTargetId: string) => {
     setSelectedTargetId(newTargetId);
     fetchDynamicReport(newTargetId);
   };
 
-  const handleDownloadCsv = () => {
-    setDownloadingFormat("csv");
-    const url =
-      selectedTargetId !== "ALL"
-        ? `/api/reports?format=csv&targetId=${encodeURIComponent(selectedTargetId)}`
-        : "/api/reports?format=csv";
-    window.location.href = url;
-    setTimeout(() => setDownloadingFormat(null), 1000);
+  const downloadCheckedReport = async (fmt: "csv" | "sarif", mime: string, ext: string) => {
+    setDownloadingFormat(fmt);
+    setReportError(null);
+    try {
+      const targetSuffix = selectedTargetId !== "ALL" ? `&targetId=${encodeURIComponent(selectedTargetId)}` : "";
+      const res = await fetch(`/api/reports?format=${fmt}${targetSuffix}`);
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || `Export failed (HTTP ${res.status})`);
+      }
+      const text = await res.text();
+      const blob = new Blob([text], { type: mime });
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = `veydris-report-${new Date().toISOString().split("T")[0]}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(dlUrl);
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : `Failed to download ${fmt.toUpperCase()} report.`);
+    } finally {
+      setDownloadingFormat(null);
+    }
   };
 
-  const handleDownloadSarif = () => {
-    setDownloadingFormat("sarif");
-    const url =
-      selectedTargetId !== "ALL"
-        ? `/api/reports?format=sarif&targetId=${encodeURIComponent(selectedTargetId)}`
-        : "/api/reports?format=sarif";
-    window.location.href = url;
-    setTimeout(() => setDownloadingFormat(null), 1000);
-  };
+  const handleDownloadCsv = () => void downloadCheckedReport("csv", "text/csv;charset=utf-8", "csv");
+  const handleDownloadSarif = () => void downloadCheckedReport("sarif", "application/sarif+json;charset=utf-8", "sarif");
 
   const handleDownloadJson = async () => {
     setDownloadingFormat("json");
@@ -388,11 +405,13 @@ export default function ReportsPage() {
 
             <div className="flex items-center gap-2.5 flex-wrap">
               {/* Report Mode Tabs */}
-              <div className="flex rounded-lg bg-navy-950 p-1 border border-navy-800">
+              <div role="tablist" aria-label="Report display mode" className="flex rounded-lg bg-navy-950 p-1 border border-navy-800">
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={activeReportTab === "dossier"}
                   onClick={() => setActiveReportTab("dossier")}
-                  className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
+                  className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
                     activeReportTab === "dossier"
                       ? "bg-brand-600 text-white font-semibold shadow-sm"
                       : "text-slate-400 hover:text-white"
@@ -403,8 +422,10 @@ export default function ReportsPage() {
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={activeReportTab === "frameworks"}
                   onClick={() => setActiveReportTab("frameworks")}
-                  className={`px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
+                  className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
                     activeReportTab === "frameworks"
                       ? "bg-brand-600 text-white font-semibold shadow-sm"
                       : "text-slate-400 hover:text-white"
@@ -490,6 +511,12 @@ export default function ReportsPage() {
         {isLoading && (
           <div className="text-center py-12 text-slate-500 text-sm">
             Evaluating compliance controls against live SQLite database...
+          </div>
+        )}
+
+        {!isLoading && report && report.summary.totalTargets === 0 && (
+          <div className="no-print p-4 rounded-xl border border-navy-800 bg-navy-900/70 text-xs text-slate-300">
+            No monitored targets registered yet in this workspace. Register your first target in Targets &amp; ASM to populate target inventory metrics alongside compliance baselines.
           </div>
         )}
 

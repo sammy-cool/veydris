@@ -122,7 +122,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             onCloseMobile?.();
             window.dispatchEvent(new CustomEvent("veydris:open-onboarding"));
           }}
-          className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[40px] rounded-lg bg-brand-500/10 hover:bg-brand-500/20 border border-brand-500/25 text-xs font-medium text-brand-300 hover:text-white transition-colors"
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-lg bg-brand-500/10 hover:bg-brand-500/20 border border-brand-500/25 text-xs font-medium text-brand-300 hover:text-white transition-colors"
         >
           <span className="flex items-center gap-2">
             <Compass className="w-4 h-4 text-brand-400 shrink-0" />

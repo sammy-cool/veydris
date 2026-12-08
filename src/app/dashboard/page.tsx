@@ -51,6 +51,25 @@ function getQualityGateStatusInfo(codeQuality: DashboardStatsDto["codeQuality"])
   };
 }
 
+async function loadStatsAndTargets(activeScope: string, signal: AbortSignal) {
+  const statsUrl =
+    activeScope && activeScope !== "ALL"
+      ? `/api/stats?targetId=${encodeURIComponent(activeScope)}`
+      : "/api/stats";
+  const [statsRes, targetsRes] = await Promise.all([
+    fetch(statsUrl, { signal }),
+    fetch("/api/targets", { signal }),
+  ]);
+  if (statsRes.status === 401 || targetsRes.status === 401) {
+    return { unauthorized: true as const };
+  }
+  const [statsData, targetsData] = await Promise.all([
+    statsRes.json().catch(() => null),
+    targetsRes.json().catch(() => null),
+  ]);
+  return { unauthorized: false as const, statsRes, targetsRes, statsData, targetsData };
+}
+
 export default function DashboardOverviewPage() {
   const sessionUser = useCurrentUser();
   const canOperate = isOperatorOrAdmin(sessionUser.role);
@@ -82,32 +101,20 @@ export default function DashboardOverviewPage() {
 
   const fetchDashboardData = async (explicitScopeId?: string) => {
     const activeScope = explicitScopeId ?? scopeTargetRef.current;
-    if (fetchAbortRef.current) fetchAbortRef.current.abort();
+    fetchAbortRef.current?.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
     setDashboardError(null);
-    const statsUrl =
-      activeScope && activeScope !== "ALL"
-        ? `/api/stats?targetId=${encodeURIComponent(activeScope)}`
-        : "/api/stats";
     try {
-      const [statsRes, targetsRes] = await Promise.all([
-        fetch(statsUrl, { signal: controller.signal }),
-        fetch("/api/targets", { signal: controller.signal }),
-      ]);
-      if (statsRes.status === 401 || targetsRes.status === 401) {
+      const outcome = await loadStatsAndTargets(activeScope, controller.signal);
+      if (outcome.unauthorized) {
         window.location.assign("/login");
         return;
       }
-      const statsData = await statsRes.json().catch(() => null);
-      const targetsData = await targetsRes.json().catch(() => null);
-
+      const { statsRes, targetsRes, statsData, targetsData } = outcome;
       if (!statsRes.ok || !targetsRes.ok) {
-        setDashboardError(
-          statsData?.error || targetsData?.error || "Unable to load live dashboard telemetry."
-        );
+        setDashboardError(statsData?.error || targetsData?.error || "Unable to load live dashboard telemetry.");
       }
-
       if (statsRes.ok && statsData && !statsData.error) {
         setStats(statsData);
         setRecentScans(Array.isArray(statsData.recentScans) ? statsData.recentScans : []);
@@ -272,10 +279,10 @@ export default function DashboardOverviewPage() {
             <span className="text-slate-400 hidden md:inline">&bull; {roleSpec.summary}</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
             {targets.length > 0 && (
-              <div className="flex items-center gap-2">
-                <label htmlFor="dashboard-scope-select" className="text-[11px] font-medium text-slate-400">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+                <label htmlFor="dashboard-scope-select" className="text-[11px] font-medium text-slate-400 shrink-0">
                   Target Scope:
                 </label>
                 <select
@@ -286,7 +293,7 @@ export default function DashboardOverviewPage() {
                     setScopeTargetId(nextScope);
                     void fetchDashboardData(nextScope);
                   }}
-                  className="h-9 px-2.5 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white focus:outline-none focus:border-brand-500 max-w-[260px]"
+                  className="h-9 px-2.5 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white focus:outline-none focus:border-brand-500 w-full sm:w-auto max-w-full sm:max-w-[260px]"
                 >
                   <option value="ALL">All Monitored Targets ({targets.length})</option>
                   {targets.map((t) => (
@@ -465,56 +472,7 @@ export default function DashboardOverviewPage() {
         {/* Analytics Charts Section (Figma Row 2) */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Posture Trend Chart (2 cols) */}
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <div>
-                <CardTitle>Security Posture Trends</CardTitle>
-                <p className="text-xs text-slate-400 mt-0.5">30-day risk evolution and remediation progress</p>
-              </div>
-              <Badge variant="INFO">30 Days</Badge>
-            </CardHeader>
-            <CardContent className="p-5">
-              <div className="h-64 w-full flex items-center justify-center">
-                {!stats && (
-                  <div className="h-full w-full rounded-lg bg-navy-950/60 border border-navy-850 animate-pulse" />
-                )}
-                {stats && stats.postureTrends.length === 0 && (
-                  <p className="text-xs text-slate-400">Run your first scan to populate 30-day posture history.</p>
-                )}
-                {stats && stats.postureTrends.length > 0 && (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={stats.postureTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
-                        </linearGradient>
-                      </defs>
-                      <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickLine={false} />
-                      <YAxis domain={[50, 100]} stroke="#64748b" fontSize={11} tickLine={false} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: "#0f172a",
-                          borderColor: "#1e293b",
-                          borderRadius: "8px",
-                          fontSize: "12px",
-                        }}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="score"
-                        name="Security Score"
-                        stroke="#3b82f6"
-                        strokeWidth={2}
-                        fillOpacity={1}
-                        fill="url(#scoreGrad)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+          <PostureTrendCard stats={stats} />
 
           {/* Severity Distribution Donut */}
           <Card>
@@ -581,228 +539,305 @@ export default function DashboardOverviewPage() {
         </div>
 
         {/* Sonar Quality Gate & SAST Posture Widget */}
-        <Card className="bg-gradient-to-r from-navy-900 via-navy-900 to-navy-950 border-navy-800">
-          <CardContent className="p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-brand-500/10 border border-brand-500/20 text-brand-400 shrink-0">
-                <Code2 className="w-6 h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                    Clean as You Code Posture
-                  </span>
-                  <InfoTooltip glossaryKey="sast" />
-                  <Badge variant="primary">Sonar SAST Engine</Badge>
-                  {stats?.codeQuality && stats.codeQuality.totalAudits > 0 && (
-                    <Badge
-                      variant={
-                        stats.codeQuality.overallGateStatus === "PASSED"
-                          ? "success"
-                          : "danger"
-                      }
-                    >
-                      Gate: {stats.codeQuality.overallGateStatus}
-                    </Badge>
-                  )}
-                </div>
-                <h3 className="text-base font-bold text-white mt-0.5">
-                  Automated Code Quality &amp; Security Vulnerability Triage
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {stats?.codeQuality && stats.codeQuality.totalAudits > 0 ? (
-                    <>
-                      Audited <span className="text-slate-200 font-semibold">{stats.codeQuality.totalLinesOfCode.toLocaleString()} LOC</span> across{" "}
-                      <span className="text-slate-200 font-semibold">{stats.codeQuality.totalAudits} audits</span>. Found{" "}
-                      <span className="text-red-400 font-semibold">{stats.codeQuality.totalVulnerabilities} SAST vulns</span>,{" "}
-                      <span className="text-orange-400 font-semibold">{stats.codeQuality.totalBugs} bugs</span>, and{" "}
-                      <span className="text-brand-400 font-semibold">
-                        {Math.round(stats.codeQuality.totalTechnicalDebtMinutes / 60)}h tech debt
-                      </span>.
-                    </>
-                  ) : (
-                    "Continuously audits static codebases, detects SQLi/SSRF/CORS vectors, and measures technical debt."
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0 flex-wrap">
-              <div className="text-right hidden sm:block">
-                <div className="text-xs text-slate-400">Quality Gate Standard</div>
-                <div
-                  className={`text-xs font-mono font-bold ${
-                    getQualityGateStatusInfo(stats?.codeQuality).textColor
-                  }`}
-                >
-                  {getQualityGateStatusInfo(stats?.codeQuality).text}
-                </div>
-              </div>
-              <Link
-                href="/dashboard/code-analysis"
-                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-9 px-3 py-1.5 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-lg shadow-brand-600/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
-              >
-                <span>Launch SAST Workspace</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
+        <SonarQualityGateBanner stats={stats} />
 
         {/* Recent Scan Jobs Table (Figma Row 3) */}
         <RecentScansTable recentScans={recentScans} />
       </div>
 
       {/* New Scan Modal */}
-      <Modal
+      <LaunchAuditModal
         isOpen={isScanModalOpen}
         onClose={() => {
           setIsScanModalOpen(false);
           setScanModalError(null);
         }}
-        title="Execute Security Audit"
-        description="Select a monitored target or enter a new URL for automated vulnerability probing."
-      >
-        <form onSubmit={handleLaunchScan} className="space-y-4">
-          {scanModalError && (
-            <div role="alert" className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
-              {scanModalError}
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <label htmlFor="overview-scan-target" className="text-xs font-medium text-slate-300">Monitored Target</label>
-            <select
-              id="overview-scan-target"
-              value={selectedTargetId}
-              onChange={(e) => {
-                setSelectedTargetId(e.target.value);
-                setCustomUrl("");
-              }}
-              className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
-            >
-              {targets.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.url})
-                </option>
-              ))}
-              <option value="">Custom Endpoint URL...</option>
-            </select>
-          </div>
-
-          {!selectedTargetId && (
-            <div className="space-y-1.5">
-              <label htmlFor="overview-scan-url" className="text-xs font-medium text-slate-300">Custom Target URL</label>
-              <input
-                id="overview-scan-url"
-                type="url"
-                required
-                value={customUrl}
-                onChange={(e) => setCustomUrl(e.target.value)}
-                placeholder="https://example.com"
-                className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-              />
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Scan Profile Policy</label>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setSelectedProfile("OWASP_TOP_10")}
-                className={`p-3 rounded-lg border text-left transition-all ${
-                  selectedProfile === "OWASP_TOP_10"
-                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
-                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                }`}
-              >
-                <div>OWASP Top 10</div>
-                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Injection & misconfigurations</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedProfile("FAST_RECON")}
-                className={`p-3 rounded-lg border text-left transition-all ${
-                  selectedProfile === "FAST_RECON"
-                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
-                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                }`}
-              >
-                <div>Fast Recon</div>
-                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Headers & TLS inspection</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedProfile("FULL_DAST")}
-                className={`p-3 rounded-lg border text-left transition-all ${
-                  selectedProfile === "FULL_DAST"
-                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
-                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                }`}
-              >
-                <div>Full DAST Suite</div>
-                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Deep perimeter & secret audits</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedProfile("SSL_AUDIT")}
-                className={`p-3 rounded-lg border text-left transition-all ${
-                  selectedProfile === "SSL_AUDIT"
-                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
-                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                }`}
-              >
-                <div>SSL / TLS Audit</div>
-                <div className="text-[10px] text-slate-400 font-normal mt-0.5">Ciphers & downgrade protection</div>
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Execution Mode</label>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setIsLiveProbe(false)}
-                className={`p-2.5 rounded-lg border text-left transition-all ${
-                  !isLiveProbe
-                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
-                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                }`}
-              >
-                <div>Simulation Mode</div>
-                <div className="text-[10px] text-slate-400 font-normal">Fast calibrated heuristics</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsLiveProbe(true)}
-                className={`p-2.5 rounded-lg border text-left transition-all ${
-                  isLiveProbe
-                    ? "bg-emerald-500/10 border-emerald-500 text-emerald-300 font-semibold"
-                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                }`}
-              >
-                <div>Live Network Audit</div>
-                <div className="text-[10px] text-slate-400 font-normal">Real HTTP probes to host</div>
-              </button>
-            </div>
-          </div>
-
-          <div className="pt-2 flex items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsScanModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" isLoading={isScanning}>
-              Launch Security Audit
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        onSubmit={handleLaunchScan}
+        scanModalError={scanModalError}
+        targets={targets}
+        selectedTargetId={selectedTargetId}
+        onSelectTarget={(val) => {
+          setSelectedTargetId(val);
+          setCustomUrl("");
+        }}
+        customUrl={customUrl}
+        onCustomUrlChange={setCustomUrl}
+        selectedProfile={selectedProfile}
+        onSelectProfile={setSelectedProfile}
+        isLiveProbe={isLiveProbe}
+        onSelectLiveProbe={setIsLiveProbe}
+        isScanning={isScanning}
+      />
     </div>
+  );
+}
+
+function SonarQualityGateBanner({ stats }: { stats: DashboardStatsDto | null }) {
+  const cq = stats?.codeQuality;
+  const hasAudits = Boolean(cq && cq.totalAudits > 0);
+  const gateInfo = getQualityGateStatusInfo(cq);
+
+  return (
+    <Card className="bg-gradient-to-r from-navy-900 via-navy-900 to-navy-950 border-navy-800">
+      <CardContent className="p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-3 rounded-xl bg-brand-500/10 border border-brand-500/20 text-brand-400 shrink-0">
+            <Code2 className="w-6 h-6" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                Clean as You Code Posture
+              </span>
+              <InfoTooltip glossaryKey="sast" />
+              <Badge variant="primary">Sonar SAST Engine</Badge>
+              {hasAudits && cq && (
+                <Badge variant={cq.overallGateStatus === "PASSED" ? "success" : "danger"}>
+                  Gate: {cq.overallGateStatus}
+                </Badge>
+              )}
+            </div>
+            <h3 className="text-base font-bold text-white mt-0.5">
+              Automated Code Quality &amp; Security Vulnerability Triage
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {hasAudits && cq ? (
+                <>
+                  Audited <span className="text-slate-200 font-semibold">{cq.totalLinesOfCode.toLocaleString()} LOC</span> across{" "}
+                  <span className="text-slate-200 font-semibold">{cq.totalAudits} audits</span>. Found{" "}
+                  <span className="text-red-400 font-semibold">{cq.totalVulnerabilities} SAST vulns</span>,{" "}
+                  <span className="text-orange-400 font-semibold">{cq.totalBugs} bugs</span>, and{" "}
+                  <span className="text-brand-400 font-semibold">
+                    {Math.round(cq.totalTechnicalDebtMinutes / 60)}h tech debt
+                  </span>.
+                </>
+              ) : (
+                "Continuously audits static codebases, detects SQLi/SSRF/CORS vectors, and measures technical debt."
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0 flex-wrap">
+          <div className="text-right hidden sm:block">
+            <div className="text-xs text-slate-400">Quality Gate Standard</div>
+            <div className={`text-xs font-mono font-bold ${gateInfo.textColor}`}>
+              {gateInfo.text}
+            </div>
+          </div>
+          <Link
+            href="/dashboard/code-analysis"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-9 px-3 py-1.5 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-lg shadow-brand-600/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+          >
+            <span>Launch SAST Workspace</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PostureTrendCard({ stats }: { stats: DashboardStatsDto | null }) {
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader>
+        <div>
+          <CardTitle>Security Posture Trends</CardTitle>
+          <p className="text-xs text-slate-400 mt-0.5">30-day risk evolution and remediation progress</p>
+        </div>
+        <Badge variant="INFO">30 Days</Badge>
+      </CardHeader>
+      <CardContent className="p-5">
+        <div className="h-64 w-full flex items-center justify-center">
+          {!stats && (
+            <div className="h-full w-full rounded-lg bg-navy-950/60 border border-navy-850 animate-pulse" />
+          )}
+          {stats && stats.postureTrends.length === 0 && (
+            <p className="text-xs text-slate-400">Run your first scan to populate 30-day posture history.</p>
+          )}
+          {stats && stats.postureTrends.length > 0 && (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={stats.postureTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
+                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickLine={false} />
+                <YAxis domain={[50, 100]} stroke="#64748b" fontSize={11} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#0f172a",
+                    borderColor: "#1e293b",
+                    borderRadius: "8px",
+                    fontSize: "12px",
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="score"
+                  name="Security Score"
+                  stroke="#3b82f6"
+                  strokeWidth={2}
+                  fillOpacity={1}
+                  fill="url(#scoreGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface LaunchAuditModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSubmit: (e: React.FormEvent) => Promise<void>;
+  scanModalError: string | null;
+  targets: TargetDto[];
+  selectedTargetId: string;
+  onSelectTarget: (targetId: string) => void;
+  customUrl: string;
+  onCustomUrlChange: (url: string) => void;
+  selectedProfile: ScanProfile;
+  onSelectProfile: (profile: ScanProfile) => void;
+  isLiveProbe: boolean;
+  onSelectLiveProbe: (isLive: boolean) => void;
+  isScanning: boolean;
+}
+
+const AUDIT_PROFILES: Array<{ id: ScanProfile; label: string; description: string }> = [
+  { id: "OWASP_TOP_10", label: "OWASP Top 10", description: "Injection & misconfigurations" },
+  { id: "FAST_RECON", label: "Fast Recon", description: "Headers & TLS inspection" },
+  { id: "FULL_DAST", label: "Full DAST Suite", description: "Deep perimeter & secret audits" },
+  { id: "SSL_AUDIT", label: "SSL / TLS Audit", description: "Ciphers & downgrade protection" },
+];
+
+function LaunchAuditModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  scanModalError,
+  targets,
+  selectedTargetId,
+  onSelectTarget,
+  customUrl,
+  onCustomUrlChange,
+  selectedProfile,
+  onSelectProfile,
+  isLiveProbe,
+  onSelectLiveProbe,
+  isScanning,
+}: LaunchAuditModalProps) {
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Execute Security Audit"
+      description="Select a monitored target or enter a new URL for automated vulnerability probing."
+    >
+      <form onSubmit={onSubmit} className="space-y-4">
+        {scanModalError && (
+          <div role="alert" className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+            {scanModalError}
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <label htmlFor="overview-scan-target" className="text-xs font-medium text-slate-300">Monitored Target</label>
+          <select
+            id="overview-scan-target"
+            value={selectedTargetId}
+            onChange={(e) => onSelectTarget(e.target.value)}
+            className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
+          >
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} ({t.url})
+              </option>
+            ))}
+            <option value="">Custom Endpoint URL...</option>
+          </select>
+        </div>
+
+        {!selectedTargetId && (
+          <div className="space-y-1.5">
+            <label htmlFor="overview-scan-url" className="text-xs font-medium text-slate-300">Custom Target URL</label>
+            <input
+              id="overview-scan-url"
+              type="url"
+              required
+              value={customUrl}
+              onChange={(e) => onCustomUrlChange(e.target.value)}
+              placeholder="https://example.com"
+              className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+            />
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-slate-300">Scan Profile Policy</label>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            {AUDIT_PROFILES.map((profile) => (
+              <button
+                key={profile.id}
+                type="button"
+                onClick={() => onSelectProfile(profile.id)}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  selectedProfile === profile.id
+                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+                }`}
+              >
+                <div>{profile.label}</div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">{profile.description}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-slate-300">Execution Mode</label>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => onSelectLiveProbe(false)}
+              className={`p-2.5 rounded-lg border text-left transition-all ${
+                !isLiveProbe
+                  ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
+                  : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+              }`}
+            >
+              <div>Simulation Mode</div>
+              <div className="text-[10px] text-slate-400 font-normal">Fast calibrated heuristics</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectLiveProbe(true)}
+              className={`p-2.5 rounded-lg border text-left transition-all ${
+                isLiveProbe
+                  ? "bg-emerald-500/10 border-emerald-500 text-emerald-300 font-semibold"
+                  : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
+              }`}
+            >
+              <div>Live Network Audit</div>
+              <div className="text-[10px] text-slate-400 font-normal">Real HTTP probes to host</div>
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-2 flex items-center justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="sm" isLoading={isScanning}>
+            Launch Security Audit
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

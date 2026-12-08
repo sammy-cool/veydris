@@ -99,10 +99,10 @@ function ResetPasswordForm() {
   return (
     <div className="space-y-5">
       <div>
-        <h3 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
+        <h1 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-brand-400" />
           <span>{meta?.purpose === "INVITE" ? "Activate SecOps Account" : "Reset Account Password"}</span>
-        </h3>
+        </h1>
         {meta && (
           <p className="text-xs text-slate-400 mt-1">
             Account: <span className="text-white font-semibold">{meta.email}</span> &bull; Assigned Role:{" "}
@@ -203,7 +203,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <div className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6">
+    <main className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl p-6 sm:p-8 space-y-6">
         <div className="flex items-center justify-between">
           <Link href="/">
@@ -223,6 +223,6 @@ export default function ResetPasswordPage() {
           <ResetPasswordForm />
         </Suspense>
       </div>
-    </div>
+    </main>
   );
 }

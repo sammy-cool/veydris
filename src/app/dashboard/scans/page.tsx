@@ -165,6 +165,7 @@ export default function ScansPage() {
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
   const [liveProgress, setLiveProgress] = useState(0);
   const [copiedLogs, setCopiedLogs] = useState(false);
+  const [activeEngineCount, setActiveEngineCount] = useState<number>(8);
   const [scanError, setScanError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
@@ -179,12 +180,12 @@ export default function ScansPage() {
     copyTimerRef.current = setTimeout(() => setCopiedLogs(false), 2000);
   };
 
-  const fetchScansAndTargets = async () => {
+  const fetchScansAndTargets = async (silent = false) => {
     if (fetchAbortRef.current) fetchAbortRef.current.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const [scansRes, targetsRes] = await Promise.all([
         fetch("/api/scans", { signal: controller.signal }),
         fetch("/api/targets", { signal: controller.signal }),
@@ -225,9 +226,18 @@ export default function ScansPage() {
 
   useEffect(() => {
     fetchScansAndTargets();
+    fetch("/api/health")
+      .then((res) => (res.ok ? res.json().catch(() => null) : null))
+      .then((data) => {
+        if (data?.engines && typeof data.engines === "object") {
+          const count = Object.values(data.engines).filter((v) => v === "active").length;
+          if (count > 0) setActiveEngineCount(count);
+        }
+      })
+      .catch(() => null);
     const unsubscribe = subscribeWorkspaceEvents(
       () => {
-        void fetchScansAndTargets();
+        void fetchScansAndTargets(true);
       },
       ["SCAN_PROGRESS", "TARGET_UPDATED"]
     );
@@ -382,7 +392,7 @@ export default function ScansPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <span className="text-xs text-slate-400">DAST &amp; OAST Orchestrator</span>
-                <div className="text-2xl font-bold text-emerald-400 mt-1">8 Active Engines</div>
+                <div className="text-2xl font-bold text-emerald-400 mt-1">{activeEngineCount} Active Engines</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
                 <CheckCircle2 className="w-5 h-5" />
@@ -510,7 +520,7 @@ export default function ScansPage() {
               <CardTitle>Historical Scan Executions</CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">Click any record to inspect live telemetry output</p>
             </div>
-            <Button size="sm" variant="outline" onClick={fetchScansAndTargets} className="gap-1.5">
+            <Button size="sm" variant="outline" onClick={() => { void fetchScansAndTargets(); }} className="gap-1.5">
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Refresh</span>
             </Button>

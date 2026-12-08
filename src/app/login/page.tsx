@@ -6,6 +6,31 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Shield, Lock, Mail, ArrowRight, KeyRound, AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
+function resolveSafeRedirectDestination(): string {
+  const fromParam =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("from") : null;
+  if (!fromParam || !fromParam.startsWith("/") || /^\/[\\/]/.test(fromParam)) {
+    return "/dashboard";
+  }
+  try {
+    const resolved = new URL(fromParam, window.location.origin);
+    if (resolved.origin === window.location.origin) {
+      return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+    }
+  } catch {
+    // Fallback cleanly to /dashboard
+  }
+  return "/dashboard";
+}
+
+function persistSignedInUser(user: Record<string, unknown>, effectiveEmail: string): void {
+  localStorage.setItem("veydris_user", JSON.stringify(user));
+  localStorage.setItem("veydris_last_email", effectiveEmail);
+  if (typeof user.name === "string" && user.name.trim()) {
+    localStorage.setItem("veydris_last_name", user.name.trim());
+  }
+}
+
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -47,16 +72,14 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
-    setError(null);
-
     const effectiveEmail = email.trim();
     if (!effectiveEmail) {
       setError("Please enter a valid email address.");
-      setIsLoading(false);
       return;
     }
 
+    setIsLoading(true);
+    setError(null);
     try {
       const res = await fetch("/api/auth/session", {
         method: "POST",
@@ -69,38 +92,21 @@ export default function LoginPage() {
       });
 
       const data = await res.json().catch(() => null);
-
-      if (res.ok && data) {
-        if (data.requires2fa) {
-          setRequires2fa(true);
-          setIsLoading(false);
-          return;
-        }
-
-        if (data.user) {
-          localStorage.setItem("veydris_user", JSON.stringify(data.user));
-          localStorage.setItem("veydris_last_email", effectiveEmail);
-          if (typeof data.user.name === "string" && data.user.name.trim()) {
-            localStorage.setItem("veydris_last_name", data.user.name.trim());
-          }
-          const fromParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("from") : null;
-          let dest = "/dashboard";
-          if (fromParam && fromParam.startsWith("/") && !/^\/[\\/]/.test(fromParam)) {
-            try {
-              const resolved = new URL(fromParam, window.location.origin);
-              if (resolved.origin === window.location.origin) {
-                dest = `${resolved.pathname}${resolved.search}${resolved.hash}`;
-              }
-            } catch {
-              dest = "/dashboard";
-            }
-          }
-          // Full document navigation guarantees middleware & RSC receive the new HttpOnly cookie cleanly
-          window.location.assign(dest);
-          return;
-        }
-      } else {
+      if (!res.ok || !data) {
         setError(data?.error || "Authentication failed. Please verify credentials.");
+        return;
+      }
+
+      if (data.requires2fa) {
+        setRequires2fa(true);
+        return;
+      }
+
+      if (data.user) {
+        persistSignedInUser(data.user, effectiveEmail);
+        // Full document navigation guarantees middleware & RSC receive the new HttpOnly cookie cleanly
+        const dest = resolveSafeRedirectDestination();
+        window.location.assign(dest);
       }
     } catch (err: unknown) {
       setError((err as Error).message || "Failed to connect to authentication gateway.");
@@ -110,7 +116,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6 lg:p-8">
+    <main className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6 lg:p-8">
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-2 rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl overflow-hidden">
         {/* Left Branded Art Banner (Figma Auth Screen) */}
         <div className="relative bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
@@ -120,9 +126,9 @@ export default function LoginPage() {
             </Link>
 
             <div className="pt-8 space-y-3">
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
                 Continuous Web Security &amp; Vulnerability Triage
-              </h2>
+              </h1>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 Autonomous perimeter reconnaissance, AST-based SAST, FIRST CVSS v3.1 scoring, and real-time attack surface management.
               </p>
@@ -138,9 +144,9 @@ export default function LoginPage() {
         {/* Right Auth Form */}
         <div className="p-8 sm:p-10 flex flex-col justify-center space-y-6">
           <div>
-            <h3 className="text-lg font-bold text-white tracking-tight">
+            <h2 className="text-lg font-bold text-white tracking-tight">
               {requires2fa ? "Two-Factor Verification" : "Sign in to SecOps Console"}
-            </h3>
+            </h2>
             <p className="text-xs text-slate-400 mt-1">
               {requires2fa
                 ? "Enter your 6-digit authenticator code or a single-use backup recovery code."
@@ -308,6 +314,6 @@ export default function LoginPage() {
           </p>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

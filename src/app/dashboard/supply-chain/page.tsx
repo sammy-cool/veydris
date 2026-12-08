@@ -110,6 +110,7 @@ export default function SupplyChainPage() {
   const [targets, setTargets] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [promotionMsg, setPromotionMsg] = useState<string | null>(null);
+  const [auditSource, setAuditSource] = useState<"workspace" | "custom">("workspace");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -139,8 +140,13 @@ export default function SupplyChainPage() {
     setError(null);
     try {
       const res = await fetch(`/api/supply-chain?liveOsv=${liveOsv ? "true" : "false"}`, { signal });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || `Failed to load supply chain audit (HTTP ${res.status}).`);
+      setAuditSource("workspace");
       setAudit(data);
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
@@ -184,6 +190,7 @@ export default function SupplyChainPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Custom manifest audit failed");
+      setAuditSource("custom");
       setAudit(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Invalid manifest input");
@@ -286,8 +293,13 @@ export default function SupplyChainPage() {
           </Button>
         </div>
 
+        {!canOperate && sessionUser.loaded && (
+          <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200">
+            Read-only <span className="font-mono font-semibold">{sessionUser.role}</span> access: workspace SBOM inspection and CycloneDX exports remain available; custom manifest scans and backlog promotion require OPERATOR or ADMIN role.
+          </div>
+        )}
         {error && (
-          <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-950/40 text-xs text-rose-300">
+          <div role="alert" className="p-4 rounded-xl border border-rose-500/40 bg-rose-950/40 text-xs text-rose-300">
             {error}
           </div>
         )}
@@ -301,7 +313,12 @@ export default function SupplyChainPage() {
         {audit && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card className="p-4 space-y-1">
-              <p className="text-xs text-slate-400">Total SBOM Components</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-slate-400">Total SBOM Components</p>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-navy-900 border border-navy-800 text-brand-300">
+                  {auditSource === "custom" ? "Custom Manifest" : "Workspace"}
+                </span>
+              </div>
               <p className="text-2xl font-bold text-white">{audit.summary.totalComponents}</p>
               <p className="text-[11px] text-slate-400 font-mono truncate">{audit.projectName}@{audit.projectVersion}</p>
             </Card>

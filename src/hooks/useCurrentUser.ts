@@ -25,6 +25,29 @@ function computeInitials(name: string, email: string): string {
   return parts[0].slice(0, 2).toUpperCase();
 }
 
+function readCachedSession(): CurrentUserSession | null {
+  try {
+    const stored = localStorage.getItem("veydris_user");
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    if (!parsed || typeof parsed.email !== "string") return null;
+    const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name : parsed.email;
+    const role = normalizeRbacRole(parsed.role);
+    return {
+      name,
+      email: parsed.email,
+      role,
+      initials: computeInitials(name, parsed.email),
+      workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : undefined,
+      workspaceName: typeof parsed.workspaceName === "string" ? parsed.workspaceName : undefined,
+      plan: typeof parsed.plan === "string" ? parsed.plan : undefined,
+      loaded: false,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function useCurrentUser(): CurrentUserSession {
   const defaultSession: CurrentUserSession = {
     name: "Security User",
@@ -39,28 +62,8 @@ export function useCurrentUser(): CurrentUserSession {
     let activeController: AbortController | null = null;
 
     const loadSession = () => {
-      try {
-        const stored = localStorage.getItem("veydris_user");
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed && typeof parsed.email === "string") {
-            const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name : parsed.email;
-            const role = normalizeRbacRole(parsed.role);
-            setUser({
-              name,
-              email: parsed.email,
-              role,
-              initials: computeInitials(name, parsed.email),
-              workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : undefined,
-              workspaceName: typeof parsed.workspaceName === "string" ? parsed.workspaceName : undefined,
-              plan: typeof parsed.plan === "string" ? parsed.plan : undefined,
-              loaded: false,
-            });
-          }
-        }
-      } catch {
-        // Ignore corrupt localStorage cache; live session fetch below overwrites
-      }
+      const cached = readCachedSession();
+      if (cached) setUser(cached);
 
       if (activeController) activeController.abort();
       activeController = new AbortController();
@@ -68,39 +71,46 @@ export function useCurrentUser(): CurrentUserSession {
         .then(async (res) => {
           if (res.status === 401) {
             localStorage.removeItem("veydris_user");
-            return { authenticated: false };
+            return { status: "unauthenticated" as const };
           }
-          return res.ok ? res.json().catch(() => null) : null;
+          if (!res.ok) return { status: "transient_error" as const };
+          const json = await res.json().catch(() => null);
+          return { status: "ok" as const, data: json };
         })
-        .then((data) => {
-          if (data?.authenticated && data.user) {
-            const role = normalizeRbacRole(data.user.role);
-            const name = data.user.name || data.user.email;
-            const email = data.user.email;
-            const workspaceId = typeof data.user.workspaceId === "string" ? data.user.workspaceId : undefined;
-            const workspaceName = typeof data.user.workspaceName === "string" ? data.user.workspaceName : undefined;
-            const plan = typeof data.user.plan === "string" ? data.user.plan : undefined;
-            localStorage.setItem(
-              "veydris_user",
-              JSON.stringify({ email, name, role, workspaceId, workspaceName, plan })
-            );
-            localStorage.setItem("veydris_last_email", email);
-            localStorage.setItem("veydris_last_name", name);
-            setUser({
-              name,
-              email,
-              role,
-              initials: computeInitials(name, email),
-              workspaceId,
-              workspaceName,
-              plan,
-              loaded: true,
-              publicRegistrationEnabled: Boolean(data.publicRegistrationEnabled),
-            });
-          } else {
+        .then((result) => {
+          if (result.status === "transient_error") {
+            setUser((prev) => ({ ...prev, loaded: true }));
+            return;
+          }
+          const data = result.status === "ok" ? result.data : null;
+          if (!data?.authenticated || !data.user) {
             localStorage.removeItem("veydris_user");
             setUser({ ...defaultSession, loaded: true });
+            return;
           }
+          const role = normalizeRbacRole(data.user.role);
+          const name = data.user.name || data.user.email;
+          const email = data.user.email;
+          const workspaceId = typeof data.user.workspaceId === "string" ? data.user.workspaceId : undefined;
+          const workspaceName = typeof data.user.workspaceName === "string" ? data.user.workspaceName : undefined;
+          const plan = typeof data.user.plan === "string" ? data.user.plan : undefined;
+          localStorage.setItem(
+            "veydris_user",
+            JSON.stringify({ email, name, role, workspaceId, workspaceName, plan })
+          );
+          localStorage.setItem("veydris_last_email", email);
+          localStorage.setItem("veydris_last_name", name);
+          setUser({
+            name,
+            email,
+            role,
+            initials: computeInitials(name, email),
+            workspaceId,
+            workspaceName,
+            plan,
+            loaded: true,
+            publicRegistrationEnabled: Boolean(data.publicRegistrationEnabled),
+          });
         })
         .catch((err) => {
           if (err instanceof Error && err.name === "AbortError") return;

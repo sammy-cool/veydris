@@ -31,6 +31,7 @@ export function InfoTooltip({
 
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const tooltipId = useId();
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export function InfoTooltip({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setOpen(false);
+        triggerRef.current?.focus();
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
@@ -61,6 +63,7 @@ export function InfoTooltip({
       className={`relative inline-flex items-center align-middle ${className}`}
     >
       <button
+        ref={triggerRef}
         type="button"
         onClick={(e) => {
           e.preventDefault();
@@ -71,7 +74,7 @@ export function InfoTooltip({
         aria-expanded={open}
         aria-controls={open ? tooltipId : undefined}
         title={`${resolvedTerm}: ${resolvedDesc}`}
-        className="inline-flex items-center justify-center w-5 h-5 rounded-full text-slate-400 hover:text-brand-300 hover:bg-brand-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 transition-colors shrink-0"
+        className="inline-flex items-center justify-center min-w-[28px] min-h-[28px] sm:min-w-[24px] sm:min-h-[24px] -m-1 p-1 rounded-full text-slate-400 hover:text-brand-300 hover:bg-brand-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 transition-colors shrink-0"
       >
         <Info className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
@@ -88,9 +91,12 @@ export function InfoTooltip({
             <span className="font-semibold text-white leading-snug">{resolvedTerm}</span>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
               aria-label={`Close ${resolvedTerm} info`}
-              className="text-slate-400 hover:text-white p-0.5 rounded shrink-0"
+              className="text-slate-400 hover:text-white min-w-[32px] min-h-[32px] -m-1 inline-flex items-center justify-center rounded shrink-0"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>

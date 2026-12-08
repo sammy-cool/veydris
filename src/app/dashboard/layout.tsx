@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import React from "react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default function DashboardLayout({
   children,

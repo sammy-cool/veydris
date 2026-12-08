@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { getTelemetryConfig } from "@/config/telemetry";
 import { BRAND } from "@/config/brand";
+import { APP_META } from "@/constants";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -21,9 +22,6 @@ function resolveMetadataBase(): URL | undefined {
 
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
-  alternates: {
-    canonical: "/",
-  },
   title: `${BRAND.name} | ${BRAND.tagline}`,
   description:
     "Open-source continuous dynamic security scanning (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat intelligence with zero external cost.",
@@ -58,6 +56,8 @@ const jsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   name: BRAND.name,
+  url: BRAND.productionUrl,
+  softwareVersion: APP_META.version,
   applicationCategory: "SecurityApplication",
   operatingSystem: "All",
   offers: {

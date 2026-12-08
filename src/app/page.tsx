@@ -18,7 +18,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { copyTextToClipboard } from "@/lib/utils";
 import { ThreatShield3D, HeroTabId } from "@/components/landing/ThreatShield3D";
 import { HeroControlPlane } from "@/components/landing/HeroControlPlane";
-import { Button } from "@/components/ui/Button";
+import { getButtonClassName } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
@@ -76,6 +76,7 @@ export default function LandingPage() {
     <div className="min-h-screen bg-navy-950 flex flex-col">
       <Navbar />
 
+      <main className="flex-1">
       {/* Hero Section */}
       <section className="relative pt-24 pb-14 md:pt-28 md:pb-20 overflow-hidden">
         {/* Architectural Cyber Grid Backdrop */}
@@ -138,34 +139,47 @@ export default function LandingPage() {
               </div>
 
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1">
-                <Link href="/register" className="w-full sm:w-auto">
-                  <Button size="lg" variant="primary" className="w-full sm:w-auto min-h-[44px] shadow-lg shadow-brand-500/25">
-                    Create Free Workspace
-                    <ArrowRight className="w-4 h-4 ml-2" />
-                  </Button>
+                <Link
+                  href="/register"
+                  className={getButtonClassName({
+                    size: "lg",
+                    variant: "primary",
+                    className: "w-full sm:w-auto min-h-[44px] shadow-lg shadow-brand-500/25",
+                  })}
+                >
+                  Create Free Workspace
+                  <ArrowRight className="w-4 h-4 ml-2" />
                 </Link>
-                <Link href="/dashboard" prefetch={false} className="w-full sm:w-auto">
-                  <Button size="lg" variant="outline" className="w-full sm:w-auto min-h-[44px]">
-                    Open Console
-                  </Button>
+                <Link
+                  href="/dashboard"
+                  prefetch={false}
+                  className={getButtonClassName({
+                    size: "lg",
+                    variant: "outline",
+                    className: "w-full sm:w-auto min-h-[44px]",
+                  })}
+                >
+                  Open Console
                 </Link>
                 <a
                   href={BRAND.githubRepoUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full sm:w-auto"
+                  className={getButtonClassName({
+                    size: "lg",
+                    variant: "ghost",
+                    className: "w-full sm:w-auto min-h-[44px] gap-2",
+                  })}
                 >
-                  <Button size="lg" variant="ghost" className="w-full sm:w-auto min-h-[44px] gap-2">
-                    <GitBranch className="w-4 h-4" />
-                    <span>GitHub</span>
-                  </Button>
+                  <GitBranch className="w-4 h-4" />
+                  <span>GitHub</span>
                 </a>
               </div>
 
               {/* 1-Click Copyable Docker Quickstart Pill */}
-              <div className="max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1 py-1 text-left">
+              <div className="w-full sm:w-auto max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1 py-1 text-left min-w-0">
                 <span className="text-brand-400 font-mono text-xs shrink-0">$</span>
-                <code className="text-[11px] sm:text-xs font-mono text-slate-300 overflow-x-auto whitespace-nowrap max-w-[220px] sm:max-w-none">
+                <code className="text-[11px] sm:text-xs font-mono text-slate-300 overflow-x-auto whitespace-nowrap flex-1 min-w-0">
                   {dockerCommand}
                 </code>
                 <button
@@ -312,7 +326,7 @@ export default function LandingPage() {
             </div>
 
             {/* Terminal Card */}
-            <div className="rounded-xl bg-navy-950 border border-navy-800 p-5 shadow-2xl font-mono text-xs">
+            <div className="min-w-0 rounded-xl bg-navy-950 border border-navy-800 p-4 sm:p-5 shadow-2xl font-mono text-xs">
               <div className="flex items-center justify-between pb-3 border-b border-navy-800 text-slate-400">
                 <span className="flex items-center gap-1.5">
                   <Terminal className="w-3.5 h-3.5 text-brand-400" />
@@ -385,10 +399,12 @@ export default function LandingPage() {
                     <span>SQLite local persistent storage</span>
                   </div>
                 </div>
-                <Link href="/dashboard" prefetch={false} className="block">
-                  <Button variant="secondary" className="w-full">
-                    Deploy Community
-                  </Button>
+                <Link
+                  href="/dashboard"
+                  prefetch={false}
+                  className={getButtonClassName({ variant: "secondary", className: "w-full" })}
+                >
+                  Deploy Community
                 </Link>
               </CardContent>
             </Card>
@@ -424,10 +440,12 @@ export default function LandingPage() {
                     <span>Unlimited monitored targets</span>
                   </div>
                 </div>
-                <Link href="/dashboard" prefetch={false} className="block">
-                  <Button variant="primary" className="w-full">
-                    Launch Pro Workspace
-                  </Button>
+                <Link
+                  href="/dashboard"
+                  prefetch={false}
+                  className={getButtonClassName({ variant: "primary", className: "w-full" })}
+                >
+                  Launch Pro Workspace
                 </Link>
               </CardContent>
             </Card>
@@ -449,17 +467,19 @@ export default function LandingPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>PostgreSQL database migration ready</span>
+                    <span>SQLite WAL &amp; Turso libSQL persistent storage</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Custom security plugin extensions</span>
                   </div>
                 </div>
-                <Link href="/dashboard" prefetch={false} className="block">
-                  <Button variant="secondary" className="w-full">
-                    Start Self-Hosting
-                  </Button>
+                <Link
+                  href="/dashboard"
+                  prefetch={false}
+                  className={getButtonClassName({ variant: "secondary", className: "w-full" })}
+                >
+                  Start Self-Hosting
                 </Link>
               </CardContent>
             </Card>
@@ -515,15 +535,21 @@ export default function LandingPage() {
             Zero setup fees, zero credit card requirements, and instant vulnerability discovery.
           </p>
           <div className="pt-2">
-            <Link href="/dashboard" prefetch={false}>
-              <Button size="lg" className="bg-white text-brand-700 hover:bg-blue-50 font-bold shadow-xl">
-                Open {BRAND.name} Security Console
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
+            <Link
+              href="/dashboard"
+              prefetch={false}
+              className={getButtonClassName({
+                size: "lg",
+                className: "bg-white text-brand-700 hover:bg-blue-50 font-bold shadow-xl",
+              })}
+            >
+              Open {BRAND.name} Security Console
+              <ArrowRight className="w-4 h-4 ml-2" />
             </Link>
           </div>
         </div>
       </section>
+      </main>
 
       {/* Footer */}
       <footer className="py-12 bg-navy-950 border-t border-navy-800 text-xs text-slate-400">
@@ -535,20 +561,20 @@ export default function LandingPage() {
               </div>
               <span className="text-white font-semibold">{BRAND.name} Security Platform</span>
             </div>
-            <div className="flex flex-wrap justify-center items-center gap-6">
-              <Link href="/dashboard" prefetch={false} className="hover:text-white transition-colors">
+            <div className="flex flex-wrap justify-center items-center gap-4 sm:gap-6">
+              <Link href="/dashboard" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 Console
               </Link>
-              <Link href="/dashboard/vulnerabilities" prefetch={false} className="hover:text-white transition-colors">
+              <Link href="/dashboard/vulnerabilities" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 Vulnerabilities
               </Link>
-              <Link href="/dashboard/targets" prefetch={false} className="hover:text-white transition-colors">
+              <Link href="/dashboard/targets" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 Targets
               </Link>
-              <Link href="/dashboard/compliance" prefetch={false} className="hover:text-white transition-colors">
+              <Link href="/dashboard/compliance" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 Compliance
               </Link>
-              <a href="/.well-known/security.txt" className="hover:text-white transition-colors">
+              <a href="/.well-known/security.txt" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 security.txt
               </a>
             </div>

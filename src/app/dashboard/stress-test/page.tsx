@@ -239,6 +239,10 @@ function StressTestContent() {
     const controller = new AbortController();
     fetch("/api/targets", { signal: controller.signal })
       .then(async (res) => {
+        if (res.status === 401) {
+          window.location.assign("/login");
+          return null;
+        }
         if (!res.ok) {
           const errData = await res.json().catch(() => null);
           throw new Error(errData?.error || `Failed to load targets (HTTP ${res.status}).`);
@@ -246,6 +250,7 @@ function StressTestContent() {
         return res.json().catch(() => []);
       })
       .then((data) => {
+        if (!data) return;
         const list = Array.isArray(data) ? data : [];
         setTargets(list);
         if (list.length > 0 && !urlParam) {
@@ -302,6 +307,10 @@ function StressTestContent() {
           baselineResult: baselineResult || undefined,
         }),
       });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.error) {
         setError(data?.error || `Simulation failed to execute (HTTP ${res.status}).`);
@@ -368,8 +377,11 @@ function StressTestContent() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {/* Target Selector */}
                 <div className="space-y-1.5 md:col-span-1">
-                  <label className="text-xs font-medium text-slate-300">Target Endpoint</label>
+                  <label htmlFor="stress-target-select" className="text-xs font-medium text-slate-300">
+                    Target Endpoint
+                  </label>
                   <select
+                    id="stress-target-select"
                     value={isCustomUrl ? "CUSTOM" : targetUrl}
                     onChange={(e) => {
                       if (e.target.value === "CUSTOM") {
@@ -405,12 +417,13 @@ function StressTestContent() {
                 {/* Concurrency Slider */}
                 <div className="space-y-1.5 md:col-span-1">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-slate-300">
+                    <label htmlFor="stress-concurrency-range" className="text-xs font-medium text-slate-300">
                       Concurrency Workers: <span className="text-brand-400 font-bold">{concurrency}</span>
                     </label>
                     <span className="text-[11px] text-slate-500">Max 100 Workers</span>
                   </div>
                   <input
+                    id="stress-concurrency-range"
                     type="range"
                     min="5"
                     max="100"

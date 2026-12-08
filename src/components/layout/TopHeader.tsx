@@ -108,19 +108,22 @@ export function TopHeader({
     setLivePingCount(0);
     const controller = new AbortController();
     setNotifError(null);
+    const statsController = new AbortController();
     Promise.all([
-      fetch("/api/vulnerabilities?status=OPEN", { signal: controller.signal }),
-      fetch("/api/stats", { signal: controller.signal }),
+      fetch("/api/vulnerabilities?status=OPEN&limit=4", { signal: controller.signal }),
+      fetch("/api/stats", { signal: statsController.signal }),
     ])
       .then(async ([vulnRes, statsRes]) => {
         if (!vulnRes.ok) throw new Error(`HTTP ${vulnRes.status}`);
         const vulns = await vulnRes.json().catch(() => []);
         if (Array.isArray(vulns)) {
           setNotifications(vulns.slice(0, 4));
-          setOpenVulnCount(vulns.length);
         }
         if (statsRes.ok) {
           const st = await statsRes.json().catch(() => null);
+          if (typeof st?.activeVulnerabilities === "number") {
+            setOpenVulnCount(st.activeVulnerabilities);
+          }
           if (Array.isArray(st?.recentScans)) {
             setRecentScans(st.recentScans.slice(0, 3));
           }
@@ -130,7 +133,10 @@ export function TopHeader({
         if (err instanceof Error && err.name === "AbortError") return;
         setNotifError("Unable to load notifications right now.");
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      statsController.abort();
+    };
   }, [showNotifications]);
 
   useEffect(() => {

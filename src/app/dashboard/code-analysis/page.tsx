@@ -391,6 +391,7 @@ export default function CodeAnalysisPage() {
   }, [report?.issues]);
 
   const [history, setHistory] = useState<PersistedAuditRecord[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"analysis" | "batch" | "webhook" | "history">("analysis");
   const [inspectingAudit, setInspectingAudit] = useState<PersistedAuditRecord | null>(null);
   const [deletingAuditId, setDeletingAuditId] = useState<string | null>(null);
@@ -501,6 +502,10 @@ export default function CodeAnalysisPage() {
   const fetchTargets = async (signal?: AbortSignal) => {
     try {
       const res = await fetch("/api/targets", { signal });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
         setAnalysisError(errData?.error || `Failed to load monitored targets (HTTP ${res.status}).`);
@@ -613,11 +618,16 @@ export default function CodeAnalysisPage() {
       historyAbortRef.current = localController;
     }
     const effectiveSignal = signal ?? localController?.signal;
+    setHistoryLoading(true);
     try {
       const url = targetIdFilter
         ? `/api/code-analysis?targetId=${encodeURIComponent(targetIdFilter)}`
         : "/api/code-analysis";
       const res = await fetch(url, { signal: effectiveSignal });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         setAnalysisError(data?.error || `Failed to load analysis history (HTTP ${res.status}).`);
@@ -630,6 +640,10 @@ export default function CodeAnalysisPage() {
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setAnalysisError("Failed to load analysis history.");
+    } finally {
+      if (!effectiveSignal?.aborted) {
+        setHistoryLoading(false);
+      }
     }
   };
 
@@ -681,8 +695,12 @@ export default function CodeAnalysisPage() {
     }
   };
 
+  const workspaceWebhookSuffix = sessionUser.workspaceId
+    ? `?workspaceId=${encodeURIComponent(sessionUser.workspaceId)}`
+    : "";
+
   const copyWebhookUrl = async () => {
-    const url = `${window.location.origin}/api/sonar/webhook`;
+    const url = `${window.location.origin}/api/sonar/webhook${workspaceWebhookSuffix}`;
     const ok = await copyTextToClipboard(url);
     if (!ok) return;
     setCopiedWebhook(true);
@@ -741,6 +759,12 @@ export default function CodeAnalysisPage() {
             <Button size="sm" variant="outline" onClick={() => setAnalysisError(null)} className="shrink-0">
               Dismiss
             </Button>
+          </div>
+        )}
+
+        {sessionUser.loaded && !canOperate && (
+          <div className="p-3 rounded-lg bg-slate-800/40 border border-slate-700/60 text-xs text-slate-300">
+            Read-only AUDITOR mode: you can inspect static analysis findings, multi-file audits, and export SARIF/Sonar reports. Running persisted scans or promoting backlog findings requires OPERATOR or ADMIN access.
           </div>
         )}
 
@@ -1411,786 +1435,67 @@ export default function CodeAnalysisPage() {
 
       {/* Tab 2: Multi-File Batch Project Scanner */}
       {activeTab === "batch" && (
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-col md:flex-row md:items-center justify-between w-full gap-3">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <FolderTree className="w-5 h-5 text-brand-400" />
-                    Multi-File Project &amp; Microservices SAST Workspace
-                  </CardTitle>
-                  <CardDescription>
-                    Audit complete project trees, microservices, and multi-file codebases in a single unified analysis pass.
-                  </CardDescription>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setBatchFiles(BATCH_PRESET_FILES.map((f, i) => ({ ...f, _uid: `preset-${i}-${Date.now()}` })))}
-                    className="min-h-[44px] sm:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-300 border border-navy-700 transition"
-                  >
-                    Reset Microservices Preset
-                  </button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={batchFiles.length >= 50}
-                    onClick={() =>
-                      setBatchFiles([
-                        ...batchFiles,
-                        {
-                          _uid: `file-${Date.now()}-${batchFiles.length}`,
-                          path: `src/module_${batchFiles.length + 1}.ts`,
-                          language: "typescript",
-                          content: "// New source file\nexport function example() {\n  return true;\n}",
-                        },
-                      ])
-                    }
-                    className="gap-1.5 text-xs"
-                  >
-                    <FilePlus className="w-3.5 h-3.5" /> Add File
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="batch-project-name" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-                    Project / Repository Name
-                  </label>
-                  <input
-                    id="batch-project-name"
-                    type="text"
-                    value={batchProjectName}
-                    onChange={(e) => setBatchProjectName(e.target.value)}
-                    className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
-                    placeholder="e.g. Fintech Microservices"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="batch-target-id" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-                    Attach Monitored Target (Optional)
-                  </label>
-                  <select
-                    id="batch-target-id"
-                    value={selectedTargetId}
-                    onChange={(e) => setSelectedTargetId(e.target.value)}
-                    className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
-                  >
-                    <option value="">No Target Attached (Standalone Project)</option>
-                    {targets.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Files Accordion List */}
-              <div className="space-y-3">
-                <div className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-                  <span>Project Files ({batchFiles.length})</span>
-                  <span className="text-slate-500 text-[11px]">Capped at 50 files per batch</span>
-                </div>
-
-                {batchFiles.map((f, idx) => (
-                  <div
-                    key={f._uid || idx}
-                    className="p-3 rounded-lg bg-navy-950/60 border border-navy-800 space-y-2.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-1 min-w-0">
-                        <span className="text-xs text-slate-500 font-mono shrink-0">#{idx + 1}</span>
-                        <input
-                          type="text"
-                          aria-label={`Batch file ${idx + 1} path`}
-                          value={f.path}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setBatchFiles((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, path: val } : item))
-                            );
-                          }}
-                          placeholder="file/path.ts"
-                          className="flex-1 min-w-0 bg-navy-900 border border-navy-800 rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-brand-500"
-                        />
-                      </div>
-
-                      <select
-                        aria-label={`Batch file ${idx + 1} language`}
-                        value={f.language || "typescript"}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setBatchFiles((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, language: val } : item))
-                          );
-                        }}
-                        className="bg-navy-900 border border-navy-800 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none"
-                      >
-                        <option value="typescript">TypeScript</option>
-                        <option value="javascript">JavaScript</option>
-                        <option value="python">Python</option>
-                        <option value="go">Go</option>
-                        <option value="java">Java</option>
-                        <option value="bash">Bash</option>
-                        <option value="dockerfile">Dockerfile</option>
-                      </select>
-
-                      {batchFiles.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setBatchFiles(batchFiles.filter((_, i) => i !== idx))}
-                          className="text-slate-500 hover:text-red-400 p-1 min-h-[44px] min-w-[44px] flex items-center justify-center"
-                          title="Remove file"
-                          aria-label={`Remove file ${f.path || idx + 1}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    <textarea
-                      rows={5}
-                      value={f.content}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setBatchFiles((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, content: val } : item))
-                        );
-                      }}
-                      className="w-full font-mono text-xs bg-navy-950 border border-navy-800 rounded p-2.5 text-emerald-400 focus:outline-none focus:border-brand-500"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 flex justify-end">
-                <Button
-                  onClick={handleRunBatchAnalysis}
-                  disabled={!canOperate || batchLoading || batchFiles.length === 0}
-                  title={!canOperate ? "OPERATOR or ADMIN role required for batch SAST" : undefined}
-                  className="flex items-center gap-2 px-6"
-                >
-                  {batchLoading ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                      Analyzing {batchFiles.length} Project Files...
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-4 h-4 fill-white" /> Run Batch Project SAST
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Batch Report Results */}
-          {batchReport && (
-            <div className="space-y-6 animate-in fade-in duration-300">
-              {/* Batch Quality Gate Banner */}
-              <div
-                className={`p-5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
-                  batchReport.qualityGate === "PASSED"
-                    ? "bg-emerald-950/30 border-emerald-500/30"
-                    : "bg-rose-950/30 border-rose-500/30"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`p-3 rounded-lg ${
-                      batchReport.qualityGate === "PASSED"
-                        ? "bg-emerald-500/10 text-emerald-400"
-                        : "bg-rose-500/10 text-rose-400"
-                    }`}
-                  >
-                    {batchReport.qualityGate === "PASSED" ? (
-                      <CheckCircle2 className="w-8 h-8" />
-                    ) : (
-                      <XCircle className="w-8 h-8" />
-                    )}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
-                        Project Quality Gate
-                      </span>
-                      <span
-                        className={`text-xs px-2 py-0.5 rounded font-bold uppercase ${
-                          batchReport.qualityGate === "PASSED"
-                            ? "bg-emerald-500 text-white"
-                            : "bg-rose-600 text-white"
-                        }`}
-                      >
-                        {batchReport.qualityGate}
-                      </span>
-                    </div>
-                    <h2 className="text-lg font-bold text-white mt-0.5">
-                      {batchReport.projectName} ({batchReport.totalFiles} files audited)
-                    </h2>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  {batchReport.qualityGateConditions.map((cond) => (
-                    <div
-                      key={cond.metric}
-                      className="px-3 py-1.5 rounded-lg bg-navy-900/80 border border-navy-800 text-xs flex items-center gap-2"
-                    >
-                      {cond.passed ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                      )}
-                      <div>
-                        <div className="text-[10px] text-slate-400">{cond.metric}</div>
-                        <div
-                          className={`font-mono font-bold ${
-                            cond.passed ? "text-emerald-400" : "text-rose-400"
-                          }`}
-                        >
-                          {cond.actual} / limit {cond.threshold}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Metrics Bar */}
-              <div className="bg-navy-900 border border-navy-800 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-center">
-                <div>
-                  <div className="text-xs text-slate-400">Total LOC</div>
-                  <div className="text-base font-bold text-white font-mono mt-0.5">
-                    {batchReport.totalLinesOfCode}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-slate-400">Avg Complexity</div>
-                  <div className="text-base font-bold text-emerald-400 font-mono mt-0.5">
-                    {batchReport.averageCyclomaticComplexity}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-slate-400">Max Complexity</div>
-                  <div className="text-base font-bold text-amber-400 font-mono mt-0.5">
-                    {batchReport.maxCyclomaticComplexity}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-slate-400">Total Technical Debt</div>
-                  <div className="text-base font-bold text-amber-400 font-mono mt-0.5">
-                    {batchReport.totalTechnicalDebtMin} min
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-slate-400">Debt Ratio</div>
-                  <div className="text-base font-bold text-white font-mono mt-0.5">
-                    {batchReport.projectTechnicalDebtRatio}%
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-slate-400">Total Issues</div>
-                  <div className="text-base font-bold text-rose-400 font-mono mt-0.5">
-                    {batchReport.counts.totalIssues}
-                  </div>
-                </div>
-              </div>
-
-              {/* File Breakdown Grid */}
-              <div className="space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">File Audit Breakdown</h3>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleExportSarif(batchReport, "veydris_batch_project")}
-                      className="h-7 text-[11px] gap-1 px-2.5 text-slate-300 hover:text-white"
-                    >
-                      <Download className="w-3 h-3 text-cyan-400" />
-                      Export Project SARIF
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleExportSonarGeneric(batchReport, "veydris_batch_project")}
-                      className="h-7 text-[11px] gap-1 px-2.5 text-slate-300 hover:text-white"
-                    >
-                      <Download className="w-3 h-3 text-brand-400" />
-                      Export Sonar JSON
-                    </Button>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {batchReport.fileReports.map((fr) => (
-                    <Card key={fr.fileName} className="bg-navy-950/60 border-navy-800">
-                      <CardContent className="p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              fr.qualityGate === "PASSED"
-                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                            }`}
-                          >
-                            {fr.qualityGate}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">{fr.linesOfCode} LOC</span>
-                        </div>
-
-                        <div className="font-mono text-xs text-white truncate" title={fr.fileName}>
-                          {fr.fileName}
-                        </div>
-
-                        <div className="text-xs text-slate-400 flex items-center justify-between pt-2 border-t border-navy-800">
-                          <span>
-                            Ratings: <strong className="text-emerald-400">{fr.ratings.security}</strong> /{" "}
-                            <strong className="text-rose-400">{fr.ratings.reliability}</strong> /{" "}
-                            <strong className="text-amber-400">{fr.ratings.maintainability}</strong>
-                          </span>
-                          <span className="text-rose-400 font-semibold">{fr.counts.totalIssues} issues</span>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <CodeAnalysisBatchTab
+          batchProjectName={batchProjectName}
+          onBatchProjectNameChange={setBatchProjectName}
+          selectedTargetId={selectedTargetId}
+          onSelectedTargetIdChange={setSelectedTargetId}
+          targets={targets}
+          batchFiles={batchFiles}
+          setBatchFiles={setBatchFiles}
+          batchLoading={batchLoading}
+          batchReport={batchReport}
+          canOperate={canOperate}
+          onRunBatchAnalysis={handleRunBatchAnalysis}
+          onExportSarif={handleExportSarif}
+          onExportSonarGeneric={handleExportSonarGeneric}
+        />
       )}
 
       {/* Tab 3: SonarQube & SonarCloud Webhook CI/CD */}
       {activeTab === "webhook" && (
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>SonarQube / SonarCloud CI/CD Ingestion</CardTitle>
-              <CardDescription>
-                Synchronize Quality Gate results from SonarQube or SonarCloud pipelines into Veydris automatically via webhooks.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
-                <label htmlFor="sonar-webhook-url" className="block text-xs font-semibold text-slate-300 mb-1">
-                  Veydris Ingestion Webhook URL
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    id="sonar-webhook-url"
-                    type="text"
-                    readOnly
-                    value={`${appOrigin}/api/sonar/webhook`}
-                    className="flex-1 min-w-0 bg-navy-950 border border-navy-800 rounded-lg px-3 py-2 text-xs font-mono text-brand-400 select-all"
-                  />
-                  <Button onClick={copyWebhookUrl} variant="outline" className="shrink-0 flex items-center gap-1.5">
-                    {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedWebhook ? "Copied" : "Copy URL"}
-                  </Button>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-lg bg-navy-950 border border-navy-800 space-y-2">
-                <div className="text-xs font-semibold text-white">How it works:</div>
-                <ol className="list-decimal list-inside text-xs text-slate-400 space-y-1.5 leading-relaxed">
-                  <li>In your SonarQube server or SonarCloud console, navigate to <strong>Administration &gt; Configuration &gt; Webhooks</strong>.</li>
-                  <li>Click <strong>Create</strong> and paste the webhook URL above.</li>
-                  <li>Whenever a CI pipeline scans your repository, SonarQube sends the Quality Gate verdict, new bugs, and vulnerabilities directly to Veydris.</li>
-                  <li>Veydris matches the repository to your monitored targets and records the Quality Gate audit.</li>
-                </ol>
-              </div>
-
-              <div>
-                <div className="text-xs font-semibold text-slate-300 mb-2">
-                  GitHub Actions Workflow Example (.github/workflows/sonar.yml)
-                </div>
-                <pre className="p-3 rounded-lg bg-navy-950 border border-navy-800 font-mono text-[11px] text-slate-300 overflow-x-auto leading-relaxed">
-{`name: SonarQube Quality Analysis
-on:
-  push:
-    branches: [ main, develop ]
-  pull_request:
-    types: [ opened, synchronize, reopened ]
-jobs:
-  sonar:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm ci
-      - run: npm run test:coverage
-      - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@v4
-        env:
-          SONAR_TOKEN: \${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: \${{ secrets.SONAR_HOST_URL }}`}
-                </pre>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <SonarWebhookTab
+          webhookUrl={`${appOrigin}/api/sonar/webhook${workspaceWebhookSuffix}`}
+          copiedWebhook={copiedWebhook}
+          onCopyWebhookUrl={copyWebhookUrl}
+        />
       )}
 
       {/* Tab 3: Historical Audits */}
       {activeTab === "history" && (
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
-              <div>
-                <CardTitle>Historical Code Quality & SAST Audits</CardTitle>
-                <CardDescription>
-                  Review past static analysis records, inspect issues, promote to backlog, and export artifacts.
-                </CardDescription>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  aria-label="Filter audit history by target"
-                  value={historyTargetFilter}
-                  onChange={(e) => {
-                    const newFilter = e.target.value;
-                    setHistoryTargetFilter(newFilter);
-                    fetchHistory(newFilter);
-                  }}
-                  className="bg-navy-950 border border-navy-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
-                >
-                  <option value="">Scope: All Monitored Targets</option>
-                  {targets.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      Target: {t.name}
-                    </option>
-                  ))}
-                </select>
-
-                {canAdmin && history.length > 0 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={clearingHistory}
-                    onClick={() => setConfirmClearAllOpen(true)}
-                    className="gap-1.5 text-xs text-rose-400 hover:text-rose-300 border-rose-500/30 hover:bg-rose-500/10 shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    {clearingHistory ? "Clearing..." : "Clear All Audits"}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {history.length === 0 ? (
-              <div className="text-center py-12 text-slate-400">
-                <FileCode className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                <p>No code quality analysis runs recorded yet.</p>
-                <p className="text-xs text-slate-500 mt-1">Run an analysis in the workspace to save records.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-navy-800 text-slate-400 uppercase tracking-wider font-semibold">
-                    <tr>
-                      <th className="pb-3">Source / File</th>
-                      <th className="pb-3">Quality Gate</th>
-                      <th className="pb-3">LOC</th>
-                      <th className="pb-3">Complexity</th>
-                      <th className="pb-3">Ratings (S/R/M)</th>
-                      <th className="pb-3">Issues Breakdown</th>
-                      <th className="pb-3">Analyzed At</th>
-                      <th className="pb-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-navy-800/50">
-                    {history.map((record) => (
-                      <tr key={record.id} className="hover:bg-navy-800/30">
-                        <td className="py-3 font-mono text-slate-200">
-                          <div>{record.fileName}</div>
-                          {record.target && (
-                            <span className="text-[10px] text-brand-400">
-                              Target: {record.target.name}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              record.qualityGate === "PASSED"
-                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                            }`}
-                          >
-                            {record.qualityGate}
-                          </span>
-                        </td>
-                        <td className="py-3 font-mono text-slate-300">{record.linesOfCode}</td>
-                        <td className="py-3 font-mono text-slate-300">
-                          {record.cyclomaticComplexity}
-                        </td>
-                        <td className="py-3 font-mono font-bold">
-                          <span className="text-emerald-400">{record.securityRating}</span> /{" "}
-                          <span className="text-rose-400">{record.reliabilityRating}</span> /{" "}
-                          <span className="text-amber-400">{record.maintainabilityRating}</span>
-                        </td>
-                        <td className="py-3 text-slate-400">
-                          <span className="text-rose-400">{record.vulnsCount}v</span> •{" "}
-                          <span className="text-amber-400">{record.bugsCount}b</span> •{" "}
-                          <span className="text-slate-300">{record.smellsCount}s</span>
-                        </td>
-                        <td className="py-3 text-slate-400">
-                          {new Date(record.analyzedAt).toLocaleString()}
-                        </td>
-                        <td className="py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setInspectingAudit(record)}
-                              className="h-7 px-2 text-[11px] gap-1 text-slate-300 hover:text-white"
-                              title="Inspect audit details"
-                            >
-                              <Eye className="w-3 h-3 text-brand-400" />
-                              Inspect
-                            </Button>
-                            {canAdmin && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={deletingAuditId === record.id}
-                                onClick={() => handleDeleteAudit(record.id)}
-                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-400"
-                                title="Delete record"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <CodeAnalysisHistoryTab
+          history={history}
+          historyLoading={historyLoading}
+          historyTargetFilter={historyTargetFilter}
+          targets={targets}
+          canAdmin={canAdmin}
+          clearingHistory={clearingHistory}
+          deletingAuditId={deletingAuditId}
+          onFilterChange={(newFilter) => {
+            setHistoryTargetFilter(newFilter);
+            fetchHistory(newFilter);
+          }}
+          onOpenClearAll={() => setConfirmClearAllOpen(true)}
+          onInspectAudit={setInspectingAudit}
+          onDeleteAudit={handleDeleteAudit}
+        />
       )}
 
       {/* Historical Audit Inspection Modal */}
       {inspectingAudit && (
-        <Modal
-          isOpen={Boolean(inspectingAudit)}
+        <AuditInspectionModal
+          inspectingAudit={inspectingAudit}
           onClose={() => setInspectingAudit(null)}
-          title={`Audit Inspection: ${inspectingAudit.fileName}`}
-        >
-          <div className="space-y-4">
-            <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                    inspectingAudit.qualityGate === "PASSED"
-                      ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                      : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                  }`}
-                >
-                  Gate: {inspectingAudit.qualityGate}
-                </span>
-                {inspectingAudit.target && (
-                  <span className="text-xs text-brand-400 font-mono">
-                    Target: {inspectingAudit.target.name}
-                  </span>
-                )}
-              </div>
-              <span className="text-xs text-slate-400">
-                {new Date(inspectingAudit.analyzedAt).toLocaleString()}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-              <div className="p-2.5 rounded bg-navy-950 border border-navy-800">
-                <div className="text-[10px] text-slate-400 uppercase">Lines of Code</div>
-                <div className="text-sm font-bold font-mono text-white mt-0.5">
-                  {inspectingAudit.linesOfCode}
-                </div>
-              </div>
-              <div className="p-2.5 rounded bg-navy-950 border border-navy-800">
-                <div className="text-[10px] text-slate-400 uppercase">Complexity</div>
-                <div className="text-sm font-bold font-mono text-amber-400 mt-0.5">
-                  {inspectingAudit.cyclomaticComplexity}
-                </div>
-              </div>
-              <div className="p-2.5 rounded bg-navy-950 border border-navy-800">
-                <div className="text-[10px] text-slate-400 uppercase">Technical Debt</div>
-                <div className="text-sm font-bold font-mono text-amber-400 mt-0.5">
-                  {inspectingAudit.technicalDebtMin} min
-                </div>
-              </div>
-              <div className="p-2.5 rounded bg-navy-950 border border-navy-800">
-                <div className="text-[10px] text-slate-400 uppercase">Ratings (S/R/M)</div>
-                <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
-                  {inspectingAudit.securityRating} / {inspectingAudit.reliabilityRating} / {inspectingAudit.maintainabilityRating}
-                </div>
-              </div>
-            </div>
-
-            {/* Issues Breakdown List */}
-            <div>
-              <h4 className="text-xs font-semibold text-white uppercase tracking-wider mb-2">
-                Recorded Findings &amp; Conditions
-              </h4>
-              {(() => {
-                const parsedIssues = parseSerializedAuditEntries(inspectingAudit.issuesJson);
-
-                if (parsedIssues.length === 0) {
-                  return (
-                    <div className="text-center py-6 text-slate-500 text-xs bg-navy-950 rounded-lg border border-navy-800">
-                      No issues or conditions recorded for this audit.
-                    </div>
-                  );
-                }
-
-                return (
-                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                    {parsedIssues.map((iss: SerializedAuditEntry, idx: number) => {
-                      const isRealIssue = Boolean(iss.ruleId || iss.category || iss.title);
-                      const histIssueId = iss.id || `hist-${idx}`;
-                      const histPromoKey = `${inspectingAudit.id}:${histIssueId}`;
-                      const isHistPromoted = promotedIssues.has(histPromoKey);
-                      return (
-                        <div
-                          key={idx}
-                          className="p-3 rounded-lg bg-navy-950 border border-navy-800 text-xs space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              {iss.severity && getSeverityBadge(iss.severity)}
-                              {iss.ruleId && (
-                                <span className="font-mono text-brand-400 font-bold">
-                                  {iss.ruleId}
-                                </span>
-                              )}
-                              <span className="font-semibold text-white">
-                                {iss.title || iss.metric || `Finding #${idx + 1}`}
-                              </span>
-                            </div>
-                            {canOperate && isRealIssue && (
-                              <Button
-                                size="sm"
-                                variant={isHistPromoted ? "outline" : "primary"}
-                                disabled={isHistPromoted || promotingIssueId === histPromoKey}
-                                onClick={() =>
-                                  handlePromoteToVulnerability(
-                                    {
-                                      id: histIssueId,
-                                      title: iss.title || "Static Code Analysis Finding",
-                                      category: iss.category || "VULNERABILITY",
-                                      severity: iss.severity || "MAJOR",
-                                      ruleId: iss.ruleId || "SAST",
-                                      message: iss.message || "Detected issue",
-                                      line: iss.line || 1,
-                                      snippet: iss.snippet || inspectingAudit.fileName,
-                                      filePath: iss.filePath || inspectingAudit.fileName,
-                                      cweId: iss.cweId,
-                                      effortMin: iss.effortMin || 30,
-                                      remediation: iss.remediation || "Review and remediate issue.",
-                                    },
-                                    inspectingAudit.targetId || undefined,
-                                    inspectingAudit.id
-                                  )
-                                }
-                                className="h-6 text-[10px] px-2 gap-1"
-                              >
-                                {isHistPromoted ? (
-                                  <>
-                                    <Check className="w-2.5 h-2.5 text-emerald-400" /> Promoted
-                                  </>
-                                ) : (
-                                  <>
-                                    <Plus className="w-2.5 h-2.5" /> Promote to Backlog
-                                  </>
-                                )}
-                              </Button>
-                            )}
-                          </div>
-                          {iss.message && (
-                            <div className="text-slate-300 text-[11px]">{iss.message}</div>
-                          )}
-                          {iss.snippet && (
-                            <pre className="p-2 rounded bg-navy-900 border border-navy-800 text-[10px] font-mono text-emerald-400 overflow-x-auto">
-                              {iss.snippet}
-                            </pre>
-                          )}
-                          {iss.actual !== undefined && (
-                            <div className="text-[11px] text-slate-400">
-                              Value: <span className="font-mono text-white">{String(iss.actual)}</span> (limit: {String(iss.threshold)}) &bull; Status: <span className={iss.passed ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>{iss.passed ? "PASSED" : "FAILED"}</span>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-navy-800">
-              {canAdmin ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleDeleteAudit(inspectingAudit.id)}
-                  className="text-xs text-rose-400 hover:text-rose-300 gap-1"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Delete Audit
-                </Button>
-              ) : (
-                <span className="text-[11px] text-slate-500 font-mono">Read-only inspection</span>
-              )}
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const rep = buildAuditReportSnapshot(inspectingAudit);
-                    handleExportSarif(rep, inspectingAudit.fileName);
-                  }}
-                  className="text-xs gap-1"
-                >
-                  <Download className="w-3.5 h-3.5 text-cyan-400" />
-                  SARIF
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const rep = buildAuditReportSnapshot(inspectingAudit);
-                    handleExportSonarGeneric(rep, inspectingAudit.fileName);
-                  }}
-                  className="text-xs gap-1"
-                >
-                  <Download className="w-3.5 h-3.5 text-brand-400" />
-                  Sonar JSON
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setInspectingAudit(null)}
-                  className="text-xs"
-                >
-                  Close
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Modal>
+          canOperate={canOperate}
+          canAdmin={canAdmin}
+          promotedIssues={promotedIssues}
+          promotingIssueId={promotingIssueId}
+          onPromote={handlePromoteToVulnerability}
+          onDeleteAudit={handleDeleteAudit}
+          onExportSarif={handleExportSarif}
+          onExportSonarGeneric={handleExportSonarGeneric}
+          getSeverityBadge={getSeverityBadge}
+        />
       )}
 
       <Modal
@@ -2215,5 +1520,859 @@ jobs:
       </Modal>
       </div>
     </div>
+  );
+}
+
+type BatchFileEntry = SourceFilePayload & { _uid?: string };
+
+function CodeAnalysisBatchTab({
+  batchProjectName,
+  onBatchProjectNameChange,
+  selectedTargetId,
+  onSelectedTargetIdChange,
+  targets,
+  batchFiles,
+  setBatchFiles,
+  batchLoading,
+  batchReport,
+  canOperate,
+  onRunBatchAnalysis,
+  onExportSarif,
+  onExportSonarGeneric,
+}: {
+  batchProjectName: string;
+  onBatchProjectNameChange: (v: string) => void;
+  selectedTargetId: string;
+  onSelectedTargetIdChange: (v: string) => void;
+  targets: { id: string; name: string }[];
+  batchFiles: BatchFileEntry[];
+  setBatchFiles: React.Dispatch<React.SetStateAction<BatchFileEntry[]>>;
+  batchLoading: boolean;
+  batchReport: BatchAnalysisReport | null;
+  canOperate: boolean;
+  onRunBatchAnalysis: () => Promise<void>;
+  onExportSarif: (report: BatchAnalysisReport, name: string) => void;
+  onExportSonarGeneric: (report: BatchAnalysisReport, name: string) => void;
+}) {
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col md:flex-row md:items-center justify-between w-full gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <FolderTree className="w-5 h-5 text-brand-400" />
+                Multi-File Project &amp; Microservices SAST Workspace
+              </CardTitle>
+              <CardDescription>
+                Audit complete project trees, microservices, and multi-file codebases in a single unified analysis pass.
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBatchFiles(BATCH_PRESET_FILES.map((f, i) => ({ ...f, _uid: `preset-${i}-${Date.now()}` })))}
+                className="min-h-[44px] sm:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-300 border border-navy-700 transition"
+              >
+                Reset Microservices Preset
+              </button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={batchFiles.length >= 50}
+                onClick={() =>
+                  setBatchFiles([
+                    ...batchFiles,
+                    {
+                      _uid: `file-${Date.now()}-${batchFiles.length}`,
+                      path: `src/module_${batchFiles.length + 1}.ts`,
+                      language: "typescript",
+                      content: "// New source file\nexport function example() {\n  return true;\n}",
+                    },
+                  ])
+                }
+                className="gap-1.5 text-xs"
+              >
+                <FilePlus className="w-3.5 h-3.5" /> Add File
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="batch-project-name" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                Project / Repository Name
+              </label>
+              <input
+                id="batch-project-name"
+                type="text"
+                value={batchProjectName}
+                onChange={(e) => onBatchProjectNameChange(e.target.value)}
+                className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+                placeholder="e.g. Fintech Microservices"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="batch-target-id" className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                Attach Monitored Target (Optional)
+              </label>
+              <select
+                id="batch-target-id"
+                value={selectedTargetId}
+                onChange={(e) => onSelectedTargetIdChange(e.target.value)}
+                className="w-full bg-navy-950 border border-navy-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+              >
+                <option value="">No Target Attached (Standalone Project)</option>
+                {targets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+              <span>Project Files ({batchFiles.length})</span>
+              <span className="text-slate-500 text-[11px]">Capped at 50 files per batch</span>
+            </div>
+
+            {batchFiles.map((f, idx) => (
+              <div
+                key={f._uid || idx}
+                className="p-3 rounded-lg bg-navy-950/60 border border-navy-800 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <span className="text-xs text-slate-500 font-mono shrink-0">#{idx + 1}</span>
+                    <input
+                      type="text"
+                      aria-label={`Batch file ${idx + 1} path`}
+                      value={f.path}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setBatchFiles((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, path: val } : item))
+                        );
+                      }}
+                      placeholder="file/path.ts"
+                      className="flex-1 min-w-0 bg-navy-900 border border-navy-800 rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+
+                  <select
+                    aria-label={`Batch file ${idx + 1} language`}
+                    value={f.language || "typescript"}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBatchFiles((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, language: val } : item))
+                      );
+                    }}
+                    className="bg-navy-900 border border-navy-800 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none"
+                  >
+                    <option value="typescript">TypeScript</option>
+                    <option value="javascript">JavaScript</option>
+                    <option value="python">Python</option>
+                    <option value="go">Go</option>
+                    <option value="java">Java</option>
+                    <option value="bash">Bash</option>
+                    <option value="dockerfile">Dockerfile</option>
+                  </select>
+
+                  {batchFiles.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setBatchFiles(batchFiles.filter((_, i) => i !== idx))}
+                      className="text-slate-500 hover:text-red-400 p-1 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                      title="Remove file"
+                      aria-label={`Remove file ${f.path || idx + 1}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <textarea
+                  rows={5}
+                  value={f.content}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setBatchFiles((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, content: val } : item))
+                    );
+                  }}
+                  className="w-full font-mono text-xs bg-navy-950 border border-navy-800 rounded p-2.5 text-emerald-400 focus:outline-none focus:border-brand-500"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-2 flex justify-end">
+            <Button
+              onClick={onRunBatchAnalysis}
+              disabled={!canOperate || batchLoading || batchFiles.length === 0}
+              title={!canOperate ? "OPERATOR or ADMIN role required for batch SAST" : undefined}
+              className="flex items-center gap-2 px-6"
+            >
+              {batchLoading ? (
+                <>
+                  <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                  Analyzing {batchFiles.length} Project Files...
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 fill-white" /> Run Batch Project SAST
+                </>
+              )}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {batchReport && (
+        <div className="space-y-6 animate-in fade-in duration-300">
+          <div
+            className={`p-5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+              batchReport.qualityGate === "PASSED"
+                ? "bg-emerald-950/30 border-emerald-500/30"
+                : "bg-rose-950/30 border-rose-500/30"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`p-3 rounded-lg ${
+                  batchReport.qualityGate === "PASSED"
+                    ? "bg-emerald-500/10 text-emerald-400"
+                    : "bg-rose-500/10 text-rose-400"
+                }`}
+              >
+                {batchReport.qualityGate === "PASSED" ? (
+                  <CheckCircle2 className="w-8 h-8" />
+                ) : (
+                  <XCircle className="w-8 h-8" />
+                )}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
+                    Project Quality Gate
+                  </span>
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded font-bold uppercase ${
+                      batchReport.qualityGate === "PASSED"
+                        ? "bg-emerald-500 text-white"
+                        : "bg-rose-600 text-white"
+                    }`}
+                  >
+                    {batchReport.qualityGate}
+                  </span>
+                </div>
+                <h2 className="text-lg font-bold text-white mt-0.5">
+                  {batchReport.projectName} ({batchReport.totalFiles} files audited)
+                </h2>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {batchReport.qualityGateConditions.map((cond) => (
+                <div
+                  key={cond.metric}
+                  className="px-3 py-1.5 rounded-lg bg-navy-900/80 border border-navy-800 text-xs flex items-center gap-2"
+                >
+                  {cond.passed ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  )}
+                  <div>
+                    <div className="text-[10px] text-slate-400">{cond.metric}</div>
+                    <div
+                      className={`font-mono font-bold ${
+                        cond.passed ? "text-emerald-400" : "text-rose-400"
+                      }`}
+                    >
+                      {cond.actual} / limit {cond.threshold}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-navy-900 border border-navy-800 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-center">
+            <div>
+              <div className="text-xs text-slate-400">Total LOC</div>
+              <div className="text-base font-bold text-white font-mono mt-0.5">
+                {batchReport.totalLinesOfCode}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-400">Avg Complexity</div>
+              <div className="text-base font-bold text-emerald-400 font-mono mt-0.5">
+                {batchReport.averageCyclomaticComplexity}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-400">Max Complexity</div>
+              <div className="text-base font-bold text-amber-400 font-mono mt-0.5">
+                {batchReport.maxCyclomaticComplexity}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-400">Total Technical Debt</div>
+              <div className="text-base font-bold text-amber-400 font-mono mt-0.5">
+                {batchReport.totalTechnicalDebtMin} min
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-400">Debt Ratio</div>
+              <div className="text-base font-bold text-white font-mono mt-0.5">
+                {batchReport.projectTechnicalDebtRatio}%
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-400">Total Issues</div>
+              <div className="text-base font-bold text-rose-400 font-mono mt-0.5">
+                {batchReport.counts.totalIssues}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-white">File Audit Breakdown</h3>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onExportSarif(batchReport, "veydris_batch_project")}
+                  className="h-7 text-[11px] gap-1 px-2.5 text-slate-300 hover:text-white"
+                >
+                  <Download className="w-3 h-3 text-cyan-400" />
+                  Export Project SARIF
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onExportSonarGeneric(batchReport, "veydris_batch_project")}
+                  className="h-7 text-[11px] gap-1 px-2.5 text-slate-300 hover:text-white"
+                >
+                  <Download className="w-3 h-3 text-brand-400" />
+                  Export Sonar JSON
+                </Button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {batchReport.fileReports.map((fr) => (
+                <Card key={fr.fileName} className="bg-navy-950/60 border-navy-800">
+                  <CardContent className="p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          fr.qualityGate === "PASSED"
+                            ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                            : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                        }`}
+                      >
+                        {fr.qualityGate}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">{fr.linesOfCode} LOC</span>
+                    </div>
+
+                    <div className="font-mono text-xs text-white truncate" title={fr.fileName}>
+                      {fr.fileName}
+                    </div>
+
+                    <div className="text-xs text-slate-400 flex items-center justify-between pt-2 border-t border-navy-800">
+                      <span>
+                        Ratings: <strong className="text-emerald-400">{fr.ratings.security}</strong> /{" "}
+                        <strong className="text-rose-400">{fr.ratings.reliability}</strong> /{" "}
+                        <strong className="text-amber-400">{fr.ratings.maintainability}</strong>
+                      </span>
+                      <span className="text-rose-400 font-semibold">{fr.counts.totalIssues} issues</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CodeAnalysisHistoryTab({
+  history,
+  historyLoading,
+  historyTargetFilter,
+  targets,
+  canAdmin,
+  clearingHistory,
+  deletingAuditId,
+  onFilterChange,
+  onOpenClearAll,
+  onInspectAudit,
+  onDeleteAudit,
+}: {
+  history: PersistedAuditRecord[];
+  historyLoading: boolean;
+  historyTargetFilter: string;
+  targets: { id: string; name: string }[];
+  canAdmin: boolean;
+  clearingHistory: boolean;
+  deletingAuditId: string | null;
+  onFilterChange: (targetId: string) => void;
+  onOpenClearAll: () => void;
+  onInspectAudit: (record: PersistedAuditRecord) => void;
+  onDeleteAudit: (id: string) => Promise<void>;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
+          <div>
+            <CardTitle>Historical Code Quality &amp; SAST Audits</CardTitle>
+            <CardDescription>
+              Review past static analysis records, inspect issues, promote to backlog, and export artifacts.
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <select
+              aria-label="Filter audit history by target"
+              value={historyTargetFilter}
+              onChange={(e) => onFilterChange(e.target.value)}
+              className="bg-navy-950 border border-navy-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+            >
+              <option value="">Scope: All Monitored Targets</option>
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  Target: {t.name}
+                </option>
+              ))}
+            </select>
+
+            {canAdmin && history.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={clearingHistory}
+                onClick={onOpenClearAll}
+                className="gap-1.5 text-xs text-rose-400 hover:text-rose-300 border-rose-500/30 hover:bg-rose-500/10 shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {clearingHistory ? "Clearing..." : "Clear All Audits"}
+              </Button>
+            )}
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {historyLoading && (
+          <div className="text-center py-12 text-slate-400 text-xs">Loading code analysis audit history...</div>
+        )}
+        {!historyLoading && history.length === 0 && (
+          <div className="text-center py-12 text-slate-400">
+            <FileCode className="w-10 h-10 mx-auto mb-2 opacity-50" />
+            <p>No code quality analysis runs recorded yet.</p>
+            <p className="text-xs text-slate-500 mt-1">Run an analysis in the workspace to save records.</p>
+          </div>
+        )}
+        {!historyLoading && history.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-navy-800 text-slate-400 uppercase tracking-wider font-semibold">
+                <tr>
+                  <th className="pb-3">Source / File</th>
+                  <th className="pb-3">Quality Gate</th>
+                  <th className="pb-3">LOC</th>
+                  <th className="pb-3">Complexity</th>
+                  <th className="pb-3">Ratings (S/R/M)</th>
+                  <th className="pb-3">Issues Breakdown</th>
+                  <th className="pb-3">Analyzed At</th>
+                  <th className="pb-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-800/50">
+                {history.map((record) => (
+                  <tr key={record.id} className="hover:bg-navy-800/30">
+                    <td className="py-3 font-mono text-slate-200">
+                      <div>{record.fileName}</div>
+                      {record.target && (
+                        <span className="text-[10px] text-brand-400">
+                          Target: {record.target.name}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          record.qualityGate === "PASSED"
+                            ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                            : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                        }`}
+                      >
+                        {record.qualityGate}
+                      </span>
+                    </td>
+                    <td className="py-3 font-mono text-slate-300">{record.linesOfCode}</td>
+                    <td className="py-3 font-mono text-slate-300">
+                      {record.cyclomaticComplexity}
+                    </td>
+                    <td className="py-3 font-mono font-bold">
+                      <span className="text-emerald-400">{record.securityRating}</span> /{" "}
+                      <span className="text-rose-400">{record.reliabilityRating}</span> /{" "}
+                      <span className="text-amber-400">{record.maintainabilityRating}</span>
+                    </td>
+                    <td className="py-3 text-slate-400">
+                      <span className="text-rose-400">{record.vulnsCount}v</span> •{" "}
+                      <span className="text-amber-400">{record.bugsCount}b</span> •{" "}
+                      <span className="text-slate-300">{record.smellsCount}s</span>
+                    </td>
+                    <td className="py-3 text-slate-400">
+                      {new Date(record.analyzedAt).toLocaleString()}
+                    </td>
+                    <td className="py-3 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onInspectAudit(record)}
+                          className="h-7 px-2 text-[11px] gap-1 text-slate-300 hover:text-white"
+                          title="Inspect audit details"
+                        >
+                          <Eye className="w-3 h-3 text-brand-400" />
+                          Inspect
+                        </Button>
+                        {canAdmin && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={deletingAuditId === record.id}
+                            onClick={() => onDeleteAudit(record.id)}
+                            className="h-7 w-7 p-0 text-slate-400 hover:text-rose-400"
+                            title="Delete record"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SonarWebhookTab({
+  webhookUrl,
+  copiedWebhook,
+  onCopyWebhookUrl,
+}: {
+  webhookUrl: string;
+  copiedWebhook: boolean;
+  onCopyWebhookUrl: () => Promise<void>;
+}) {
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>SonarQube / SonarCloud CI/CD Ingestion</CardTitle>
+          <CardDescription>
+            Synchronize Quality Gate results from SonarQube or SonarCloud pipelines into your workspace automatically via signed webhooks.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div>
+            <label htmlFor="sonar-webhook-url" className="block text-xs font-semibold text-slate-300 mb-1">
+              Workspace Ingestion Webhook URL
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                id="sonar-webhook-url"
+                type="text"
+                readOnly
+                value={webhookUrl}
+                className="flex-1 min-w-0 bg-navy-950 border border-navy-800 rounded-lg px-3 py-2 text-xs font-mono text-brand-400 select-all"
+              />
+              <Button onClick={onCopyWebhookUrl} variant="outline" className="shrink-0 flex items-center gap-1.5">
+                {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedWebhook ? "Copied" : "Copy URL"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-lg bg-navy-950 border border-navy-800 space-y-2">
+            <div className="text-xs font-semibold text-white">How it works &amp; Secret Verification:</div>
+            <ol className="list-decimal list-inside text-xs text-slate-400 space-y-1.5 leading-relaxed">
+              <li>In your SonarQube server or SonarCloud console, navigate to <strong>Administration &gt; Configuration &gt; Webhooks</strong>.</li>
+              <li>Click <strong>Create</strong>, paste the tenant-scoped webhook URL above (including <code className="text-slate-300">?workspaceId=...</code>), and set your webhook secret to match <code className="text-slate-300">SONAR_WEBHOOK_SECRET</code> (or send a Bearer API token with OPERATOR/ADMIN scope).</li>
+              <li>SonarQube computes <code className="text-slate-300">X-Sonar-Webhook-HMAC-SHA256</code> on every delivery, which Veydris verifies in constant time before ingesting the Quality Gate payload.</li>
+              <li>Veydris matches the repository to your workspace targets and persists the Quality Gate audit record.</li>
+            </ol>
+          </div>
+
+          <div>
+            <div className="text-xs font-semibold text-slate-300 mb-2">
+              GitHub Actions Workflow Example (.github/workflows/sonar.yml)
+            </div>
+            <pre className="p-3 rounded-lg bg-navy-950 border border-navy-800 font-mono text-[11px] text-slate-300 overflow-x-auto leading-relaxed">
+{`name: SonarQube Quality Analysis
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    types: [ opened, synchronize, reopened ]
+jobs:
+  sonar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm run test:coverage
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v4
+        env:
+          SONAR_TOKEN: \${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: \${{ secrets.SONAR_HOST_URL }}`}
+            </pre>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function AuditInspectionModal({
+  inspectingAudit,
+  onClose,
+  canOperate,
+  canAdmin,
+  promotedIssues,
+  promotingIssueId,
+  onPromote,
+  onDeleteAudit,
+  onExportSarif,
+  onExportSonarGeneric,
+  getSeverityBadge,
+}: {
+  inspectingAudit: PersistedAuditRecord;
+  onClose: () => void;
+  canOperate: boolean;
+  canAdmin: boolean;
+  promotedIssues: Set<string>;
+  promotingIssueId: string | null;
+  onPromote: (issue: CodeIssue, targetIdOverride?: string, scopeId?: string) => Promise<void>;
+  onDeleteAudit: (id: string) => Promise<void>;
+  onExportSarif: (report: CodeQualityReport, fileName: string) => void;
+  onExportSonarGeneric: (report: CodeQualityReport, fileName: string) => void;
+  getSeverityBadge: (severity: string) => React.ReactNode;
+}) {
+  const parsedIssues = parseSerializedAuditEntries(inspectingAudit.issuesJson);
+
+  return (
+    <Modal
+      isOpen={Boolean(inspectingAudit)}
+      onClose={onClose}
+      title={`Audit Inspection: ${inspectingAudit.fileName}`}
+    >
+      <div className="space-y-4">
+        <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                inspectingAudit.qualityGate === "PASSED"
+                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                  : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+              }`}
+            >
+              Gate: {inspectingAudit.qualityGate}
+            </span>
+            {inspectingAudit.target && (
+              <span className="text-xs text-brand-400 font-mono">
+                Target: {inspectingAudit.target.name}
+              </span>
+            )}
+          </div>
+          <span className="text-xs text-slate-400">
+            {new Date(inspectingAudit.analyzedAt).toLocaleString()}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+          <div className="p-2.5 rounded bg-navy-950 border border-navy-800">
+            <div className="text-[10px] text-slate-400 uppercase">Lines of Code</div>
+            <div className="text-sm font-bold font-mono text-white mt-0.5">
+              {inspectingAudit.linesOfCode}
+            </div>
+          </div>
+          <div className="p-2.5 rounded bg-navy-950 border border-navy-800">
+            <div className="text-[10px] text-slate-400 uppercase">Complexity</div>
+            <div className="text-sm font-bold font-mono text-amber-400 mt-0.5">
+              {inspectingAudit.cyclomaticComplexity}
+            </div>
+          </div>
+          <div className="p-2.5 rounded bg-navy-950 border border-navy-800">
+            <div className="text-[10px] text-slate-400 uppercase">Technical Debt</div>
+            <div className="text-sm font-bold font-mono text-amber-400 mt-0.5">
+              {inspectingAudit.technicalDebtMin} min
+            </div>
+          </div>
+          <div className="p-2.5 rounded bg-navy-950 border border-navy-800">
+            <div className="text-[10px] text-slate-400 uppercase">Ratings (S/R/M)</div>
+            <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
+              {inspectingAudit.securityRating} / {inspectingAudit.reliabilityRating} / {inspectingAudit.maintainabilityRating}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h4 className="text-xs font-semibold text-white uppercase tracking-wider mb-2">
+            Recorded Findings &amp; Conditions
+          </h4>
+          {parsedIssues.length === 0 ? (
+            <div className="text-center py-6 text-slate-500 text-xs bg-navy-950 rounded-lg border border-navy-800">
+              No issues or conditions recorded for this audit.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {parsedIssues.map((iss: SerializedAuditEntry, idx: number) => {
+                const isRealIssue = Boolean(iss.ruleId || iss.category || iss.title);
+                const histIssueId = iss.id || `hist-${idx}`;
+                const histPromoKey = `${inspectingAudit.id}:${histIssueId}`;
+                const isHistPromoted = promotedIssues.has(histPromoKey);
+                return (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-lg bg-navy-950 border border-navy-800 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {iss.severity && getSeverityBadge(iss.severity)}
+                        {iss.ruleId && (
+                          <span className="font-mono text-brand-400 font-bold">{iss.ruleId}</span>
+                        )}
+                        <span className="font-semibold text-white">
+                          {iss.title || iss.metric || `Finding #${idx + 1}`}
+                        </span>
+                      </div>
+                      {canOperate && isRealIssue && (
+                        <Button
+                          size="sm"
+                          variant={isHistPromoted ? "outline" : "primary"}
+                          disabled={isHistPromoted || promotingIssueId === histPromoKey}
+                          onClick={() =>
+                            onPromote(
+                              {
+                                id: histIssueId,
+                                title: iss.title || "Static Code Analysis Finding",
+                                category: iss.category || "VULNERABILITY",
+                                severity: iss.severity || "MAJOR",
+                                ruleId: iss.ruleId || "SAST",
+                                message: iss.message || "Detected issue",
+                                line: iss.line || 1,
+                                snippet: iss.snippet || inspectingAudit.fileName,
+                                filePath: iss.filePath || inspectingAudit.fileName,
+                                cweId: iss.cweId,
+                                effortMin: iss.effortMin || 30,
+                                remediation: iss.remediation || "Review and remediate issue.",
+                              },
+                              inspectingAudit.targetId || undefined,
+                              inspectingAudit.id
+                            )
+                          }
+                          className="h-6 text-[10px] px-2 gap-1"
+                        >
+                          {isHistPromoted ? (
+                            <>
+                              <Check className="w-2.5 h-2.5 text-emerald-400" /> Promoted
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="w-2.5 h-2.5" /> Promote to Backlog
+                            </>
+                          )}
+                        </Button>
+                      )}
+                    </div>
+                    {iss.message && (
+                      <div className="text-slate-300 text-[11px]">{iss.message}</div>
+                    )}
+                    {iss.snippet && (
+                      <pre className="p-2 rounded bg-navy-900 border border-navy-800 text-[10px] font-mono text-emerald-400 overflow-x-auto">
+                        {iss.snippet}
+                      </pre>
+                    )}
+                    {iss.actual !== undefined && (
+                      <div className="text-[11px] text-slate-400">
+                        Value: <span className="font-mono text-white">{String(iss.actual)}</span> (limit: {String(iss.threshold)}) &bull; Status: <span className={iss.passed ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>{iss.passed ? "PASSED" : "FAILED"}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-navy-800">
+          {canAdmin ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onDeleteAudit(inspectingAudit.id)}
+              className="text-xs text-rose-400 hover:text-rose-300 gap-1"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete Audit
+            </Button>
+          ) : (
+            <span className="text-[11px] text-slate-500 font-mono">Read-only inspection</span>
+          )}
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const rep = buildAuditReportSnapshot(inspectingAudit);
+                onExportSarif(rep, inspectingAudit.fileName);
+              }}
+              className="text-xs gap-1"
+            >
+              <Download className="w-3.5 h-3.5 text-cyan-400" />
+              SARIF
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const rep = buildAuditReportSnapshot(inspectingAudit);
+                onExportSonarGeneric(rep, inspectingAudit.fileName);
+              }}
+              className="text-xs gap-1"
+            >
+              <Download className="w-3.5 h-3.5 text-brand-400" />
+              Sonar JSON
+            </Button>
+            <Button variant="primary" size="sm" onClick={onClose} className="text-xs">
+              Close
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
   );
 }

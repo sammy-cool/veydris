@@ -85,7 +85,9 @@ function generateDiffLines(vuln: VulnerabilityDto): DiffLine[] {
   ];
 }
 
-const WAF_PLATFORM_LABELS: Record<"nginx" | "modsecurity" | "cloudflare", string> = {
+type WafPlatform = "nginx" | "modsecurity" | "cloudflare";
+
+const WAF_PLATFORM_LABELS: Record<WafPlatform, string> = {
   nginx: "Nginx",
   modsecurity: "ModSecurity (CRS)",
   cloudflare: "Cloudflare WAF",
@@ -106,6 +108,7 @@ export function RemediationStudioModal({
   const sessionUser = useCurrentUser();
   const canOperate = isOperatorOrAdmin(sessionUser.role);
   const [repo, setRepo] = useState("owner/repository");
+  const [targetFilePath, setTargetFilePath] = useState("src/security-patch.ts");
   const [githubToken, setGithubToken] = useState("");
   const [isDryRun, setIsDryRun] = useState(true);
   const [isSubmittingPr, setIsSubmittingPr] = useState(false);
@@ -142,9 +145,11 @@ export function RemediationStudioModal({
   const wafTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    const patchTimer = patchTimerRef.current;
+    const wafTimer = wafTimerRef.current;
     return () => {
-      if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
-      if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
+      if (patchTimer) clearTimeout(patchTimer);
+      if (wafTimer) clearTimeout(wafTimer);
     };
   }, []);
 
@@ -194,7 +199,7 @@ export function RemediationStudioModal({
           repo: repo.trim() || "owner/repository",
           githubToken: githubToken.trim() || undefined,
           dryRun: effectiveDryRun,
-          filePath: "src/security-patch.ts",
+          filePath: targetFilePath.trim() || "src/security-patch.ts",
           remediatedContent: cleanPatchCode,
           prTitle: `[Security Hotfix] Remediate ${vulnerability.title} (${vulnerability.cweId || "CWE"})`,
           prBody: `## Veydris Automated Security Hotfix\nRemediating ${vulnerability.title} detected on ${vulnerability.affectedUrl}.`,
@@ -242,6 +247,40 @@ export function RemediationStudioModal({
       });
     } finally {
       setIsVerifying(false);
+    }
+  };
+
+  const handleSelectWafTab = async () => {
+    setStudioTab("waf");
+    if (!canOperate || wafBundle || isLoadingWaf) return;
+    setIsLoadingWaf(true);
+    setWafError(null);
+    try {
+      const res = await fetch("/api/remediation/waf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          format: "all",
+          vulnerability: {
+            id: vulnerability.id,
+            title: vulnerability.title,
+            severity: vulnerability.severity,
+            cweId: vulnerability.cweId,
+            affectedUrl: vulnerability.affectedUrl,
+            description: vulnerability.description,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.bundle) {
+        setWafBundle(data.bundle);
+      } else {
+        setWafError(data?.error || `Failed to generate WAF rule (HTTP ${res.status})`);
+      }
+    } catch (err: unknown) {
+      setWafError(err instanceof Error ? err.message : "Failed to connect to WAF generator.");
+    } finally {
+      setIsLoadingWaf(false);
     }
   };
 
@@ -305,39 +344,7 @@ export function RemediationStudioModal({
               type="button"
               role="tab"
               aria-selected={studioTab === "waf"}
-              onClick={async () => {
-                setStudioTab("waf");
-                if (!canOperate || wafBundle || isLoadingWaf) return;
-                setIsLoadingWaf(true);
-                setWafError(null);
-                try {
-                  const res = await fetch("/api/remediation/waf", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      format: "all",
-                      vulnerability: {
-                        id: vulnerability.id,
-                        title: vulnerability.title,
-                        severity: vulnerability.severity,
-                        cweId: vulnerability.cweId,
-                        affectedUrl: vulnerability.affectedUrl,
-                        description: vulnerability.description,
-                      },
-                    }),
-                  });
-                  const data = await res.json().catch(() => null);
-                  if (res.ok && data?.bundle) {
-                    setWafBundle(data.bundle);
-                  } else {
-                    setWafError(data?.error || `Failed to generate WAF rule (HTTP ${res.status})`);
-                  }
-                } catch (err: unknown) {
-                  setWafError(err instanceof Error ? err.message : "Failed to connect to WAF generator.");
-                } finally {
-                  setIsLoadingWaf(false);
-                }
-              }}
+              onClick={handleSelectWafTab}
               className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                 studioTab === "waf"
                   ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
@@ -350,275 +357,44 @@ export function RemediationStudioModal({
           </div>
 
           {studioTab === "waf" ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div role="tablist" aria-label="WAF platform" className="flex flex-wrap items-center gap-2">
-                  {(["nginx", "modsecurity", "cloudflare"] as const).map((plat) => (
-                    <button
-                      key={plat}
-                      type="button"
-                      role="tab"
-                      aria-selected={wafPlatform === plat}
-                      onClick={() => setWafPlatform(plat)}
-                      className={`min-h-[44px] px-3 py-1.5 rounded-md text-xs font-semibold capitalize border transition-colors ${
-                        wafPlatform === plat
-                          ? "bg-brand-500/20 text-brand-300 border-brand-500/40"
-                          : "bg-navy-950 text-slate-400 border-navy-800 hover:text-white"
-                      }`}
-                    >
-                      {WAF_PLATFORM_LABELS[plat]}
-                    </button>
-                  ))}
-                </div>
-                {wafBundle && (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={async () => {
-                        const ok = await copyTextToClipboard(wafBundle[wafPlatform]);
-                        if (!ok) return;
-                        setCopiedWaf(true);
-                        if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
-                        wafTimerRef.current = setTimeout(() => setCopiedWaf(false), 2000);
-                      }}
-                      className="h-8 text-xs gap-1 border-navy-700"
-                    >
-                      {copiedWaf ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedWaf ? "Copied" : "Copy Rule"}</span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        const ext = wafPlatform === "cloudflare" ? "txt" : "conf";
-                        const blob = new Blob([wafBundle[wafPlatform]], { type: "text/plain;charset=utf-8" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = `veydris-${wafPlatform}-rule-${wafBundle.ruleId}.${ext}`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                      }}
-                      className="h-8 text-xs gap-1 border-navy-700"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download</span>
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              {isLoadingWaf && (
-                <div className="p-6 rounded-xl border border-navy-800 bg-navy-950 text-xs text-slate-400">
-                  Synthesizing perimeter WAF virtual patch...
-                </div>
-              )}
-              {!isLoadingWaf && wafBundle && (
-                <div className="space-y-2">
-                  <div className="text-xs text-slate-300 flex items-center justify-between">
-                    <span>{wafBundle.ruleCategory}</span>
-                    <span className="font-mono text-brand-300">Rule ID #{wafBundle.ruleId}</span>
-                  </div>
-                  <pre className="p-4 rounded-xl border border-navy-800 bg-navy-950 font-mono text-xs text-emerald-300 overflow-x-auto leading-relaxed">
-                    {wafBundle[wafPlatform]}
-                  </pre>
-                </div>
-              )}
-              {!isLoadingWaf && !wafBundle && (
-                <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300">
-                  {wafError || (canOperate
-                    ? "Unable to generate WAF virtual patch."
-                    : "Virtual Patch (WAF) generation requires OPERATOR or ADMIN role.")}
-                </div>
-              )}
-            </div>
+            <WafVirtualPatchPanel
+              wafPlatform={wafPlatform}
+              onSelectPlatform={setWafPlatform}
+              wafBundle={wafBundle}
+              isLoadingWaf={isLoadingWaf}
+              wafError={wafError}
+              canOperate={canOperate}
+              copiedWaf={copiedWaf}
+              onCopyWaf={async () => {
+                if (!wafBundle) return;
+                const ok = await copyTextToClipboard(wafBundle[wafPlatform]);
+                if (!ok) return;
+                setCopiedWaf(true);
+                if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
+                wafTimerRef.current = setTimeout(() => setCopiedWaf(false), 2000);
+              }}
+            />
           ) : (
-          <>
-          {/* Side-by-side Git Diff Viewer */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <FileCode className="w-3.5 h-3.5 text-brand-400" />
-                Proposed Unified Hotfix Diff
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleCopyUnifiedDiff}
-                className="h-7 text-[11px] gap-1 border-navy-700"
-              >
-                {copiedPatch ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedPatch ? "Diff Copied" : "Copy Diff"}</span>
-              </Button>
-            </div>
-
-            <div className="rounded-xl border border-navy-800 bg-navy-950 font-mono text-xs overflow-hidden">
-              <div className="px-4 py-2 border-b border-navy-800 bg-navy-900/60 text-[11px] text-slate-400 flex items-center justify-between">
-                <span>diff --git a/security-patch.ts b/security-patch.ts</span>
-                <span className="text-[10px] text-emerald-400 font-semibold">Ready to Merge</span>
-              </div>
-              <div className="p-3 space-y-0.5 overflow-x-auto text-[11px] leading-relaxed">
-                {diffLines.map((line, idx) => {
-                  let bg = "bg-transparent text-slate-300";
-                  if (line.type === "removed") bg = "bg-rose-950/40 text-rose-300 font-semibold";
-                  if (line.type === "added") bg = "bg-emerald-950/40 text-emerald-300 font-semibold";
-                  return (
-                    <div key={idx} className={`px-2 py-0.5 rounded flex items-start gap-3 ${bg}`}>
-                      <span className="text-slate-600 select-none w-5 text-right">{line.lineNum}</span>
-                      <pre className="font-mono whitespace-pre">{line.text}</pre>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Sandbox Live Verification */}
-          <div className="p-4 rounded-xl bg-navy-950 border border-navy-800 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span>Sandbox Patch Verification</span>
-                </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Simulate live exploit injection against the target to verify if the remediation neutralizes the attack.
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleSandboxVerify}
-                disabled={isVerifying || !canOperate}
-                title={canOperate ? "Probe target endpoint" : "Requires OPERATOR or ADMIN role"}
-                className="gap-1.5 text-xs shrink-0"
-              >
-                <Play className={`w-3.5 h-3.5 ${isVerifying ? "animate-spin" : ""}`} />
-                <span>{isVerifying ? "Probing..." : "Verify Patch"}</span>
-              </Button>
-            </div>
-
-            {verifyResult && (
-              <div
-                className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-3 ${
-                  verifyResult.resolved
-                    ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300"
-                    : "bg-amber-950/30 border-amber-500/30 text-amber-300"
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  {verifyResult.resolved ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  ) : (
-                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                  )}
-                  <span>{verifyResult.message}</span>
-                </div>
-                <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                  {verifyResult.latencyMs}ms
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* 1-Click GitHub PR Dispatcher Form */}
-          <form onSubmit={handleDispatchPr} className="space-y-4 pt-2 border-t border-navy-800">
-            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-              <GitPullRequest className="w-4 h-4 text-brand-400" />
-              <span>1-Click GitHub Security Pull Request Bot</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="remediation-repo" className="text-[11px] font-medium text-slate-400 block mb-1">
-                  Target Repository (owner/repo)
-                </label>
-                <input
-                  id="remediation-repo"
-                  type="text"
-                  required
-                  value={repo}
-                  onChange={(e) => setRepo(e.target.value)}
-                  placeholder="org/project"
-                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="remediation-github-token" className="text-[11px] font-medium text-slate-400 block mb-1">
-                  GitHub Personal Access Token (Optional for Dry-Run)
-                </label>
-                <input
-                  id="remediation-github-token"
-                  type="password"
-                  value={githubToken}
-                  onChange={(e) => setGithubToken(e.target.value)}
-                  placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isDryRun}
-                  onChange={(e) => setIsDryRun(e.target.checked)}
-                  className="rounded bg-navy-950 border-navy-700 text-brand-500 focus:ring-brand-500"
-                />
-                <span>Simulate Dry-Run (preview branch &amp; PR without modifying repository)</span>
-              </label>
-
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                disabled={!canOperate}
-                title={canOperate ? "Dispatch Security PR" : "Requires OPERATOR or ADMIN role"}
-                isLoading={isSubmittingPr}
-                className="gap-2 text-xs"
-              >
-                <GitPullRequest className="w-3.5 h-3.5" />
-                <span>Dispatch Security PR</span>
-              </Button>
-            </div>
-
-            {prResult && (
-              <div
-                className={`p-3.5 rounded-lg border text-xs space-y-1 ${
-                  prResult.success
-                    ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-300"
-                    : "bg-rose-950/40 border-rose-500/40 text-rose-300"
-                }`}
-              >
-                <div className="font-semibold flex flex-wrap items-center justify-between gap-2">
-                  <span>{getPrResultMessage(prResult.success, prResult.mode !== "LIVE_PR")}</span>
-                  {prResult.prUrl && (
-                    <a
-                      href={prResult.prUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-brand-300 underline"
-                    >
-                      <span>View on GitHub</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
-                {prResult.branchName && (
-                  <p className="font-mono text-[11px] text-slate-300">
-                    Branch: <code className="text-white">{prResult.branchName}</code>
-                  </p>
-                )}
-                {prResult.error && <p className="text-[11px] text-rose-400">{prResult.error}</p>}
-              </div>
-            )}
-          </form>
-          </>
+            <CodeRemediationPanel
+              diffLines={diffLines}
+              copiedPatch={copiedPatch}
+              onCopyUnifiedDiff={handleCopyUnifiedDiff}
+              canOperate={canOperate}
+              isVerifying={isVerifying}
+              verifyResult={verifyResult}
+              onSandboxVerify={handleSandboxVerify}
+              repo={repo}
+              onRepoChange={setRepo}
+              targetFilePath={targetFilePath}
+              onTargetFilePathChange={setTargetFilePath}
+              githubToken={githubToken}
+              onGithubTokenChange={setGithubToken}
+              isDryRun={isDryRun}
+              onDryRunChange={setIsDryRun}
+              isSubmittingPr={isSubmittingPr}
+              prResult={prResult}
+              onDispatchPr={handleDispatchPr}
+            />
           )}
         </div>
 
@@ -630,5 +406,359 @@ export function RemediationStudioModal({
         </div>
       </div>
     </div>
+  );
+}
+
+interface WafBundleDto {
+  nginx: string;
+  modsecurity: string;
+  cloudflare: string;
+  ruleCategory: string;
+  ruleId: number;
+}
+
+function WafVirtualPatchPanel({
+  wafPlatform,
+  onSelectPlatform,
+  wafBundle,
+  isLoadingWaf,
+  wafError,
+  canOperate,
+  copiedWaf,
+  onCopyWaf,
+}: {
+  wafPlatform: WafPlatform;
+  onSelectPlatform: (plat: WafPlatform) => void;
+  wafBundle: WafBundleDto | null;
+  isLoadingWaf: boolean;
+  wafError: string | null;
+  canOperate: boolean;
+  copiedWaf: boolean;
+  onCopyWaf: () => Promise<void>;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="tablist" aria-label="WAF platform" className="flex flex-wrap items-center gap-2">
+          {(["nginx", "modsecurity", "cloudflare"] as const).map((plat) => (
+            <button
+              key={plat}
+              type="button"
+              role="tab"
+              aria-selected={wafPlatform === plat}
+              onClick={() => onSelectPlatform(plat)}
+              className={`min-h-[44px] px-3 py-1.5 rounded-md text-xs font-semibold capitalize border transition-colors ${
+                wafPlatform === plat
+                  ? "bg-brand-500/20 text-brand-300 border-brand-500/40"
+                  : "bg-navy-950 text-slate-400 border-navy-800 hover:text-white"
+              }`}
+            >
+              {WAF_PLATFORM_LABELS[plat]}
+            </button>
+          ))}
+        </div>
+        {wafBundle && (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onCopyWaf}
+              className="h-8 text-xs gap-1 border-navy-700"
+            >
+              {copiedWaf ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedWaf ? "Copied" : "Copy Rule"}</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const ext = wafPlatform === "cloudflare" ? "txt" : "conf";
+                const blob = new Blob([wafBundle[wafPlatform]], { type: "text/plain;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `veydris-${wafPlatform}-rule-${wafBundle.ruleId}.${ext}`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+              }}
+              className="h-8 text-xs gap-1 border-navy-700"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download</span>
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {isLoadingWaf && (
+        <div className="p-6 rounded-xl border border-navy-800 bg-navy-950 text-xs text-slate-400">
+          Synthesizing perimeter WAF virtual patch...
+        </div>
+      )}
+      {!isLoadingWaf && wafBundle && (
+        <div className="space-y-2">
+          <div className="text-xs text-slate-300 flex items-center justify-between">
+            <span>{wafBundle.ruleCategory}</span>
+            <span className="font-mono text-brand-300">Rule ID #{wafBundle.ruleId}</span>
+          </div>
+          <pre className="p-4 rounded-xl border border-navy-800 bg-navy-950 font-mono text-xs text-emerald-300 overflow-x-auto leading-relaxed">
+            {wafBundle[wafPlatform]}
+          </pre>
+        </div>
+      )}
+      {!isLoadingWaf && !wafBundle && (
+        <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/30 text-xs text-rose-300">
+          {wafError || (canOperate
+            ? "Unable to generate WAF virtual patch."
+            : "Virtual Patch (WAF) generation requires OPERATOR or ADMIN role.")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function getDiffLineBg(type: DiffLine["type"]): string {
+  if (type === "removed") return "bg-rose-950/40 text-rose-300 font-semibold";
+  if (type === "added") return "bg-emerald-950/40 text-emerald-300 font-semibold";
+  return "bg-transparent text-slate-300";
+}
+
+function CodeRemediationPanel({
+  diffLines,
+  copiedPatch,
+  onCopyUnifiedDiff,
+  canOperate,
+  isVerifying,
+  verifyResult,
+  onSandboxVerify,
+  repo,
+  onRepoChange,
+  targetFilePath,
+  onTargetFilePathChange,
+  githubToken,
+  onGithubTokenChange,
+  isDryRun,
+  onDryRunChange,
+  isSubmittingPr,
+  prResult,
+  onDispatchPr,
+}: {
+  diffLines: DiffLine[];
+  copiedPatch: boolean;
+  onCopyUnifiedDiff: () => Promise<void>;
+  canOperate: boolean;
+  isVerifying: boolean;
+  verifyResult: { resolved: boolean; message: string; latencyMs: number } | null;
+  onSandboxVerify: () => Promise<void>;
+  repo: string;
+  onRepoChange: (v: string) => void;
+  targetFilePath: string;
+  onTargetFilePathChange: (v: string) => void;
+  githubToken: string;
+  onGithubTokenChange: (v: string) => void;
+  isDryRun: boolean;
+  onDryRunChange: (v: boolean) => void;
+  isSubmittingPr: boolean;
+  prResult: { success: boolean; mode?: string; branchName?: string; prUrl?: string; error?: string } | null;
+  onDispatchPr: (e: React.FormEvent) => Promise<void>;
+}) {
+  return (
+    <>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+            <FileCode className="w-3.5 h-3.5 text-brand-400" />
+            Proposed Unified Hotfix Diff
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onCopyUnifiedDiff}
+            className="h-7 text-[11px] gap-1 border-navy-700"
+          >
+            {copiedPatch ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            <span>{copiedPatch ? "Diff Copied" : "Copy Diff"}</span>
+          </Button>
+        </div>
+
+        <div className="rounded-xl border border-navy-800 bg-navy-950 font-mono text-xs overflow-hidden">
+          <div className="px-4 py-2 border-b border-navy-800 bg-navy-900/60 text-[11px] text-slate-400 flex items-center justify-between">
+            <span>diff --git a/{targetFilePath || "security-patch.ts"}</span>
+            <span className="text-[10px] text-emerald-400 font-semibold">Ready to Merge</span>
+          </div>
+          <div className="p-3 space-y-0.5 overflow-x-auto text-[11px] leading-relaxed">
+            {diffLines.map((line, idx) => (
+              <div key={idx} className={`px-2 py-0.5 rounded flex items-start gap-3 ${getDiffLineBg(line.type)}`}>
+                <span className="text-slate-600 select-none w-5 text-right">{line.lineNum}</span>
+                <pre className="font-mono whitespace-pre">{line.text}</pre>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="p-4 rounded-xl bg-navy-950 border border-navy-800 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              <span>Sandbox Patch Verification</span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Simulate live exploit injection against the target to verify if the remediation neutralizes the attack.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onSandboxVerify}
+            disabled={isVerifying || !canOperate}
+            title={canOperate ? "Probe target endpoint" : "Requires OPERATOR or ADMIN role"}
+            className="gap-1.5 text-xs shrink-0"
+          >
+            <Play className={`w-3.5 h-3.5 ${isVerifying ? "animate-spin" : ""}`} />
+            <span>{isVerifying ? "Probing..." : "Verify Patch"}</span>
+          </Button>
+        </div>
+
+        {verifyResult && (
+          <div
+            className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-3 ${
+              verifyResult.resolved
+                ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300"
+                : "bg-amber-950/30 border-amber-500/30 text-amber-300"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {verifyResult.resolved ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              )}
+              <span>{verifyResult.message}</span>
+            </div>
+            <span className="text-[11px] font-mono text-slate-400 shrink-0">
+              {verifyResult.latencyMs}ms
+            </span>
+          </div>
+        )}
+      </div>
+
+      <form onSubmit={onDispatchPr} className="space-y-4 pt-2 border-t border-navy-800">
+        <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+          <GitPullRequest className="w-4 h-4 text-brand-400" />
+          <span>1-Click GitHub Security Pull Request Bot</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label htmlFor="remediation-repo" className="text-[11px] font-medium text-slate-400 block mb-1">
+              Target Repository (owner/repo)
+            </label>
+            <input
+              id="remediation-repo"
+              type="text"
+              required
+              value={repo}
+              onChange={(e) => onRepoChange(e.target.value)}
+              placeholder="org/project"
+              className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="remediation-filepath" className="text-[11px] font-medium text-slate-400 block mb-1">
+              Repository File Path
+            </label>
+            <input
+              id="remediation-filepath"
+              type="text"
+              required
+              value={targetFilePath}
+              onChange={(e) => onTargetFilePathChange(e.target.value)}
+              placeholder="src/security-patch.ts"
+              className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="remediation-github-token" className="text-[11px] font-medium text-slate-400 block mb-1">
+              GitHub Token (Optional for Dry-Run)
+            </label>
+            <input
+              id="remediation-github-token"
+              type="password"
+              value={githubToken}
+              onChange={(e) => onGithubTokenChange(e.target.value)}
+              placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+              className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isDryRun || !githubToken.trim()}
+              disabled={!githubToken.trim()}
+              onChange={(e) => onDryRunChange(e.target.checked)}
+              className="rounded bg-navy-950 border-navy-700 text-brand-500 focus:ring-brand-500 disabled:opacity-60"
+            />
+            <span>
+              {githubToken.trim()
+                ? "Simulate Dry-Run (preview branch & PR without modifying repository)"
+                : "Dry-Run enforced automatically until a GitHub Token is supplied"}
+            </span>
+          </label>
+
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={!canOperate}
+            title={canOperate ? "Dispatch Security PR" : "Requires OPERATOR or ADMIN role"}
+            isLoading={isSubmittingPr}
+            className="gap-2 text-xs"
+          >
+            <GitPullRequest className="w-3.5 h-3.5" />
+            <span>Dispatch Security PR</span>
+          </Button>
+        </div>
+
+        {prResult && (
+          <div
+            className={`p-3.5 rounded-lg border text-xs space-y-1 ${
+              prResult.success
+                ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-300"
+                : "bg-rose-950/40 border-rose-500/40 text-rose-300"
+            }`}
+          >
+            <div className="font-semibold flex flex-wrap items-center justify-between gap-2">
+              <span>{getPrResultMessage(prResult.success, prResult.mode !== "LIVE_PR")}</span>
+              {prResult.prUrl && (
+                <a
+                  href={prResult.prUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] text-brand-300 underline"
+                >
+                  <span>View on GitHub</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+            {prResult.branchName && (
+              <p className="font-mono text-[11px] text-slate-300">
+                Branch: <code className="text-white">{prResult.branchName}</code>
+              </p>
+            )}
+            {prResult.error && <p className="text-[11px] text-rose-400">{prResult.error}</p>}
+          </div>
+        )}
+      </form>
+    </>
   );
 }

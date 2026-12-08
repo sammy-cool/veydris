@@ -120,7 +120,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6 lg:p-8">
+    <main className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6 lg:p-8">
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-2 rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl overflow-hidden">
         {/* Left Branded Art Banner */}
         <div className="relative bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
@@ -130,9 +130,9 @@ export default function RegisterPage() {
             </Link>
 
             <div className="pt-8 space-y-3">
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
                 Create Free Security Workspace
-              </h2>
+              </h1>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 Join our open-source DevSecOps platform with automated attack surface monitoring, CVSS v3.1 threat intelligence, and zero external cloud costs.
               </p>
@@ -149,9 +149,9 @@ export default function RegisterPage() {
         <div className="p-8 sm:p-10 flex flex-col justify-center space-y-6">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-lg font-bold text-white tracking-tight">
+              <h2 className="text-lg font-bold text-white tracking-tight">
                 {isFirstRun ? "First-Run Super-Admin Setup" : "Create Workspace Account"}
-              </h3>
+              </h2>
               {isFirstRun && (
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/30 flex items-center gap-1">
                   <Sparkles className="w-3 h-3" /> Initial Owner
@@ -319,6 +319,6 @@ export default function RegisterPage() {
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

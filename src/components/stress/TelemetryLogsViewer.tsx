@@ -91,7 +91,7 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
             variant="outline"
             size="sm"
             onClick={handleCopyLogs}
-            className="text-xs gap-1.5 h-8 border-navy-700 text-slate-300 hover:text-white"
+            className="text-xs gap-1.5 min-h-[44px] sm:min-h-[32px] border-navy-700 text-slate-300 hover:text-white"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? "Copied" : "Copy Logs"}</span>
@@ -101,7 +101,7 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
             variant="outline"
             size="sm"
             onClick={handleExportNdjson}
-            className="text-xs gap-1.5 h-8 border-brand-500/40 text-brand-300 hover:text-white"
+            className="text-xs gap-1.5 min-h-[44px] sm:min-h-[32px] border-brand-500/40 text-brand-300 hover:text-white"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export NDJSON</span>

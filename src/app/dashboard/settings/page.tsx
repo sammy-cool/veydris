@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Key,
   Webhook,
@@ -740,6 +740,16 @@ export default function SettingsPage() {
   const [isSavedOrg, setIsSavedOrg] = useState(false);
 
   const [webhookUrl, setWebhookUrl] = useState("");
+  const [webhookEnabled, setWebhookEnabled] = useState(true);
+  const [savingWebhook, setSavingWebhook] = useState(false);
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const scheduleResetTimer = (cb: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      timersRef.current.delete(id);
+      cb();
+    }, ms);
+    timersRef.current.add(id);
+  };
   const [newlyGeneratedToken, setNewlyGeneratedToken] = useState<{ name: string; token: string } | null>(null);
   const [copiedNewToken, setCopiedNewToken] = useState(false);
 
@@ -860,6 +870,10 @@ export default function SettingsPage() {
     try {
       setIsRulesLoading(true);
       const res = await fetch("/api/settings/rules", { signal });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to fetch custom security rules (HTTP ${res.status}).`);
@@ -963,6 +977,10 @@ export default function SettingsPage() {
     try {
       setIsKeysLoading(true);
       const res = await fetch("/api/keys", { signal });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to load API keys (HTTP ${res.status}).`);
@@ -981,6 +999,10 @@ export default function SettingsPage() {
     try {
       setIsTeamLoading(true);
       const res = await fetch("/api/settings/team", { signal });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to load workspace members (HTTP ${res.status}).`);
@@ -1000,6 +1022,10 @@ export default function SettingsPage() {
   const fetchSchedule = async (signal?: AbortSignal) => {
     try {
       const res = await fetch("/api/settings/schedule", { signal });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to load scan schedule (HTTP ${res.status}).`);
@@ -1017,13 +1043,20 @@ export default function SettingsPage() {
   const fetchWebhook = async (signal?: AbortSignal) => {
     try {
       const res = await fetch("/api/settings/webhook", { signal });
+      if (res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to load webhook settings (HTTP ${res.status}).`);
         return;
       }
-      if (data?.url) {
+      if (typeof data?.url === "string") {
         setWebhookUrl(data.url);
+      }
+      if (typeof data?.enabled === "boolean") {
+        setWebhookEnabled(data.enabled);
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
@@ -1040,7 +1073,12 @@ export default function SettingsPage() {
     const savedDomain = localStorage.getItem("veydris_org_domain");
     if (savedOrg) setOrgName(savedOrg);
     if (savedDomain) setPrimaryDomain(savedDomain);
-    return () => controller.abort();
+    const timers = timersRef.current;
+    return () => {
+      controller.abort();
+      timers.forEach((id) => clearTimeout(id));
+      timers.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -1378,6 +1416,42 @@ export default function SettingsPage() {
     }
   };
 
+  const handleSaveWebhook = async (enabledOverride?: boolean) => {
+    const nextEnabled = typeof enabledOverride === "boolean" ? enabledOverride : webhookEnabled;
+    setSavingWebhook(true);
+    setWebhookResult(null);
+    try {
+      const res = await fetch("/api/settings/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: webhookUrl, enabled: nextEnabled }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setWebhookResult({
+          success: false,
+          message: data?.error || `Failed to update webhook settings (HTTP ${res.status}).`,
+        });
+        return;
+      }
+      setWebhookEnabled(nextEnabled);
+      setWebhookResult({
+        success: true,
+        message: nextEnabled
+          ? "Webhook endpoint saved and alerting enabled."
+          : "Webhook notifications paused (disabled).",
+      });
+      scheduleResetTimer(() => setWebhookResult(null), 5000);
+    } catch (err: unknown) {
+      setWebhookResult({
+        success: false,
+        message: `Network error: ${err instanceof Error ? err.message : "Unknown error"}`,
+      });
+    } finally {
+      setSavingWebhook(false);
+    }
+  };
+
   const handleTestWebhook = async () => {
     setTestingWebhook(true);
     setWebhookResult(null);
@@ -1395,6 +1469,7 @@ export default function SettingsPage() {
         });
         return;
       }
+      setWebhookEnabled(true);
 
       const res = await fetch("/api/webhook/test", {
         method: "POST",
@@ -1416,7 +1491,7 @@ export default function SettingsPage() {
       });
     } finally {
       setTestingWebhook(false);
-      setTimeout(() => setWebhookResult(null), 6000);
+      scheduleResetTimer(() => setWebhookResult(null), 6000);
     }
   };
 
@@ -1692,11 +1767,11 @@ export default function SettingsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-300">CI/CD Platform</label>
-                <div className="flex rounded-lg bg-navy-950 p-1 border border-navy-800">
+                <div className="flex flex-wrap gap-1 rounded-lg bg-navy-950 p-1 border border-navy-800">
                   <button
                     type="button"
                     onClick={() => setSelectedCiPlatform("github")}
-                    className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
+                    className={`flex-1 min-w-[90px] py-1.5 px-2 min-h-[44px] sm:min-h-0 text-xs font-medium rounded transition-colors ${
                       selectedCiPlatform === "github" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
                     }`}
                   >
@@ -1705,7 +1780,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedCiPlatform("gitlab")}
-                    className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
+                    className={`flex-1 min-w-[80px] py-1.5 px-2 min-h-[44px] sm:min-h-0 text-xs font-medium rounded transition-colors ${
                       selectedCiPlatform === "gitlab" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
                     }`}
                   >
@@ -1714,7 +1789,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedCiPlatform("curl")}
-                    className={`flex-1 py-1.5 text-xs font-medium rounded transition-colors ${
+                    className={`flex-1 min-w-[75px] py-1.5 px-2 min-h-[44px] sm:min-h-0 text-xs font-medium rounded transition-colors ${
                       selectedCiPlatform === "curl" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
                     }`}
                   >
@@ -1778,58 +1853,17 @@ export default function SettingsPage() {
 
         {/* Webhooks & Alerts (ADMIN Only matching backend RBAC) */}
         {isAdmin && (
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <Webhook className="w-4 h-4 text-amber-400" />
-                Alerting &amp; Notification Webhooks
-              </CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Automatically dispatch payloads when CRITICAL or HIGH vulnerabilities are detected.
-              </p>
-            </div>
-          </CardHeader>
-          <CardContent className="p-5 space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="settings-webhook-url" className="text-xs font-medium text-slate-300">Slack / Discord / Webhook Endpoint</label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  id="settings-webhook-url"
-                  type="url"
-                  value={webhookUrl}
-                  onChange={(e) => setWebhookUrl(e.target.value)}
-                  className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
-                />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={testingWebhook}
-                  onClick={handleTestWebhook}
-                  className="whitespace-nowrap"
-                >
-                  {testingWebhook ? "Pinging..." : "Send Test Ping"}
-                </Button>
-              </div>
-              {webhookResult && (
-                <div
-                  className={`text-xs flex items-center gap-1.5 pt-1.5 p-2 rounded ${
-                    webhookResult.success
-                      ? "text-emerald-300 bg-emerald-950/30 border border-emerald-500/20"
-                      : "text-amber-300 bg-amber-950/30 border border-amber-500/20"
-                  }`}
-                >
-                  {webhookResult.success ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                  ) : (
-                    <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                  )}
-                  <span>{webhookResult.message}</span>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+          <WebhookSettingsCard
+            webhookUrl={webhookUrl}
+            webhookEnabled={webhookEnabled}
+            savingWebhook={savingWebhook}
+            testingWebhook={testingWebhook}
+            webhookResult={webhookResult}
+            onUrlChange={setWebhookUrl}
+            onToggleEnabled={() => handleSaveWebhook(!webhookEnabled)}
+            onSave={() => handleSaveWebhook()}
+            onTest={handleTestWebhook}
+          />
         )}
 
         {/* Scheduled Headless Continuous Audits */}
@@ -2359,135 +2393,14 @@ export default function SettingsPage() {
 
         {/* Database & Demo Telemetry Operations (ADMIN Only) */}
         {isAdmin && (
-        <Card className="border-navy-700 bg-navy-900/90">
-          <CardHeader>
-            <div>
-              <CardTitle className="flex items-center gap-2 text-white">
-                <Database className="w-4 h-4 text-brand-400" />
-                SQLite Local Telemetry &amp; Database Maintenance
-              </CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Manage local database state, restore baseline demo targets, and purge stale scan jobs.
-              </p>
-            </div>
-            <Badge variant="warning">Zero CC / Local Storage</Badge>
-          </CardHeader>
-          <CardContent className="p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
-              <div className="space-y-1">
-                <div className="text-xs font-semibold text-white flex items-center gap-2">
-                  <Download className="w-3.5 h-3.5 text-emerald-400" />
-                  Disaster Recovery &amp; Database Backup Snapshot
-                </div>
-                <p className="text-xs text-slate-400 max-w-lg">
-                  Exports a non-blocking JSON disaster recovery snapshot of all targets, vulnerabilities, custom rules, audit trails, and configurations with cryptographic SHA-256 verification checksum.
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  window.location.href = "/api/backup";
-                }}
-                className="whitespace-nowrap gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-400" />
-                Download Backup (.json)
-              </Button>
-            </div>
-
-            {/* Restore Database Backup Snapshot (ADMIN Only) */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
-              <div className="space-y-1">
-                <div className="text-xs font-semibold text-white flex items-center gap-2">
-                  <Upload className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Restore Database Backup</span>
-              </div>
-              <p className="text-xs text-slate-400 max-w-lg">
-                Upload a previously exported Veydris JSON backup snapshot to restore targets and custom rules with cryptographic verification.
-              </p>
-              </div>
-              <label className="inline-flex items-center justify-center h-8 px-3 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 cursor-pointer transition-colors whitespace-nowrap gap-1.5">
-                <Upload className={`w-3.5 h-3.5 text-cyan-400 ${restoring ? "animate-spin" : ""}`} />
-                <span>{restoring ? "Restoring..." : "Upload & Restore"}</span>
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  className="hidden"
-                  disabled={restoring}
-                  onChange={handleRestoreFile}
-                />
-              </label>
-            </div>
-
-            {restoreResult && (
-              <div
-                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
-                  restoreResult.startsWith("Error")
-                    ? "bg-red-950/40 text-red-300 border border-red-500/30"
-                    : "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
-                }`}
-              >
-                {restoreResult.startsWith("Error") ? (
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-                )}
-                <span>{restoreResult}</span>
-              </div>
-            )}
-
-            {isAdmin && (
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
-              <div className="space-y-1">
-                <div className="text-xs font-semibold text-white flex items-center gap-2">
-                  <RotateCcw className="w-3.5 h-3.5 text-brand-400" />
-                  Reset &amp; Re-seed Baseline Telemetry
-                </div>
-                <p className="text-xs text-slate-400 max-w-lg">
-                  Cleans all current scan records and reloads pristine OWASP Top 10 findings, production targets, and compliance scorecards into SQLite.
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={seeding}
-                onClick={() => setConfirmReseedOpen(true)}
-                className="whitespace-nowrap"
-              >
-                {seeding ? (
-                  <>
-                    <RotateCcw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    Re-seeding...
-                  </>
-                ) : (
-                  <>
-                    <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                    Re-seed Demo Data
-                  </>
-                )}
-              </Button>
-            </div>
-            )}
-
-            {seedResult && (
-              <div
-                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
-                  seedResult.startsWith("Error")
-                    ? "bg-red-950/40 text-red-300 border border-red-500/30"
-                    : "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
-                }`}
-              >
-                {seedResult.startsWith("Error") ? (
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-                )}
-                <span>{seedResult}</span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          <DatabaseMaintenanceCard
+            restoring={restoring}
+            restoreResult={restoreResult}
+            seeding={seeding}
+            seedResult={seedResult}
+            onRestoreFile={handleRestoreFile}
+            onOpenConfirmReseed={() => setConfirmReseedOpen(true)}
+          />
         )}
 
         <Modal
@@ -2533,5 +2446,237 @@ export default function SettingsPage() {
         </Modal>
       </div>
     </div>
+  );
+}
+
+function WebhookSettingsCard({
+  webhookUrl,
+  webhookEnabled,
+  savingWebhook,
+  testingWebhook,
+  webhookResult,
+  onUrlChange,
+  onToggleEnabled,
+  onSave,
+  onTest,
+}: {
+  webhookUrl: string;
+  webhookEnabled: boolean;
+  savingWebhook: boolean;
+  testingWebhook: boolean;
+  webhookResult: { success: boolean; message: string } | null;
+  onUrlChange: (url: string) => void;
+  onToggleEnabled: () => void;
+  onSave: () => void;
+  onTest: () => void;
+}) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <Webhook className="w-4 h-4 text-amber-400" />
+            Alerting &amp; Notification Webhooks
+          </CardTitle>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Automatically dispatch payloads when CRITICAL or HIGH vulnerabilities are detected.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant={webhookEnabled ? "outline" : "ghost"}
+          disabled={savingWebhook}
+          onClick={onToggleEnabled}
+          className="text-xs"
+        >
+          {webhookEnabled ? "Alerts Active (Pause)" : "Alerts Paused (Enable)"}
+        </Button>
+      </CardHeader>
+      <CardContent className="p-5 space-y-4">
+        <div className="space-y-1.5">
+          <label htmlFor="settings-webhook-url" className="text-xs font-medium text-slate-300">Slack / Discord / Webhook Endpoint</label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              id="settings-webhook-url"
+              type="url"
+              value={webhookUrl}
+              onChange={(e) => onUrlChange(e.target.value)}
+              placeholder="https://hooks.slack.com/services/..."
+              className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
+            />
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={savingWebhook || testingWebhook}
+              onClick={onSave}
+              className="whitespace-nowrap min-h-[40px]"
+            >
+              {savingWebhook ? "Saving..." : "Save Webhook"}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={testingWebhook || savingWebhook}
+              onClick={onTest}
+              className="whitespace-nowrap min-h-[40px]"
+            >
+              {testingWebhook ? "Pinging..." : "Send Test Ping"}
+            </Button>
+          </div>
+          {webhookResult && (
+            <div
+              className={`text-xs flex items-center gap-1.5 pt-1.5 p-2 rounded ${
+                webhookResult.success
+                  ? "text-emerald-300 bg-emerald-950/30 border border-emerald-500/20"
+                  : "text-amber-300 bg-amber-950/30 border border-amber-500/20"
+              }`}
+            >
+              {webhookResult.success ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+              )}
+              <span>{webhookResult.message}</span>
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DatabaseMaintenanceCard({
+  restoring,
+  restoreResult,
+  seeding,
+  seedResult,
+  onRestoreFile,
+  onOpenConfirmReseed,
+}: {
+  restoring: boolean;
+  restoreResult: string | null;
+  seeding: boolean;
+  seedResult: string | null;
+  onRestoreFile: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
+  onOpenConfirmReseed: () => void;
+}) {
+  return (
+    <Card className="border-navy-700 bg-navy-900/90">
+      <CardHeader>
+        <div>
+          <CardTitle className="flex items-center gap-2 text-white">
+            <Database className="w-4 h-4 text-brand-400" />
+            SQLite Local Telemetry &amp; Database Maintenance
+          </CardTitle>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Manage local database state, restore baseline demo targets, and purge stale scan jobs.
+          </p>
+        </div>
+        <Badge variant="warning">Zero CC / Local Storage</Badge>
+      </CardHeader>
+      <CardContent className="p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-white flex items-center gap-2">
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              Disaster Recovery &amp; Database Backup Snapshot
+            </div>
+            <p className="text-xs text-slate-400 max-w-lg">
+              Exports a non-blocking JSON disaster recovery snapshot of all targets, vulnerabilities, custom rules, audit trails, and configurations with cryptographic SHA-256 verification checksum.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              window.location.href = "/api/backup";
+            }}
+            className="whitespace-nowrap gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-400" />
+            Download Backup (.json)
+          </Button>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-white flex items-center gap-2">
+              <Upload className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Restore Database Backup</span>
+            </div>
+            <p className="text-xs text-slate-400 max-w-lg">
+              Upload a previously exported Veydris JSON backup snapshot to restore targets and custom rules with cryptographic verification.
+            </p>
+          </div>
+          <label className="inline-flex items-center justify-center h-8 px-3 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 cursor-pointer transition-colors whitespace-nowrap gap-1.5">
+            <Upload className={`w-3.5 h-3.5 text-cyan-400 ${restoring ? "animate-spin" : ""}`} />
+            <span>{restoring ? "Restoring..." : "Upload & Restore"}</span>
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              disabled={restoring}
+              onChange={onRestoreFile}
+            />
+          </label>
+        </div>
+
+        {restoreResult && (
+          <div
+            className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+              restoreResult.startsWith("Error")
+                ? "bg-red-950/40 text-red-300 border border-red-500/30"
+                : "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
+            }`}
+          >
+            {restoreResult.startsWith("Error") ? (
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+            )}
+            <span>{restoreResult}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-white flex items-center gap-2">
+              <RotateCcw className="w-3.5 h-3.5 text-brand-400" />
+              Reset &amp; Re-seed Baseline Telemetry
+            </div>
+            <p className="text-xs text-slate-400 max-w-lg">
+              Cleans all current scan records and reloads pristine OWASP Top 10 findings, production targets, and compliance scorecards into SQLite.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={seeding}
+            onClick={onOpenConfirmReseed}
+            className="whitespace-nowrap"
+          >
+            <RotateCcw className={`w-3.5 h-3.5 mr-1.5 ${seeding ? "animate-spin" : ""}`} />
+            {seeding ? "Re-seeding..." : "Re-seed Demo Data"}
+          </Button>
+        </div>
+
+        {seedResult && (
+          <div
+            className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+              seedResult.startsWith("Error")
+                ? "bg-red-950/40 text-red-300 border border-red-500/30"
+                : "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
+            }`}
+          >
+            {seedResult.startsWith("Error") ? (
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+            )}
+            <span>{seedResult}</span>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

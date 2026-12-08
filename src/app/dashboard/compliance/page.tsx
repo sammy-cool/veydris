@@ -118,11 +118,12 @@ export default function CompliancePage() {
               <div>
                 <span className="text-xs text-slate-400">Overall Compliance Readiness</span>
                 <div
-                  className={`text-2xl font-bold mt-1 ${getReadinessColor(
-                    data?.overallReadiness ?? 0
-                  )}`}
+                  className={`text-2xl font-bold mt-1 ${
+                    error ? "text-slate-500" : getReadinessColor(data?.overallReadiness ?? 0)
+                  }`}
                 >
-                  {isLoading ? "..." : `${data?.overallReadiness ?? 0}%`}
+                  {isLoading && "..."}
+                  {!isLoading && (error || !data ? "—" : `${data.overallReadiness}%`)}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">Average across 4 standards</div>
               </div>
@@ -137,7 +138,8 @@ export default function CompliancePage() {
               <div>
                 <span className="text-xs text-slate-400">Compliant Controls</span>
                 <div className="text-2xl font-bold text-emerald-400 mt-1">
-                  {isLoading ? "..." : data?.totalCompliant ?? 0}
+                  {isLoading && "..."}
+                  {!isLoading && (error || !data ? "—" : data.totalCompliant)}
                 </div>
                 <div className="text-[11px] text-emerald-400/80 mt-0.5">Zero active violations</div>
               </div>
@@ -152,7 +154,8 @@ export default function CompliancePage() {
               <div>
                 <span className="text-xs text-slate-400">Non-Compliant Controls</span>
                 <div className="text-2xl font-bold text-rose-400 mt-1">
-                  {isLoading ? "..." : data?.totalNonCompliant ?? 0}
+                  {isLoading && "..."}
+                  {!isLoading && (error || !data ? "—" : data.totalNonCompliant)}
                 </div>
                 <div className="text-[11px] text-rose-400/80 mt-0.5">Blocked by open flaws</div>
               </div>
@@ -203,7 +206,7 @@ export default function CompliancePage() {
                   }`}
                 >
                   <span>{f.label}</span>
-                  {!isLoading && (
+                  {!isLoading && !error && data && (
                     <span
                       className={`text-[10px] px-1.5 py-0.2 rounded-full ${
                         readiness >= 80
@@ -245,9 +248,14 @@ export default function CompliancePage() {
 
         {/* Error State */}
         {error && (
-          <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>{error}</span>
+          <div role="alert" className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <Button size="sm" variant="outline" onClick={loadComplianceData} className="shrink-0">
+              Retry
+            </Button>
           </div>
         )}
 

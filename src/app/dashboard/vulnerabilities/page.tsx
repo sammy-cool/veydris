@@ -126,6 +126,32 @@ function renderVulnerabilityTableRows(
   ));
 }
 
+function syncQueryParamsToUrl(next: Record<string, string>) {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  for (const [k, rawVal] of Object.entries(next)) {
+    const val = rawVal.trim();
+    if (val && val !== "ALL") params.set(k, val);
+    else params.delete(k);
+  }
+  const qs = params.toString();
+  window.history.replaceState(null, "", qs ? `/dashboard/vulnerabilities?${qs}` : "/dashboard/vulnerabilities");
+}
+
+function buildVulnFilterQuery(filters: {
+  severity: string;
+  status: string;
+  targetId: string;
+  q: string;
+}): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.severity !== "ALL") params.append("severity", filters.severity);
+  if (filters.status !== "ALL") params.append("status", filters.status);
+  if (filters.targetId !== "ALL") params.append("targetId", filters.targetId);
+  if (filters.q.trim()) params.append("q", filters.q.trim());
+  return params;
+}
+
 function VulnerabilitiesContent() {
   const sessionUser = useCurrentUser();
   const canOperate = isOperatorOrAdmin(sessionUser.role);
@@ -143,6 +169,7 @@ function VulnerabilitiesContent() {
   const [isRemediationOpen, setIsRemediationOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [targetFilterError, setTargetFilterError] = useState<string | null>(null);
   const [vulnPendingDelete, setVulnPendingDelete] = useState<string | null>(null);
   const [isDeletingVuln, setIsDeletingVuln] = useState(false);
   const activeFetchRef = React.useRef<AbortController | null>(null);
@@ -161,28 +188,21 @@ function VulnerabilitiesContent() {
   const [totalCounts, setTotalCounts] = useState({ all: 0, critical: 0, high: 0, medium: 0, low: 0 });
 
   const updateUrlParams = (newParams: { severity?: string; status?: string; targetId?: string; q?: string }) => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const sev = newParams.severity !== undefined ? newParams.severity : selectedSeverity;
-    const stat = newParams.status !== undefined ? newParams.status : selectedStatus;
-    const tgt = newParams.targetId !== undefined ? newParams.targetId : selectedTargetId;
-    const query = newParams.q !== undefined ? newParams.q : searchQuery;
-
-    if (sev && sev !== "ALL") params.set("severity", sev); else params.delete("severity");
-    if (stat && stat !== "ALL") params.set("status", stat); else params.delete("status");
-    if (tgt && tgt !== "ALL") params.set("targetId", tgt); else params.delete("targetId");
-    if (query && query.trim()) params.set("q", query.trim()); else params.delete("q");
-
-    const newUrl = params.toString() ? `/dashboard/vulnerabilities?${params.toString()}` : "/dashboard/vulnerabilities";
-    window.history.replaceState(null, "", newUrl);
+    syncQueryParamsToUrl({
+      severity: newParams.severity ?? selectedSeverity,
+      status: newParams.status ?? selectedStatus,
+      targetId: newParams.targetId ?? selectedTargetId,
+      q: newParams.q ?? searchQuery,
+    });
   };
 
   const fetchTargetsList = async (signal?: AbortSignal) => {
     try {
+      setTargetFilterError(null);
       const res = await fetch("/api/targets", { signal });
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
-        setLoadError(errData?.error || `Failed to load targets filter list (HTTP ${res.status}).`);
+        setTargetFilterError(errData?.error || `Failed to load targets filter list (HTTP ${res.status}).`);
         return;
       }
       const data = await res.json().catch(() => null);
@@ -191,7 +211,7 @@ function VulnerabilitiesContent() {
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
-      setLoadError("Failed to load targets filter list.");
+      setTargetFilterError("Failed to load targets filter list.");
     }
   };
 
@@ -224,12 +244,12 @@ function VulnerabilitiesContent() {
     try {
       setIsLoading(true);
       setLoadError(null);
-      const params = new URLSearchParams();
-      if (selectedSeverity !== "ALL") params.append("severity", selectedSeverity);
-      if (selectedStatus !== "ALL") params.append("status", selectedStatus);
-      if (selectedTargetId !== "ALL") params.append("targetId", selectedTargetId);
-      const activeQ = queryOverride !== undefined ? queryOverride : searchQuery;
-      if (activeQ) params.append("q", activeQ);
+      const params = buildVulnFilterQuery({
+        severity: selectedSeverity,
+        status: selectedStatus,
+        targetId: selectedTargetId,
+        q: queryOverride ?? searchQuery,
+      });
 
       const res = await fetch(`/api/vulnerabilities?${params.toString()}`, { signal });
       if (res.status === 401) {
@@ -271,6 +291,35 @@ function VulnerabilitiesContent() {
     setSelectedSeverity(severityFromUrl);
     setSelectedStatus(statusFromUrl);
     setSearchQuery(qFromUrl);
+    const controller = new AbortController();
+    const params = buildVulnFilterQuery({
+      severity: severityFromUrl,
+      status: statusFromUrl,
+      targetId: targetFromUrl,
+      q: qFromUrl,
+    });
+    activeFetchRef.current?.abort();
+    activeFetchRef.current = controller;
+    setIsLoading(true);
+    setLoadError(null);
+    fetch(`/api/vulnerabilities?${params.toString()}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (res.status === 401) {
+          window.location.assign("/login");
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+        setVulnerabilities(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => {
+        if (err instanceof Error && err.name === "AbortError") return;
+        setLoadError(err instanceof Error ? err.message : "Failed to load vulnerabilities");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && activeFetchRef.current === controller) setIsLoading(false);
+      });
+    return () => controller.abort();
   }, [searchParams]);
 
   useEffect(() => {
@@ -348,11 +397,14 @@ function VulnerabilitiesContent() {
   const handleExportCsv = async () => {
     setLoadError(null);
     try {
-      const targetParam =
-        selectedTargetId && selectedTargetId !== "ALL"
-          ? `&targetId=${encodeURIComponent(selectedTargetId)}`
-          : "";
-      const res = await fetch(`/api/reports?format=csv${targetParam}`);
+      const params = buildVulnFilterQuery({
+        severity: selectedSeverity,
+        status: selectedStatus,
+        targetId: selectedTargetId,
+        q: searchQuery,
+      });
+      params.set("format", "csv");
+      const res = await fetch(`/api/vulnerabilities?${params.toString()}`);
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         setLoadError(data?.error || `Failed to export CSV (HTTP ${res.status}).`);
@@ -391,6 +443,11 @@ function VulnerabilitiesContent() {
             <Button size="sm" variant="outline" onClick={() => fetchVulnerabilities()}>
               Retry
             </Button>
+          </div>
+        )}
+        {targetFilterError && !loadError && (
+          <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
+            {targetFilterError}
           </div>
         )}
 

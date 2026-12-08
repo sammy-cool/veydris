@@ -15,8 +15,8 @@ interface EngineNode {
 
 const ENGINE_NODES: EngineNode[] = [
   { id: "dast", label: "DAST", tab: "dast", xPct: 79, yPct: 14 },
-  { id: "sast", label: "SAST", tab: "sast", xPct: 92, yPct: 40 },
-  { id: "sbom", label: "SBOM", tab: "sbom", xPct: 85, yPct: 68 },
+  { id: "sast", label: "SAST", tab: "sast", xPct: 86, yPct: 40 },
+  { id: "sbom", label: "SBOM", tab: "sbom", xPct: 84, yPct: 68 },
   { id: "waf", label: "WAF", tab: "sast", xPct: 58, yPct: 88 },
   { id: "bas", label: "BAS", tab: "sbom", xPct: 24, yPct: 81 },
 ];
