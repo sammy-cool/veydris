@@ -5,7 +5,7 @@
   ],
   "rules": {
     "sonarjs/no-duplicate-string": "off",
-    "sonarjs/cognitive-complexity": ["warn", 35],
+    "sonarjs/cognitive-complexity": ["warn", 15],
     "sonarjs/no-nested-conditional": "warn"
   },
   "overrides": [

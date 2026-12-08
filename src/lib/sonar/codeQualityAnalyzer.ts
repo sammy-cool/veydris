@@ -141,7 +141,7 @@ const SAST_RULES: RuleDefinition[] = [
     title: "Command Injection: Dynamic Subprocess Execution",
     cweId: "CWE-78",
     effortMin: 50,
-    pattern: /(?:exec|execSync|spawn|popen|system)\s*\(\s*(?:[`"'].*?\$\{[^}]+\}|[`"'].*?["']\s*\+|req\.(?:query|body|params)|\w*\s*\+)/i,
+    pattern: /(?:(?<![.\w])exec|\b(?:child_process\.exec(?:Sync)?|execSync|execFile(?:Sync)?|spawn(?:Sync)?|popen|system))\s*\(\s*(?:[`"'].*?\$\{[^}]+\}|[`"'].*?["']\s*\+|req\.(?:query|body|params)|\w*\s*\+)/i,
     message: (_, line) => `Line ${line}: Executing system shell commands with concatenated arguments allows arbitrary command injection.`,
     remediation: "Use `execFile` or `spawn` with an array of fixed arguments and `shell: false`. Avoid passing commands to a shell interpreter.",
   },
@@ -163,7 +163,7 @@ const SAST_RULES: RuleDefinition[] = [
     title: "Insecure Deserialization: Unsafe Object Loading",
     cweId: "CWE-502",
     effortMin: 50,
-    pattern: /(?:yaml\.(?:load|unsafe_load)\s*\([^)]*(?!SafeLoader)|pickle\.(?:loads?|Unpickler)|unserialize\s*\(|deserialize\s*\()/i,
+    pattern: /(?:yaml\.(?:load|unsafe_load)\s*\((?![^)]*SafeLoader)|pickle\.(?:loads?|Unpickler)|unserialize\s*\(|deserialize\s*\()/i,
     message: (_, line) => `Line ${line}: Untrusted object deserialization detected. Allows arbitrary code execution and object injection.`,
     remediation: "Use safe deserialization parsers (e.g., `yaml.safe_load()`, `JSON.parse()`). Never unpickle or unserialize untrusted user payloads.",
   },
@@ -317,7 +317,7 @@ const SAST_RULES: RuleDefinition[] = [
     severity: "MAJOR",
     title: "Single-line Control Flow Without Braces Misleading Indentation",
     effortMin: 10,
-    pattern: /^\s*(?:if|for|while)\s*\([^)]+\)\s+[^{\s]+.*[\r\n]+\s{4,}[a-zA-Z]/,
+    pattern: /^\s*(?:if|for|while)\s*\([^)]+\)\s+[^{\s;][^;]*;\s*$/,
     message: (_, line) => `Line ${line}: Control structure without enclosing curly braces can lead to logic bugs when lines are added.`,
     remediation: "Always enclose control statements in curly braces `{ ... }`.",
   },
@@ -375,60 +375,80 @@ const SAST_RULES: RuleDefinition[] = [
   },
 ];
 
+function hasOddPrecedingBackslashes(chars: string[], index: number): boolean {
+  let count = 0;
+  for (let j = index - 1; j >= 0 && chars[j] === "\\"; j--) {
+    count++;
+  }
+  return count % 2 === 1;
+}
+
+function advanceStringLiteral(chars: string[], i: number, inString: string | null): string | null {
+  const c = chars[i];
+  if (c !== '"' && c !== "'" && c !== "`") return inString;
+  if (hasOddPrecedingBackslashes(chars, i)) return inString;
+  if (!inString) return c;
+  return c === inString ? null : inString;
+}
+
+function blankUntilEndOfLine(chars: string[], start: number): number {
+  let i = start;
+  while (i < chars.length && chars[i] !== "\n" && chars[i] !== "\r") {
+    chars[i] = " ";
+    i++;
+  }
+  return i;
+}
+
+function blankBlockChar(chars: string[], i: number): boolean {
+  if (chars[i] === "*" && chars[i + 1] === "/") {
+    chars[i] = " ";
+    chars[i + 1] = " ";
+    return true;
+  }
+  if (chars[i] !== "\n" && chars[i] !== "\r") chars[i] = " ";
+  return false;
+}
+
+function stepNonBlockComment(chars: string[], i: number, allowHashComments: boolean): number {
+  const c = chars[i];
+  const next = chars[i + 1];
+  const isLineComment = (c === "/" && next === "/") || (allowHashComments && c === "#");
+  return isLineComment ? blankUntilEndOfLine(chars, i) + 1 : i + 1;
+}
+
 function cleanCommentsPreservingLayout(source: string, allowHashComments = false): string {
   const chars = source.split("");
   let inBlock = false;
   let inString: string | null = null;
+  let i = 0;
 
-  for (let i = 0; i < chars.length; i++) {
+  while (i < chars.length) {
     const c = chars[i];
-    const next = chars[i + 1];
 
     if (!inBlock && (c === '"' || c === "'" || c === "`")) {
-      const isEscaped = i > 0 && chars[i - 1] === "\\";
-      if (!isEscaped) {
-        if (!inString) {
-          inString = c;
-        } else if (c === inString) {
-          inString = null;
-        }
-      }
+      inString = advanceStringLiteral(chars, i, inString);
+      i++;
       continue;
     }
-
     if (inString) {
+      i++;
       continue;
     }
-
-    if (!inBlock && c === "/" && next === "*") {
+    if (inBlock) {
+      const closed = blankBlockChar(chars, i);
+      inBlock = !closed;
+      i += closed ? 2 : 1;
+      continue;
+    }
+    if (c === "/" && chars[i + 1] === "*") {
       inBlock = true;
       chars[i] = " ";
       chars[i + 1] = " ";
-      i++;
+      i += 2;
       continue;
     }
-
-    if (inBlock && c === "*" && next === "/") {
-      inBlock = false;
-      chars[i] = " ";
-      chars[i + 1] = " ";
-      i++;
-      continue;
-    }
-
-    if (inBlock) {
-      if (c !== "\n" && c !== "\r") {
-        chars[i] = " ";
-      }
-      continue;
-    }
-
-    if ((c === "/" && next === "/") || (allowHashComments && c === "#")) {
-      while (i < chars.length && chars[i] !== "\n" && chars[i] !== "\r") {
-        chars[i] = " ";
-        i++;
-      }
-    }
+    i = stepNonBlockComment(chars, i, allowHashComments);
   }
 
   return chars.join("");
@@ -614,14 +634,14 @@ export class CodeQualityAnalyzer {
     language: string = "typescript"
   ): CodeQualityReport {
     const rawLines = sourceCode.split(/\r?\n/);
-    const { linesOfCode, commentLines, blankLines } = computeLineCounts(rawLines);
-    const { cyclomaticComplexity, cognitiveComplexity } = computeComplexity(rawLines);
-
     const allowHash = ["python", "ruby", "shell", "bash", "yaml", "yml", "dockerfile", "toml"].includes(
       language.toLowerCase()
     );
     const strippedCode = cleanCommentsPreservingLayout(sourceCode, allowHash);
     const strippedLines = strippedCode.split(/\r?\n/);
+
+    const { linesOfCode, commentLines, blankLines } = computeLineCounts(rawLines);
+    const { cyclomaticComplexity, cognitiveComplexity } = computeComplexity(strippedLines);
 
     const issues = runSastRules(rawLines, strippedLines, fileName);
     runAstRules(sourceCode, fileName, language, issues);
@@ -644,18 +664,19 @@ export class CodeQualityAnalyzer {
       }
     }
 
-    if (cyclomaticComplexity > 15) {
+    if (cognitiveComplexity > 15 || cyclomaticComplexity > 15) {
+      const maxComplexity = Math.max(cognitiveComplexity, cyclomaticComplexity);
       issues.push({
         id: `ISSUE-COMPLEXITY`,
         category: "CODE_SMELL",
-        severity: cyclomaticComplexity > 25 ? "CRITICAL" : "MAJOR",
+        severity: maxComplexity > 25 ? "CRITICAL" : "MAJOR",
         ruleId: "S3776",
         title: "Cognitive/Cyclomatic Complexity Is Too High",
-        message: `File cyclomatic complexity is ${cyclomaticComplexity} (threshold: 15). High complexity leads to low maintainability and higher defect rate.`,
+        message: `Function/file complexity is ${maxComplexity} (cognitive: ${cognitiveComplexity}, cyclomatic: ${cyclomaticComplexity}, threshold: 15). High complexity leads to low maintainability and higher defect rate.`,
         line: 1,
-        snippet: `Cyclomatic Complexity: ${cyclomaticComplexity}`,
+        snippet: `Cognitive: ${cognitiveComplexity}, Cyclomatic: ${cyclomaticComplexity}`,
         filePath: fileName,
-        effortMin: Math.min(120, (cyclomaticComplexity - 15) * 10),
+        effortMin: Math.min(120, (maxComplexity - 15) * 10),
         remediation: "Decompose complex logic into smaller single-responsibility helper functions.",
       });
     }

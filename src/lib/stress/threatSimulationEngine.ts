@@ -175,6 +175,8 @@ const SQL_ERROR_SIGNATURES = [
   "ora-01756",
 ];
 
+import { readBoundedText } from "@/lib/scanner/safeFetch";
+
 async function defaultSendHttpProbe(
   url: string,
   method: string,
@@ -193,9 +195,8 @@ async function defaultSendHttpProbe(
       signal: controller.signal,
       redirect: "manual",
     });
-    clearTimeout(timer);
 
-    const text = await res.text().catch(() => "");
+    const text = await readBoundedText(res, 4096).catch(() => "");
     const flatHeaders: Record<string, string> = {};
     res.headers.forEach((v, k) => {
       flatHeaders[k.toLowerCase()] = v;
@@ -205,16 +206,17 @@ async function defaultSendHttpProbe(
       status: res.status,
       latencyMs: Math.max(1, Date.now() - start),
       headers: flatHeaders,
-      bodySnippet: text.slice(0, 4096),
+      bodySnippet: text,
     };
   } catch {
-    clearTimeout(timer);
     return {
       status: 0,
       latencyMs: Math.max(1, Date.now() - start),
       headers: {},
       bodySnippet: "",
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -295,8 +297,11 @@ function evaluateHttpProbeVerdict(
     return { blocked: false, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" };
   }
 
-  if (probe.status === 400 || probe.status === 422 || probe.status === 405) {
+  if (probe.status === 400 || probe.status === 422) {
     return { blocked: true, threatVerdict: "BLOCKED_BY_WAF" };
+  }
+  if (probe.status === 405) {
+    return { blocked: false, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" };
   }
 
   if (tmpl.category === "BRUTE_FORCE" && probe.status === 401) {
@@ -407,11 +412,12 @@ export async function executeLiveThreatProbes(
   const templates = getThreatTemplatesForVector(vector);
   const audits: ThreatPayloadAudit[] = [];
 
+  const cleanHost = parsedUrl.hostname.replace(/^\[|\]$/g, "");
   for (let idx = 0; idx < templates.length; idx++) {
     const tmpl = templates[idx];
     const audit =
       tmpl.category === "PORT_RECON"
-        ? await executePortReconAudit(parsedUrl.hostname, tmpl, idx, transport)
+        ? await executePortReconAudit(cleanHost, tmpl, idx, transport)
         : await executeHttpThreatAudit(parsedUrl, tmpl, idx, transport);
     audits.push(audit);
   }
@@ -467,10 +473,10 @@ export function buildThreatPayloadAudits(
 }
 
 export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThreatScorecard {
-  const total = Math.max(1, audits.length);
+  const total = audits.length;
   const blockedCount = audits.filter((a) => a.blocked).length;
-  const bypassedCount = total - blockedCount;
-  const deflectionRatePct = Math.round((blockedCount / total) * 1000) / 10;
+  const bypassedCount = total === 0 ? 0 : total - blockedCount;
+  const deflectionRatePct = total === 0 ? 0 : Math.round((blockedCount / total) * 1000) / 10;
 
   let securityPostureGrade: CyberThreatScorecard["securityPostureGrade"] = "HIGHLY_VULNERABLE";
   if (deflectionRatePct >= 90) {

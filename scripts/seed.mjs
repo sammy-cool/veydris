@@ -20,74 +20,85 @@ const prisma = tursoUrl
     })
   : new PrismaClient();
 
+async function syncTursoSchemaIfNeeded() {
+  if (!tursoUrl) return;
+  const schemaSqlPath = path.resolve(process.cwd(), "prisma/schema.sql");
+  if (!fs.existsSync(schemaSqlPath)) return;
+
+  const sql = fs.readFileSync(schemaSqlPath, "utf8");
+  const statements = sql
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("--"))
+    .join("\n")
+    .split(";")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  const tableStatements = statements.filter((s) => s.toUpperCase().startsWith("CREATE TABLE"));
+  const indexStatements = statements.filter((s) => !s.toUpperCase().startsWith("CREATE TABLE"));
+
+  for (const stmt of tableStatements) {
+    await prisma.$executeRawUnsafe(stmt);
+  }
+  const tables = [
+    "User",
+    "Target",
+    "ApiKey",
+    "CustomRule",
+    "WebhookConfig",
+    "ScanSchedule",
+    "CodeAnalysis",
+    "AuditLog",
+    "SonarConfig",
+  ];
+  const colsByTable = {};
+  for (const table of tables) {
+    const tableCols = await prisma.$queryRawUnsafe(`PRAGMA table_info("${table}");`);
+    colsByTable[table] = new Set((tableCols || []).map((c) => c.name));
+  }
+  const colMigrations = [
+    ["User", "workspaceId", 'ALTER TABLE "User" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+    ["User", "disabled", 'ALTER TABLE "User" ADD COLUMN "disabled" BOOLEAN NOT NULL DEFAULT false'],
+    ["User", "tokenVersion", 'ALTER TABLE "User" ADD COLUMN "tokenVersion" INTEGER NOT NULL DEFAULT 1'],
+    ["User", "recoveryCodesHash", 'ALTER TABLE "User" ADD COLUMN "recoveryCodesHash" TEXT'],
+    ["Target", "workspaceId", 'ALTER TABLE "Target" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+    ["ApiKey", "workspaceId", 'ALTER TABLE "ApiKey" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+    ["ApiKey", "role", 'ALTER TABLE "ApiKey" ADD COLUMN "role" TEXT NOT NULL DEFAULT \'OPERATOR\''],
+    ["ApiKey", "expiresAt", 'ALTER TABLE "ApiKey" ADD COLUMN "expiresAt" DATETIME'],
+    ["CustomRule", "workspaceId", 'ALTER TABLE "CustomRule" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+    ["WebhookConfig", "workspaceId", 'ALTER TABLE "WebhookConfig" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+    ["ScanSchedule", "workspaceId", 'ALTER TABLE "ScanSchedule" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+    ["CodeAnalysis", "workspaceId", 'ALTER TABLE "CodeAnalysis" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+    ["AuditLog", "workspaceId", 'ALTER TABLE "AuditLog" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+    ["SonarConfig", "workspaceId", 'ALTER TABLE "SonarConfig" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
+  ];
+  for (const [table, col, ddl] of colMigrations) {
+    if (colsByTable[table] && !colsByTable[table].has(col)) {
+      await prisma.$executeRawUnsafe(ddl);
+    }
+  }
+  for (const stmt of indexStatements) {
+    await prisma.$executeRawUnsafe(stmt);
+  }
+  console.log(`[Turso] Synchronized ${statements.length} idempotent schema DDL statements.`);
+}
+
 async function main() {
   console.log("Seeding Veydris security database...");
 
-  // If Turso is configured, ensure DDL tables exist before querying
-  if (tursoUrl) {
-    try {
-      const schemaSqlPath = path.resolve(process.cwd(), "prisma/schema.sql");
-      if (fs.existsSync(schemaSqlPath)) {
-        const sql = fs.readFileSync(schemaSqlPath, "utf8");
-        const statements = sql
-          .split("\n")
-          .filter((line) => !line.trim().startsWith("--"))
-          .join("\n")
-          .split(";")
-          .map((s) => s.trim())
-          .filter((s) => s.length > 0);
-        const tableStatements = statements.filter((s) => s.toUpperCase().startsWith("CREATE TABLE"));
-        const indexStatements = statements.filter((s) => !s.toUpperCase().startsWith("CREATE TABLE"));
+  // If Turso is configured, ensure DDL tables exist before querying (fail fast on sync errors)
+  await syncTursoSchemaIfNeeded();
 
-        for (const stmt of tableStatements) {
-          await prisma.$executeRawUnsafe(stmt);
-        }
-        const tables = [
-          "User",
-          "Target",
-          "ApiKey",
-          "CustomRule",
-          "WebhookConfig",
-          "ScanSchedule",
-          "CodeAnalysis",
-          "AuditLog",
-          "SonarConfig",
-        ];
-        const colsByTable = {};
-        for (const table of tables) {
-          const tableCols = await prisma.$queryRawUnsafe(`PRAGMA table_info("${table}");`);
-          colsByTable[table] = new Set((tableCols || []).map((c) => c.name));
-        }
-        const colMigrations = [
-          ["User", "workspaceId", 'ALTER TABLE "User" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-          ["User", "disabled", 'ALTER TABLE "User" ADD COLUMN "disabled" BOOLEAN NOT NULL DEFAULT false'],
-          ["User", "tokenVersion", 'ALTER TABLE "User" ADD COLUMN "tokenVersion" INTEGER NOT NULL DEFAULT 1'],
-          ["User", "recoveryCodesHash", 'ALTER TABLE "User" ADD COLUMN "recoveryCodesHash" TEXT'],
-          ["Target", "workspaceId", 'ALTER TABLE "Target" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-          ["ApiKey", "workspaceId", 'ALTER TABLE "ApiKey" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-          ["ApiKey", "role", 'ALTER TABLE "ApiKey" ADD COLUMN "role" TEXT NOT NULL DEFAULT \'OPERATOR\''],
-          ["ApiKey", "expiresAt", 'ALTER TABLE "ApiKey" ADD COLUMN "expiresAt" DATETIME'],
-          ["CustomRule", "workspaceId", 'ALTER TABLE "CustomRule" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-          ["WebhookConfig", "workspaceId", 'ALTER TABLE "WebhookConfig" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-          ["ScanSchedule", "workspaceId", 'ALTER TABLE "ScanSchedule" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-          ["CodeAnalysis", "workspaceId", 'ALTER TABLE "CodeAnalysis" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-          ["AuditLog", "workspaceId", 'ALTER TABLE "AuditLog" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-          ["SonarConfig", "workspaceId", 'ALTER TABLE "SonarConfig" ADD COLUMN "workspaceId" TEXT NOT NULL DEFAULT \'ws_default\''],
-        ];
-        for (const [table, col, ddl] of colMigrations) {
-          if (colsByTable[table] && !colsByTable[table].has(col)) {
-            await prisma.$executeRawUnsafe(ddl);
-          }
-        }
-        for (const stmt of indexStatements) {
-          await prisma.$executeRawUnsafe(stmt);
-        }
-        console.log(`[Turso] Synchronized ${statements.length} idempotent schema DDL statements.`);
-      }
-    } catch (err) {
-      console.warn("Turso schema DDL sync note:", err.message);
-    }
-  }
+  // Ensure default workspace record always exists cleanly in both prod and dev
+  await prisma.workspace.upsert({
+    where: { id: "ws_default" },
+    update: {},
+    create: {
+      id: "ws_default",
+      name: "Default SecOps Workspace",
+      slug: "default-secops",
+      plan: "FREE",
+    },
+  });
 
   const isProduction = process.env.NODE_ENV === "production";
   const forceDemo = process.argv.includes("--force-demo");
@@ -137,7 +148,7 @@ async function main() {
   });
 
   // Target 3: Auth Gateway
-  const authGw = await prisma.target.create({
+  await prisma.target.create({
     data: {
       name: "Auth & Identity Provider",
       url: "https://auth.veydris.io",

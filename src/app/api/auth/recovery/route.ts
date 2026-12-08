@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Too many verification attempts. Please retry shortly." },
-        { status: 429 }
+        { status: 429, headers: { "Retry-After": String(rl.resetSeconds) } }
       );
     }
 
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Too many password reset attempts. Please retry shortly." },
-        { status: 429 }
+        { status: 429, headers: { "Retry-After": String(rl.resetSeconds) } }
       );
     }
 
@@ -70,11 +70,12 @@ export async function POST(req: Request) {
 
     if (
       typeof password !== "string" ||
-      password.length < AUTH_CONSTANTS.MIN_PASSWORD_LENGTH
+      password.length < AUTH_CONSTANTS.MIN_PASSWORD_LENGTH ||
+      password.length > 256
     ) {
       return NextResponse.json(
         {
-          error: `Password must be at least ${AUTH_CONSTANTS.MIN_PASSWORD_LENGTH} characters long.`,
+          error: `Password must be between ${AUTH_CONSTANTS.MIN_PASSWORD_LENGTH} and 256 characters long.`,
         },
         { status: 400 }
       );

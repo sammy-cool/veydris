@@ -2,10 +2,12 @@
 const isProd = process.env.NODE_ENV === 'production';
 const nextBuildPrechecked = process.env.NEXT_BUILD_PRECHECKED === '1';
 
-const sentinelUrl = process.env.NEXT_PUBLIC_SENTINEL_URL || 'https://sentinel-e73v.onrender.com/sdk/sentinel.js';
+const sentinelUrl = process.env.NEXT_PUBLIC_SENTINEL_URL?.trim() || 'https://sentinel-e73v.onrender.com/sdk/sentinel.js';
+const sentinelProjectId = process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID?.trim() || 'proj_veydris_secops';
+const sentinelKey = process.env.NEXT_PUBLIC_SENTINEL_KEY?.trim() || 'sent_pk_veydris_telemetry';
 let sentinelOrigin = '';
 try {
-  if (process.env.NEXT_PUBLIC_SENTINEL_ENABLED !== 'false' && sentinelUrl) {
+  if (process.env.NEXT_PUBLIC_SENTINEL_ENABLED !== 'false' && sentinelUrl && sentinelProjectId && sentinelKey) {
     sentinelOrigin = new URL(sentinelUrl).origin;
   }
 } catch {

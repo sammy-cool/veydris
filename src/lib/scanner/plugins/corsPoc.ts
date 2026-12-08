@@ -61,7 +61,7 @@ export class CorsExploitPocPlugin implements ISecurityScannerPlugin {
 
     let parsedTarget: URL;
     try {
-      parsedTarget = new URL(ctx.targetUrl.startsWith("http") ? ctx.targetUrl : `https://${ctx.targetUrl}`);
+      parsedTarget = new URL(/^https?:\/\//i.test(ctx.targetUrl) ? ctx.targetUrl : `https://${ctx.targetUrl}`);
     } catch {
       return { pluginName: this.name, durationMs: 0, findings: [], logs };
     }

@@ -59,23 +59,31 @@ export class SonarQubeClient {
       const cleanUrl = serverUrl.replace(/\/+$/, "");
       const headers: Record<string, string> = {};
 
-      if (token && token.trim()) {
+      const hasToken = Boolean(token && token.trim());
+      if (hasToken) {
         const encoded = Buffer.from(`${token.trim()}:`).toString("base64");
         headers["Authorization"] = `Basic ${encoded}`;
       }
 
-      // Try authentication validate first
+      // Try authentication validate first when credentials were supplied or endpoint exists
       const authRes = await fetch(`${cleanUrl}/api/authentication/validate`, {
         headers,
         redirect: "manual",
         signal: AbortSignal.timeout(5000),
       });
 
+      if (hasToken && (authRes.status === 401 || authRes.status === 403)) {
+        await authRes.body?.cancel().catch(() => {});
+        return { success: false, error: "Invalid SonarQube authentication token." };
+      }
+
       if (authRes.ok) {
-        const authData = await authRes.json();
-        if (authData.valid === false) {
+        const authData = await authRes.json().catch(() => ({ valid: true }));
+        if (hasToken && authData.valid === false) {
           return { success: false, error: "Invalid SonarQube authentication token." };
         }
+      } else {
+        await authRes.body?.cancel().catch(() => {});
       }
 
       // Try system status endpoint
@@ -86,7 +94,7 @@ export class SonarQubeClient {
       });
 
       if (statusRes.ok) {
-        const statusData = await statusRes.json();
+        const statusData = await statusRes.json().catch(() => ({}));
         return {
           success: true,
           serverVersion: statusData.version || "Cloud",
@@ -94,12 +102,15 @@ export class SonarQubeClient {
         };
       }
 
-      // If status returned 401/403 but auth was attempted
+      await statusRes.body?.cancel().catch(() => {});
       if (statusRes.status === 401 || statusRes.status === 403) {
         return { success: false, error: "Authentication failed: invalid Sonar token or permissions." };
       }
 
-      return { success: true, serverVersion: "SonarCloud / Remote", status: "ONLINE" };
+      return {
+        success: false,
+        error: `Unexpected Sonar server response (HTTP ${statusRes.status}) from /api/system/status.`,
+      };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Connection timed out";
       return {

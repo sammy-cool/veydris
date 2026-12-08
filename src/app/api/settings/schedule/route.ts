@@ -69,7 +69,10 @@ export async function POST(req: Request) {
         safeFrequency = parsedFreq.data;
       }
     }
-    let safeEnabled = typeof enabled === "boolean" ? enabled : Boolean(enabled);
+    if (typeof enabled !== "boolean") {
+      return NextResponse.json({ error: "'enabled' must be a boolean." }, { status: 400 });
+    }
+    let safeEnabled = enabled;
     if (isManualMode) {
       safeEnabled = false;
     }
@@ -81,7 +84,7 @@ export async function POST(req: Request) {
     });
 
     let auditExecution = null;
-    if (triggerNow) {
+    if (triggerNow === true) {
       auditExecution = await triggerScheduledAuditsIfDue({ workspaceId: rbac.auth.workspaceId });
     }
 

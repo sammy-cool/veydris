@@ -5,7 +5,59 @@ import {
   ScanFindingInput,
 } from "@/lib/domain/ports";
 import crypto from "node:crypto";
-import { safeScannerFetch } from "@/lib/scanner/safeFetch";
+import http from "node:http";
+import https from "node:https";
+import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+
+async function probeWebSocketUpgradeStatus(targetUrl: string, timeoutMs = 2500): Promise<number | null> {
+  const ssrfCheck = await validateSsrfTarget(targetUrl);
+  if (!ssrfCheck.valid) {
+    throw new Error(`SSRF Security Violation: ${ssrfCheck.error}`);
+  }
+  const parsed = new URL(targetUrl);
+  const wsKey = crypto.randomBytes(16).toString("base64");
+  const mod = parsed.protocol === "https:" ? https : http;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(code);
+    };
+
+    const req = mod.request(
+      targetUrl,
+      {
+        method: "GET",
+        timeout: timeoutMs,
+        headers: {
+          "Upgrade": "websocket",
+          "Connection": "Upgrade",
+          "Sec-WebSocket-Key": wsKey,
+          "Sec-WebSocket-Version": "13",
+          "Origin": "https://attacker-origin.veydris.test",
+          "User-Agent": "Veydris-WebSocket-Audit/1.0",
+        },
+      },
+      (res) => {
+        res.resume();
+        finish(res.statusCode ?? null);
+      }
+    );
+
+    req.on("upgrade", (res, socket) => {
+      socket.destroy();
+      finish(res.statusCode ?? 101);
+    });
+    req.on("timeout", () => {
+      req.destroy();
+      finish(null);
+    });
+    req.on("error", () => finish(null));
+    req.end();
+  });
+}
 
 export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
   public name = "WebSocket Security & CSWSH Auditor";
@@ -45,12 +97,14 @@ export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
 
     let parsedTarget: URL;
     try {
-      parsedTarget = new URL(httpNormalized.startsWith("http") ? httpNormalized : `https://${httpNormalized}`);
+      const normalizedWithScheme = /^https?:\/\//i.test(httpNormalized)
+        ? httpNormalized
+        : `https://${httpNormalized}`;
+      parsedTarget = new URL(normalizedWithScheme);
     } catch {
       return { pluginName: this.name, durationMs: 0, findings: [], logs };
     }
 
-    // 1. Unencrypted ws:// protocol warning if target uses plaintext ws
     if (isPlaintextWs) {
       findings.push({
         title: "Insecure Cleartext WebSocket Transport (ws://)",
@@ -64,29 +118,12 @@ export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
       });
     }
 
-    // 2. Active WebSocket Handshake Probe with Untrusted Origin
     const candidatePaths = ["/ws", "/socket.io/?EIO=4&transport=websocket", "/cable"];
     for (const wsPath of candidatePaths) {
       try {
         const testUrl = new URL(wsPath, parsedTarget.origin).toString();
-        const wsKey = crypto.randomBytes(16).toString("base64");
-        const res = await safeScannerFetch(
-          testUrl,
-          {
-            method: "GET",
-            headers: {
-              "Upgrade": "websocket",
-              "Connection": "Upgrade",
-              "Sec-WebSocket-Key": wsKey,
-              "Sec-WebSocket-Version": "13",
-              "Origin": "https://attacker-origin.veydris.test",
-              "User-Agent": "Veydris-WebSocket-Audit/1.0",
-            },
-          },
-          2500
-        ).catch(() => null);
-
-        if (res && res.status === 101) {
+        const status = await probeWebSocketUpgradeStatus(testUrl, 2500);
+        if (status === 101) {
           findings.push({
             title: "Cross-Site WebSocket Hijacking (CSWSH) via Unvalidated Origin",
             severity: "HIGH",
@@ -99,10 +136,8 @@ export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
             remediation: "Check and reject unexpected Origin headers during the HTTP upgrade handshake before switching protocols.",
           });
           logs.push(`[WebSocketAuditor] [ALERT] CSWSH origin vulnerability confirmed on ${wsPath}`);
-          await res.body?.cancel().catch(() => {});
           break;
         }
-        await res?.body?.cancel().catch(() => {});
       } catch (err: unknown) {
         logs.push(
           `[WebSocketAuditor] Probe error on ${wsPath}: ${err instanceof Error ? err.message : String(err)}`
@@ -111,7 +146,6 @@ export class WebSocketSecurityPlugin implements ISecurityScannerPlugin {
     }
 
     logs.push(`[WebSocketAuditor] Completed audit with ${findings.length} findings.`);
-
     return {
       pluginName: this.name,
       durationMs: Date.now() - startTime,

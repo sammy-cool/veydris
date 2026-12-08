@@ -140,14 +140,11 @@ export async function enumerateSubdomains(
     // Non-wildcard
   }
 
-  const probeSubdomain = async (sub: string): Promise<DiscoveredSubdomain | null> => {
-    const fqdn = `${sub}.${domain}`;
-    const startTime = Date.now();
-
-    let ipAddresses: string[] = [];
-    let cnames: string[] = [];
-
-    // Parallel DNS resolution across IPv4, IPv6 (AAAA), and CNAME
+  const resolveSubdomainRecords = async (
+    fqdn: string
+  ): Promise<{ ipAddresses: string[]; cnames: string[] }> => {
+    const ipAddresses: string[] = [];
+    const cnames: string[] = [];
     const [aResult, aaaaResult, cnameResult] = await Promise.allSettled([
       withDnsTimeout(resolve4(fqdn)),
       withDnsTimeout(resolve6(fqdn)),
@@ -157,24 +154,60 @@ export async function enumerateSubdomains(
     if (aResult.status === "fulfilled" && aResult.value.length > 0) {
       ipAddresses.push(...aResult.value);
     }
-
     if (aaaaResult.status === "fulfilled" && aaaaResult.value.length > 0) {
       ipAddresses.push(...aaaaResult.value);
     }
-
     if (cnameResult.status === "fulfilled" && cnameResult.value.length > 0) {
       cnames.push(...cnameResult.value);
     }
+    return { ipAddresses, cnames };
+  };
 
-    // Filter out wildcard false-positive IPs
-    if (wildcardIps.size > 0) {
-      ipAddresses = ipAddresses.filter((ip) => !wildcardIps.has(ip));
-      if (ipAddresses.length === 0 && cnames.length === 0) {
+  const probeSubdomainHttp = async (
+    fqdn: string
+  ): Promise<{ httpStatus?: number; server?: string }> => {
+    const fetchSub = async (protocol: "https" | "http"): Promise<Response | null> => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+      try {
+        return await fetch(`${protocol}://${fqdn}`, {
+          method: "GET",
+          signal: controller.signal,
+          redirect: "manual",
+          headers: { "User-Agent": "Veydris-Asset-Discovery/1.0" },
+        });
+      } catch {
         return null;
+      } finally {
+        clearTimeout(timeoutId);
       }
-    }
+    };
 
-    // If neither A/AAAA nor CNAME resolved, it's not active
+    try {
+      const res = (await fetchSub("https")) ?? (await fetchSub("http"));
+      if (!res) return {};
+      const httpStatus = res.status;
+      const server = res.headers.get("server") || undefined;
+      await res.body?.cancel().catch(() => {});
+      return { httpStatus, server };
+    } catch {
+      return {};
+    }
+  };
+
+  const probeSubdomain = async (sub: string): Promise<DiscoveredSubdomain | null> => {
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(sub)) {
+      return null;
+    }
+    const fqdn = `${sub}.${domain}`;
+    const startTime = Date.now();
+
+    const resolved = await resolveSubdomainRecords(fqdn);
+    const cnames = resolved.cnames;
+    const ipAddresses = wildcardIps.size > 0
+      ? resolved.ipAddresses.filter((ip) => !wildcardIps.has(ip))
+      : resolved.ipAddresses;
+
     if (ipAddresses.length === 0 && cnames.length === 0) {
       return null;
     }
@@ -196,46 +229,14 @@ export async function enumerateSubdomains(
       };
     }
 
-    // Active HTTP probe to check responsiveness & server header
-    let isAlive = true;
-    let httpStatus: number | undefined;
-    let server: string | undefined;
-
-    const fetchSub = async (protocol: "https" | "http"): Promise<Response | null> => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
-      try {
-        return await fetch(`${protocol}://${fqdn}`, {
-          method: "GET",
-          signal: controller.signal,
-          redirect: "manual",
-          headers: { "User-Agent": "Veydris-Asset-Discovery/1.0" },
-        });
-      } catch {
-        return null;
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    };
-
-    try {
-      const res = (await fetchSub("https")) ?? (await fetchSub("http"));
-
-      if (res) {
-        httpStatus = res.status;
-        server = res.headers.get("server") || undefined;
-        await res.body?.cancel().catch(() => {});
-      }
-    } catch {
-      // DNS resolved but HTTP timed out or refused
-    }
+    const { httpStatus, server } = await probeSubdomainHttp(fqdn);
 
     return {
       subdomain: sub,
       fqdn,
       ipAddresses,
       cnames,
-      isAlive,
+      isAlive: true,
       httpStatus,
       server,
       responseTimeMs: Date.now() - startTime,

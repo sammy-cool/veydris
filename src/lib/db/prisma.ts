@@ -11,18 +11,32 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
   sqlitePragmasInitialized?: boolean;
   tursoSchemaInitialized?: boolean;
+  tursoSchemaPromise?: Promise<void>;
 };
 
 export function getTursoConfig(): { url: string; authToken?: string } | null {
+  const rawTurso = process.env.TURSO_DATABASE_URL?.trim();
+  const rawDb = process.env.DATABASE_URL?.trim();
   const tursoUrl =
-    process.env.TURSO_DATABASE_URL ||
-    (process.env.DATABASE_URL?.startsWith("libsql://") || process.env.DATABASE_URL?.startsWith("https://")
-      ? process.env.DATABASE_URL
+    rawTurso ||
+    (rawDb && (rawDb.startsWith("libsql://") || rawDb.startsWith("https://"))
+      ? rawDb
       : undefined);
 
   if (!tursoUrl) return null;
 
-  const authToken = process.env.TURSO_AUTH_TOKEN || process.env.TURSO_TOKEN;
+  try {
+    const parsed = new URL(tursoUrl);
+    if (!["libsql:", "https:", "http:", "wss:", "ws:"].includes(parsed.protocol)) {
+      console.warn("[DB] Ignoring invalid Turso URL scheme:", parsed.protocol);
+      return null;
+    }
+  } catch {
+    console.warn("[DB] Ignoring malformed Turso URL value.");
+    return null;
+  }
+
+  const authToken = (process.env.TURSO_AUTH_TOKEN || process.env.TURSO_TOKEN)?.trim();
   return { url: tursoUrl, authToken: authToken || undefined };
 }
 
@@ -52,9 +66,8 @@ function createPrismaClient(): PrismaClient {
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-}
+// Persist single shared PrismaClient across Next.js App Router route chunks in all environments
+globalForPrisma.prisma = prisma;
 
 /**
  * Automatically provision and migrate idempotent DDL statements (tables + indexes)
@@ -113,9 +126,8 @@ export async function ensureSqlitePragmas(): Promise<void> {
   if (globalForPrisma.sqlitePragmasInitialized) return;
 
   if (isTursoActive()) {
-    globalForPrisma.sqlitePragmasInitialized = true;
-    // Sync Turso DDL asynchronously in the background so cold-start /api/health checks never stall >5s
-    void ensureTursoSchema().catch(() => {});
+    await ensureTursoSchema();
+    globalForPrisma.sqlitePragmasInitialized = Boolean(globalForPrisma.tursoSchemaInitialized);
     return;
   }
 
@@ -125,11 +137,13 @@ export async function ensureSqlitePragmas(): Promise<void> {
     await prisma.$queryRawUnsafe("PRAGMA busy_timeout = 5000;");
     await prisma.$queryRawUnsafe("PRAGMA synchronous = NORMAL;");
     globalForPrisma.sqlitePragmasInitialized = true;
-  } catch {
-    // Non-fatal if unsupported or already configured
+  } catch (err: unknown) {
+    console.warn("[DB] SQLite PRAGMA initialization notice:", (err as Error)?.message ?? err);
   }
 }
 
 // Automatically initiate WAL PRAGMAs or Turso schema synchronization
-ensureSqlitePragmas().catch(() => {});
+ensureSqlitePragmas().catch((err: unknown) => {
+  console.warn("[DB] Startup DB initialization notice:", (err as Error)?.message ?? err);
+});
 

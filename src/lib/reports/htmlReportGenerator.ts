@@ -89,7 +89,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
       case "FAIL":
         return `<span style="background:#881337;color:#fda4af;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">FAIL</span>`;
       default:
-        return `<span style="background:#1e293b;color:#94a3b8;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">${status}</span>`;
+        return `<span style="background:#1e293b;color:#94a3b8;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">${escapeHtml(status)}</span>`;
     }
   };
 
@@ -348,7 +348,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
             <td>${escapeHtml(v.targetName)}</td>
             <td><strong>${escapeHtml(v.title)}</strong>${v.cveId ? ` <span style="font-size:10px;color:var(--text-muted);">(${escapeHtml(v.cveId)})</span>` : ""}</td>
             <td>${getSeverityBadge(v.severity)}</td>
-            <td><strong>${v.cvssScore.toFixed(1)}</strong></td>
+            <td><strong>${Number(v.cvssScore ?? 0).toFixed(1)}</strong></td>
             <td>${escapeHtml(v.status)}</td>
             <td><code style="font-size:10px;">${escapeHtml(v.affectedUrl)}</code></td>
           </tr>

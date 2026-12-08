@@ -20,11 +20,22 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Missing or invalid OAST token" }, { status: 400 });
     }
 
+    const SENSITIVE_CALLBACK_HEADERS = new Set([
+      "authorization",
+      "cookie",
+      "set-cookie",
+      "x-api-key",
+      "x-veydris-key",
+    ]);
+    const sanitizedHeaders = Object.fromEntries(
+      Array.from(req.headers.entries()).filter(([k]) => !SENSITIVE_CALLBACK_HEADERS.has(k.toLowerCase()))
+    );
+
     const recorded = OastManager.recordInteraction(
       token,
       "HTTP",
       req.headers.get("x-forwarded-for") || undefined,
-      Object.fromEntries(req.headers.entries())
+      sanitizedHeaders
     );
 
     return NextResponse.json({

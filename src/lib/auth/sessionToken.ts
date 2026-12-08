@@ -79,6 +79,59 @@ export async function createSignedSessionToken(
   return `${b64}.${hexSig}`;
 }
 
+function parseValidatedPayload(b64: string): SessionVerificationResult {
+  const data = JSON.parse(Buffer.from(b64, "base64url").toString("utf-8")) as Partial<SessionUser>;
+  if (
+    !data ||
+    typeof data.email !== "string" ||
+    !data.email.includes("@") ||
+    typeof data.role !== "string" ||
+    !["ADMIN", "OPERATOR", "AUDITOR"].includes(data.role)
+  ) {
+    return { valid: false, error: "Malformed session claims" };
+  }
+  if (typeof data.exp !== "number" || !Number.isFinite(data.exp) || Date.now() > data.exp) {
+    return { valid: false, expired: true, error: "Session token expired" };
+  }
+  return { valid: true, user: data as SessionUser };
+}
+
+function parseLegacyTestToken(token: string): SessionVerificationResult | null {
+  if (process.env.NODE_ENV !== "test") return null;
+  try {
+    if (token.startsWith("{") || token.startsWith("%7B")) {
+      const data = JSON.parse(decodeURIComponent(token));
+      const rawRole = typeof data.role === "string" ? data.role.toUpperCase().trim() : "";
+      let parsedRole: SessionUser["role"] = "ADMIN";
+      if (rawRole === "AUDITOR") parsedRole = "AUDITOR";
+      else if (rawRole === "OPERATOR") parsedRole = "OPERATOR";
+      return {
+        valid: true,
+        user: {
+          email: data.email || "dev@veydris.local",
+          name: data.name || "SecOps Admin",
+          role: parsedRole,
+          exp: Date.now() + 86400000,
+        },
+      };
+    }
+    if (token === "demo" || token === "test") {
+      return {
+        valid: true,
+        user: {
+          email: BRAND.defaultAdminEmail,
+          name: "SecOps Admin",
+          role: "ADMIN",
+          exp: Date.now() + 86400000,
+        },
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
  * Verifies a signed HMAC-SHA256 session token.
  * Also provides backwards compatibility for development mocks.
@@ -91,76 +144,28 @@ export async function verifySignedSessionToken(
   }
 
   const token = tokenString.trim();
-
-  // 1. Signed token format check (payload.signature)
-  if (token.includes(".")) {
-    const parts = token.split(".");
-    if (parts.length === 2 && parts[1].length === 64) {
-      try {
-        const [b64, hexSig] = parts;
-        const key = await crypto.subtle.importKey(
-          "raw",
-          enc.encode(getSessionSecret()),
-          { name: "HMAC", hash: "SHA-256" },
-          false,
-          ["verify"]
-        );
-
-        const sigBuf = Buffer.from(hexSig, "hex");
-        const isValid = await crypto.subtle.verify("HMAC", key, sigBuf, enc.encode(b64));
-
-        if (!isValid) {
-          return { valid: false, error: "Invalid signature" };
-        }
-
-        const data = JSON.parse(Buffer.from(b64, "base64url").toString("utf-8")) as SessionUser;
-
-        if (typeof data.exp !== "number" || !Number.isFinite(data.exp) || Date.now() > data.exp) {
-          return { valid: false, expired: true, error: "Session token expired" };
-        }
-
-        return { valid: true, user: data };
-      } catch (err: unknown) {
-        return { valid: false, error: err instanceof Error ? err.message : "Invalid token" };
-      }
-    }
-  }
-
-  // 2. Backwards-compatible test runner fallback for isolated test suites
-  if (process.env.NODE_ENV === "test") {
+  const dotIdx = token.indexOf(".");
+  if (dotIdx > 0 && token.indexOf(".", dotIdx + 1) === -1 && token.length - dotIdx - 1 === 64) {
     try {
-      if (token.startsWith("{") || token.startsWith("%7B")) {
-        const decoded = decodeURIComponent(token);
-        const data = JSON.parse(decoded);
-        const rawRole = typeof data.role === "string" ? data.role.toUpperCase().trim() : "";
-        let parsedRole: SessionUser["role"] = "ADMIN";
-        if (rawRole === "AUDITOR") parsedRole = "AUDITOR";
-        else if (rawRole === "OPERATOR") parsedRole = "OPERATOR";
-        return {
-          valid: true,
-          user: {
-            email: data.email || "dev@veydris.local",
-            name: data.name || "SecOps Admin",
-            role: parsedRole,
-            exp: Date.now() + 86400000,
-          },
-        };
+      const b64 = token.slice(0, dotIdx);
+      const hexSig = token.slice(dotIdx + 1);
+      const key = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(getSessionSecret()),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["verify"]
+      );
+
+      const isValid = await crypto.subtle.verify("HMAC", key, Buffer.from(hexSig, "hex"), enc.encode(b64));
+      if (!isValid) {
+        return { valid: false, error: "Invalid signature" };
       }
-      if (token === "demo" || token === "test") {
-        return {
-          valid: true,
-          user: {
-            email: BRAND.defaultAdminEmail,
-            name: "SecOps Admin",
-            role: "ADMIN",
-            exp: Date.now() + 86400000,
-          },
-        };
-      }
-    } catch {
-      // Malformed base64/JSON token; fall through to standard invalid-token rejection
+      return parseValidatedPayload(b64);
+    } catch (err: unknown) {
+      return { valid: false, error: err instanceof Error ? err.message : "Invalid token" };
     }
   }
 
-  return { valid: false, error: "Unrecognized or invalid session format" };
+  return parseLegacyTestToken(token) ?? { valid: false, error: "Unrecognized or invalid session format" };
 }

@@ -7,7 +7,7 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
 
   private extractDomain(rawUrl: string): string {
     try {
-      const parsed = new URL(rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`);
+      const parsed = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
       const hostname = parsed.hostname;
 
       if (
@@ -117,78 +117,8 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
     };
 
     try {
-      logs.push(`[DnsPlugin] Querying TXT records for ${domain}...`);
-      let apexTxtRecords: string[][] = [];
-      try {
-        apexTxtRecords = await resolveTxtWithTimeout(domain);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Lookup failed";
-        logs.push(`[DnsPlugin] Apex TXT lookup note: ${msg}`);
-      }
-
-      const flatApex = apexTxtRecords.map((r) => r.join(""));
-      const spfRecord = flatApex.find((r) => r.toLowerCase().startsWith("v=spf1"));
-
-      if (!spfRecord) {
-        findings.push({
-          title: "Missing SPF (Sender Policy Framework) Record",
-          severity: "LOW",
-          cweId: "CWE-345",
-          cvssScore: 4.3,
-          affectedUrl: `dns://${domain}`,
-          httpMethod: "TXT",
-          description: `The domain '${domain}' does not have an active SPF TXT record defined. Mail servers cannot verify authorized sending IPs.`,
-          proofOfConcept: `Host: ${domain}\nStatus: No 'v=spf1' record found in apex TXT query.`,
-          remediation: `Add a valid SPF record: "v=spf1 mx -all"`,
-        });
-        logs.push(`[DnsPlugin] [WARN] Missing SPF record on ${domain}`);
-      } else {
-        logs.push(`[DnsPlugin] [OK] Active SPF record discovered: ${spfRecord.slice(0, 40)}...`);
-      }
-
-      // Check DMARC record
-      const dmarcHost = `_dmarc.${domain}`;
-      logs.push(`[DnsPlugin] Querying DMARC TXT record for ${dmarcHost}...`);
-      let dmarcTxtRecords: string[][] = [];
-      try {
-        dmarcTxtRecords = await resolveTxtWithTimeout(dmarcHost);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Lookup failed";
-        logs.push(`[DnsPlugin] DMARC TXT lookup note: ${msg}`);
-      }
-
-      const flatDmarc = dmarcTxtRecords.map((r) => r.join(""));
-      const dmarcRecord = flatDmarc.find((r) => r.toLowerCase().startsWith("v=dmarc1"));
-
-      if (!dmarcRecord) {
-        findings.push({
-          title: "Missing DMARC Alignment Policy (Domain Spoofing Risk)",
-          severity: "MEDIUM",
-          cweId: "CWE-345",
-          cvssScore: 5.8,
-          affectedUrl: `dns://${dmarcHost}`,
-          httpMethod: "TXT",
-          description: `No DMARC policy discovered on '${dmarcHost}'. Domain is vulnerable to phishing impersonation.`,
-          proofOfConcept: `Host: ${dmarcHost}\nStatus: NXDOMAIN or no 'v=DMARC1' TXT record found.`,
-          remediation: `Publish a DMARC policy TXT record at ${dmarcHost}: "v=DMARC1; p=quarantine; pct=100"`,
-        });
-        logs.push(`[DnsPlugin] [WARN] Missing DMARC record on ${dmarcHost}`);
-      } else if (dmarcRecord.toLowerCase().includes("p=none")) {
-        findings.push({
-          title: "Permissive DMARC Policy (p=none)",
-          severity: "LOW",
-          cweId: "CWE-345",
-          cvssScore: 3.5,
-          affectedUrl: `dns://${dmarcHost}`,
-          httpMethod: "TXT",
-          description: `The DMARC policy for '${domain}' is set to monitoring mode (p=none) without active quarantine or rejection.`,
-          proofOfConcept: `TXT Record: ${dmarcRecord}`,
-          remediation: `Upgrade DMARC policy from 'p=none' to 'p=quarantine' or 'p=reject'`,
-        });
-        logs.push(`[DnsPlugin] [INFO] DMARC policy found with p=none`);
-      } else {
-        logs.push(`[DnsPlugin] [OK] Enforced DMARC policy active: ${dmarcRecord.slice(0, 40)}...`);
-      }
+      await this.auditSpfRecord(domain, resolveTxtWithTimeout, findings, logs);
+      await this.auditDmarcRecord(domain, resolveTxtWithTimeout, findings, logs);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Unknown error";
       logs.push(`[DnsPlugin] DNS audit completed with notice: ${msg}`);
@@ -200,5 +130,94 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
       findings,
       logs: [...logs, `[DnsPlugin] Completed DNS audit with ${findings.length} findings`],
     };
+  }
+
+  private async auditSpfRecord(
+    domain: string,
+    resolveTxtWithTimeout: (host: string) => Promise<string[][]>,
+    findings: ScanFindingInput[],
+    logs: string[]
+  ): Promise<void> {
+    logs.push(`[DnsPlugin] Querying TXT records for ${domain}...`);
+    let apexTxtRecords: string[][] = [];
+    try {
+      apexTxtRecords = await resolveTxtWithTimeout(domain);
+    } catch (err: unknown) {
+      logs.push(`[DnsPlugin] Apex TXT lookup note: ${err instanceof Error ? err.message : "Lookup failed"}`);
+    }
+
+    const spfRecord = apexTxtRecords
+      .map((r) => r.join(""))
+      .find((r) => r.toLowerCase().startsWith("v=spf1"));
+
+    if (!spfRecord) {
+      findings.push({
+        title: "Missing SPF (Sender Policy Framework) Record",
+        severity: "LOW",
+        cweId: "CWE-345",
+        cvssScore: 4.3,
+        affectedUrl: `dns://${domain}`,
+        httpMethod: "TXT",
+        description: `The domain '${domain}' does not have an active SPF TXT record defined. Mail servers cannot verify authorized sending IPs.`,
+        proofOfConcept: `Host: ${domain}\nStatus: No 'v=spf1' record found in apex TXT query.`,
+        remediation: `Add a valid SPF record: "v=spf1 mx -all"`,
+      });
+      logs.push(`[DnsPlugin] [WARN] Missing SPF record on ${domain}`);
+      return;
+    }
+    logs.push(`[DnsPlugin] [OK] Active SPF record discovered: ${spfRecord.slice(0, 40)}...`);
+  }
+
+  private async auditDmarcRecord(
+    domain: string,
+    resolveTxtWithTimeout: (host: string) => Promise<string[][]>,
+    findings: ScanFindingInput[],
+    logs: string[]
+  ): Promise<void> {
+    const dmarcHost = `_dmarc.${domain}`;
+    logs.push(`[DnsPlugin] Querying DMARC TXT record for ${dmarcHost}...`);
+    let dmarcTxtRecords: string[][] = [];
+    try {
+      dmarcTxtRecords = await resolveTxtWithTimeout(dmarcHost);
+    } catch (err: unknown) {
+      logs.push(`[DnsPlugin] DMARC TXT lookup note: ${err instanceof Error ? err.message : "Lookup failed"}`);
+    }
+
+    const dmarcRecord = dmarcTxtRecords
+      .map((r) => r.join(""))
+      .find((r) => r.toLowerCase().startsWith("v=dmarc1"));
+
+    if (!dmarcRecord) {
+      findings.push({
+        title: "Missing DMARC Alignment Policy (Domain Spoofing Risk)",
+        severity: "MEDIUM",
+        cweId: "CWE-345",
+        cvssScore: 5.8,
+        affectedUrl: `dns://${dmarcHost}`,
+        httpMethod: "TXT",
+        description: `No DMARC policy discovered on '${dmarcHost}'. Domain is vulnerable to phishing impersonation.`,
+        proofOfConcept: `Host: ${dmarcHost}\nStatus: NXDOMAIN or no 'v=DMARC1' TXT record found.`,
+        remediation: `Publish a DMARC policy TXT record at ${dmarcHost}: "v=DMARC1; p=quarantine; pct=100"`,
+      });
+      logs.push(`[DnsPlugin] [WARN] Missing DMARC record on ${dmarcHost}`);
+      return;
+    }
+
+    if (/(?:^|;)\s*p=none(?:\s|;|$)/i.test(dmarcRecord)) {
+      findings.push({
+        title: "Permissive DMARC Policy (p=none)",
+        severity: "LOW",
+        cweId: "CWE-345",
+        cvssScore: 3.5,
+        affectedUrl: `dns://${dmarcHost}`,
+        httpMethod: "TXT",
+        description: `The DMARC policy for '${domain}' is set to monitoring mode (p=none) without active quarantine or rejection.`,
+        proofOfConcept: `TXT Record: ${dmarcRecord}`,
+        remediation: `Upgrade DMARC policy from 'p=none' to 'p=quarantine' or 'p=reject'`,
+      });
+      logs.push(`[DnsPlugin] [INFO] DMARC policy found with p=none`);
+      return;
+    }
+    logs.push(`[DnsPlugin] [OK] Enforced DMARC policy active: ${dmarcRecord.slice(0, 40)}...`);
   }
 }

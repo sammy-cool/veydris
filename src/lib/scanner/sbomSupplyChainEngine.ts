@@ -363,7 +363,7 @@ export function extractPypiComponents(requirementsTxt: string): SbomComponent[] 
     const line = rawLine.split("#")[0]?.trim() || "";
     if (!line || line.startsWith("-")) continue;
 
-    const match = /^([A-Za-z0-9_.-]+)\s*(?:==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9.*+-]+)?/.exec(line);
+    const match = /^([A-Za-z0-9_.-]+)(?:\[[^\]]+\])?\s*(?:==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9.*+-]+)?/.exec(line);
     if (!match) continue;
     const name = match[1].toLowerCase();
     const version = (match[2] || "0.0.0").split(",")[0]?.trim() || "0.0.0";
@@ -383,6 +383,34 @@ export function extractPypiComponents(requirementsTxt: string): SbomComponent[] 
   return components.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function parseGoRequireLine(
+  rawLine: string,
+  inRequireBlock: boolean
+): { inBlock: boolean; component?: SbomComponent } {
+  const trimmed = rawLine.trim();
+  if (!trimmed || trimmed.startsWith("//")) return { inBlock: inRequireBlock };
+  if (trimmed.startsWith("require (")) return { inBlock: true };
+  if (inRequireBlock && trimmed === ")") return { inBlock: false };
+  if (!inRequireBlock && !trimmed.startsWith("require ")) return { inBlock: inRequireBlock };
+
+  const body = trimmed.startsWith("require ") ? trimmed.slice("require ".length).trim() : trimmed;
+  const match = /^([^\s]+)\s+v(\d+\.\d+\.\d+[^\s]*)/.exec(body);
+  if (!match) return { inBlock: inRequireBlock };
+
+  const isIndirect = /\/\/\s*indirect\b/i.test(body);
+
+  return {
+    inBlock: inRequireBlock,
+    component: {
+      name: match[1],
+      version: match[2],
+      purl: buildPurl(match[1], match[2], "go"),
+      scope: "required",
+      direct: !isIndirect,
+    },
+  };
+}
+
 /**
  * Extracts SBOM components from Go go.mod text.
  */
@@ -392,35 +420,13 @@ export function extractGoComponents(goModText: string): SbomComponent[] {
   let inRequireBlock = false;
 
   for (const rawLine of goModText.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith("//")) continue;
-    if (trimmed.startsWith("require (")) {
-      inRequireBlock = true;
-      continue;
-    }
-    if (inRequireBlock && trimmed === ")") {
-      inRequireBlock = false;
-      continue;
-    }
-
-    const body = trimmed.startsWith("require ") ? trimmed.slice("require ".length).trim() : trimmed;
-    if (!inRequireBlock && !trimmed.startsWith("require ")) continue;
-
-    const match = /^([^\s]+)\s+v(\d+\.\d+\.\d+[^\s]*)/.exec(body);
-    if (!match) continue;
-    const name = match[1];
-    const version = match[2];
-    const key = `${name}@${version}`;
+    const parsed = parseGoRequireLine(rawLine, inRequireBlock);
+    inRequireBlock = parsed.inBlock;
+    if (!parsed.component) continue;
+    const key = `${parsed.component.name}@${parsed.component.version}`;
     if (seen.has(key)) continue;
     seen.add(key);
-
-    components.push({
-      name,
-      version,
-      purl: buildPurl(name, version, "go"),
-      scope: trimmed.includes("// indirect") ? "optional" : "required",
-      direct: !trimmed.includes("// indirect"),
-    });
+    components.push(parsed.component);
   }
 
   return components.sort((a, b) => a.name.localeCompare(b.name));
@@ -458,6 +464,61 @@ function extractNameFromNodeModulesKey(pkgPath: string): string {
   return pkgPath.slice(idx + marker.length);
 }
 
+function extractNpmLockPackages(
+  packages: Record<string, Record<string, unknown>>,
+  directSet: Set<string>,
+  componentMap: Map<string, SbomComponent>
+): void {
+  for (const [pkgPath, meta] of Object.entries(packages)) {
+    if (!pkgPath) continue;
+    const name = extractNameFromNodeModulesKey(pkgPath);
+    const version = typeof meta.version === "string" ? meta.version : "";
+    if (!name || !version) continue;
+    addOrMergeComponent(componentMap, name, version, {
+      scope: meta.optional ? "optional" : "required",
+      direct: directSet.has(name),
+      license: typeof meta.license === "string" ? meta.license : undefined,
+    });
+  }
+}
+
+function extractNpmLegacyDeps(
+  deps: Record<string, Record<string, unknown>>,
+  directSet: Set<string>,
+  componentMap: Map<string, SbomComponent>
+): void {
+  for (const [name, meta] of Object.entries(deps)) {
+    const version = typeof meta.version === "string" ? meta.version : "";
+    if (version) {
+      addOrMergeComponent(componentMap, name, version, {
+        scope: meta.optional ? "optional" : "required",
+        direct: directSet.has(name),
+      });
+    }
+    if (meta.dependencies && typeof meta.dependencies === "object") {
+      extractNpmLegacyDeps(
+        meta.dependencies as Record<string, Record<string, unknown>>,
+        directSet,
+        componentMap
+      );
+    }
+  }
+}
+
+function addMissingManifestDeps(
+  deps: Record<string, unknown>,
+  scope: "required" | "optional",
+  componentMap: Map<string, SbomComponent>
+): void {
+  const presentNames = new Set(Array.from(componentMap.values()).map((c) => c.name));
+  for (const [name, rawVer] of Object.entries(deps)) {
+    const ver = typeof rawVer === "string" ? rawVer : String(rawVer ?? "");
+    if (!ver || presentNames.has(name)) continue;
+    addOrMergeComponent(componentMap, name, ver, { scope, direct: true });
+    presentNames.add(name);
+  }
+}
+
 /**
  * Extracts SBOM components from package.json and optional package-lock.json.
  */
@@ -467,47 +528,24 @@ export function extractNpmComponents(
 ): SbomComponent[] {
   const componentMap = new Map<string, SbomComponent>();
 
-  const directDeps = (manifestJson.dependencies as Record<string, string> | undefined) || {};
-  const devDeps = (manifestJson.devDependencies as Record<string, string> | undefined) || {};
+  const directDeps =
+    manifestJson.dependencies && typeof manifestJson.dependencies === "object"
+      ? (manifestJson.dependencies as Record<string, unknown>)
+      : {};
+  const devDeps =
+    manifestJson.devDependencies && typeof manifestJson.devDependencies === "object"
+      ? (manifestJson.devDependencies as Record<string, unknown>)
+      : {};
   const directSet = new Set([...Object.keys(directDeps), ...Object.keys(devDeps)]);
 
   if (lockfileJson && typeof lockfileJson.packages === "object" && lockfileJson.packages !== null) {
-    const packages = lockfileJson.packages as Record<string, Record<string, unknown>>;
-    for (const [pkgPath, meta] of Object.entries(packages)) {
-      if (!pkgPath || pkgPath === "") continue;
-      const name = extractNameFromNodeModulesKey(pkgPath);
-      const version = typeof meta.version === "string" ? meta.version : "";
-      if (!name || !version) continue;
-      addOrMergeComponent(componentMap, name, version, {
-        scope: meta.optional ? "optional" : "required",
-        direct: directSet.has(name),
-        license: typeof meta.license === "string" ? meta.license : undefined,
-      });
-    }
+    extractNpmLockPackages(lockfileJson.packages as Record<string, Record<string, unknown>>, directSet, componentMap);
   } else if (lockfileJson && typeof lockfileJson.dependencies === "object" && lockfileJson.dependencies !== null) {
-    const deps = lockfileJson.dependencies as Record<string, Record<string, unknown>>;
-    for (const [name, meta] of Object.entries(deps)) {
-      const version = typeof meta.version === "string" ? meta.version : "";
-      addOrMergeComponent(componentMap, name, version, {
-        scope: meta.optional ? "optional" : "required",
-        direct: directSet.has(name),
-      });
-    }
+    extractNpmLegacyDeps(lockfileJson.dependencies as Record<string, Record<string, unknown>>, directSet, componentMap);
   }
 
-  // Ensure direct manifest dependencies are always represented even without lockfile
-  for (const [name, ver] of Object.entries(directDeps)) {
-    const alreadyPresent = Array.from(componentMap.values()).some((c) => c.name === name);
-    if (!alreadyPresent) {
-      addOrMergeComponent(componentMap, name, ver, { scope: "required", direct: true });
-    }
-  }
-  for (const [name, ver] of Object.entries(devDeps)) {
-    const alreadyPresent = Array.from(componentMap.values()).some((c) => c.name === name);
-    if (!alreadyPresent) {
-      addOrMergeComponent(componentMap, name, ver, { scope: "optional", direct: true });
-    }
-  }
+  addMissingManifestDeps(directDeps, "required", componentMap);
+  addMissingManifestDeps(devDeps, "optional", componentMap);
 
   return Array.from(componentMap.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -585,6 +623,40 @@ function formatUpgradeCommand(ecosystem: SbomEcosystem, pkgName: string, fixedVe
   return `npm install ${pkgName}@^${fixedVersion}`;
 }
 
+function matchOfflineSupplyChainAdvisories(
+  components: SbomComponent[],
+  ecosystem: SbomEcosystem
+): Map<string, SupplyChainVulnerability> {
+  const vulnMap = new Map<string, SupplyChainVulnerability>();
+  const advisories = ADVISORIES_BY_ECOSYSTEM[ecosystem];
+
+  for (const comp of components) {
+    if (comp.version === "0.0.0") continue;
+    for (const adv of advisories) {
+      if (comp.name !== adv.packageName) continue;
+      const affected = adv.isAffected
+        ? adv.isAffected(comp.version)
+        : compareSemver(comp.version, adv.fixedVersion) < 0;
+      if (!affected) continue;
+      vulnMap.set(`${comp.name}:${adv.cveId}`, {
+        id: `${comp.name}-${adv.cveId}`,
+        cveId: adv.cveId,
+        packageName: comp.name,
+        installedVersion: comp.version,
+        fixedVersion: adv.fixedVersion,
+        severity: adv.severity,
+        cvssScore: adv.cvssScore,
+        cweId: adv.cweId,
+        title: adv.title,
+        description: adv.description,
+        upgradeCommand: formatUpgradeCommand(ecosystem, comp.name, adv.fixedVersion),
+        source: "OFFLINE_ADVISORY",
+      });
+    }
+  }
+  return vulnMap;
+}
+
 /**
  * Runs full SBOM extraction, OWASP A06 CVE auditing, and CycloneDX v1.5 generation.
  */
@@ -613,34 +685,7 @@ export async function auditSupplyChain(params: {
     components = extractNpmComponents(manifest, params.lockfileJson);
   }
 
-  const vulnMap = new Map<string, SupplyChainVulnerability>();
-  const advisories = ADVISORIES_BY_ECOSYSTEM[ecosystem];
-
-  // 1. Deterministic offline advisory matching
-  for (const comp of components) {
-    for (const adv of advisories) {
-      const affected = adv.isAffected
-        ? adv.isAffected(comp.version)
-        : compareSemver(comp.version, adv.fixedVersion) < 0;
-      if (comp.name === adv.packageName && affected) {
-        const key = `${comp.name}:${adv.cveId}`;
-        vulnMap.set(key, {
-          id: `${comp.name}-${adv.cveId}`,
-          cveId: adv.cveId,
-          packageName: comp.name,
-          installedVersion: comp.version,
-          fixedVersion: adv.fixedVersion,
-          severity: adv.severity,
-          cvssScore: adv.cvssScore,
-          cweId: adv.cweId,
-          title: adv.title,
-          description: adv.description,
-          upgradeCommand: formatUpgradeCommand(ecosystem, comp.name, adv.fixedVersion),
-          source: "OFFLINE_ADVISORY",
-        });
-      }
-    }
-  }
+  const vulnMap = matchOfflineSupplyChainAdvisories(components, ecosystem);
 
   // 2. Optional live OSV.dev enrichment
   let osvLiveQueried = false;

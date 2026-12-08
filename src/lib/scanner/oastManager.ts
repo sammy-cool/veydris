@@ -26,10 +26,9 @@ const globalOast = globalThis as unknown as {
 const tokens = globalOast.__veydris_oast_tokens ?? new Map<string, OastCanaryToken>();
 const interactions = globalOast.__veydris_oast_interactions ?? new Map<string, OastInteraction[]>();
 
-if (process.env.NODE_ENV !== "production") {
-  globalOast.__veydris_oast_tokens = tokens;
-  globalOast.__veydris_oast_interactions = interactions;
-}
+// Share OAST correlation state across Next.js route chunks in all environments (dev & prod)
+globalOast.__veydris_oast_tokens = tokens;
+globalOast.__veydris_oast_interactions = interactions;
 
 /**
  * Out-of-Band Application Security Testing (OAST) Canary Manager

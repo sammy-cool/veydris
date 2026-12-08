@@ -48,68 +48,14 @@ export class SsrfOastCanaryPlugin implements ISecurityScannerPlugin {
 
     let parsedTarget: URL;
     try {
-      parsedTarget = new URL(ctx.targetUrl.startsWith("http") ? ctx.targetUrl : `https://${ctx.targetUrl}`);
+      parsedTarget = new URL(/^https?:\/\//i.test(ctx.targetUrl) ? ctx.targetUrl : `https://${ctx.targetUrl}`);
     } catch {
       return { pluginName: this.name, durationMs: 0, findings: [], logs };
     }
 
-    const candidateParams = ["url", "dest", "target", "redirect", "feed", "webhook", "callback", "fetch"];
-    const endpointsToProbe: { url: string; param: string }[] = [];
-
-    // 1. Gather discovered endpoints with candidate URL parameters
-    if (ctx.discoveredEndpoints && ctx.discoveredEndpoints.length > 0) {
-      for (const ep of ctx.discoveredEndpoints) {
-        if (ep.parameterNames && ep.parameterNames.length > 0) {
-          const match = ep.parameterNames.find((p) => candidateParams.includes(p.toLowerCase()));
-          if (match) {
-            endpointsToProbe.push({ url: ep.url, param: match });
-          }
-        }
-      }
-    }
-
-    if (endpointsToProbe.length === 0) {
-      endpointsToProbe.push({ url: parsedTarget.toString(), param: "url" });
-    }
-
+    const endpointsToProbe = this.collectCandidateEndpoints(ctx.discoveredEndpoints, parsedTarget);
     for (const targetItem of endpointsToProbe.slice(0, 3)) {
-      try {
-        const canary = OastManager.createCanaryToken("BLIND_SSRF", targetItem.url);
-        const probeUrl = new URL(targetItem.url);
-        probeUrl.searchParams.set(targetItem.param, canary.callbackUrl);
-
-        logs.push(`[SsrfOastPlugin] Dispatching OAST canary probe to ${probeUrl.pathname} (param: ${targetItem.param})...`);
-        const probeRes = await safeScannerFetch(
-          probeUrl.toString(),
-          {
-            method: "GET",
-            headers: { "User-Agent": "Veydris-OAST-Auditor/1.0" },
-          },
-          3500
-        ).catch(() => null);
-        await probeRes?.body?.cancel().catch(() => {});
-
-        // Check if an interaction occurred
-        const callbackStatus = OastManager.verifyCallback(canary.tokenId);
-        if (callbackStatus.verified) {
-          const firstInteraction = callbackStatus.interactions[0];
-          findings.push({
-            title: `Blind Server-Side Request Forgery via '${targetItem.param}' Parameter`,
-            severity: "CRITICAL",
-            cweId: "CWE-918",
-            cvssScore: 8.6,
-            affectedUrl: targetItem.url,
-            httpMethod: "GET",
-            parameter: targetItem.param,
-            description: `Server triggered an outbound callback to OAST canary '${canary.tokenId}', proving blind SSRF execution.`,
-            proofOfConcept: `Request URL: ${probeUrl.toString()}\nOAST Callback received from: ${firstInteraction?.remoteAddress || "backend"} at ${new Date(firstInteraction?.receivedAt || Date.now()).toISOString()}`,
-            remediation: "Enforce egress network filtering and validate destination URLs using private/loopback IP validation.",
-          });
-          logs.push(`[SsrfOastPlugin] [CRITICAL] Out-of-band SSRF callback verified for token ${canary.tokenId}!`);
-        }
-      } catch (err: unknown) {
-        logs.push(`[SsrfOastPlugin] Probe note: ${err instanceof Error ? err.message : String(err)}`);
-      }
+      await this.probeEndpointCanary(targetItem, findings, logs);
     }
 
     return {
@@ -118,5 +64,68 @@ export class SsrfOastCanaryPlugin implements ISecurityScannerPlugin {
       findings,
       logs,
     };
+  }
+
+  private collectCandidateEndpoints(
+    discoveredEndpoints: SecurityPluginContext["discoveredEndpoints"],
+    parsedTarget: URL
+  ): { url: string; param: string }[] {
+    const candidateParams = ["url", "dest", "target", "redirect", "feed", "webhook", "callback", "fetch"];
+    const endpointsToProbe: { url: string; param: string }[] = [];
+
+    for (const ep of discoveredEndpoints ?? []) {
+      const match = ep.parameterNames?.find((p) => candidateParams.includes(p.toLowerCase()));
+      if (match) {
+        endpointsToProbe.push({ url: ep.url, param: match });
+      }
+    }
+
+    if (endpointsToProbe.length === 0) {
+      endpointsToProbe.push({ url: parsedTarget.toString(), param: "url" });
+    }
+    return endpointsToProbe;
+  }
+
+  private async probeEndpointCanary(
+    targetItem: { url: string; param: string },
+    findings: ScanFindingInput[],
+    logs: string[]
+  ): Promise<void> {
+    try {
+      const canary = OastManager.createCanaryToken("BLIND_SSRF", targetItem.url);
+      const probeUrl = new URL(targetItem.url);
+      probeUrl.searchParams.set(targetItem.param, canary.callbackUrl);
+
+      logs.push(`[SsrfOastPlugin] Dispatching OAST canary probe to ${probeUrl.pathname} (param: ${targetItem.param})...`);
+      const probeRes = await safeScannerFetch(
+        probeUrl.toString(),
+        {
+          method: "GET",
+          headers: { "User-Agent": "Veydris-OAST-Auditor/1.0" },
+        },
+        3500
+      ).catch(() => null);
+      await probeRes?.body?.cancel().catch(() => {});
+
+      const callbackStatus = OastManager.verifyCallback(canary.tokenId);
+      if (!callbackStatus.verified) return;
+
+      const firstInteraction = callbackStatus.interactions[0];
+      findings.push({
+        title: `Blind Server-Side Request Forgery via '${targetItem.param}' Parameter`,
+        severity: "CRITICAL",
+        cweId: "CWE-918",
+        cvssScore: 8.6,
+        affectedUrl: targetItem.url,
+        httpMethod: "GET",
+        parameter: targetItem.param,
+        description: `Server triggered an outbound callback to OAST canary '${canary.tokenId}', proving blind SSRF execution.`,
+        proofOfConcept: `Request URL: ${probeUrl.toString()}\nOAST Callback received from: ${firstInteraction?.remoteAddress || "backend"} at ${new Date(firstInteraction?.receivedAt || Date.now()).toISOString()}`,
+        remediation: "Enforce egress network filtering and validate destination URLs using private/loopback IP validation.",
+      });
+      logs.push(`[SsrfOastPlugin] [CRITICAL] Out-of-band SSRF callback verified for token ${canary.tokenId}!`);
+    } catch (err: unknown) {
+      logs.push(`[SsrfOastPlugin] Probe note: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 }

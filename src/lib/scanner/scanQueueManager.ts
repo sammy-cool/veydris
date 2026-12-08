@@ -52,6 +52,16 @@ export function getMaxConcurrentScans(): number {
   return getEnv().MAX_CONCURRENT_SCANS;
 }
 
+export async function acquireScanSlotWithWait(scanJobId: string, signal?: AbortSignal): Promise<boolean> {
+  while (queueGlobal.__veydris_scan_queue_active.size >= getMaxConcurrentScans()) {
+    if (signal?.aborted) return false;
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+  if (signal?.aborted) return false;
+  queueGlobal.__veydris_scan_queue_active.add(scanJobId);
+  return true;
+}
+
 /**
  * Returns current status of the concurrency queue.
  */
@@ -93,20 +103,26 @@ function processNextInQueue(): void {
     nextTask.workspaceId
   );
 
-  void nextTask
-    .executeFn(
-      nextTask.scanJobId,
-      nextTask.targetId,
-      nextTask.targetUrl,
-      nextTask.profile,
-      nextTask.mockMode
+  try {
+    Promise.resolve(
+      nextTask.executeFn(
+        nextTask.scanJobId,
+        nextTask.targetId,
+        nextTask.targetUrl,
+        nextTask.profile,
+        nextTask.mockMode
+      )
     )
-    .catch((err) => {
-      console.error(`[ScanQueueManager] Queued scan ${nextTask.scanJobId} failed:`, err);
-    })
-    .finally(() => {
-      releaseScanSlot(nextTask.scanJobId);
-    });
+      .catch((err) => {
+        console.error(`[ScanQueueManager] Queued scan ${nextTask.scanJobId} failed:`, err);
+      })
+      .finally(() => {
+        releaseScanSlot(nextTask.scanJobId);
+      });
+  } catch (err) {
+    console.error(`[ScanQueueManager] Queued scan ${nextTask.scanJobId} threw synchronously:`, err);
+    releaseScanSlot(nextTask.scanJobId);
+  }
 }
 
 /**
@@ -144,21 +160,27 @@ export function submitScanToQueue(task: QueuedScanTask): {
   if (queueGlobal.__veydris_scan_queue_active.size < max) {
     queueGlobal.__veydris_scan_queue_active.add(task.scanJobId);
 
-    // Run asynchronously
-    void task
-      .executeFn(
-        task.scanJobId,
-        task.targetId,
-        task.targetUrl,
-        task.profile,
-        task.mockMode
+    // Invoke immediately and guarantee slot release for sync throws or async rejections
+    try {
+      Promise.resolve(
+        task.executeFn(
+          task.scanJobId,
+          task.targetId,
+          task.targetUrl,
+          task.profile,
+          task.mockMode
+        )
       )
-      .catch((err) => {
-        console.error(`[ScanQueueManager] Immediate scan ${task.scanJobId} failed:`, err);
-      })
-      .finally(() => {
-        releaseScanSlot(task.scanJobId);
-      });
+        .catch((err) => {
+          console.error(`[ScanQueueManager] Immediate scan ${task.scanJobId} failed:`, err);
+        })
+        .finally(() => {
+          releaseScanSlot(task.scanJobId);
+        });
+    } catch (err) {
+      console.error(`[ScanQueueManager] Immediate scan ${task.scanJobId} threw synchronously:`, err);
+      releaseScanSlot(task.scanJobId);
+    }
 
     return {
       executedImmediately: true,

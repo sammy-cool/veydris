@@ -6,6 +6,95 @@ const ENV_SECRET_RE =
 const REMOTE_ADD_RE = /^\s*ADD\s+https?:\/\//i;
 const PIPE_SHELL_RE = /(?:curl|wget)\s+[^\n|]{4,180}\|\s*(?:sh|bash|zsh)\b/i;
 
+function checkFromInstruction(
+  trimmed: string,
+  lineNum: number,
+  fileName: string,
+  definedStages: Set<string>
+): { matched: boolean; issue: CodeIssue | null } {
+  const fromStageMatch = /^FROM\s+(?:--platform=\S+\s+)?([^\s]+)(?:\s+AS\s+([^\s]+))?/i.exec(trimmed);
+  if (!fromStageMatch) return { matched: false, issue: null };
+
+  const baseRef = fromStageMatch[1].toLowerCase();
+  const stageAlias = fromStageMatch[2]?.toLowerCase();
+  if (stageAlias) definedStages.add(stageAlias);
+
+  const isInternalOrScratch = baseRef === "scratch" || definedStages.has(baseRef);
+  const isUnpinned = !baseRef.includes(":") || baseRef.endsWith(":latest");
+  if (isInternalOrScratch || !isUnpinned) return { matched: true, issue: null };
+
+  return {
+    matched: true,
+    issue: {
+      id: `DOCKER-FROM-L${lineNum}`,
+      ruleId: "DOC-002",
+      category: "VULNERABILITY",
+      severity: "MAJOR",
+      title: "Unpinned Base Image Tag (:latest) in Dockerfile (CWE-1104)",
+      message: "Base image uses ':latest' or omits a pinned version/digest, causing non-deterministic supply chain builds.",
+      line: lineNum,
+      filePath: fileName,
+      snippet: trimmed.slice(0, 120),
+      remediation: "Pin an immutable version tag or SHA256 digest (e.g., FROM node:20.18-alpine@sha256:...).",
+      effortMin: 10,
+      cweId: "CWE-1104",
+    },
+  };
+}
+
+function checkDirectiveIssues(trimmed: string, lineNum: number, fileName: string): CodeIssue[] {
+  const found: CodeIssue[] = [];
+  if (ENV_SECRET_RE.test(trimmed)) {
+    found.push({
+      id: `DOCKER-ENV-L${lineNum}`,
+      ruleId: "DOC-003",
+      category: "VULNERABILITY",
+      severity: "BLOCKER",
+      title: "Hardcoded Secret in Container ENV/ARG (CWE-798)",
+      message: "Sensitive credential baked into image layer via ENV/ARG can be extracted with 'docker history'.",
+      line: lineNum,
+      filePath: fileName,
+      snippet: trimmed.split("=")[0] + "=****",
+      remediation: "Pass secrets at runtime via '--env-file' or secret mounts (--mount=type=secret).",
+      effortMin: 15,
+      cweId: "CWE-798",
+    });
+  }
+  if (REMOTE_ADD_RE.test(trimmed)) {
+    found.push({
+      id: `DOCKER-ADD-L${lineNum}`,
+      ruleId: "DOC-004",
+      category: "SECURITY_HOTSPOT",
+      severity: "MAJOR",
+      title: "Remote URL Fetch via ADD Instruction (CWE-494)",
+      message: "Using ADD with remote HTTP(S) URLs skips integrity verification and risks MITM tampering.",
+      line: lineNum,
+      filePath: fileName,
+      snippet: trimmed.slice(0, 120),
+      remediation: "Use COPY for local files or curl/wget with explicit SHA256 checksum verification.",
+      effortMin: 10,
+      cweId: "CWE-494",
+    });
+  }
+  if (PIPE_SHELL_RE.test(trimmed)) {
+    found.push({
+      id: `DOCKER-PIPE-L${lineNum}`,
+      ruleId: "DOC-005",
+      category: "VULNERABILITY",
+      severity: "CRITICAL",
+      title: "Unverified Remote Script Piped to Shell (CWE-829)",
+      message: "Piping curl/wget output directly into sh/bash executes unverified remote code during image build.",
+      line: lineNum,
+      filePath: fileName,
+      snippet: trimmed.slice(0, 120),
+      remediation: "Download the installer, verify its PGP/SHA256 signature, and then execute.",
+      effortMin: 15,
+      cweId: "CWE-829",
+    });
+  }
+  return found;
+}
+
 /**
  * Analyzes Dockerfiles / Containerfiles against CIS Docker Benchmark & CWE controls.
  */
@@ -19,87 +108,18 @@ export function analyzeDockerfileSecurity(sourceCode: string, fileName = "Docker
   const definedStages = new Set<string>();
 
   for (let idx = 0; idx < lines.length; idx++) {
-    const line = lines[idx] || "";
-    const trimmed = line.trim();
+    const trimmed = (lines[idx] || "").trim();
     const lineNum = idx + 1;
     if (!trimmed || trimmed.startsWith("#")) continue;
 
-    const fromStageMatch = /^FROM\s+([^\s]+)(?:\s+AS\s+([^\s]+))?/i.exec(trimmed);
-    if (fromStageMatch) {
-      const baseRef = fromStageMatch[1].toLowerCase();
-      const stageAlias = fromStageMatch[2]?.toLowerCase();
-      if (stageAlias) definedStages.add(stageAlias);
-
-      const isInternalStage = definedStages.has(baseRef);
-      const isUnpinned = !baseRef.includes(":") || baseRef.endsWith(":latest");
-      if (!isInternalStage && isUnpinned) {
-        issues.push({
-          id: `DOCKER-FROM-L${lineNum}`,
-          ruleId: "DOC-002",
-          category: "VULNERABILITY",
-          severity: "MAJOR",
-          title: "Unpinned Base Image Tag (:latest) in Dockerfile (CWE-1104)",
-          message: "Base image uses ':latest' or omits a pinned version/digest, causing non-deterministic supply chain builds.",
-          line: lineNum,
-          filePath: fileName,
-          snippet: trimmed.slice(0, 120),
-          remediation: "Pin an immutable version tag or SHA256 digest (e.g., FROM node:20.18-alpine@sha256:...).",
-          effortMin: 10,
-          cweId: "CWE-1104",
-        });
-      }
+    const fromResult = checkFromInstruction(trimmed, lineNum, fileName, definedStages);
+    if (fromResult.matched) {
+      // Each FROM stage starts as root unless explicitly switched via USER in that final stage
+      hasNonRootUser = false;
+      if (fromResult.issue) issues.push(fromResult.issue);
     }
 
-    if (ENV_SECRET_RE.test(trimmed)) {
-      issues.push({
-        id: `DOCKER-ENV-L${lineNum}`,
-        ruleId: "DOC-003",
-        category: "VULNERABILITY",
-        severity: "BLOCKER",
-        title: "Hardcoded Secret in Container ENV/ARG (CWE-798)",
-        message: "Sensitive credential baked into image layer via ENV/ARG can be extracted with 'docker history'.",
-        line: lineNum,
-        filePath: fileName,
-        snippet: trimmed.split("=")[0] + "=****",
-        remediation: "Pass secrets at runtime via '--env-file' or secret mounts (--mount=type=secret).",
-        effortMin: 15,
-        cweId: "CWE-798",
-      });
-    }
-
-    if (REMOTE_ADD_RE.test(trimmed)) {
-      issues.push({
-        id: `DOCKER-ADD-L${lineNum}`,
-        ruleId: "DOC-004",
-        category: "SECURITY_HOTSPOT",
-        severity: "MAJOR",
-        title: "Remote URL Fetch via ADD Instruction (CWE-494)",
-        message: "Using ADD with remote HTTP(S) URLs skips integrity verification and risks MITM tampering.",
-        line: lineNum,
-        filePath: fileName,
-        snippet: trimmed.slice(0, 120),
-        remediation: "Use COPY for local files or curl/wget with explicit SHA256 checksum verification.",
-        effortMin: 10,
-        cweId: "CWE-494",
-      });
-    }
-
-    if (PIPE_SHELL_RE.test(trimmed)) {
-      issues.push({
-        id: `DOCKER-PIPE-L${lineNum}`,
-        ruleId: "DOC-005",
-        category: "VULNERABILITY",
-        severity: "CRITICAL",
-        title: "Unverified Remote Script Piped to Shell (CWE-829)",
-        message: "Piping curl/wget output directly into sh/bash executes unverified remote code during image build.",
-        line: lineNum,
-        filePath: fileName,
-        snippet: trimmed.slice(0, 120),
-        remediation: "Download the installer, verify its PGP/SHA256 signature, and then execute.",
-        effortMin: 15,
-        cweId: "CWE-829",
-      });
-    }
+    issues.push(...checkDirectiveIssues(trimmed, lineNum, fileName));
 
     if (/^USER\s+(?:root|0(?::0)?)(?:\s|$)/i.test(trimmed)) {
       hasNonRootUser = false;

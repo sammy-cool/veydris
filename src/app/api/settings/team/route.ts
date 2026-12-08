@@ -32,11 +32,12 @@ const ROLE_BADGES: Record<RbacRole, string> = {
   AUDITOR: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
 };
 
-function normalizeInviteRole(raw: unknown): RbacRole {
+function normalizeInviteRole(raw: unknown): RbacRole | null {
   const val = typeof raw === "string" ? raw.trim().toUpperCase() : "";
   if (val === "ADMIN" || val === "WORKSPACE ADMINISTRATOR") return "ADMIN";
   if (val === "OPERATOR" || val === "SECURITY OPERATOR" || val === "DEVOPS ENGINEER") return "OPERATOR";
-  return "AUDITOR";
+  if (val === "AUDITOR" || val === "READ-ONLY" || val === "READONLY") return "AUDITOR";
+  return null;
 }
 
 function serializeWorkspaceUser(
@@ -107,7 +108,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "A valid email address is required" }, { status: 400 });
     }
 
-    const canonicalRole = normalizeInviteRole(role || "AUDITOR");
+    const canonicalRole = role === undefined ? "AUDITOR" : normalizeInviteRole(role);
+    if (!canonicalRole) {
+      return NextResponse.json(
+        { error: "Invalid role. Must be ADMIN, OPERATOR, or AUDITOR." },
+        { status: 400 }
+      );
+    }
     const provisioned = await provisionInvitedUserAtomic({
       workspaceId: rbac.auth.workspaceId,
       email: parsedEmail.data,
@@ -151,6 +158,111 @@ export async function POST(req: Request) {
   }
 }
 
+async function handleTeamRoleUpdate(
+  targetUser: { id: string; email: string; role: string },
+  workspaceId: string,
+  actor: string,
+  role: unknown
+): Promise<NextResponse | null> {
+  const nextRole = normalizeInviteRole(role);
+  if (!nextRole) {
+    return NextResponse.json({ error: "Invalid role. Must be ADMIN, OPERATOR, or AUDITOR." }, { status: 400 });
+  }
+  if (targetUser.role === "ADMIN" && nextRole !== "ADMIN") {
+    const otherAdmins = await countActiveAdmins(workspaceId, targetUser.id);
+    if (otherAdmins === 0) {
+      return NextResponse.json({ error: "Cannot demote the last active ADMIN account." }, { status: 403 });
+    }
+  }
+  await updateWorkspaceUserRole(targetUser.id, nextRole);
+  await recordAuditEvent({
+    workspaceId,
+    actor,
+    action: "RBAC_ROLE_UPDATED",
+    severity: "WARNING",
+    details: { userId: targetUser.id, email: targetUser.email, newRole: nextRole },
+  });
+  return null;
+}
+
+async function handleTeamDisableToggle(
+  targetUser: { id: string; email: string; role: string; disabled: boolean },
+  workspaceId: string,
+  actor: string,
+  isSelf: boolean,
+  disabled: unknown
+): Promise<NextResponse | null> {
+  const nextDisabled = typeof disabled === "boolean" ? disabled : !targetUser.disabled;
+  if (nextDisabled && isSelf) {
+    return NextResponse.json({ error: "Cannot suspend your own active session account." }, { status: 403 });
+  }
+  if (nextDisabled && targetUser.role === "ADMIN") {
+    const otherAdmins = await countActiveAdmins(workspaceId, targetUser.id);
+    if (otherAdmins === 0) {
+      return NextResponse.json({ error: "Cannot suspend the last active ADMIN account." }, { status: 403 });
+    }
+  }
+  await setWorkspaceUserDisabled(targetUser.id, nextDisabled);
+  await recordAuditEvent({
+    workspaceId,
+    actor,
+    action: nextDisabled ? "RBAC_USER_SUSPENDED" : "RBAC_USER_REACTIVATED",
+    severity: "WARNING",
+    details: { userId: targetUser.id, email: targetUser.email },
+  });
+  return null;
+}
+
+async function applyTeamMemberPatch(params: {
+  action: unknown;
+  targetUser: { id: string; email: string; role: string; disabled: boolean };
+  workspaceId: string;
+  actor: string;
+  isSelf: boolean;
+  role: unknown;
+  disabled: unknown;
+}): Promise<NextResponse | null> {
+  const { action, targetUser, workspaceId, actor, isSelf, role, disabled } = params;
+
+  if (action === "update_role") {
+    return handleTeamRoleUpdate(targetUser, workspaceId, actor, role);
+  }
+  if (action === "toggle_disabled") {
+    return handleTeamDisableToggle(targetUser, workspaceId, actor, isSelf, disabled);
+  }
+
+  if (action === "revoke_sessions") {
+    await incrementUserTokenVersion(targetUser.id);
+    await recordAuditEvent({
+      workspaceId,
+      actor,
+      action: "USER_SESSIONS_REVOKED",
+      severity: "WARNING",
+      details: { userId: targetUser.id, email: targetUser.email },
+    });
+    return null;
+  }
+
+  if (action === "create_reset_link") {
+    const { rawToken, expiresAt } = await createPasswordResetTokenRecord(targetUser.id, "RESET", 15);
+    await recordAuditEvent({
+      workspaceId,
+      actor,
+      action: "PASSWORD_RESET_LINK_ISSUED",
+      severity: "WARNING",
+      details: { userId: targetUser.id, email: targetUser.email },
+    });
+    return NextResponse.json({
+      success: true,
+      resetUrl: `/reset-password?token=${encodeURIComponent(rawToken)}`,
+      expiresAt: expiresAt.toISOString(),
+      email: targetUser.email,
+    });
+  }
+
+  return NextResponse.json({ error: "Unsupported user action" }, { status: 400 });
+}
+
 export async function PATCH(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN"]);
@@ -161,6 +273,7 @@ export async function PATCH(req: Request) {
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { userId, action, role, disabled, workspaceName } = parsedBody.data;
+    const actor = rbac.auth.userEmail || rbac.auth.keyName || "Admin";
 
     if (action === "update_workspace") {
       if (typeof workspaceName !== "string" || !workspaceName.trim() || workspaceName.trim().length > 80) {
@@ -169,13 +282,10 @@ export async function PATCH(req: Request) {
           { status: 400 }
         );
       }
-      const updatedWorkspace = await updateWorkspaceName(
-        rbac.auth.workspaceId,
-        workspaceName.trim()
-      );
+      const updatedWorkspace = await updateWorkspaceName(rbac.auth.workspaceId, workspaceName.trim());
       await recordAuditEvent({
         workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || "Admin",
+        actor,
         action: "WORKSPACE_PROFILE_UPDATED",
         severity: "INFO",
         details: { workspaceName: updatedWorkspace.name },
@@ -196,81 +306,16 @@ export async function PATCH(req: Request) {
       rbac.auth.userEmail && rbac.auth.userEmail.toLowerCase() === targetUser.email.toLowerCase()
     );
 
-    if (action === "update_role") {
-      const nextRole = normalizeInviteRole(role);
-      if (targetUser.role === "ADMIN" && nextRole !== "ADMIN") {
-        const otherAdmins = await countActiveAdmins(rbac.auth.workspaceId, targetUser.id);
-        if (otherAdmins === 0) {
-          return NextResponse.json(
-            { error: "Cannot demote the last active ADMIN account." },
-            { status: 403 }
-          );
-        }
-      }
-      await updateWorkspaceUserRole(targetUser.id, nextRole);
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || "Admin",
-        action: "RBAC_ROLE_UPDATED",
-        severity: "WARNING",
-        details: { userId: targetUser.id, email: targetUser.email, newRole: nextRole },
-      });
-    } else if (action === "toggle_disabled") {
-      const nextDisabled = typeof disabled === "boolean" ? disabled : !targetUser.disabled;
-      if (nextDisabled && isSelf) {
-        return NextResponse.json(
-          { error: "Cannot suspend your own active session account." },
-          { status: 403 }
-        );
-      }
-      if (nextDisabled && targetUser.role === "ADMIN") {
-        const otherAdmins = await countActiveAdmins(rbac.auth.workspaceId, targetUser.id);
-        if (otherAdmins === 0) {
-          return NextResponse.json(
-            { error: "Cannot suspend the last active ADMIN account." },
-            { status: 403 }
-          );
-        }
-      }
-      await setWorkspaceUserDisabled(targetUser.id, nextDisabled);
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || "Admin",
-        action: nextDisabled ? "RBAC_USER_SUSPENDED" : "RBAC_USER_REACTIVATED",
-        severity: "WARNING",
-        details: { userId: targetUser.id, email: targetUser.email },
-      });
-    } else if (action === "revoke_sessions") {
-      await incrementUserTokenVersion(targetUser.id);
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || "Admin",
-        action: "USER_SESSIONS_REVOKED",
-        severity: "WARNING",
-        details: { userId: targetUser.id, email: targetUser.email },
-      });
-    } else if (action === "create_reset_link") {
-      const { rawToken, expiresAt } = await createPasswordResetTokenRecord(
-        targetUser.id,
-        "RESET",
-        15
-      );
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || "Admin",
-        action: "PASSWORD_RESET_LINK_ISSUED",
-        severity: "WARNING",
-        details: { userId: targetUser.id, email: targetUser.email },
-      });
-      return NextResponse.json({
-        success: true,
-        resetUrl: `/reset-password?token=${encodeURIComponent(rawToken)}`,
-        expiresAt: expiresAt.toISOString(),
-        email: targetUser.email,
-      });
-    } else {
-      return NextResponse.json({ error: "Unsupported user action" }, { status: 400 });
-    }
+    const actionResponse = await applyTeamMemberPatch({
+      action,
+      targetUser,
+      workspaceId: rbac.auth.workspaceId,
+      actor,
+      isSelf,
+      role,
+      disabled,
+    });
+    if (actionResponse) return actionResponse;
 
     const members = await listSerializedWorkspaceUsers(rbac.auth.userEmail, rbac.auth.workspaceId);
     return NextResponse.json({ success: true, members });

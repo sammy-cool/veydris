@@ -7,6 +7,8 @@ import {
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { readBoundedText } from "@/lib/scanner/safeFetch";
+import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { resolveTxt } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
 
@@ -149,14 +151,22 @@ async function verifySastFinding(
   }
 }
 
+function verifyCspHeader(headers: Headers): { resolved: boolean; note: string } {
+  const csp = headers.get("content-security-policy");
+  const hasWeakDirective = Boolean(csp && /\bunsafe-eval\b/i.test(csp));
+  const active = Boolean(csp && csp.length > 5 && !hasWeakDirective);
+  let note = "HTTP response is still missing Content-Security-Policy header.";
+  if (active) {
+    note = `Content-Security-Policy header verified active (${csp?.slice(0, 45)}...)`;
+  } else if (hasWeakDirective) {
+    note = "Content-Security-Policy still permits unsafe-eval execution.";
+  }
+  return { resolved: active, note };
+}
+
 async function checkSecurityHeaders(headers: Headers, titleLower: string): Promise<{ resolved: boolean; note: string } | null> {
   if (titleLower.includes("content-security-policy") || titleLower.includes("csp")) {
-    const csp = headers.get("content-security-policy");
-    const active = Boolean(csp && csp.length > 5);
-    return {
-      resolved: active,
-      note: active ? `Content-Security-Policy header verified active (${csp?.slice(0, 45)}...)` : "HTTP response is still missing Content-Security-Policy header.",
-    };
+    return verifyCspHeader(headers);
   }
   if (titleLower.includes("strict-transport-security") || titleLower.includes("hsts")) {
     const hsts = headers.get("strict-transport-security");
@@ -168,7 +178,7 @@ async function checkSecurityHeaders(headers: Headers, titleLower: string): Promi
   }
   if (titleLower.includes("x-frame-options") || titleLower.includes("clickjacking")) {
     const xfo = headers.get("x-frame-options")?.toUpperCase();
-    const active = Boolean(xfo === "DENY" || xfo === "SAMEORIGIN");
+    const active = xfo === "DENY" || xfo === "SAMEORIGIN";
     return {
       resolved: active,
       note: active ? `X-Frame-Options header verified: ${xfo}` : "Missing X-Frame-Options header in server response.",
@@ -193,7 +203,7 @@ async function checkExposureRemediation(res: Response, titleLower: string, cwe: 
     return { resolved: true, note: `Public access to sensitive path successfully blocked (HTTP ${res.status}).` };
   }
   if (res.status === 200) {
-    const body = await res.text();
+    const body = await readBoundedText(res, 131_072);
     const hasSecret = body.includes("ref: refs/") || body.includes("DATABASE_URL") || body.includes("SECRET");
     if (hasSecret) {
       return { resolved: false, note: "Sensitive credentials still exposed at path (HTTP 200 with matching secret patterns)." };
@@ -203,17 +213,24 @@ async function checkExposureRemediation(res: Response, titleLower: string, cwe: 
   return { resolved: false, note: `Sensitive path returned unexpected HTTP ${res.status}.` };
 }
 
-async function checkActiveExploitRemediation(effectiveUrl: string, titleLower: string, cwe: string): Promise<{ resolved: boolean; note: string } | null> {
+async function checkActiveExploitRemediation(
+  vuln: VerifyVulnContext,
+  effectiveUrl: string,
+  titleLower: string,
+  cwe: string
+): Promise<{ resolved: boolean; note: string } | null> {
+  const paramKey = vuln.parameter?.trim() || "q";
   if (titleLower.includes("xss") || cwe === "CWE-79") {
     const canary = `<vyd-test-${randomBytes(3).toString("hex")}>`;
     const testUrl = new URL(effectiveUrl);
-    testUrl.searchParams.set("q", canary);
+    testUrl.searchParams.set(paramKey, canary);
     const xssRes = await fetch(testUrl.toString(), {
+      method: vuln.httpMethod || "GET",
       redirect: "manual",
       headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
       signal: AbortSignal.timeout(10_000),
     });
-    const xssBody = await xssRes.text();
+    const xssBody = await readBoundedText(xssRes, 256_000);
     const reflected = xssBody.includes(canary);
     return {
       resolved: !reflected,
@@ -223,13 +240,14 @@ async function checkActiveExploitRemediation(effectiveUrl: string, titleLower: s
 
   if (titleLower.includes("sql") || cwe === "CWE-89") {
     const testUrl = new URL(effectiveUrl);
-    testUrl.searchParams.set("q", "' OR '1'='1");
+    testUrl.searchParams.set(paramKey, "' OR '1'='1");
     const sqlRes = await fetch(testUrl.toString(), {
+      method: vuln.httpMethod || "GET",
       redirect: "manual",
       headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
       signal: AbortSignal.timeout(10_000),
     });
-    const sqlBody = await sqlRes.text();
+    const sqlBody = await readBoundedText(sqlRes, 256_000);
     const hasDbError = /SQL syntax|PostgreSQL|ORA-|sqlite3|SQLSTATE|mysqli/i.test(sqlBody);
     return {
       resolved: !hasDbError,
@@ -240,9 +258,75 @@ async function checkActiveExploitRemediation(effectiveUrl: string, titleLower: s
   return null;
 }
 
+async function evaluateHttpResponseOutcome(
+  vuln: VerifyVulnContext,
+  res: Response,
+  effectiveUrl: string,
+  titleLower: string,
+  cwe: string,
+  evidence: string
+): Promise<VerificationOutcome> {
+  const headerResult = await checkSecurityHeaders(res.headers, titleLower);
+  if (headerResult) {
+    return { isResolved: headerResult.resolved, verificationNote: headerResult.note, evidence };
+  }
+
+  const exposureResult = await checkExposureRemediation(res, titleLower, cwe);
+  if (exposureResult) {
+    return { isResolved: exposureResult.resolved, verificationNote: exposureResult.note, evidence };
+  }
+
+  const exploitResult = await checkActiveExploitRemediation(vuln, effectiveUrl, titleLower, cwe);
+  if (exploitResult) {
+    return { isResolved: exploitResult.resolved, verificationNote: exploitResult.note, evidence };
+  }
+
+  if (titleLower.includes("cors") || cwe === "CWE-942") {
+    const acao = res.headers.get("access-control-allow-origin");
+    const isWildcard = acao === "*";
+    let note = "Access-Control-Allow-Origin header is no longer wildcard '*'.";
+    if (isWildcard) {
+      note = "Access-Control-Allow-Origin is still set to wildcard '*'.";
+    } else if (acao) {
+      note = `CORS policy restricted to origin: ${acao}`;
+    }
+    return { isResolved: !isWildcard, verificationNote: note, evidence };
+  }
+
+  if (titleLower.includes("trace")) {
+    const optRes = await fetch(effectiveUrl, {
+      method: "OPTIONS",
+      redirect: "manual",
+      headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const allow = optRes.headers.get("allow") || "";
+    await optRes.body?.cancel().catch(() => {});
+    const hasTrace = allow.toUpperCase().includes("TRACE");
+    return {
+      isResolved: !hasTrace,
+      verificationNote: hasTrace ? `HTTP TRACE method is still enabled in Allow header: ${allow}` : "HTTP TRACE method successfully disabled on server.",
+      evidence,
+    };
+  }
+
+  return {
+    isResolved: false,
+    verificationNote: `Endpoint is reachable (HTTP ${res.status}), but automated network probe cannot verify remediation for '${vuln.title}'. Code-level verification required.`,
+    evidence,
+  };
+}
+
 async function verifyHttpFinding(vuln: VerifyVulnContext, titleLower: string, cwe: string, startTime: number): Promise<VerificationOutcome> {
   try {
-    let effectiveUrl = vuln.affectedUrl;
+    let effectiveUrl = vuln.affectedUrl.trim();
+    if (effectiveUrl.startsWith("//")) {
+      return {
+        isResolved: false,
+        verificationNote: "Verification blocked: Ambiguous protocol-relative URL rejected.",
+        evidence: "Invalid protocol-relative target URL",
+      };
+    }
     if (effectiveUrl.startsWith("/")) {
       effectiveUrl = new URL(effectiveUrl, vuln.target.url).toString();
     }
@@ -258,15 +342,17 @@ async function verifyHttpFinding(vuln: VerifyVulnContext, titleLower: string, cw
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-    const res = await fetch(effectiveUrl, {
-      method: vuln.httpMethod || "GET",
-      redirect: "manual",
-      signal: controller.signal,
-      headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
-    }).catch(() => null);
-
-    clearTimeout(timeoutId);
+    let res: Response | null = null;
+    try {
+      res = await fetch(effectiveUrl, {
+        method: vuln.httpMethod || "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
+      }).catch(() => null);
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!res) {
       return {
@@ -276,64 +362,12 @@ async function verifyHttpFinding(vuln: VerifyVulnContext, titleLower: string, cw
       };
     }
 
-    const evidence = `Probed: ${vuln.httpMethod || "GET"} ${effectiveUrl} -> HTTP ${res.status} (${Date.now() - startTime}ms)`;
-
-    // Check security headers
-    const headerResult = await checkSecurityHeaders(res.headers, titleLower);
-    if (headerResult) {
-      return { isResolved: headerResult.resolved, verificationNote: headerResult.note, evidence };
+    try {
+      const evidence = `Probed: ${vuln.httpMethod || "GET"} ${effectiveUrl} -> HTTP ${res.status} (${Date.now() - startTime}ms)`;
+      return await evaluateHttpResponseOutcome(vuln, res, effectiveUrl, titleLower, cwe, evidence);
+    } finally {
+      await res.body?.cancel().catch(() => {});
     }
-
-    // Check path exposure (.git, .env)
-    const exposureResult = await checkExposureRemediation(res, titleLower, cwe);
-    if (exposureResult) {
-      return { isResolved: exposureResult.resolved, verificationNote: exposureResult.note, evidence };
-    }
-
-    // Check active exploit injection (XSS, SQL)
-    const exploitResult = await checkActiveExploitRemediation(effectiveUrl, titleLower, cwe);
-    if (exploitResult) {
-      return { isResolved: exploitResult.resolved, verificationNote: exploitResult.note, evidence };
-    }
-
-    // Check CORS
-    if (titleLower.includes("cors") || cwe === "CWE-942") {
-      const acao = res.headers.get("access-control-allow-origin");
-      const isWildcard = acao === "*";
-      let note = "Access-Control-Allow-Origin is still set to wildcard '*'.";
-      if (!isWildcard) {
-        note = acao ? `CORS policy restricted to origin: ${acao}` : "Access-Control-Allow-Origin header is no longer wildcard '*'.";
-      }
-      return {
-        isResolved: !isWildcard,
-        verificationNote: note,
-        evidence,
-      };
-    }
-
-    // Check TRACE
-    if (titleLower.includes("trace")) {
-      const optRes = await fetch(effectiveUrl, {
-        method: "OPTIONS",
-        redirect: "manual",
-        headers: { "User-Agent": "Veydris-Remediation-Verifier/1.0" },
-        signal: AbortSignal.timeout(10_000),
-      });
-      const allow = optRes.headers.get("allow") || "";
-      const hasTrace = allow.toUpperCase().includes("TRACE");
-      return {
-        isResolved: !hasTrace,
-        verificationNote: hasTrace ? `HTTP TRACE method is still enabled in Allow header: ${allow}` : "HTTP TRACE method successfully disabled on server.",
-        evidence,
-      };
-    }
-
-    // Strict Fallback
-    return {
-      isResolved: false,
-      verificationNote: `Endpoint is reachable (HTTP ${res.status}), but automated network probe cannot verify remediation for '${vuln.title}'. Code-level verification required.`,
-      evidence,
-    };
   } catch (probeErr: unknown) {
     const msg = probeErr instanceof Error ? probeErr.message : String(probeErr);
     return {
@@ -342,6 +376,37 @@ async function verifyHttpFinding(vuln: VerifyVulnContext, titleLower: string, cw
       evidence: "Probe exception",
     };
   }
+}
+
+async function runVerificationDispatch(
+  vuln: VerifyVulnContext,
+  titleLower: string,
+  cwe: string,
+  startTime: number,
+  workspaceId?: string
+): Promise<VerificationOutcome> {
+  if (vuln.affectedUrl.startsWith("dns://") || titleLower.includes("dmarc") || titleLower.includes("spf")) {
+    return verifyDnsFinding(vuln, titleLower);
+  }
+  if (
+    (vuln.httpMethod || "").toUpperCase() === "SBOM" ||
+    /\b(?:package\.json|package-lock\.json|requirements\.txt|go\.mod)\b/i.test(vuln.affectedUrl)
+  ) {
+    return {
+      isResolved: false,
+      verificationNote: `Supply-chain dependency finding in '${vuln.affectedUrl}' requires re-auditing the upgraded manifest in SBOM & Supply Chain before marking resolved.`,
+      evidence: `SBOM manifest verification (${vuln.affectedUrl})`,
+    };
+  }
+  if (
+    vuln.affectedUrl.includes("(line ") ||
+    /\.(?:ts|js|jsx|tsx|py|go|java|sh|sql)\b/i.test(vuln.affectedUrl) ||
+    vuln.description.includes("[Sonar Rule:") ||
+    !vuln.affectedUrl.startsWith("http")
+  ) {
+    return verifySastFinding(vuln, titleLower, workspaceId);
+  }
+  return verifyHttpFinding(vuln, titleLower, cwe, startTime);
 }
 
 export async function POST(req: Request) {
@@ -361,48 +426,14 @@ export async function POST(req: Request) {
     }
 
     const vuln = await findVulnerabilityWithTarget(id, rbac.auth.workspaceId);
-
     if (!vuln) {
       return NextResponse.json({ error: "Vulnerability not found" }, { status: 404 });
     }
 
     const titleLower = vuln.title.toLowerCase();
-    const cwe = vuln.cweId || "";
-
-    let outcome: VerificationOutcome;
-
-    // 1. DNS Verification
-    if (vuln.affectedUrl.startsWith("dns://") || titleLower.includes("dmarc") || titleLower.includes("spf")) {
-      outcome = await verifyDnsFinding(vuln, titleLower);
-    }
-    // 2. Supply-Chain / SBOM Dependency Verification (avoid invalid fetch method "SBOM")
-    else if (
-      (vuln.httpMethod || "").toUpperCase() === "SBOM" ||
-      /\b(?:package\.json|package-lock\.json|requirements\.txt|go\.mod)\b/i.test(vuln.affectedUrl)
-    ) {
-      outcome = {
-        isResolved: false,
-        verificationNote: `Supply-chain dependency finding in '${vuln.affectedUrl}' requires re-auditing the upgraded manifest in SBOM & Supply Chain before marking resolved.`,
-        evidence: `SBOM manifest verification (${vuln.affectedUrl})`,
-      };
-    }
-    // 3. SAST / Source Code Finding Verification
-    else if (
-      vuln.affectedUrl.includes("(line ") ||
-      /\.(?:ts|js|jsx|tsx|py|go|java|sh|sql)\b/i.test(vuln.affectedUrl) ||
-      vuln.description.includes("[Sonar Rule:") ||
-      !vuln.affectedUrl.startsWith("http")
-    ) {
-      outcome = await verifySastFinding(vuln, titleLower, rbac.auth.workspaceId);
-    }
-    // 4. HTTP / Endpoint Probes
-    else {
-      outcome = await verifyHttpFinding(vuln, titleLower, cwe, startTime);
-    }
-
+    const outcome = await runVerificationDispatch(vuln, titleLower, vuln.cweId || "", startTime, rbac.auth.workspaceId);
     const latencyMs = Date.now() - startTime;
 
-    // If resolved, update database record and recalculate target security score atomically
     let newScore = vuln.target.securityScore;
     if (outcome.isResolved) {
       newScore = await resolveVulnerabilityAndRescore(
@@ -410,6 +441,14 @@ export async function POST(req: Request) {
         vuln.targetId,
         vuln.target.sslStatus
       );
+      await recordAuditEvent({
+        workspaceId: rbac.auth.workspaceId,
+        action: "VULNERABILITY_VERIFIED_RESOLVED",
+        actor: rbac.auth.userEmail || rbac.auth.keyName || "Operator",
+        targetId: vuln.targetId,
+        severity: "INFO",
+        details: { vulnerabilityId: vuln.id, title: vuln.title, newScore },
+      }).catch(() => null);
     }
 
     return NextResponse.json({

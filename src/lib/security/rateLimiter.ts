@@ -31,6 +31,16 @@ export interface RateLimitResult {
   resetSeconds: number;
 }
 
+function evictStaleRateLimitEntries(now: number): void {
+  if (rateLimitMap.size < MAX_RATE_LIMIT_ENTRIES) return;
+  for (const [k, v] of rateLimitMap.entries()) {
+    if (v.resetAt <= now) rateLimitMap.delete(k);
+    if (rateLimitMap.size < MAX_RATE_LIMIT_ENTRIES) return;
+  }
+  const oldest = rateLimitMap.keys().next().value;
+  if (oldest) rateLimitMap.delete(oldest);
+}
+
 /**
  * In-process sliding-window rate limiter for protecting endpoints from DDoS & abuse.
  */
@@ -40,21 +50,11 @@ export function checkRateLimit(
   windowMs: number = RATE_LIMIT_CONSTANTS.DEFAULT_WINDOW_MS
 ): RateLimitResult {
   const now = Date.now();
-  let entry = rateLimitMap.get(identifier);
+  const existing = rateLimitMap.get(identifier);
 
-  if (!entry || entry.resetAt <= now) {
-    if (!entry && rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
-      for (const [k, v] of rateLimitMap.entries()) {
-        if (v.resetAt <= now) rateLimitMap.delete(k);
-        if (rateLimitMap.size < MAX_RATE_LIMIT_ENTRIES) break;
-      }
-      if (rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
-        const oldest = rateLimitMap.keys().next().value;
-        if (oldest) rateLimitMap.delete(oldest);
-      }
-    }
-    entry = { count: 1, resetAt: now + windowMs };
-    rateLimitMap.set(identifier, entry);
+  if (!existing || existing.resetAt <= now) {
+    if (!existing) evictStaleRateLimitEntries(now);
+    rateLimitMap.set(identifier, { count: 1, resetAt: now + windowMs });
     return {
       allowed: true,
       remaining: maxRequests - 1,
@@ -62,26 +62,22 @@ export function checkRateLimit(
     };
   }
 
-  entry.count++;
-
-  if (entry.count > maxRequests) {
-    return {
-      allowed: false,
-      remaining: 0,
-      resetSeconds: Math.ceil((entry.resetAt - now) / 1000),
-    };
+  existing.count++;
+  const resetSeconds = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+  if (existing.count > maxRequests) {
+    return { allowed: false, remaining: 0, resetSeconds };
   }
 
   return {
     allowed: true,
-    remaining: maxRequests - entry.count,
-    resetSeconds: Math.ceil((entry.resetAt - now) / 1000),
+    remaining: maxRequests - existing.count,
+    resetSeconds,
   };
 }
 
 /**
  * Persistent SQLite sliding-window rate limiter:
- * Survives process restarts and multi-instance scaling.
+ * Survives process restarts and multi-instance scaling atomically via transaction.
  */
 export async function checkPersistentRateLimit(
   identifier: string,
@@ -92,58 +88,37 @@ export async function checkPersistentRateLimit(
   const resetTime = new Date(now.getTime() + windowMs);
 
   try {
-    const existing = await prisma.rateLimitRecord.findUnique({
-      where: { key: identifier },
-    });
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.rateLimitRecord.findUnique({ where: { key: identifier } });
+      if (!existing || existing.resetAt <= now) {
+        await tx.rateLimitRecord.upsert({
+          where: { key: identifier },
+          create: { key: identifier, count: 1, resetAt: resetTime },
+          update: { count: 1, resetAt: resetTime },
+        });
+        return {
+          allowed: true,
+          remaining: maxRequests - 1,
+          resetSeconds: Math.ceil(windowMs / 1000),
+        };
+      }
 
-    if (!existing || existing.resetAt <= now) {
-      await prisma.rateLimitRecord.upsert({
+      if (existing.count >= maxRequests) {
+        const resetSeconds = Math.max(1, Math.ceil((existing.resetAt.getTime() - now.getTime()) / 1000));
+        return { allowed: false, remaining: 0, resetSeconds };
+      }
+
+      const updated = await tx.rateLimitRecord.update({
         where: { key: identifier },
-        create: {
-          key: identifier,
-          count: 1,
-          resetAt: resetTime,
-        },
-        update: {
-          count: 1,
-          resetAt: resetTime,
-        },
+        data: { count: { increment: 1 } },
       });
-
+      const resetSeconds = Math.max(1, Math.ceil((updated.resetAt.getTime() - now.getTime()) / 1000));
       return {
         allowed: true,
-        remaining: maxRequests - 1,
-        resetSeconds: Math.ceil(windowMs / 1000),
-      };
-    }
-
-    if (existing.count >= maxRequests) {
-      const resetSeconds = Math.max(
-        1,
-        Math.ceil((existing.resetAt.getTime() - now.getTime()) / 1000)
-      );
-      return {
-        allowed: false,
-        remaining: 0,
+        remaining: Math.max(0, maxRequests - updated.count),
         resetSeconds,
       };
-    }
-
-    const updated = await prisma.rateLimitRecord.update({
-      where: { key: identifier },
-      data: { count: { increment: 1 } },
     });
-
-    const resetSeconds = Math.max(
-      1,
-      Math.ceil((updated.resetAt.getTime() - now.getTime()) / 1000)
-    );
-
-    return {
-      allowed: true,
-      remaining: Math.max(0, maxRequests - updated.count),
-      resetSeconds,
-    };
   } catch {
     // Graceful fallback to fast in-memory rate limiter if database is busy
     return checkRateLimit(identifier, maxRequests, windowMs);
@@ -151,19 +126,19 @@ export async function checkPersistentRateLimit(
 }
 
 /**
- * Extracts and validates client IP identifier from standard proxy headers.
+ * Extracts and validates client IP identifier safely using proxy headers (prefers CDN/rightmost hop).
  */
 export function getClientIp(req: Request): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const candidate = forwarded.split(",")[0].trim();
-    if (net.isIP(candidate)) {
-      return candidate;
-    }
-  }
-  const realIp = req.headers.get("x-real-ip")?.trim();
+  const realIp = req.headers.get("cf-connecting-ip")?.trim() || req.headers.get("x-real-ip")?.trim();
   if (realIp && net.isIP(realIp)) {
     return realIp;
+  }
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const firstHop = forwarded.split(",")[0]?.trim();
+    if (firstHop && net.isIP(firstHop)) {
+      return firstHop;
+    }
   }
   return "127.0.0.1";
 }

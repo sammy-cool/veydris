@@ -17,12 +17,15 @@ export async function safeScannerFetch(
   }
 
   const controller = new AbortController();
+  const signal = init.signal
+    ? AbortSignal.any([init.signal, controller.signal])
+    : controller.signal;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, {
       ...init,
       redirect: "manual",
-      signal: controller.signal,
+      signal,
     });
   } finally {
     clearTimeout(timeoutId);
@@ -30,12 +33,37 @@ export async function safeScannerFetch(
 }
 
 /**
- * Reads a response body safely up to `maxBytes` characters to prevent memory exhaustion.
+ * Streams a response body safely up to `maxBytes` bytes and cancels any remaining stream to prevent memory exhaustion.
  */
 export async function readBoundedText(
   res: Response,
   maxBytes = 1_000_000
 ): Promise<string> {
-  const text = await res.text();
-  return text.length > maxBytes ? text.slice(0, maxBytes) : text;
+  if (!res.body) {
+    const fallback = await res.text().catch(() => "");
+    return fallback.length > maxBytes ? fallback.slice(0, maxBytes) : fallback;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let output = "";
+  let bytesRead = 0;
+
+  try {
+    while (bytesRead < maxBytes) {
+      const { value, done } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - bytesRead;
+      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      output += decoder.decode(slice, { stream: true });
+      bytesRead += slice.byteLength;
+      if (value.byteLength >= remaining) {
+        break;
+      }
+    }
+    output += decoder.decode();
+    return output;
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }

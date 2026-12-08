@@ -49,11 +49,11 @@ export function resolvePublicExternalUrl(): string | null {
     process.env.NEXT_PUBLIC_APP_URL ||
     null;
 
-  if (!candidate) {
+  const trimmed = candidate?.trim();
+  if (!trimmed) {
     return null;
   }
 
-  const trimmed = candidate.trim();
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     return stripTrailingSlashes(trimmed);
   }

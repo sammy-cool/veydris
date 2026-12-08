@@ -4,6 +4,23 @@ import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 
+function readNonEmptyString(val: unknown, fallback: string): string {
+  return typeof val === "string" && val.trim() ? val.trim() : fallback;
+}
+
+function buildUnifiedHotfixPatch(filePath: string, originalSnippet: string, remediationSnippet: string): string {
+  const origLines = originalSnippet.split("\n");
+  const remLines = remediationSnippet.split("\n");
+  const lines = [
+    `--- a/${filePath}`,
+    `+++ b/${filePath}`,
+    `@@ -1,${origLines.length} +1,${remLines.length} @@`,
+    ...origLines.map((line) => `-${line}`),
+    ...remLines.map((line) => `+${line}`),
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
 export async function POST(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
@@ -14,30 +31,20 @@ export async function POST(req: Request) {
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const raw = parsedBody.data;
-    const vulnTitle = typeof raw.vulnTitle === "string" && raw.vulnTitle.trim() ? raw.vulnTitle : "Security Vulnerability";
-    const cweId = typeof raw.cweId === "string" && raw.cweId.trim() ? raw.cweId : "CWE-SECURITY";
-    const filePath = typeof raw.filePath === "string" && raw.filePath.trim() ? raw.filePath : "src/index.ts";
+    const vulnTitle = readNonEmptyString(raw.vulnTitle, "Security Vulnerability");
+    const cweId = readNonEmptyString(raw.cweId, "CWE-SECURITY");
+    const filePath = readNonEmptyString(raw.filePath, "src/index.ts");
+    if (filePath.includes("..") || filePath.startsWith("/") || /[\r\n]/.test(filePath)) {
+      return NextResponse.json({ error: "Invalid filePath for hotfix patch" }, { status: 400 });
+    }
     const originalSnippet = typeof raw.originalSnippet === "string" ? raw.originalSnippet : "// Vulnerable code";
     const remediationSnippet = typeof raw.remediationSnippet === "string" ? raw.remediationSnippet : "// Remediated secure code";
-    const repo = typeof raw.repo === "string" && raw.repo.trim() ? raw.repo : "owner/repository";
+    const repo = readNonEmptyString(raw.repo, "owner/repository");
 
     const timestamp = Date.now();
     const branchName = `veydris/hotfix-${cweId.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${timestamp.toString().slice(-6)}`;
     const commitMessage = `fix(security): remediate ${cweId} - ${vulnTitle}`;
-
-    // Format standard unified diff patch
-    const origLines = originalSnippet.split("\n");
-    const remLines = remediationSnippet.split("\n");
-
-    let patch = `--- a/${filePath}\n`;
-    patch += `+++ b/${filePath}\n`;
-    patch += `@@ -1,${origLines.length} +1,${remLines.length} @@\n`;
-    for (const line of origLines) {
-      patch += `-${line}\n`;
-    }
-    for (const line of remLines) {
-      patch += `+${line}\n`;
-    }
+    const patch = buildUnifiedHotfixPatch(filePath, originalSnippet, remediationSnippet);
 
     const prTitle = `[Security Hotfix] Remediate ${vulnTitle} (${cweId})`;
     const prBody = `## 🛡️ ${BRAND.name} Automated Security Hotfix\n\n` +

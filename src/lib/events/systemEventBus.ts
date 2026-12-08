@@ -16,12 +16,9 @@ const globalEvents = globalThis as unknown as {
 export const systemEventBus: EventEmitter =
   globalEvents.__veydris_event_bus ?? new EventEmitter();
 
-// Allow up to 100 concurrent SSE listeners without warning
+// Allow up to 100 concurrent SSE listeners without warning and share across Next chunks in all environments
 systemEventBus.setMaxListeners(100);
-
-if (process.env.NODE_ENV !== "production") {
-  globalEvents.__veydris_event_bus = systemEventBus;
-}
+globalEvents.__veydris_event_bus = systemEventBus;
 
 /**
  * Broadcasts an event to all connected dashboard SSE streams.

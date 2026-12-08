@@ -103,6 +103,53 @@ export class WebhookDlqManager {
     return due;
   }
 
+  private static async deliverDlqItem(item: DlqItem): Promise<"delivered" | "dead_lettered" | "requeued"> {
+    const ssrf = await validateSsrfTarget(item.url);
+    if (!ssrf.valid) {
+      item.status = "DEAD_LETTER";
+      item.lastError = `Blocked by SSRF filter: ${ssrf.error}`;
+      return "dead_lettered";
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    try {
+      const bodyStr = JSON.stringify(item.payload);
+      const secret = process.env.WEBHOOK_SECRET?.trim() || "";
+      const signature = secret
+        ? crypto.createHmac("sha256", secret).update(bodyStr).digest("hex")
+        : undefined;
+
+      const res = await fetch(item.url, {
+        method: "POST",
+        signal: controller.signal,
+        redirect: "manual",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "Veydris-DLQ-Worker/1.0",
+          "X-Veydris-Delivery-Attempt": String(item.attempts + 1),
+          ...(signature ? { "X-Veydris-Signature": `sha256=${signature}` } : {}),
+        },
+        body: bodyStr,
+      }).catch(() => null);
+
+      await res?.body?.cancel().catch(() => {});
+
+      if (res && res.ok) {
+        item.status = "DELIVERED";
+        return "delivered";
+      }
+
+      const errMsg = res ? `HTTP ${res.status}` : "Connection timeout / network unreachable";
+      return applyDlqRetryFailure(item, errMsg) ? "dead_lettered" : "requeued";
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return applyDlqRetryFailure(item, msg) ? "dead_lettered" : "requeued";
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
   /**
    * Processes all pending due items in the DLQ.
    */
@@ -116,65 +163,18 @@ export class WebhookDlqManager {
     }
     isProcessingRetries = true;
     try {
-    const due = this.getDueItems();
-    let delivered = 0;
-    let deadLettered = 0;
+      const due = this.getDueItems();
+      let delivered = 0;
+      let deadLettered = 0;
 
-    for (const item of due) {
-      // Validate SSRF boundary before retry
-      const ssrf = await validateSsrfTarget(item.url);
-      if (!ssrf.valid) {
-        item.status = "DEAD_LETTER";
-        item.lastError = `Blocked by SSRF filter: ${ssrf.error}`;
-        deadLettered++;
-        continue;
+      for (const item of due) {
+        const outcome = await this.deliverDlqItem(item);
+        if (outcome === "delivered") delivered++;
+        else if (outcome === "dead_lettered") deadLettered++;
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
-      try {
-        const bodyStr = JSON.stringify(item.payload);
-        const secret = process.env.WEBHOOK_SECRET || "";
-        const signature = secret
-          ? crypto.createHmac("sha256", secret).update(bodyStr).digest("hex")
-          : undefined;
-
-        const res = await fetch(item.url, {
-          method: "POST",
-          signal: controller.signal,
-          redirect: "manual",
-          headers: {
-            "Content-Type": "application/json",
-            "User-Agent": "Veydris-DLQ-Worker/1.0",
-            "X-Veydris-Delivery-Attempt": String(item.attempts + 1),
-            ...(signature ? { "X-Veydris-Signature": `sha256=${signature}` } : {}),
-          },
-          body: bodyStr,
-        }).catch(() => null);
-
-        if (res && res.ok) {
-          item.status = "DELIVERED";
-          delivered++;
-        } else {
-          const errMsg = res
-            ? `HTTP ${res.status}`
-            : "Connection timeout / network unreachable";
-          if (applyDlqRetryFailure(item, errMsg)) {
-            deadLettered++;
-          }
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (applyDlqRetryFailure(item, msg)) {
-          deadLettered++;
-        }
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
-
-    this.purgeOldRecords();
-    return { processed: due.length, delivered, deadLettered };
+      this.purgeOldRecords();
+      return { processed: due.length, delivered, deadLettered };
     } finally {
       isProcessingRetries = false;
     }

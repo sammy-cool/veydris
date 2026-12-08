@@ -7,13 +7,19 @@
 
 set -euo pipefail
 
-TARGET_URL="${RENDER_APP_URL:-${1:-https://veydris.onrender.com}}"
-TARGET_URL="${TARGET_URL%/}"
+TARGET_URL="${RENDER_APP_URL:-}"
 LOOP_MODE=false
 
-if [[ "${1:-}" == "--loop" || "${2:-}" == "--loop" ]]; then
-  LOOP_MODE=true
-fi
+for arg in "$@"; do
+  if [[ "$arg" == "--loop" ]]; then
+    LOOP_MODE=true
+  elif [[ -z "$TARGET_URL" ]]; then
+    TARGET_URL="$arg"
+  fi
+done
+
+TARGET_URL="${TARGET_URL:-https://veydris.onrender.com}"
+TARGET_URL="${TARGET_URL%/}"
 
 ping_endpoint() {
   local timestamp
@@ -24,7 +30,8 @@ ping_endpoint() {
   local http_code
   http_code=$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 45 \
     -H "User-Agent: Veydris-Local-Sovereign-Keepalive/1.0" \
-    "${TARGET_URL}/api/health" || echo "000")
+    "${TARGET_URL}/api/health" || true)
+  http_code="${http_code:-000}"
   
   local end_ns
   end_ns=$(date +%s%N 2>/dev/null || date +%s)

@@ -1,6 +1,7 @@
 import tls from "node:tls";
 import http from "node:http";
 import https from "node:https";
+import net from "node:net";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 
 export interface TargetHealthProbeResult {
@@ -64,7 +65,7 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
   }
 
   const isHttps = parsed.protocol === "https:";
-  const host = parsed.hostname;
+  const host = parsed.hostname.replace(/^\[|\]$/g, "");
   const port = resolvePort(parsed.port, isHttps);
 
   if (!isHttps) {
@@ -115,15 +116,63 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
   };
 }
 
+type TlsHandshakeResult = {
+  sslStatus: "Valid" | "Expiring" | "Invalid" | "Unreachable";
+  certInfo?: TargetHealthProbeResult["certInfo"];
+  securityScore: number;
+};
+
+function evaluateConnectedCert(socket: tls.TLSSocket): TlsHandshakeResult {
+  const cert = socket.getPeerCertificate();
+  const issuer = typeof cert.issuer === "object" ? extractCertString(cert.issuer?.O || cert.issuer?.CN) : undefined;
+  const subject = typeof cert.subject === "object" ? extractCertString(cert.subject?.CN) : undefined;
+
+  if (!socket.authorized) {
+    return {
+      sslStatus: "Invalid",
+      securityScore: 45,
+      certInfo: {
+        issuer,
+        validTo: cert.valid_to,
+        subject,
+        error: socket.authorizationError ? String(socket.authorizationError) : "Untrusted or invalid certificate chain",
+      },
+    };
+  }
+
+  const validTo = cert.valid_to ? new Date(cert.valid_to) : null;
+  const validMs = validTo?.getTime() ?? Number.NaN;
+  const daysRemaining = Number.isFinite(validMs)
+    ? Math.round((validMs - Date.now()) / (1000 * 60 * 60 * 24))
+    : -1;
+
+  let sslStatus: "Valid" | "Expiring" | "Invalid" = "Valid";
+  let securityScore = 100;
+  if (daysRemaining <= 0) {
+    sslStatus = "Invalid";
+    securityScore = 50;
+  } else if (daysRemaining <= 30) {
+    sslStatus = "Expiring";
+    securityScore = 80;
+  }
+
+  return {
+    sslStatus,
+    securityScore,
+    certInfo: {
+      issuer,
+      validTo: cert.valid_to,
+      daysRemaining,
+      subject,
+    },
+  };
+}
+
 function performTlsHandshake(
   port: number,
   host: string,
   family?: 4 | 6
-): Promise<{
-  sslStatus: "Valid" | "Expiring" | "Invalid" | "Unreachable";
-  certInfo?: TargetHealthProbeResult["certInfo"];
-  securityScore: number;
-}> {
+): Promise<TlsHandshakeResult> {
   return new Promise((resolve) => {
     let resolved = false;
     // Intentionally inspect raw peer certificate to audit certificate validity, expiration, and cipher suites
@@ -132,7 +181,7 @@ function performTlsHandshake(
       port,
       host,
       {
-        servername: host,
+        ...(net.isIP(host) === 0 ? { servername: host } : {}),
         rejectUnauthorized: false,
         timeout: 4500,
         ...(family ? { family } : {}),
@@ -141,51 +190,9 @@ function performTlsHandshake(
         if (resolved) return;
         resolved = true;
         try {
-          const cert = socket.getPeerCertificate();
-          const isAuthorized = socket.authorized;
-          const authError = socket.authorizationError;
-
-          if (!isAuthorized) {
-            socket.end();
-            return resolve({
-              sslStatus: "Invalid",
-              securityScore: 45,
-              certInfo: {
-                issuer: typeof cert.issuer === "object" ? extractCertString(cert.issuer?.O || cert.issuer?.CN) : undefined,
-                validTo: cert.valid_to,
-                subject: typeof cert.subject === "object" ? extractCertString(cert.subject?.CN) : undefined,
-                error: authError ? String(authError) : "Untrusted or invalid certificate chain",
-              },
-            });
-          }
-
-          const validTo = cert.valid_to ? new Date(cert.valid_to) : null;
-          const daysRemaining = validTo
-            ? Math.round((validTo.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-            : 0;
-
-          let sslStatus: "Valid" | "Expiring" | "Invalid" = "Valid";
-          let score = 100;
-
-          if (daysRemaining <= 0) {
-            sslStatus = "Invalid";
-            score = 50;
-          } else if (daysRemaining <= 30) {
-            sslStatus = "Expiring";
-            score = 80;
-          }
-
+          const evaluated = evaluateConnectedCert(socket);
           socket.end();
-          resolve({
-            sslStatus,
-            securityScore: score,
-            certInfo: {
-              issuer: typeof cert.issuer === "object" ? extractCertString(cert.issuer?.O || cert.issuer?.CN) : undefined,
-              validTo: cert.valid_to,
-              daysRemaining,
-              subject: typeof cert.subject === "object" ? extractCertString(cert.subject?.CN) : undefined,
-            },
-          });
+          resolve(evaluated);
         } catch (e: unknown) {
           socket.destroy();
           resolve({

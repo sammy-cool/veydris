@@ -130,7 +130,10 @@ function executeProbe(
       }
 
       if ((method === "POST" || method === "PUT") && payload) {
-        if (!mergedHeaders["Content-Type"]) {
+        const hasContentType = Object.keys(mergedHeaders).some(
+          (k) => k.toLowerCase() === "content-type"
+        );
+        if (!hasContentType) {
           mergedHeaders["Content-Type"] = "application/json";
         }
         mergedHeaders["Content-Length"] = String(Buffer.byteLength(payload));
@@ -463,57 +466,26 @@ export class LoadGenerator {
 
     for (let i = 0; i < concurrency; i++) {
       workerPromises.push(
-        (async () => {
-          while (Date.now() < endTime) {
-            const now = Date.now();
-            const sec = Math.min(safeDurationSec, Math.max(1, Math.ceil((now - startTime) / 1000)));
-            const multiplier = getPatternMultiplier(pattern, sec, safeDurationSec);
-            const activeLimit = Math.ceil(concurrency * multiplier);
-
-            if (i >= activeLimit) {
-              await new Promise((resolve) => setTimeout(resolve, 80));
-              continue;
-            }
-
-            const geoOffset = getGeoLatencyOffset(geo, sec);
-            const probeRes = await executeProbe(
-              config.targetUrl,
-              config.httpMethod || "GET",
-              config.headers,
-              config.payload,
-              vector,
-              config.enableCacheBusting
-            );
-
-            const totalDuration = probeRes.duration + geoOffset;
-            requestCount++;
-            if (latencies.length < 2500) {
-              latencies.push(totalDuration);
-            } else {
-              const r = Math.floor(Math.random() * requestCount);
-              if (r < 2500) {
-                latencies[r] = totalDuration;
-              }
-            }
-
-            const bucket = secondBuckets.get(sec);
-            if (bucket) {
-              bucket.count++;
-              if (bucket.latencies.length < 500) {
-                bucket.latencies.push(totalDuration);
-              }
-            }
-
-            if (probeRes.vercelMitigated) observedWafHeader = "Vercel Edge Bot Mitigation";
-            if (probeRes.cfMitigated) observedWafHeader = "Cloudflare DDoS Shield";
-            if (probeRes.server) observedServer = probeRes.server;
-
-            const category = classifyStatusCode(probeRes.status, probeRes);
-            statusCodes[category]++;
-
-            await new Promise((resolve) => setImmediate(resolve));
-          }
-        })()
+        this.runWorkerLoop({
+          workerIndex: i,
+          concurrency,
+          startTime,
+          endTime,
+          safeDurationSec,
+          pattern,
+          geo,
+          vector,
+          config,
+          latencies,
+          secondBuckets,
+          statusCodes,
+          onMeta: (meta) => {
+            if (meta.vercelMitigated) observedWafHeader = "Vercel Edge Bot Mitigation";
+            if (meta.cfMitigated) observedWafHeader = "Cloudflare DDoS Shield";
+            if (meta.server) observedServer = meta.server;
+          },
+          nextRequestSeq: () => ++requestCount,
+        })
       );
     }
 
@@ -565,7 +537,10 @@ export class LoadGenerator {
     if (config.wafEvasion) {
       wafEvasionProbes = await this.runWafEvasionProbes(config.targetUrl);
       const blockedCount = wafEvasionProbes.filter((p) => p.blocked).length;
-      wafResilienceScore = Math.round((blockedCount / wafEvasionProbes.length) * 100);
+      wafResilienceScore =
+        wafEvasionProbes.length > 0
+          ? Math.round((blockedCount / wafEvasionProbes.length) * 100)
+          : 0;
     }
 
     const errorCount = statusCodes.serverError5xx + statusCodes.timeouts;
@@ -832,6 +807,75 @@ export class LoadGenerator {
     ];
   }
 
+  private async runWorkerLoop(opts: {
+    workerIndex: number;
+    concurrency: number;
+    startTime: number;
+    endTime: number;
+    safeDurationSec: number;
+    pattern: TrafficPattern;
+    geo: GeoRegion;
+    vector: AdvancedAttackVector;
+    config: StressTestConfig;
+    latencies: number[];
+    secondBuckets: Map<number, { count: number; latencies: number[] }>;
+    statusCodes: StatusBreakdown;
+    onMeta: (res: ProbeResponse) => void;
+    nextRequestSeq: () => number;
+  }): Promise<void> {
+    while (Date.now() < opts.endTime) {
+      const now = Date.now();
+      const sec = Math.min(opts.safeDurationSec, Math.max(1, Math.ceil((now - opts.startTime) / 1000)));
+      const multiplier = getPatternMultiplier(opts.pattern, sec, opts.safeDurationSec);
+      if (opts.workerIndex >= Math.ceil(opts.concurrency * multiplier)) {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        continue;
+      }
+
+      const probeRes = await executeProbe(
+        opts.config.targetUrl,
+        opts.config.httpMethod || "GET",
+        opts.config.headers,
+        opts.config.payload,
+        opts.vector,
+        opts.config.enableCacheBusting
+      );
+
+      const totalDuration = probeRes.duration + getGeoLatencyOffset(opts.geo, sec);
+      const seq = opts.nextRequestSeq();
+      if (opts.latencies.length < 2500) {
+        opts.latencies.push(totalDuration);
+      } else {
+        const r = Math.floor(Math.random() * seq);
+        if (r < 2500) opts.latencies[r] = totalDuration;
+      }
+
+      const bucket = opts.secondBuckets.get(sec);
+      if (bucket) {
+        bucket.count++;
+        if (bucket.latencies.length < 500) bucket.latencies.push(totalDuration);
+      }
+
+      opts.onMeta(probeRes);
+      const category = classifyStatusCode(probeRes.status, probeRes);
+      opts.statusCodes[category]++;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  private resolveEvasionProbeUrl(targetUrl: string, baseOrigin: string, mutation: string): string {
+    if (mutation.startsWith("?")) {
+      const joinChar = targetUrl.includes("?") ? "&" : "?";
+      return `${targetUrl}${joinChar}${mutation.slice(1)}`;
+    }
+    const cleanPath = mutation.startsWith("/") ? mutation : `/${mutation}`;
+    try {
+      return new URL(cleanPath, targetUrl).toString();
+    } catch {
+      return `${baseOrigin}${cleanPath}`;
+    }
+  }
+
   public async runWafEvasionProbes(targetUrl: string): Promise<WafEvasionProbe[]> {
     const rawProbes = [
       {
@@ -867,31 +911,17 @@ export class LoadGenerator {
       },
     ];
 
-    const results: WafEvasionProbe[] = [];
     const ssrfCheck = await validateSsrfTarget(targetUrl);
-    if (!ssrfCheck.valid) {
-      return results;
-    }
+    if (!ssrfCheck.valid) return [];
+
     const baseParsed = new URL(targetUrl);
+    const results: WafEvasionProbe[] = [];
 
     for (const p of rawProbes) {
-      let probeUrl: string;
-      if (p.mutation.startsWith("?")) {
-        const joinChar = targetUrl.includes("?") ? "&" : "?";
-        probeUrl = `${targetUrl}${joinChar}${p.mutation.slice(1)}`;
-      } else {
-        const cleanPath = p.mutation.startsWith("/") ? p.mutation : `/${p.mutation}`;
-        try {
-          probeUrl = new URL(cleanPath, targetUrl).toString();
-        } catch {
-          probeUrl = `${baseParsed.origin}${cleanPath}`;
-        }
-      }
-
+      const probeUrl = this.resolveEvasionProbeUrl(targetUrl, baseParsed.origin, p.mutation);
       const probeStartTime = Date.now();
       const res = await executeProbe(probeUrl, "GET", p.headers);
       const latencyMs = Date.now() - probeStartTime;
-
       const blocked =
         res.status === 403 ||
         res.status === 406 ||

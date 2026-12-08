@@ -41,6 +41,17 @@ interface ControlDefinition {
   matcher: (vuln: VulnerabilityDto) => boolean;
 }
 
+function hasExactCwe(cweId: string | null | undefined, ...targets: string[]): boolean {
+  if (!cweId) return false;
+  const tokens: string[] = cweId.toUpperCase().match(/CWE-\d+/g) ?? [];
+  return targets.some((t) => tokens.includes(t.toUpperCase()));
+}
+
+function containsAnyWord(text: string, words: readonly string[]): boolean {
+  const lower = text.toLowerCase();
+  return words.some((w) => new RegExp(`\\b${w}\\b`, "i").test(lower));
+}
+
 const SOC2_CONTROLS: ControlDefinition[] = [
   {
     code: "CC6.1",
@@ -53,7 +64,7 @@ const SOC2_CONTROLS: ControlDefinition[] = [
       v.title.toLowerCase().includes("auth") ||
       v.title.toLowerCase().includes("token") ||
       v.title.toLowerCase().includes("jwt") ||
-      Boolean(v.cweId?.includes("CWE-287") || v.cweId?.includes("CWE-306")),
+      hasExactCwe(v.cweId, "CWE-287", "CWE-306"),
   },
   {
     code: "CC6.6",
@@ -65,8 +76,8 @@ const SOC2_CONTROLS: ControlDefinition[] = [
     matcher: (v) =>
       v.title.toLowerCase().includes("injection") ||
       v.title.toLowerCase().includes("rate limit") ||
-      v.title.toLowerCase().includes("waf") ||
-      Boolean(v.cweId?.includes("CWE-89") || v.cweId?.includes("CWE-79")),
+      containsAnyWord(v.title, ["waf", "xss", "sqli"]) ||
+      hasExactCwe(v.cweId, "CWE-89", "CWE-79"),
   },
   {
     code: "CC6.8",
@@ -76,10 +87,9 @@ const SOC2_CONTROLS: ControlDefinition[] = [
     impactSeverity: "CRITICAL",
     remediationSummary: "Integrate SAST scanning in CI/CD and remediate high-severity code vulnerabilities prior to release.",
     matcher: (v) =>
-      v.title.toLowerCase().includes("rce") ||
+      containsAnyWord(v.title, ["rce", "eval"]) ||
       v.title.toLowerCase().includes("execution") ||
-      v.title.toLowerCase().includes("eval") ||
-      Boolean(v.cweId?.includes("CWE-78") || v.cweId?.includes("CWE-94")),
+      hasExactCwe(v.cweId, "CWE-78", "CWE-94"),
   },
   {
     code: "CC7.1",
@@ -98,9 +108,8 @@ const SOC2_CONTROLS: ControlDefinition[] = [
     impactSeverity: "MEDIUM",
     remediationSummary: "Ensure structured tamper-proof audit trails for all authentication and state-mutating requests.",
     matcher: (v) =>
-      v.title.toLowerCase().includes("log") ||
-      v.title.toLowerCase().includes("audit") ||
-      Boolean(v.cweId?.includes("CWE-778")),
+      containsAnyWord(v.title, ["log", "logs", "logging", "audit", "auditing"]) ||
+      hasExactCwe(v.cweId, "CWE-778"),
   },
 ];
 
@@ -121,11 +130,7 @@ const ISO27001_CONTROLS: ControlDefinition[] = [
     category: "Network Security",
     impactSeverity: "HIGH",
     remediationSummary: "Enforce TLS 1.3, configure HSTS headers, and disable legacy TLS/SSL cipher suites.",
-    matcher: (v) =>
-      v.title.toLowerCase().includes("ssl") ||
-      v.title.toLowerCase().includes("tls") ||
-      v.title.toLowerCase().includes("hsts") ||
-      v.title.toLowerCase().includes("certificate"),
+    matcher: (v) => containsAnyWord(v.title, ["ssl", "tls", "hsts", "certificate"]),
   },
   {
     code: "A.8.24",
@@ -136,9 +141,8 @@ const ISO27001_CONTROLS: ControlDefinition[] = [
     remediationSummary: "Replace weak hashing algorithms (MD5/SHA1) with SHA-256 and utilize secure CSPRNG.",
     matcher: (v) =>
       v.title.toLowerCase().includes("crypto") ||
-      v.title.toLowerCase().includes("md5") ||
-      v.title.toLowerCase().includes("random") ||
-      Boolean(v.cweId?.includes("CWE-327") || v.cweId?.includes("CWE-330")),
+      containsAnyWord(v.title, ["md5", "sha1", "random"]) ||
+      hasExactCwe(v.cweId, "CWE-327", "CWE-330"),
   },
   {
     code: "A.8.28",
@@ -148,10 +152,8 @@ const ISO27001_CONTROLS: ControlDefinition[] = [
     impactSeverity: "MEDIUM",
     remediationSummary: "Conduct pre-commit static analysis and apply input validation to all user endpoints.",
     matcher: (v) =>
-      v.title.toLowerCase().includes("xss") ||
-      v.title.toLowerCase().includes("csrf") ||
-      v.title.toLowerCase().includes("cors") ||
-      Boolean(v.cweId?.includes("CWE-79") || v.cweId?.includes("CWE-352")),
+      containsAnyWord(v.title, ["xss", "csrf", "cors"]) ||
+      hasExactCwe(v.cweId, "CWE-79", "CWE-352"),
   },
 ];
 
@@ -173,10 +175,8 @@ const PCIDSS_CONTROLS: ControlDefinition[] = [
     impactSeverity: "HIGH",
     remediationSummary: "Deploy active WAF inspection and rate limiting on all public payment and auth endpoints.",
     matcher: (v) =>
-      v.title.toLowerCase().includes("sql") ||
-      v.title.toLowerCase().includes("traversal") ||
-      v.title.toLowerCase().includes("ssrf") ||
-      Boolean(v.cweId?.includes("CWE-89") || v.cweId?.includes("CWE-22") || v.cweId?.includes("CWE-918")),
+      containsAnyWord(v.title, ["sql", "sqli", "traversal", "ssrf"]) ||
+      hasExactCwe(v.cweId, "CWE-89", "CWE-22", "CWE-918"),
   },
   {
     code: "Req 4.1",
@@ -186,10 +186,9 @@ const PCIDSS_CONTROLS: ControlDefinition[] = [
     impactSeverity: "CRITICAL",
     remediationSummary: "Enforce TLS 1.2+ minimum, modern cipher suites, and forward secrecy.",
     matcher: (v) =>
-      v.title.toLowerCase().includes("tls") ||
-      v.title.toLowerCase().includes("cleartext") ||
+      containsAnyWord(v.title, ["tls", "cleartext"]) ||
       v.title.toLowerCase().includes("http ") ||
-      Boolean(v.cweId?.includes("CWE-319")),
+      hasExactCwe(v.cweId, "CWE-319"),
   },
   {
     code: "Req 10.2",
@@ -199,9 +198,8 @@ const PCIDSS_CONTROLS: ControlDefinition[] = [
     impactSeverity: "MEDIUM",
     remediationSummary: "Maintain centralized, immutable audit logging with timestamp synchronization.",
     matcher: (v) =>
-      v.title.toLowerCase().includes("audit") ||
-      v.title.toLowerCase().includes("logging") ||
-      Boolean(v.cweId?.includes("CWE-778")),
+      containsAnyWord(v.title, ["audit", "logging", "logs"]) ||
+      hasExactCwe(v.cweId, "CWE-778"),
   },
 ];
 
@@ -215,9 +213,8 @@ const HIPAA_CONTROLS: ControlDefinition[] = [
     remediationSummary: "Implement strict RBAC, automatic session timeout, and credential encryption.",
     matcher: (v) =>
       v.title.toLowerCase().includes("access control") ||
-      v.title.toLowerCase().includes("idor") ||
-      v.title.toLowerCase().includes("privilege") ||
-      Boolean(v.cweId?.includes("CWE-639") || v.cweId?.includes("CWE-269")),
+      containsAnyWord(v.title, ["idor", "privilege"]) ||
+      hasExactCwe(v.cweId, "CWE-639", "CWE-269"),
   },
   {
     code: "164.312(c)(1)",
@@ -229,7 +226,7 @@ const HIPAA_CONTROLS: ControlDefinition[] = [
     matcher: (v) =>
       v.title.toLowerCase().includes("tamper") ||
       v.title.toLowerCase().includes("deserialization") ||
-      Boolean(v.cweId?.includes("CWE-502")),
+      hasExactCwe(v.cweId, "CWE-502"),
   },
   {
     code: "164.312(e)(1)",

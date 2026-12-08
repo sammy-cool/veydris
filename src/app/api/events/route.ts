@@ -15,39 +15,10 @@ export async function GET(req: Request) {
   }
 
   const encoder = new TextEncoder();
+  let cleanupStream: (() => void) | null = null;
 
   const stream = new ReadableStream({
     start(controller) {
-      // Send initial heartbeat
-      controller.enqueue(
-        encoder.encode(`event: connected\ndata: ${JSON.stringify({ status: "connected", timestamp: new Date().toISOString() })}\n\n`)
-      );
-
-      const onEvent = (event: SystemEvent) => {
-        if (event.workspaceId && event.workspaceId !== rbac.auth.workspaceId) {
-          return;
-        }
-        try {
-          controller.enqueue(
-            encoder.encode(`event: ${event.type.toLowerCase()}\ndata: ${JSON.stringify(event)}\n\n`)
-          );
-        } catch {
-          // Client disconnected
-          cleanup();
-        }
-      };
-
-      systemEventBus.on("system_event", onEvent);
-
-      // Keepalive heartbeat every 20 seconds
-      const heartbeat = setInterval(() => {
-        try {
-          controller.enqueue(encoder.encode(`: ping\n\n`));
-        } catch {
-          cleanup();
-        }
-      }, 20000);
-
       let closed = false;
       const cleanup = () => {
         if (closed) return;
@@ -61,8 +32,39 @@ export async function GET(req: Request) {
           // Stream controller may already be closed
         }
       };
+      cleanupStream = cleanup;
+
+      controller.enqueue(
+        encoder.encode(`event: connected\ndata: ${JSON.stringify({ status: "connected", timestamp: new Date().toISOString() })}\n\n`)
+      );
+
+      const onEvent = (event: SystemEvent) => {
+        if (event.workspaceId !== rbac.auth.workspaceId) {
+          return;
+        }
+        try {
+          controller.enqueue(
+            encoder.encode(`event: ${event.type.toLowerCase()}\ndata: ${JSON.stringify(event)}\n\n`)
+          );
+        } catch {
+          cleanup();
+        }
+      };
+
+      systemEventBus.on("system_event", onEvent);
+
+      const heartbeat = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(`: ping\n\n`));
+        } catch {
+          cleanup();
+        }
+      }, 20000);
 
       req.signal.addEventListener("abort", cleanup);
+    },
+    cancel() {
+      cleanupStream?.();
     },
   });
 

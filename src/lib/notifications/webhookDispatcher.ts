@@ -97,6 +97,34 @@ function targetUrlOrFallback(url: string): string {
   return url || "unknown";
 }
 
+async function sendSignedWebhookRequest(url: string, event: string, bodyString: string): Promise<Response> {
+  const signingSecret = process.env.WEBHOOK_SECRET?.trim();
+  const signature = signingSecret
+    ? crypto.createHmac("sha256", signingSecret).update(bodyString).digest("hex")
+    : undefined;
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4000);
+  try {
+    return await fetch(url, {
+      method: "POST",
+      redirect: "manual",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Veydris-Autonomous-Alerting/1.0",
+        "X-Veydris-Event": event,
+        "X-Veydris-Timestamp": timestamp,
+        ...(signature ? { "X-Veydris-Signature": `sha256=${signature}` } : {}),
+      },
+      body: bodyString,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 /**
  * Dispatches an automated alerting payload to configured Webhook (Slack, Discord, Custom)
  * whenever CRITICAL or HIGH severity findings are detected during scans.
@@ -108,6 +136,7 @@ export async function dispatchScanWebhookAlert(
   newSecurityScore: number,
   workspaceId = "ws_default"
 ): Promise<{ dispatched: boolean; message: string }> {
+  let webhookUrl = "";
   try {
     const config = await prisma.webhookConfig.findFirst({
       where: { workspaceId, enabled: true },
@@ -116,11 +145,11 @@ export async function dispatchScanWebhookAlert(
     if (!config || !config.url) {
       return { dispatched: false, message: "No active webhook endpoint configured." };
     }
+    webhookUrl = config.url;
 
     const criticalFindings = findings.filter((f) => f.severity === "CRITICAL");
     const highFindings = findings.filter((f) => f.severity === "HIGH");
 
-    // Check if notifications are warranted
     if (
       (criticalFindings.length === 0 || !config.notifyOnCritical) &&
       (highFindings.length === 0 || !config.notifyOnHigh)
@@ -128,8 +157,7 @@ export async function dispatchScanWebhookAlert(
       return { dispatched: false, message: "No matching critical/high findings for webhook alert." };
     }
 
-    // SSRF verification
-    const ssrfCheck = await validateSsrfTarget(config.url);
+    const ssrfCheck = await validateSsrfTarget(webhookUrl);
     if (!ssrfCheck.valid) {
       return { dispatched: false, message: `Webhook URL blocked by SSRF filter: ${ssrfCheck.error}` };
     }
@@ -152,36 +180,9 @@ export async function dispatchScanWebhookAlert(
       })),
     };
 
-    const bodyString = JSON.stringify(buildWebhookRequestBody(config.url, payload));
-
-    // Compute HMAC-SHA256 signature only when WEBHOOK_SECRET is explicitly configured
-    const signingSecret = process.env.WEBHOOK_SECRET?.trim();
-    const signature = signingSecret
-      ? crypto.createHmac("sha256", signingSecret).update(bodyString).digest("hex")
-      : undefined;
-    const timestamp = Math.floor(Date.now() / 1000).toString();
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-    let res: Response;
-    try {
-      res = await fetch(config.url, {
-        method: "POST",
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": "Veydris-Autonomous-Alerting/1.0",
-          "X-Veydris-Event": payload.event,
-          "X-Veydris-Timestamp": timestamp,
-          ...(signature ? { "X-Veydris-Signature": `sha256=${signature}` } : {}),
-        },
-        body: bodyString,
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
+    const bodyString = JSON.stringify(buildWebhookRequestBody(webhookUrl, payload));
+    const res = await sendSignedWebhookRequest(webhookUrl, payload.event, bodyString);
+    await res.body?.cancel().catch(() => {});
 
     if (res.ok) {
       await prisma.webhookConfig.update({
@@ -194,26 +195,19 @@ export async function dispatchScanWebhookAlert(
         targetUrl,
         findingsCount: findings.length,
       });
-      WebhookDlqManager.enqueue(config.url, dlqPayload, `HTTP ${res.status}`);
+      WebhookDlqManager.enqueue(webhookUrl, dlqPayload, `HTTP ${res.status}`);
     }
 
     return {
       dispatched: res.ok,
       message: res.ok
-        ? `Alert dispatched to ${config.url} (HTTP ${res.status})`
+        ? `Alert dispatched to ${webhookUrl} (HTTP ${res.status})`
         : `Webhook server responded with HTTP ${res.status} (enqueued to DLQ for exponential retry)`,
     };
   } catch (err: unknown) {
     const errMessage = err instanceof Error ? err.message : "Unknown dispatch error";
-    try {
-      const config = await prisma.webhookConfig.findFirst({
-        where: { workspaceId, enabled: true },
-      });
-      if (config?.url) {
-        WebhookDlqManager.enqueue(config.url, { targetName, targetUrl, findingsCount: findings.length }, errMessage);
-      }
-    } catch {
-      // DLQ persistence fallback failed
+    if (webhookUrl) {
+      WebhookDlqManager.enqueue(webhookUrl, { targetName, targetUrl, findingsCount: findings.length }, errMessage);
     }
 
     return { dispatched: false, message: `Webhook dispatch failed: ${errMessage} (enqueued to DLQ)` };

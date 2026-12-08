@@ -4,6 +4,7 @@ import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { persistScanCompletion } from "@/lib/repositories/scanRepository";
+import { logger } from "@/lib/logger";
 
 export interface ScheduleStatus {
   frequency: "manual" | "6h" | "daily" | "weekly";
@@ -11,6 +12,83 @@ export interface ScheduleStatus {
   lastRunAt?: string | null;
   nextRunEstimated?: string;
   targetsDueCount: number;
+}
+
+const WINDOW_HOURS_MAP: Record<string, number> = {
+  "6h": 6,
+  daily: 24,
+  weekly: 168,
+};
+
+async function executeScheduledTargetScan(
+  target: { id: string; name: string; url: string; workspaceId: string },
+  mockMode: boolean
+): Promise<boolean> {
+  let scanJobId: string | null = null;
+  try {
+    const scanJob = await prisma.scanJob.create({
+      data: {
+        targetId: target.id,
+        profile: "OWASP_TOP_10",
+        status: "RUNNING",
+        startedAt: new Date(),
+      },
+    });
+    scanJobId = scanJob.id;
+
+    const result = await scanOrchestrator.runScan(
+      target.url,
+      "OWASP_TOP_10",
+      mockMode,
+      target.workspaceId
+    );
+    const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
+    const sslProbe = mockMode
+      ? { sslStatus: "Valid" as const }
+      : await inspectTargetTlsAndHealth(target.url);
+
+    const { newScore } = await persistScanCompletion({
+      scanJobId: scanJob.id,
+      targetId: target.id,
+      findings: result.findings,
+      durationSec,
+      logs: result.logs,
+      sslStatus: sslProbe.sslStatus,
+    });
+
+    dispatchScanWebhookAlert(
+      target.name,
+      target.url,
+      result.findings,
+      newScore,
+      target.workspaceId
+    ).catch((err) => {
+      logger.warn("[CronEngine] Webhook dispatch failed", {
+        targetId: target.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+
+    return true;
+  } catch (err: unknown) {
+    logger.warn("[CronEngine] Scheduled target scan failed", {
+      targetId: target.id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    if (scanJobId) {
+      await prisma.scanJob
+        .update({
+          where: { id: scanJobId },
+          data: {
+            status: "FAILED",
+            completedAt: new Date(),
+            logs: JSON.stringify([`[CronEngine] Scheduled scan failed: ${err instanceof Error ? err.message : String(err)}`]),
+          },
+        })
+        .catch(() => null);
+    }
+    return false;
+  }
 }
 
 /**
@@ -34,89 +112,33 @@ export async function triggerScheduledAuditsIfDue(
     return { scansTriggered: 0, targetsScanned: [] };
   }
 
-  const windowHoursMap: Record<string, number> = {
-    "6h": 6,
-    daily: 24,
-    weekly: 168,
-  };
+  const workspaceIds = schedules.map((s) => s.workspaceId);
+  const candidateTargets = await prisma.target.findMany({
+    where: { workspaceId: { in: workspaceIds } },
+    orderBy: [{ lastScannedAt: "asc" }, { createdAt: "asc" }],
+  });
+
+  const targetsByWorkspace = new Map<string, typeof candidateTargets>();
+  for (const target of candidateTargets) {
+    const bucket = targetsByWorkspace.get(target.workspaceId) ?? [];
+    bucket.push(target);
+    targetsByWorkspace.set(target.workspaceId, bucket);
+  }
 
   const scannedTargets: string[] = [];
 
   for (const schedule of schedules) {
-    const maxHours = windowHoursMap[schedule.frequency] || 24;
-    const cutoffTime = new Date(Date.now() - maxHours * 3600 * 1000);
-
-    // Scope scheduled targets strictly to the schedule's owning workspace
-    const dueTargets = await prisma.target.findMany({
-      where: {
-        workspaceId: schedule.workspaceId,
-        OR: [
-          { lastScannedAt: null },
-          { lastScannedAt: { lt: cutoffTime } },
-        ],
-      },
-      take: 5, // Run up to 5 targets per workspace pass to maintain smooth background execution
-    });
+    const maxHours = WINDOW_HOURS_MAP[schedule.frequency] || 24;
+    const cutoffMs = Date.now() - maxHours * 3600 * 1000;
+    const dueTargets = (targetsByWorkspace.get(schedule.workspaceId) ?? [])
+      .filter((t) => !t.lastScannedAt || t.lastScannedAt.getTime() < cutoffMs)
+      .slice(0, 5);
 
     let workspaceScannedCount = 0;
-
     for (const target of dueTargets) {
-      let scanJobId: string | null = null;
-      try {
-        const scanJob = await prisma.scanJob.create({
-          data: {
-            targetId: target.id,
-            profile: "OWASP_TOP_10",
-            status: "RUNNING",
-            startedAt: new Date(),
-          },
-        });
-        scanJobId = scanJob.id;
-
-        const result = await scanOrchestrator.runScan(
-          target.url,
-          "OWASP_TOP_10",
-          mockMode,
-          target.workspaceId
-        );
-        const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
-        const sslProbe = mockMode
-          ? { sslStatus: "Valid" as const }
-          : await inspectTargetTlsAndHealth(target.url);
-
-        const { newScore } = await persistScanCompletion({
-          scanJobId: scanJob.id,
-          targetId: target.id,
-          findings: result.findings,
-          durationSec,
-          logs: result.logs,
-          sslStatus: sslProbe.sslStatus,
-        });
-
-        // Dispatch webhook alert scoped to target's workspace
-        dispatchScanWebhookAlert(
-          target.name,
-          target.url,
-          result.findings,
-          newScore,
-          target.workspaceId
-        ).catch(() => null);
-
+      if (await executeScheduledTargetScan(target, mockMode)) {
         scannedTargets.push(target.name);
         workspaceScannedCount++;
-      } catch (err: unknown) {
-        if (scanJobId) {
-          await prisma.scanJob
-            .update({
-              where: { id: scanJobId },
-              data: {
-                status: "FAILED",
-                completedAt: new Date(),
-                logs: JSON.stringify([`[CronEngine] Scheduled scan failed: ${err instanceof Error ? err.message : String(err)}`]),
-              },
-            })
-            .catch(() => null);
-        }
       }
     }
 

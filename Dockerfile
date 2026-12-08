@@ -53,4 +53,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["sh", "-c", "if [ -z \"$TURSO_DATABASE_URL\" ]; then npx prisma db push --skip-generate; fi && exec npx next start"]
+CMD ["sh", "-c", "case \"${TURSO_DATABASE_URL:-$DATABASE_URL}\" in libsql://*|https://*) ;; *) npx prisma db push --skip-generate ;; esac && exec npx next start"]

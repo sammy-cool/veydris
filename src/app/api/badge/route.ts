@@ -1,6 +1,7 @@
 import { findTargetScores } from "@/lib/repositories/targetRepository";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { BRAND } from "@/config/brand";
+import { AUTH_CONSTANTS } from "@/constants";
 import { getScoreGrade } from "@/lib/domain/calculator";
 
 function escapeXml(input: string): string {
@@ -68,7 +69,9 @@ export async function GET(req: Request) {
     const customLabel = (searchParams.get("label") || BRAND.name).slice(0, 32);
 
     const auth = await validateRequestAuth(req).catch(() => null);
-    const scopedWorkspaceId = auth?.authenticated ? auth.workspaceId : undefined;
+    const isAuthenticated = Boolean(auth?.authenticated);
+    const scopedWorkspaceId = isAuthenticated ? auth!.workspaceId : AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
+    const cacheControl = isAuthenticated ? "private, max-age=30" : "public, max-age=60, s-maxage=60";
     const targets = await findTargetScores(targetId, scopedWorkspaceId);
 
     if (targets.length === 0) {
@@ -76,7 +79,8 @@ export async function GET(req: Request) {
       return new Response(svg, {
         headers: {
           "Content-Type": "image/svg+xml; charset=utf-8",
-          "Cache-Control": "public, max-age=60, s-maxage=60",
+          "Cache-Control": cacheControl,
+          "X-Content-Type-Options": "nosniff",
         },
       });
     }
@@ -94,7 +98,8 @@ export async function GET(req: Request) {
     return new Response(svg, {
       headers: {
         "Content-Type": "image/svg+xml; charset=utf-8",
-        "Cache-Control": "public, max-age=60, s-maxage=60",
+        "Cache-Control": cacheControl,
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch {
@@ -104,6 +109,7 @@ export async function GET(req: Request) {
       headers: {
         "Content-Type": "image/svg+xml; charset=utf-8",
         "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }

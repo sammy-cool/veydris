@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { ensureSqlitePragmas, isTursoActive, prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
 
@@ -78,102 +79,121 @@ export async function exportSystemBackupSnapshot(
   };
 }
 
+async function restoreBackupTargets(
+  tx: Prisma.TransactionClient,
+  targets: BackupTargetInput[] | undefined,
+  workspaceId: string
+): Promise<number> {
+  if (!Array.isArray(targets) || targets.length === 0) return 0;
+
+  const existing = await tx.target.findMany({
+    where: { workspaceId },
+    select: { id: true, url: true },
+  });
+  const byUrl = new Map(existing.map((t) => [t.url, t.id]));
+  const toCreate: Prisma.TargetCreateManyInput[] = [];
+  const updates: Promise<unknown>[] = [];
+
+  for (const t of targets) {
+    const data = {
+      name: t.name,
+      environment: t.environment || "production",
+      securityScore: t.securityScore ?? 100,
+      sslStatus: t.sslStatus || "Valid",
+    };
+    const existingId = byUrl.get(t.url);
+    if (existingId) {
+      updates.push(tx.target.update({ where: { id: existingId }, data }));
+    } else {
+      toCreate.push({ ...data, workspaceId, url: t.url });
+    }
+  }
+
+  if (toCreate.length > 0) await tx.target.createMany({ data: toCreate });
+  if (updates.length > 0) await Promise.all(updates);
+  return targets.length;
+}
+
+async function restoreBackupCustomRules(
+  tx: Prisma.TransactionClient,
+  customRules: BackupCustomRuleInput[] | undefined,
+  workspaceId: string
+): Promise<number> {
+  if (!Array.isArray(customRules) || customRules.length === 0) return 0;
+
+  const existing = await tx.customRule.findMany({
+    where: { workspaceId },
+    select: { id: true },
+  });
+  const ownedIds = new Set(existing.map((r) => r.id));
+  const candidateIds = customRules.map((r) =>
+    workspaceId === AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID || r.id.startsWith(`${workspaceId}_`)
+      ? r.id
+      : `${workspaceId}_${r.id}`
+  );
+  const globallyTaken = new Set(
+    (
+      await tx.customRule.findMany({
+        where: { id: { in: candidateIds } },
+        select: { id: true },
+      })
+    ).map((r) => r.id)
+  );
+
+  const toCreate: Prisma.CustomRuleCreateManyInput[] = [];
+  const updates: Promise<unknown>[] = [];
+
+  for (let i = 0; i < customRules.length; i++) {
+    const r = customRules[i];
+    let scopedId = candidateIds[i];
+    const data = {
+      name: r.name,
+      description: r.description || "",
+      severity: r.severity || "HIGH",
+      matchType: r.matchType || "header_missing",
+      targetHeader: r.targetHeader || null,
+      pattern: r.pattern,
+      remediation: r.remediation || "",
+      enabled: r.enabled ?? true,
+    };
+    if (ownedIds.has(scopedId)) {
+      updates.push(tx.customRule.update({ where: { id: scopedId }, data }));
+    } else {
+      if (globallyTaken.has(scopedId)) {
+        scopedId = `${workspaceId}_rule_${crypto.randomBytes(4).toString("hex")}`;
+      }
+      toCreate.push({ ...data, id: scopedId, workspaceId });
+    }
+  }
+
+  if (toCreate.length > 0) await tx.customRule.createMany({ data: toCreate });
+  if (updates.length > 0) await Promise.all(updates);
+  return customRules.length;
+}
+
 export async function restoreSystemBackupAtomic(
   targets?: BackupTargetInput[],
   customRules?: BackupCustomRuleInput[],
   workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
 ): Promise<{ restoredTargets: number; restoredRules: number }> {
-  return prisma.$transaction(async (tx) => {
-    let targetsCount = 0;
-    let rulesCount = 0;
-
-    if (Array.isArray(targets)) {
-      for (const t of targets) {
-        await tx.target.upsert({
-          where: {
-            workspaceId_url: {
-              workspaceId,
-              url: t.url,
-            },
-          },
-          update: {
-            name: t.name,
-            environment: t.environment || "production",
-            securityScore: t.securityScore ?? 100,
-            sslStatus: t.sslStatus || "Valid",
-          },
-          create: {
-            workspaceId,
-            name: t.name,
-            url: t.url,
-            environment: t.environment || "production",
-            securityScore: t.securityScore ?? 100,
-            sslStatus: t.sslStatus || "Valid",
-          },
-        });
-        targetsCount++;
-      }
-    }
-
-    if (Array.isArray(customRules)) {
-      for (const r of customRules) {
-        let scopedId =
-          workspaceId === AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID || r.id.startsWith(`${workspaceId}_`)
-            ? r.id
-            : `${workspaceId}_${r.id}`;
-        const existingInWorkspace = await tx.customRule.findFirst({
-          where: { id: scopedId, workspaceId },
-        });
-        if (existingInWorkspace) {
-          await tx.customRule.update({
-            where: { id: scopedId },
-            data: {
-              name: r.name,
-              description: r.description || "",
-              severity: r.severity || "HIGH",
-              matchType: r.matchType || "header_missing",
-              targetHeader: r.targetHeader || null,
-              pattern: r.pattern,
-              remediation: r.remediation || "",
-              enabled: r.enabled ?? true,
-            },
-          });
-        } else {
-          const collidingRule = await tx.customRule.findUnique({
-            where: { id: scopedId },
-            select: { id: true },
-          });
-          if (collidingRule) {
-            scopedId = `${workspaceId}_rule_${crypto.randomBytes(4).toString("hex")}`;
-          }
-          await tx.customRule.create({
-            data: {
-              id: scopedId,
-              workspaceId,
-              name: r.name,
-              description: r.description || "",
-              severity: r.severity || "HIGH",
-              matchType: r.matchType || "header_missing",
-              targetHeader: r.targetHeader || null,
-              pattern: r.pattern,
-              remediation: r.remediation || "",
-              enabled: r.enabled ?? true,
-            },
-          });
-        }
-        rulesCount++;
-      }
-    }
-
-    return { restoredTargets: targetsCount, restoredRules: rulesCount };
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      const restoredTargets = await restoreBackupTargets(tx, targets, workspaceId);
+      const restoredRules = await restoreBackupCustomRules(tx, customRules, workspaceId);
+      return { restoredTargets, restoredRules };
+    },
+    { timeout: 15000 }
+  );
 }
 
 export async function resetAndSeedDemoDatabaseAtomic(
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
+  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+  preserveKeyId?: string
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await tx.apiKey.deleteMany({ where: { workspaceId } });
+    await tx.apiKey.deleteMany({
+      where: preserveKeyId ? { workspaceId, id: { not: preserveKeyId } } : { workspaceId },
+    });
     await tx.vulnerability.deleteMany({ where: { target: { workspaceId } } });
     await tx.scanJob.deleteMany({ where: { target: { workspaceId } } });
     await tx.complianceAudit.deleteMany({ where: { target: { workspaceId } } });
@@ -417,7 +437,9 @@ export async function loadReportExportTargets(
       vulnerabilities: {
         select: {
           id: true,
+          targetId: true,
           title: true,
+          description: true,
           severity: true,
           status: true,
           cvssScore: true,
@@ -425,6 +447,8 @@ export async function loadReportExportTargets(
           cveId: true,
           affectedUrl: true,
           httpMethod: true,
+          proofOfConcept: true,
+          remediation: true,
           detectedAt: true,
         },
         take: 2000,

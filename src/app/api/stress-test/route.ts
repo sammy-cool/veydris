@@ -6,6 +6,54 @@ import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { TrafficPattern, AdvancedAttackVector, GeoRegion, StressTestResult } from "@/lib/stress/types";
 
+const VALID_PATTERNS: readonly TrafficPattern[] = ["CONSTANT_LOAD", "SPIKE_BURST", "STEP_RAMP_UP", "CHAOS_JITTER"];
+const VALID_VECTORS: readonly AdvancedAttackVector[] = [
+  "STANDARD_FLOOD",
+  "SQLI_INJECTION_FLOOD",
+  "XSS_POLYGLOT_STORM",
+  "BRUTE_FORCE_CREDENTIAL_STUFFING",
+  "PORT_SCAN_RECON_FLOOD",
+  "CACHE_BUST_ORIGIN",
+  "SLOWLORIS_CONNECTION_DRAIN",
+  "HTTP2_RAPID_RESET_EMULATION",
+];
+const VALID_GEOS: readonly GeoRegion[] = ["US_EAST", "EU_WEST", "AP_SOUTH", "GLOBAL_MIX"];
+const BLOCKED_CUSTOM_HEADERS = new Set([
+  "host",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "cookie",
+  "authorization",
+]);
+
+function pickAllowed<T extends string>(val: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof val === "string" && allowed.includes(val as T) ? (val as T) : fallback;
+}
+
+function sanitizeStressHeaders(raw: unknown): Record<string, string> | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const keyLower = k.trim().toLowerCase();
+    if (!keyLower || BLOCKED_CUSTOM_HEADERS.has(keyLower)) continue;
+    if (/[\r\n]/.test(k)) continue;
+    if (typeof v === "string" && !/[\r\n]/.test(v) && v.length <= 1024) {
+      clean[k.trim()] = v;
+    }
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined;
+}
+
+function sanitizeBaselineResult(raw: unknown): StressTestResult | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.requestsPerSec !== "number" || typeof obj.latencyStats !== "object" || obj.latencyStats === null) {
+    return undefined;
+  }
+  return raw as StressTestResult;
+}
+
 export async function POST(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
@@ -18,7 +66,7 @@ export async function POST(req: Request) {
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Stress engine rate limit exceeded. Retry in ${rl.resetSeconds}s.` },
-        { status: 429 }
+        { status: 429, headers: { "Retry-After": String(rl.resetSeconds) } }
       );
     }
 
@@ -45,13 +93,15 @@ export async function POST(req: Request) {
     if (!targetUrl || typeof targetUrl !== "string" || !targetUrl.trim()) {
       return NextResponse.json({ error: "targetUrl is required" }, { status: 400 });
     }
+    if (typeof mockMode !== "boolean" || typeof enableCacheBusting !== "boolean" || typeof wafEvasion !== "boolean") {
+      return NextResponse.json({ error: "Boolean flags (mockMode, enableCacheBusting, wafEvasion) must be booleans." }, { status: 400 });
+    }
 
     let normalizedTarget = targetUrl.trim();
-    if (!normalizedTarget.startsWith("http://") && !normalizedTarget.startsWith("https://")) {
+    if (!/^https?:\/\//i.test(normalizedTarget)) {
       normalizedTarget = `https://${normalizedTarget}`;
     }
 
-    // SSRF validation for live stress & threat probes
     if (!mockMode) {
       const ssrfCheck = await validateSsrfTarget(normalizedTarget);
       if (!ssrfCheck.valid) {
@@ -64,50 +114,12 @@ export async function POST(req: Request) {
 
     const safeConcurrency = Math.min(100, Math.max(1, parseInt(String(concurrency), 10) || 20));
     const safeDurationSec = Math.min(60, Math.max(1, parseInt(String(durationSec), 10) || 5));
-
-    const validPatterns: readonly TrafficPattern[] = ["CONSTANT_LOAD", "SPIKE_BURST", "STEP_RAMP_UP", "CHAOS_JITTER"];
-    const safePattern: TrafficPattern =
-      typeof trafficPattern === "string" && validPatterns.includes(trafficPattern as TrafficPattern)
-        ? (trafficPattern as TrafficPattern)
-        : "CONSTANT_LOAD";
-
-    const validVectors: readonly AdvancedAttackVector[] = [
-      "STANDARD_FLOOD",
-      "SQLI_INJECTION_FLOOD",
-      "XSS_POLYGLOT_STORM",
-      "BRUTE_FORCE_CREDENTIAL_STUFFING",
-      "PORT_SCAN_RECON_FLOOD",
-      "CACHE_BUST_ORIGIN",
-      "SLOWLORIS_CONNECTION_DRAIN",
-      "HTTP2_RAPID_RESET_EMULATION",
-    ];
-    const safeVector: AdvancedAttackVector =
-      typeof attackVector === "string" && validVectors.includes(attackVector as AdvancedAttackVector)
-        ? (attackVector as AdvancedAttackVector)
-        : "STANDARD_FLOOD";
-
-    const validGeos: readonly GeoRegion[] = ["US_EAST", "EU_WEST", "AP_SOUTH", "GLOBAL_MIX"];
-    const safeGeo: GeoRegion =
-      typeof geoRegion === "string" && validGeos.includes(geoRegion as GeoRegion)
-        ? (geoRegion as GeoRegion)
-        : "GLOBAL_MIX";
-
+    const safePattern = pickAllowed(trafficPattern, VALID_PATTERNS, "CONSTANT_LOAD");
+    const safeVector = pickAllowed(attackVector, VALID_VECTORS, "STANDARD_FLOOD");
+    const safeGeo = pickAllowed(geoRegion, VALID_GEOS, "GLOBAL_MIX");
     const parsedSla = parseFloat(String(targetSla));
-    const safeSla = !isNaN(parsedSla) && parsedSla >= 90 && parsedSla <= 99.999 ? parsedSla : 99.9;
-
-    const validMethods = ["GET", "POST", "HEAD"];
-    const safeMethod = validMethods.includes(String(httpMethod).toUpperCase())
-      ? (String(httpMethod).toUpperCase() as "GET" | "POST" | "HEAD")
-      : "GET";
-
-    const sanitizedHeaders =
-      typeof headers === "object" && headers !== null && !Array.isArray(headers)
-        ? (headers as Record<string, string>)
-        : undefined;
-    const sanitizedBaseline =
-      typeof baselineResult === "object" && baselineResult !== null && !Array.isArray(baselineResult)
-        ? (baselineResult as StressTestResult)
-        : undefined;
+    const safeSla = !Number.isNaN(parsedSla) && parsedSla >= 90 && parsedSla <= 99.999 ? parsedSla : 99.9;
+    const safeMethod = pickAllowed(String(httpMethod).toUpperCase(), ["GET", "POST", "HEAD"] as const, "GET");
 
     const result = await loadGenerator.execute({
       targetUrl: normalizedTarget,
@@ -117,13 +129,13 @@ export async function POST(req: Request) {
       attackVector: safeVector,
       geoRegion: safeGeo,
       targetSla: safeSla,
-      enableCacheBusting: Boolean(enableCacheBusting || safeVector === "CACHE_BUST_ORIGIN"),
+      enableCacheBusting: enableCacheBusting || safeVector === "CACHE_BUST_ORIGIN",
       httpMethod: safeMethod,
-      headers: sanitizedHeaders,
+      headers: sanitizeStressHeaders(headers),
       payload: typeof payload === "string" ? payload : undefined,
-      mockMode: Boolean(mockMode),
-      wafEvasion: Boolean(wafEvasion),
-      baselineResult: sanitizedBaseline,
+      mockMode,
+      wafEvasion,
+      baselineResult: sanitizeBaselineResult(baselineResult),
     });
 
     return NextResponse.json(result);

@@ -46,141 +46,8 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
     }
 
     try {
-      let res: Response | null = null;
-      try {
-        const headRes = await safeScannerFetch(
-          ctx.targetUrl,
-          {
-            method: "HEAD",
-            headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-          },
-          ctx.timeoutMs || 4000
-        );
-        if (headRes.status !== 405 && headRes.status !== 501) {
-          res = headRes;
-        }
-      } catch {
-        // Fallback to GET below
-      }
-
-      if (!res) {
-        res = await safeScannerFetch(
-          ctx.targetUrl,
-          {
-            method: "GET",
-            headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-          },
-          ctx.timeoutMs || 4000
-        );
-      }
-
-      const headers = res.headers;
-
-      // Plaintext HTTP Check
-      if (ctx.targetUrl.toLowerCase().startsWith("http://")) {
-        findings.push({
-          title: "Insecure Plaintext HTTP Transport (Missing TLS)",
-          severity: "HIGH",
-          cweId: "CWE-319",
-          cvssScore: 7.5,
-          affectedUrl: ctx.targetUrl,
-          httpMethod: "GET",
-          description: "The target communicates over unencrypted plaintext HTTP, exposing all session tokens, cookies, and sensitive payloads to eavesdropping and Man-in-the-Middle (MitM) attacks.",
-          proofOfConcept: `Request URL: ${ctx.targetUrl} (Scheme: http://)`,
-          remediation: "Enforce HTTPS transport and configure 301 Permanent Redirects from HTTP to HTTPS.",
-        });
-        logs.push(`[HeadersPlugin] [WARN] Plaintext HTTP detected`);
-      }
-
-      if (!headers.get("content-security-policy")) {
-        const headersDump = Array.from(headers.entries())
-          .map(([k, v]) => `${k}: ${v}`)
-          .join("\n");
-        findings.push({
-          title: "Missing Content-Security-Policy (CSP)",
-          severity: "HIGH",
-          cweId: "CWE-1021",
-          cvssScore: 7.2,
-          affectedUrl: ctx.targetUrl,
-          httpMethod: "GET",
-          description: "No Content-Security-Policy header detected in server response.",
-          proofOfConcept: `Server response headers:\n${headersDump}`,
-          remediation: "Configure `Content-Security-Policy: default-src 'self';`",
-        });
-      }
-
-      if (ctx.targetUrl.startsWith("https://") && !headers.get("strict-transport-security")) {
-        findings.push({
-          title: "Missing Strict-Transport-Security (HSTS)",
-          severity: "MEDIUM",
-          cweId: "CWE-319",
-          cvssScore: 5.4,
-          affectedUrl: ctx.targetUrl,
-          httpMethod: "GET",
-          description: "Strict-Transport-Security header not present.",
-          proofOfConcept: "Missing Strict-Transport-Security in HTTP response.",
-          remediation: "Configure `Strict-Transport-Security: max-age=31536000; includeSubDomains`",
-        });
-      }
-
-      if (!headers.get("x-frame-options")) {
-        findings.push({
-          title: "Missing Anti-Clickjacking (X-Frame-Options)",
-          severity: "LOW",
-          cweId: "CWE-1021",
-          cvssScore: 3.7,
-          affectedUrl: ctx.targetUrl,
-          httpMethod: "GET",
-          description: "X-Frame-Options is missing, allowing the page to be framed by external origins.",
-          proofOfConcept: "Missing X-Frame-Options in HTTP response.",
-          remediation: "Set `X-Frame-Options: DENY` or `SAMEORIGIN`.",
-        });
-      }
-
-      if (!headers.get("x-content-type-options")) {
-        findings.push({
-          title: "Missing MIME-Sniffing Defense (X-Content-Type-Options)",
-          severity: "LOW",
-          cweId: "CWE-16",
-          cvssScore: 3.2,
-          affectedUrl: ctx.targetUrl,
-          httpMethod: "GET",
-          description: "The X-Content-Type-Options: nosniff header is missing, allowing browsers to incorrectly sniff MIME types.",
-          proofOfConcept: "Missing X-Content-Type-Options header.",
-          remediation: "Add header: `X-Content-Type-Options: nosniff`",
-        });
-      }
-
-      const poweredBy = headers.get("x-powered-by");
-      if (poweredBy) {
-        findings.push({
-          title: "Framework Technology Disclosure (X-Powered-By)",
-          severity: "LOW",
-          cweId: "CWE-200",
-          cvssScore: 3.0,
-          affectedUrl: ctx.targetUrl,
-          httpMethod: "GET",
-          description: `The application discloses underlying backend technology via X-Powered-By: '${poweredBy}'.`,
-          proofOfConcept: `X-Powered-By: ${poweredBy}`,
-          remediation: "Remove the X-Powered-By header from HTTP responses (e.g. `app.disable('x-powered-by')` in Express).",
-        });
-      }
-
-      const corsOrigin = headers.get("access-control-allow-origin");
-      const corsCreds = headers.get("access-control-allow-credentials");
-      if (corsOrigin === "*" && corsCreds?.toLowerCase() === "true") {
-        findings.push({
-          title: "Insecure CORS Wildcard with Credentials",
-          severity: "CRITICAL",
-          cweId: "CWE-942",
-          cvssScore: 9.1,
-          affectedUrl: ctx.targetUrl,
-          httpMethod: "OPTIONS",
-          description: "The application configures Access-Control-Allow-Origin: * alongside Access-Control-Allow-Credentials: true, enabling unauthorized cross-origin requests with user credentials.",
-          proofOfConcept: `Access-Control-Allow-Origin: *\nAccess-Control-Allow-Credentials: true`,
-          remediation: "Never combine wildcard origins with credentials. Explicitly whitelist trusted origins.",
-        });
-      }
+      const res = await this.fetchHeadersResponse(ctx.targetUrl, ctx.timeoutMs || 4000);
+      this.evaluateSecurityHeaders(ctx.targetUrl, res.headers, findings, logs);
       await res.body?.cancel().catch(() => {});
     } catch (err: unknown) {
       logs.push(`[HeadersPlugin] Target unreachable during header audit: ${err instanceof Error ? err.message : String(err)}`);
@@ -192,5 +59,145 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
       findings,
       logs,
     };
+  }
+
+  private async fetchHeadersResponse(targetUrl: string, timeoutMs: number): Promise<Response> {
+    try {
+      const headRes = await safeScannerFetch(
+        targetUrl,
+        {
+          method: "HEAD",
+          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+        },
+        timeoutMs
+      );
+      if (headRes.status !== 405 && headRes.status !== 501) {
+        return headRes;
+      }
+      await headRes.body?.cancel().catch(() => {});
+    } catch {
+      // Fallback to GET below
+    }
+
+    return safeScannerFetch(
+      targetUrl,
+      {
+        method: "GET",
+        headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+      },
+      timeoutMs
+    );
+  }
+
+  private evaluateSecurityHeaders(
+    targetUrl: string,
+    headers: Headers,
+    findings: ScanFindingInput[],
+    logs: string[]
+  ): void {
+    if (targetUrl.toLowerCase().startsWith("http://")) {
+      findings.push({
+        title: "Insecure Plaintext HTTP Transport (Missing TLS)",
+        severity: "HIGH",
+        cweId: "CWE-319",
+        cvssScore: 7.5,
+        affectedUrl: targetUrl,
+        httpMethod: "GET",
+        description: "The target communicates over unencrypted plaintext HTTP, exposing all session tokens, cookies, and sensitive payloads to eavesdropping and Man-in-the-Middle (MitM) attacks.",
+        proofOfConcept: `Request URL: ${targetUrl} (Scheme: http://)`,
+        remediation: "Enforce HTTPS transport and configure 301 Permanent Redirects from HTTP to HTTPS.",
+      });
+      logs.push(`[HeadersPlugin] [WARN] Plaintext HTTP detected`);
+    }
+
+    if (!headers.get("content-security-policy")) {
+      const headersDump = Array.from(headers.entries())
+        .map(([k, v]) => `${k}: ${v}`)
+        .join("\n");
+      findings.push({
+        title: "Missing Content-Security-Policy (CSP)",
+        severity: "HIGH",
+        cweId: "CWE-1021",
+        cvssScore: 7.2,
+        affectedUrl: targetUrl,
+        httpMethod: "GET",
+        description: "No Content-Security-Policy header detected in server response.",
+        proofOfConcept: `Server response headers:\n${headersDump}`,
+        remediation: "Configure `Content-Security-Policy: default-src 'self';`",
+      });
+    }
+
+    if (targetUrl.toLowerCase().startsWith("https://") && !headers.get("strict-transport-security")) {
+      findings.push({
+        title: "Missing Strict-Transport-Security (HSTS)",
+        severity: "MEDIUM",
+        cweId: "CWE-319",
+        cvssScore: 5.4,
+        affectedUrl: targetUrl,
+        httpMethod: "GET",
+        description: "Strict-Transport-Security header not present.",
+        proofOfConcept: "Missing Strict-Transport-Security in HTTP response.",
+        remediation: "Configure `Strict-Transport-Security: max-age=31536000; includeSubDomains`",
+      });
+    }
+
+    if (!headers.get("x-frame-options")) {
+      findings.push({
+        title: "Missing Anti-Clickjacking (X-Frame-Options)",
+        severity: "LOW",
+        cweId: "CWE-1021",
+        cvssScore: 3.7,
+        affectedUrl: targetUrl,
+        httpMethod: "GET",
+        description: "X-Frame-Options is missing, allowing the page to be framed by external origins.",
+        proofOfConcept: "Missing X-Frame-Options in HTTP response.",
+        remediation: "Set `X-Frame-Options: DENY` or `SAMEORIGIN`.",
+      });
+    }
+
+    if (!headers.get("x-content-type-options")) {
+      findings.push({
+        title: "Missing MIME-Sniffing Defense (X-Content-Type-Options)",
+        severity: "LOW",
+        cweId: "CWE-16",
+        cvssScore: 3.2,
+        affectedUrl: targetUrl,
+        httpMethod: "GET",
+        description: "The X-Content-Type-Options: nosniff header is missing, allowing browsers to incorrectly sniff MIME types.",
+        proofOfConcept: "Missing X-Content-Type-Options header.",
+        remediation: "Add header: `X-Content-Type-Options: nosniff`",
+      });
+    }
+
+    const poweredBy = headers.get("x-powered-by");
+    if (poweredBy) {
+      findings.push({
+        title: "Framework Technology Disclosure (X-Powered-By)",
+        severity: "LOW",
+        cweId: "CWE-200",
+        cvssScore: 3.0,
+        affectedUrl: targetUrl,
+        httpMethod: "GET",
+        description: `The application discloses underlying backend technology via X-Powered-By: '${poweredBy}'.`,
+        proofOfConcept: `X-Powered-By: ${poweredBy}`,
+        remediation: "Remove the X-Powered-By header from HTTP responses (e.g. `app.disable('x-powered-by')` in Express).",
+      });
+    }
+
+    const corsOrigin = headers.get("access-control-allow-origin");
+    const corsCreds = headers.get("access-control-allow-credentials");
+    if (corsOrigin === "*" && corsCreds?.toLowerCase() === "true") {
+      findings.push({
+        title: "Insecure CORS Wildcard with Credentials",
+        severity: "CRITICAL",
+        cweId: "CWE-942",
+        cvssScore: 9.1,
+        affectedUrl: targetUrl,
+        httpMethod: "OPTIONS",
+        description: "The application configures Access-Control-Allow-Origin: * alongside Access-Control-Allow-Credentials: true, enabling unauthorized cross-origin requests with user credentials.",
+        proofOfConcept: `Access-Control-Allow-Origin: *\nAccess-Control-Allow-Credentials: true`,
+        remediation: "Never combine wildcard origins with credentials. Explicitly whitelist trusted origins.",
+      });
+    }
   }
 }

@@ -7,7 +7,11 @@ import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
-import { submitScanToQueue, releaseScanSlot } from "@/lib/scanner/scanQueueManager";
+import {
+  acquireScanSlotWithWait,
+  releaseScanSlot,
+  submitScanToQueue,
+} from "@/lib/scanner/scanQueueManager";
 import {
   createScanJobRecord,
   persistScanCompletion,
@@ -158,20 +162,91 @@ async function executeScanJob(
   }
 }
 
+const VALID_SCAN_PROFILES: readonly ScanProfile[] = ["FAST_RECON", "OWASP_TOP_10", "FULL_DAST", "SSL_AUDIT"];
+
+async function resolveValidatedScanTarget(params: {
+  targetId: unknown;
+  targetUrl: unknown;
+  mockMode: boolean;
+  workspaceId: string;
+}) {
+  const { targetId, targetUrl, mockMode, workspaceId } = params;
+  const normalizedTargetId = typeof targetId === "string" && targetId.trim() ? targetId.trim() : undefined;
+  const normalizedTargetUrl = typeof targetUrl === "string" ? targetUrl.trim() : "";
+
+  if (!mockMode && normalizedTargetUrl) {
+    const ssrfCheck = await validateSsrfTarget(normalizedTargetUrl);
+    if (!ssrfCheck.valid) {
+      return {
+        errorResponse: NextResponse.json({ error: `SSRF Security Violation: ${ssrfCheck.error}` }, { status: 403 }),
+      };
+    }
+  }
+
+  const target = await resolveOrCreateScanTarget({
+    targetId: normalizedTargetId,
+    targetUrl: normalizedTargetUrl || undefined,
+    workspaceId,
+  });
+  if (!target) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: normalizedTargetId ? "Target not found in workspace" : "Valid targetId or targetUrl is required" },
+        { status: normalizedTargetId ? 404 : 400 }
+      ),
+    };
+  }
+
+  if (!mockMode) {
+    const targetSsrfCheck = await validateSsrfTarget(target.url);
+    if (!targetSsrfCheck.valid) {
+      return {
+        errorResponse: NextResponse.json({ error: `SSRF Security Violation: ${targetSsrfCheck.error}` }, { status: 403 }),
+      };
+    }
+  }
+  return { target };
+}
+
+async function runWaitScanResponse(params: {
+  scanJobId: string;
+  target: { id: string; url: string };
+  validProfile: ScanProfile;
+  mockMode: boolean;
+  workspaceId: string;
+  signal: AbortSignal;
+}): Promise<NextResponse> {
+  const { scanJobId, target, validProfile, mockMode, workspaceId, signal } = params;
+  const acquired = await acquireScanSlotWithWait(scanJobId, signal);
+  if (!acquired) {
+    await updateScanJobStatus(scanJobId, "FAILED", {
+      completedAt: new Date(),
+      logs: ["[Orchestrator] Client aborted request while waiting for scan worker slot."],
+    }).catch(() => null);
+    return NextResponse.json({ error: "Scan request aborted" }, { status: 499 });
+  }
+  try {
+    const scanResult = await executeScanJob(scanJobId, target.id, target.url, validProfile, mockMode, workspaceId);
+    return NextResponse.json(scanResult, { status: 201 });
+  } finally {
+    releaseScanSlot(scanJobId);
+  }
+}
+
 export async function POST(req: Request) {
   try {
+    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
+    if (!rbac.allowed) {
+      return rbac.errorResponse!;
+    }
+
     const clientIp = getClientIp(req);
     const rl = checkRateLimit(`scan_${clientIp}`, 30, 60000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Rate limit exceeded. Try again in ${rl.resetSeconds}s.` },
-        { status: 429 }
+        { status: 429, headers: { "Retry-After": String(rl.resetSeconds) } }
       );
-    }
-
-    const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
-    if (!rbac.allowed) {
-      return rbac.errorResponse!;
     }
 
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
@@ -179,68 +254,43 @@ export async function POST(req: Request) {
     const body = parsedBody.data;
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = body;
 
-    const VALID_PROFILES: ScanProfile[] = ["FAST_RECON", "OWASP_TOP_10", "FULL_DAST", "SSL_AUDIT"];
-    if (typeof profile !== "string" || !VALID_PROFILES.includes(profile as ScanProfile)) {
+    if (typeof mockMode !== "boolean") {
+      return NextResponse.json({ error: "'mockMode' must be a boolean." }, { status: 400 });
+    }
+    if (typeof profile !== "string" || !VALID_SCAN_PROFILES.includes(profile as ScanProfile)) {
       return NextResponse.json(
-        { error: `Invalid scan profile. Must be one of: ${VALID_PROFILES.join(", ")}` },
+        { error: `Invalid scan profile. Must be one of: ${VALID_SCAN_PROFILES.join(", ")}` },
         { status: 400 }
       );
     }
     const validProfile = profile as ScanProfile;
 
-    const normalizedTargetUrl = typeof targetUrl === "string" ? targetUrl.trim() : "";
-
-    if (!mockMode && normalizedTargetUrl) {
-      const ssrfCheck = await validateSsrfTarget(normalizedTargetUrl);
-      if (!ssrfCheck.valid) {
-        return NextResponse.json(
-          { error: `SSRF Security Violation: ${ssrfCheck.error}` },
-          { status: 403 }
-        );
-      }
-    }
-
-    const target = await resolveOrCreateScanTarget({
-      targetId: typeof targetId === "string" && targetId.trim() ? targetId.trim() : undefined,
-      targetUrl: normalizedTargetUrl || undefined,
+    const resolved = await resolveValidatedScanTarget({
+      targetId,
+      targetUrl,
+      mockMode,
       workspaceId: rbac.auth.workspaceId,
     });
-    if (!target) {
-      return NextResponse.json({ error: "Valid targetId or targetUrl is required" }, { status: 400 });
+    if (resolved.errorResponse || !resolved.target) {
+      return resolved.errorResponse!;
     }
-
-    if (!mockMode) {
-      const targetSsrfCheck = await validateSsrfTarget(target.url);
-      if (!targetSsrfCheck.valid) {
-        return NextResponse.json(
-          { error: `SSRF Security Violation: ${targetSsrfCheck.error}` },
-          { status: 403 }
-        );
-      }
-    }
+    const target = resolved.target;
 
     const scanJob = await createScanJobRecord(target.id, validProfile);
-
-    const url = new URL(req.url);
-    const waitParam = url.searchParams.get("wait");
+    const waitParam = new URL(req.url).searchParams.get("wait");
     const shouldWait =
       waitParam === "true" ||
-      (waitParam !== "false" && body.wait !== false && (body.wait === true || Boolean(mockMode)));
+      (waitParam !== "false" && body.wait !== false && (body.wait === true || mockMode));
 
     if (shouldWait) {
-      try {
-        const scanResult = await executeScanJob(
-          scanJob.id,
-          target.id,
-          target.url,
-          validProfile,
-          Boolean(mockMode),
-          rbac.auth.workspaceId
-        );
-        return NextResponse.json(scanResult, { status: 201 });
-      } finally {
-        releaseScanSlot(scanJob.id);
-      }
+      return runWaitScanResponse({
+        scanJobId: scanJob.id,
+        target,
+        validProfile,
+        mockMode,
+        workspaceId: rbac.auth.workspaceId,
+        signal: req.signal,
+      });
     }
 
     const queueResult = submitScanToQueue({
@@ -249,7 +299,7 @@ export async function POST(req: Request) {
       targetId: target.id,
       targetUrl: target.url,
       profile: validProfile,
-      mockMode: Boolean(mockMode),
+      mockMode,
       executeFn: (jobId, tId, tUrl, prof, mock) =>
         executeScanJob(jobId, tId, tUrl, prof, mock, rbac.auth.workspaceId),
     });

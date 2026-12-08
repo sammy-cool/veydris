@@ -22,6 +22,7 @@ export async function findUserTwoFactorAuthState(email: string) {
     select: {
       id: true,
       workspaceId: true,
+      disabled: true,
       passwordHash: true,
       totpEnabled: true,
       totpSecret: true,
@@ -97,8 +98,10 @@ export async function isSessionJtiRevoked(jti?: string): Promise<boolean> {
       select: { jti: true },
     });
     return Boolean(found);
-  } catch {
-    return false;
+  } catch (err) {
+    console.warn("[Auth] Failed checking session JTI revocation:", err instanceof Error ? err.message : err);
+    // Fail closed in non-test environments so revoked tokens cannot bypass outage
+    return process.env.NODE_ENV !== "test";
   }
 }
 
@@ -222,6 +225,18 @@ export async function updateUserRecoveryCodesHash(
     where: { id: userId },
     data: { recoveryCodesHash: remainingHashesJson },
   });
+}
+
+export async function consumeUserRecoveryCodeAtomic(
+  userId: string,
+  expectedCurrentHash: string | null,
+  remainingHashesJson: string
+): Promise<boolean> {
+  const result = await prisma.user.updateMany({
+    where: { id: userId, recoveryCodesHash: expectedCurrentHash },
+    data: { recoveryCodesHash: remainingHashesJson },
+  });
+  return result.count === 1;
 }
 
 export async function listWorkspaceUsers(workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID) {

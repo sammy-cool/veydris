@@ -125,10 +125,11 @@ export async function GET() {
               "application/json": {
                 schema: {
                   type: "object",
-                  required: ["targetId"],
                   properties: {
-                    targetId: { type: "string" },
-                    profile: { type: "string", example: "OWASP_TOP_10" },
+                    targetId: { type: "string", description: "Existing workspace target ID (provide targetId or targetUrl)" },
+                    targetUrl: { type: "string", example: "https://api.example.com", description: "Target URL to scan (auto-registers target if omitted targetId)" },
+                    profile: { type: "string", enum: ["FAST_RECON", "OWASP_TOP_10", "FULL_DAST", "SSL_AUDIT"], example: "OWASP_TOP_10" },
+                    mockMode: { type: "boolean", default: false },
                   },
                 },
               },
@@ -309,17 +310,117 @@ export async function GET() {
       "/api/events": {
         get: {
           summary: "Real-Time System Event Bus (SSE)",
-          description: "Subscribes to live Server-Sent Events stream for instant scan logs, alerts, and audit notifications.",
+          description: "Subscribes to workspace-scoped Server-Sent Events stream for instant scan logs, alerts, and audit notifications.",
           tags: ["System"],
           responses: {
-            "200": {
-              description: "SSE stream (text/event-stream)",
-            },
+            "200": { description: "SSE stream (text/event-stream)" },
+            "401": { description: "Unauthorized" },
           },
         },
       },
+      "/api/auth/session": {
+        get: { summary: "Inspect Active Auth Session", description: "Validates active signed session cookie and live workspace membership.", tags: ["Authentication & RBAC"], responses: { "200": { description: "Authenticated session details" }, "401": { description: "Unauthenticated" } } },
+        post: { summary: "Sign In or Register Account", description: "Creates a signed HttpOnly session (or provisions an isolated workspace when public registration is enabled).", tags: ["Authentication & RBAC"], responses: { "200": { description: "Session issued" }, "401": { description: "Invalid credentials" }, "429": { description: "Rate limited" } } },
+        delete: { summary: "Logout / Revoke Session", description: "Revokes current session JTI or all active devices via ?all=true.", tags: ["Authentication & RBAC"], responses: { "200": { description: "Session revoked" } } },
+      },
+      "/api/auth/2fa": {
+        get: { summary: "Check 2FA Status or Provision TOTP Secret", description: "Checks TOTP enrollment (?status=true) or generates a new RFC 6238 secret URI.", tags: ["Authentication & RBAC"], responses: { "200": { description: "2FA status or provisioning URI" }, "401": { description: "Unauthorized" } } },
+        post: { summary: "Activate or Rotate TOTP 2FA", description: "Verifies a 6-digit TOTP code and returns single-use backup recovery codes.", tags: ["Authentication & RBAC"], responses: { "200": { description: "2FA activated" }, "401": { description: "Invalid token" } } },
+      },
+      "/api/auth/recovery": {
+        get: { summary: "Validate Password Reset / Invite Token", description: "Checks whether a one-time recovery token is valid before password entry.", tags: ["Authentication & RBAC"], responses: { "200": { description: "Token metadata" }, "404": { description: "Invalid or expired token" } } },
+        post: { summary: "Complete Password Reset or Team Invite", description: "Redeems a single-use recovery token, updates password, and issues a fresh session.", tags: ["Authentication & RBAC"], responses: { "200": { description: "Password updated and signed in" }, "400": { description: "Invalid password or token" } } },
+      },
+      "/api/targets/subdomains": {
+        get: { summary: "Enumerate Target Subdomains (GET)", description: "Discovers live DNS A/AAAA/CNAME subdomains via ?domain= with wildcard and SSRF filtering.", tags: ["Attack Surface Management"], responses: { "200": { description: "Discovered subdomains list" }, "429": { description: "Rate limit exceeded" } } },
+        post: { summary: "Enumerate Target Subdomains (POST)", description: "Runs DNS and HTTP probing for sub-assets belonging to a domain or registered targetId.", tags: ["Attack Surface Management"], responses: { "200": { description: "Discovered subdomains list" }, "404": { description: "Target not found" } } },
+      },
+      "/api/scans/stream": {
+        post: { summary: "Live Streaming DAST Execution (SSE)", description: "Executes crawler + DAST plugins under queue concurrency bounds while streaming real-time SSE findings.", tags: ["DAST Scanner"], responses: { "200": { description: "SSE scan progress and completion stream" }, "403": { description: "SSRF violation or insufficient RBAC role" } } },
+      },
+      "/api/vulnerabilities": {
+        get: { summary: "List & Export Vulnerabilities", description: "Paginated vulnerability backlog filtering by severity, status, targetId, and search ?q=, or CSV export via ?format=csv.", tags: ["Vulnerability Management"], responses: { "200": { description: "Paginated vulnerabilities JSON or RFC 4180 CSV" } } },
+        post: { summary: "Create Manual Vulnerability Finding", description: "Records a finding on a workspace target and recalculates posture score.", tags: ["Vulnerability Management"], responses: { "201": { description: "Vulnerability created" } } },
+        patch: { summary: "Update Triage Status or Bulk Status", description: "Updates OPEN, IN_REVIEW, RESOLVED, or FALSE_POSITIVE state and rescores targets.", tags: ["Vulnerability Management"], responses: { "200": { description: "Status updated" } } },
+        delete: { summary: "Delete Vulnerability Finding", description: "Permanently deletes a finding (ADMIN only) and recalculates target posture.", tags: ["Vulnerability Management"], responses: { "200": { description: "Finding deleted" } } },
+      },
+      "/api/vulnerabilities/verify": {
+        post: { summary: "Verify Fix Live & Auto-Resolve", description: "Re-probes live HTTP/DNS endpoints or latest SAST audit to confirm remediation and mark RESOLVED.", tags: ["Vulnerability Management"], responses: { "200": { description: "Verification outcome and updated score" }, "404": { description: "Finding not found" } } },
+      },
+      "/api/compliance": {
+        get: { summary: "Evaluate Compliance Frameworks", description: "Evaluates workspace findings dynamically against SOC 2 Type II, ISO/IEC 27001, PCI-DSS v4.0, and HIPAA controls.", tags: ["Compliance & Reports"], responses: { "200": { description: "Framework readiness and control matrix" } } },
+      },
+      "/api/stats": {
+        get: { summary: "Executive Posture Telemetry", description: "Aggregates target counts, open severities, posture timeline trends, recent scans, and code quality KPIs.", tags: ["System"], responses: { "200": { description: "Dashboard metrics snapshot" } } },
+      },
+      "/api/audit-logs": {
+        get: { summary: "Read Immutable Audit Trail", description: "Returns chronological workspace security and RBAC audit events (ADMIN & AUDITOR).", tags: ["System"], responses: { "200": { description: "Audit log records" } } },
+      },
+      "/api/code-analysis/batch": {
+        post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Audits up to 50 repository files in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: { "201": { description: "Project-wide batch report" } } },
+      },
+      "/api/sonar/sync": {
+        post: { summary: "Sync External SonarQube Project", description: "Pulls issues and quality gates from an external SonarQube server with SSRF protection.", tags: ["SAST & Code Quality"], responses: { "200": { description: "Synchronized Sonar analysis result" } } },
+      },
+      "/api/sonar/webhook": {
+        post: { summary: "Ingest SonarQube Quality Gate Webhook", description: "Accepts HMAC-SHA256 or Bearer-signed SonarQube quality gate webhooks scoped via ?workspaceId=.", tags: ["DevSecOps CI/CD"], responses: { "200": { description: "Webhook persisted" }, "401": { description: "Invalid signature or missing secret" } } },
+      },
+      "/api/keys": {
+        get: { summary: "List Workspace API Keys", description: "Lists scoped API keys with role, prefix, and expiration metadata (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "API keys list" } } },
+        post: { summary: "Provision Scoped API Key", description: "Generates a new SHA-256 hashed Bearer key scoped to ADMIN, OPERATOR, or AUDITOR.", tags: ["Settings & Administration"], responses: { "201": { description: "Plaintext token returned once" } } },
+        delete: { summary: "Revoke API Key", description: "Deletes an active workspace API key immediately by ?id=.", tags: ["Settings & Administration"], responses: { "200": { description: "Key deleted" } } },
+      },
+      "/api/settings/rules": {
+        get: { summary: "List Custom DAST Policy Rules", description: "Lists workspace custom header, body, regex, and status match rules.", tags: ["Settings & Administration"], responses: { "200": { description: "Custom rules array" } } },
+        post: { summary: "Create, Toggle, or Delete Custom Rule", description: "Mutates custom scanner policies (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Updated custom rules" } } },
+      },
+      "/api/settings/schedule": {
+        get: { summary: "Get Continuous Scan Schedule", description: "Returns workspace cron cadence (manual, 6h, daily, weekly) and due target count.", tags: ["Settings & Administration"], responses: { "200": { description: "Schedule configuration" } } },
+        post: { summary: "Update Schedule & Trigger Due Scans", description: "Configures automated scanning cadence or triggers an immediate pass via triggerNow: true.", tags: ["Settings & Administration"], responses: { "200": { description: "Saved schedule" } } },
+      },
+      "/api/settings/team": {
+        get: { summary: "List Workspace Team Members", description: "Returns workspace members, roles, suspension status, and 2FA enrollment.", tags: ["Settings & Administration"], responses: { "200": { description: "Members array" } } },
+        post: { summary: "Invite Workspace Member", description: "Provisions a teammate and generates a single-use onboarding link.", tags: ["Settings & Administration"], responses: { "201": { description: "Member invited" } } },
+        patch: { summary: "Update Role, Status, Workspace Name, or Reset Link", description: "Manages RBAC roles, suspensions, token revocation, and reset links (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Updated members" } } },
+        delete: { summary: "Remove Workspace Member", description: "Deletes a non-last-admin user by ?id= (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Member deleted" } } },
+      },
+      "/api/settings/webhook": {
+        get: { summary: "Get Alert Webhook Configuration", description: "Returns configured Slack, Discord, or custom alert webhook settings (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook config" } } },
+        post: { summary: "Save Alert Webhook Configuration", description: "Validates SSRF policy and saves alert notification routing (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook config saved" } } },
+      },
+      "/api/settings/sonar": {
+        get: { summary: "Get SonarQube Integration Settings", description: "Returns SonarQube URL and secret presence metadata (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Sonar config" } } },
+        post: { summary: "Save SonarQube Integration", description: "Encrypts token at rest and validates SSRF rules before saving (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Sonar config saved" } } },
+        put: { summary: "Test SonarQube Connectivity", description: "Probes configured or submitted SonarQube endpoint for API health (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Connectivity probe result" } } },
+      },
+      "/api/webhook/test": {
+        post: { summary: "Send Test Alert Webhook Ping", description: "Dispatches a test alert payload to validate Slack/Discord/HTTP webhook delivery (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook test ping outcome" } } },
+      },
+      "/api/backup": {
+        get: { summary: "Export Workspace Disaster Recovery Bundle", description: "Exports SHA-256 signed JSON snapshot of targets, scans, findings, rules, and audit logs (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Signed JSON backup file" } } },
+        post: { summary: "Validate or Restore Backup Bundle", description: "Verifies SHA-256 checksum and SSRF rules before transactional workspace restore (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Backup validated or restored" } } },
+      },
+      "/api/seed": {
+        post: { summary: "Reset & Re-Seed Demo Workspace", description: "Atomically restores starter perimeter targets and sample findings when permitted (ADMIN).", tags: ["System"], responses: { "200": { description: "Workspace re-seeded" }, "403": { description: "Disabled in production unless ALLOW_DB_RESEED=true" } } },
+      },
+      "/api/oast/callback": {
+        get: { summary: "Out-of-Band SSRF Canary Collector", description: "Records blind SSRF HTTP interaction tokens for DAST verification.", tags: ["DAST Scanner"], responses: { "200": { description: "Interaction recorded" }, "400": { description: "Invalid token" } } },
+      },
     },
     components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          description: "Workspace API Key (prefix `vyd_...`) generated in Settings -> CI/CD API Keys.",
+        },
+        cookieAuth: {
+          type: "apiKey",
+          in: "cookie",
+          name: "veydris_session",
+          description: "HMAC-SHA256 signed HttpOnly browser session cookie.",
+        },
+      },
       schemas: {
         HealthStatus: {
           type: "object",

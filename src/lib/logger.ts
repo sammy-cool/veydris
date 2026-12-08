@@ -5,13 +5,27 @@ export type LogLevel = "info" | "warn" | "error";
 const SENSITIVE_KEY_PATTERN =
   /password|secret|token|apikey|api_key|keyhash|jwt|session|credential|privatekey|authorization|cookie|totpsecret|passwordhash/i;
 
-function sanitizeMeta(value: unknown, depth = 0): unknown {
-  if (depth > 4 || value === null || value === undefined) {
-    return value;
+function sanitizeObjectMeta(value: object, depth: number, visited: WeakSet<object>): unknown {
+  if (visited.has(value)) return "[Circular]";
+  visited.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeMeta(item, depth + 1, visited));
   }
-  if (value instanceof Date) {
-    return value.toISOString();
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = SENSITIVE_KEY_PATTERN.test(k) ? "[REDACTED]" : sanitizeMeta(v, depth + 1, visited);
   }
+  return out;
+}
+
+function sanitizeMeta(
+  value: unknown,
+  depth = 0,
+  visited = new WeakSet<object>()
+): unknown {
+  if (value === null || value === undefined) return value;
+  if (depth > 4) return "[Truncated]";
+  if (value instanceof Date) return value.toISOString();
   if (typeof value === "string") {
     return value.replace(/Bearer\s+[a-z0-9._-]+/gi, "Bearer [REDACTED]");
   }
@@ -22,19 +36,8 @@ function sanitizeMeta(value: unknown, depth = 0): unknown {
       ...(process.env.NODE_ENV !== "production" && value.stack ? { stack: value.stack } : {}),
     };
   }
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeMeta(item, depth + 1));
-  }
   if (typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEY_PATTERN.test(k)) {
-        out[k] = "[REDACTED]";
-      } else {
-        out[k] = sanitizeMeta(v, depth + 1);
-      }
-    }
-    return out;
+    return sanitizeObjectMeta(value, depth, visited);
   }
   return value;
 }
@@ -48,7 +51,18 @@ function writeLog(level: LogLevel, message: string, meta?: Record<string, unknow
     ...(meta ? (sanitizeMeta(meta) as Record<string, unknown>) : {}),
   };
 
-  const line = JSON.stringify(entry);
+  let line: string;
+  try {
+    line = JSON.stringify(entry);
+  } catch {
+    line = JSON.stringify({
+      timestamp: entry.timestamp,
+      level: entry.level,
+      service: entry.service,
+      message,
+      serializationError: true,
+    });
+  }
   if (level === "error") {
     console.error(line);
   } else if (level === "warn") {

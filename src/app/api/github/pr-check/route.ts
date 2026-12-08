@@ -1,14 +1,24 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 
-interface FilePayload {
-  filename: string;
-  content: string;
-  language?: string;
-}
+const prFileSchema = z.object({
+  filename: z.string().trim().min(1).max(300),
+  content: z.string().max(500_000),
+  language: z.string().trim().max(40).optional(),
+});
+
+const prCheckSchema = z.object({
+  repo: z.string().trim().min(1).max(200).optional(),
+  pullRequest: z.number().int().positive().max(10_000_000).optional(),
+  commitSha: z.string().trim().min(1).max(64).optional(),
+  files: z.array(prFileSchema).min(1).max(50),
+});
+
+type FilePayload = z.infer<typeof prFileSchema>;
 
 function detectLanguage(filename: string): string {
   const ext = filename.split(".").pop()?.toLowerCase();
@@ -115,54 +125,70 @@ interface PrFileResult {
   issues: PrEvaluatedIssue[];
 }
 
-function validatePrFilesPayload(files: unknown): NextResponse | null {
-  if (!Array.isArray(files) || files.length === 0) {
-    return NextResponse.json(
-      { error: "Invalid payload: 'files' array is required and must not be empty." },
-      { status: 400 }
-    );
+function validatePrFilesPayload(raw: Record<string, unknown>): {
+  errorResponse?: NextResponse;
+  payload?: z.infer<typeof prCheckSchema>;
+} {
+  if (!Array.isArray(raw.files) || raw.files.length === 0) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Invalid payload: 'files' array is required and must not be empty." },
+        { status: 400 }
+      ),
+    };
   }
-  if (files.length > 50) {
-    return NextResponse.json(
-      { error: "Payload exceeds maximum of 50 files per PR review." },
-      { status: 413 }
-    );
-  }
-  for (const f of files as FilePayload[]) {
-    if (typeof f?.content === "string" && f.content.length > 500_000) {
-      return NextResponse.json(
-        { error: `File '${String(f.filename || "unknown")}' exceeds 500KB limit.` },
+  if (raw.files.length > 50) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Payload exceeds maximum of 50 files per PR review." },
         { status: 413 }
-      );
+      ),
+    };
+  }
+  for (const f of raw.files as Array<Partial<FilePayload>>) {
+    if (typeof f?.content === "string" && f.content.length > 500_000) {
+      return {
+        errorResponse: NextResponse.json(
+          { error: `File '${String(f.filename || "unknown")}' exceeds 500KB limit.` },
+          { status: 413 }
+        ),
+      };
     }
   }
-  return null;
+  const parsed = prCheckSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Invalid PR payload", details: parsed.error.flatten().fieldErrors },
+        { status: 400 }
+      ),
+    };
+  }
+  return { payload: parsed.data };
 }
 
-function evaluatePrFiles(files: FilePayload[]) {
-  const fileResults: PrFileResult[] = [];
-  let totalBlockers = 0;
-  let totalCriticals = 0;
-  let totalVulns = 0;
-  let totalBugs = 0;
-  let totalSmells = 0;
-  let totalDebtMin = 0;
+function evaluateSinglePrFile(f: FilePayload) {
+  const lang = f.language || detectLanguage(f.filename);
+  const report = CodeQualityAnalyzer.analyzeCode(f.content, f.filename, lang);
+  let blockers = 0;
+  let criticals = 0;
+  let vulns = 0;
+  let bugs = 0;
+  let smells = 0;
+  let debtMin = 0;
 
-  for (const f of files) {
-    if (!f.filename || typeof f.content !== "string") continue;
-    const lang = f.language || detectLanguage(f.filename);
-    const report = CodeQualityAnalyzer.analyzeCode(f.content, f.filename, lang);
+  for (const issue of report.issues) {
+    if (issue.severity === "BLOCKER") blockers++;
+    if (issue.severity === "CRITICAL") criticals++;
+    if (issue.category === "VULNERABILITY") vulns++;
+    if (issue.category === "BUG") bugs++;
+    if (issue.category === "CODE_SMELL") smells++;
+    debtMin += issue.effortMin || 0;
+  }
 
-    for (const issue of report.issues) {
-      if (issue.severity === "BLOCKER") totalBlockers++;
-      if (issue.severity === "CRITICAL") totalCriticals++;
-      if (issue.category === "VULNERABILITY") totalVulns++;
-      if (issue.category === "BUG") totalBugs++;
-      if (issue.category === "CODE_SMELL") totalSmells++;
-      totalDebtMin += issue.effortMin || 0;
-    }
-
-    fileResults.push({
+  return {
+    metrics: { blockers, criticals, vulns, bugs, smells, debtMin },
+    fileResult: {
       filename: f.filename,
       language: lang,
       linesOfCode: report.linesOfCode,
@@ -178,7 +204,28 @@ function evaluatePrFiles(files: FilePayload[]) {
         effortMin: i.effortMin,
         remediation: i.remediation,
       })),
-    });
+    },
+  };
+}
+
+function evaluatePrFiles(files: FilePayload[]) {
+  const fileResults: PrFileResult[] = [];
+  let totalBlockers = 0;
+  let totalCriticals = 0;
+  let totalVulns = 0;
+  let totalBugs = 0;
+  let totalSmells = 0;
+  let totalDebtMin = 0;
+
+  for (const f of files) {
+    const { metrics, fileResult } = evaluateSinglePrFile(f);
+    totalBlockers += metrics.blockers;
+    totalCriticals += metrics.criticals;
+    totalVulns += metrics.vulns;
+    totalBugs += metrics.bugs;
+    totalSmells += metrics.smells;
+    totalDebtMin += metrics.debtMin;
+    fileResults.push(fileResult);
   }
 
   return {
@@ -206,14 +253,14 @@ export async function POST(req: Request) {
 
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
-    const raw = parsedBody.data;
-    const repo = typeof raw.repo === "string" && raw.repo.trim() ? raw.repo : "repository";
-    const pullRequest = typeof raw.pullRequest === "number" ? raw.pullRequest : 1;
-    const commitSha = typeof raw.commitSha === "string" && raw.commitSha.trim() ? raw.commitSha : "HEAD";
+    const validation = validatePrFilesPayload(parsedBody.data);
+    if (validation.errorResponse || !validation.payload) {
+      return validation.errorResponse!;
+    }
 
-    const validationError = validatePrFilesPayload(raw.files);
-    if (validationError) return validationError;
-
+    const repo = validation.payload.repo || "repository";
+    const pullRequest = validation.payload.pullRequest || 1;
+    const commitSha = validation.payload.commitSha || "HEAD";
     const {
       fileResults,
       totalBlockers,
@@ -222,7 +269,7 @@ export async function POST(req: Request) {
       totalBugs,
       totalSmells,
       totalDebtMin,
-    } = evaluatePrFiles(raw.files as FilePayload[]);
+    } = evaluatePrFiles(validation.payload.files);
 
     const overallGatePassed = totalBlockers === 0 && totalCriticals === 0 && totalVulns === 0;
     const gateStatus = overallGatePassed ? "PASSED" : "FAILED";

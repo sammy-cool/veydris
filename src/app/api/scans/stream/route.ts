@@ -16,6 +16,7 @@ import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { findTargetById } from "@/lib/repositories/targetRepository";
+import { acquireScanSlotWithWait, releaseScanSlot } from "@/lib/scanner/scanQueueManager";
 import {
   createScanJobRecord,
   persistScanCompletion,
@@ -63,6 +64,106 @@ async function runStreamPluginStep(params: {
   }
 }
 
+async function validateTargetUrlSsrfIfLive(
+  url: string,
+  mockMode: boolean
+): Promise<Response | null> {
+  if (mockMode) return null;
+  const ssrfCheck = await validateSsrfTarget(url);
+  if (!ssrfCheck.valid) {
+    return jsonStreamError(`SSRF Security Violation: ${ssrfCheck.error}`, 403);
+  }
+  return null;
+}
+
+async function resolveStreamTarget(params: {
+  targetId: unknown;
+  targetUrl: unknown;
+  mockMode: boolean;
+  workspaceId: string;
+}): Promise<{ target?: Awaited<ReturnType<typeof resolveOrCreateScanTarget>>; errorResponse?: Response }> {
+  const { targetId, targetUrl, mockMode, workspaceId } = params;
+  if (typeof targetId === "string" && targetId.trim()) {
+    const existing = await findTargetById(targetId.trim(), workspaceId);
+    if (!existing) {
+      return { errorResponse: jsonStreamError("Target not found", 404) };
+    }
+    const ssrfErr = await validateTargetUrlSsrfIfLive(existing.url, mockMode);
+    return ssrfErr ? { errorResponse: ssrfErr } : { target: existing };
+  }
+
+  if (typeof targetUrl === "string" && targetUrl.trim()) {
+    const trimmed = targetUrl.trim();
+    const formattedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const ssrfErr = await validateTargetUrlSsrfIfLive(formattedUrl, mockMode);
+    if (ssrfErr) return { errorResponse: ssrfErr };
+    const created = await resolveOrCreateScanTarget({
+      targetUrl: formattedUrl,
+      workspaceId,
+    });
+    return { target: created };
+  }
+
+  return { errorResponse: jsonStreamError("Valid targetId or targetUrl is required", 400) };
+}
+
+async function runProfileStreamPlugins(params: {
+  safeProfile: ScanProfile;
+  ctx: SecurityPluginContext;
+  emit: (data: Record<string, unknown>) => void;
+  allFindings: ScanFindingInput[];
+  allLogs: string[];
+}): Promise<void> {
+  const { safeProfile, ctx, emit, allFindings, allLogs } = params;
+
+  await runStreamPluginStep({
+    plugin: new SecurityHeadersPlugin(),
+    ctx,
+    startMessage: "[HeadersPlugin] Probing HTTP response headers, CORS & TLS downgrade defense...",
+    progress: 20,
+    emit,
+    allFindings,
+    allLogs,
+  });
+
+  if (safeProfile !== "SSL_AUDIT") {
+    await runStreamPluginStep({
+      plugin: new DnsSecurityPlugin(),
+      ctx,
+      startMessage: "[DnsPlugin] Resolving SPF / DMARC records for domain security posture...",
+      progress: 35,
+      emit,
+      allFindings,
+      allLogs,
+    });
+  }
+
+  if (safeProfile !== "OWASP_TOP_10" && safeProfile !== "FULL_DAST") {
+    return;
+  }
+
+  const deepPlugins: Array<{ plugin: ISecurityScannerPlugin; startMessage: string; progress: number }> = [
+    { plugin: new ExposureScannerPlugin(), startMessage: "[ExposurePlugin] Scanning sensitive paths (/.env, /.git/HEAD, backups)...", progress: 50 },
+    { plugin: new OwaspTop10Plugin(), startMessage: "[OwaspPlugin] Simulating SQL injection & reflected XSS input reflection...", progress: 65 },
+    { plugin: new WebSocketSecurityPlugin(), startMessage: "[WebSocketPlugin] Auditing WebSocket upgrade origin & transport posture...", progress: 75 },
+    { plugin: new SsrfOastCanaryPlugin(), startMessage: "[SsrfOastPlugin] Probing blind SSRF parameters with OAST canary verification...", progress: 82 },
+    { plugin: new CorsExploitPocPlugin(), startMessage: "[CorsPocPlugin] Auditing cross-origin reflection & credential leakage...", progress: 88 },
+    { plugin: new CustomRulesScannerPlugin(), startMessage: "[CustomRules] Evaluating custom enterprise security policies and data matchers...", progress: 92 },
+  ];
+
+  for (const step of deepPlugins) {
+    await runStreamPluginStep({
+      plugin: step.plugin,
+      ctx,
+      startMessage: step.startMessage,
+      progress: step.progress,
+      emit,
+      allFindings,
+      allLogs,
+    });
+  }
+}
+
 export async function POST(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
@@ -84,6 +185,9 @@ export async function POST(req: Request) {
     if (!parsedBody.ok) return parsedBody.response;
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = parsedBody.data;
 
+    if (typeof mockMode !== "boolean") {
+      return jsonStreamError("'mockMode' must be a boolean.", 400);
+    }
     if (typeof profile !== "string" || !VALID_STREAM_PROFILES.includes(profile as ScanProfile)) {
       return jsonStreamError(
         `Invalid scan profile. Must be one of: ${VALID_STREAM_PROFILES.join(", ")}`,
@@ -92,44 +196,24 @@ export async function POST(req: Request) {
     }
     const safeProfile = profile as ScanProfile;
 
-    let target = null;
-    if (typeof targetId === "string" && targetId.trim()) {
-      target = await findTargetById(targetId.trim(), rbac.auth.workspaceId);
-      if (target && !mockMode) {
-        const ssrfCheck = await validateSsrfTarget(target.url);
-        if (!ssrfCheck.valid) {
-          return jsonStreamError(`SSRF Security Violation: ${ssrfCheck.error}`, 403);
-        }
-      }
-    } else if (targetUrl && typeof targetUrl === "string") {
-      let formattedUrl = targetUrl.trim();
-      if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
-        formattedUrl = `https://${formattedUrl}`;
-      }
-      if (!mockMode) {
-        const ssrfCheck = await validateSsrfTarget(formattedUrl);
-        if (!ssrfCheck.valid) {
-          return jsonStreamError(`SSRF Security Violation: ${ssrfCheck.error}`, 403);
-        }
-      }
-      target = await resolveOrCreateScanTarget({
-        targetUrl: formattedUrl,
-        workspaceId: rbac.auth.workspaceId,
-      });
-    }
-
-    if (!target) {
-      return jsonStreamError("Target not found", 400);
+    const resolved = await resolveStreamTarget({
+      targetId,
+      targetUrl,
+      mockMode,
+      workspaceId: rbac.auth.workspaceId,
+    });
+    if (resolved.errorResponse || !resolved.target) {
+      return resolved.errorResponse || jsonStreamError("Target not found", 404);
     }
 
     const encoder = new TextEncoder();
-    const resolvedTarget = target;
+    const resolvedTarget = resolved.target;
+    let streamClosed = false;
 
     const stream = new ReadableStream({
       async start(controller) {
-        let streamClosed = false;
         function emit(data: Record<string, unknown>) {
-          if (streamClosed) return;
+          if (streamClosed || req.signal.aborted) return;
           try {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
           } catch {
@@ -138,6 +222,7 @@ export async function POST(req: Request) {
         }
 
         let scanJob: { id: string } | null = null;
+        let slotAcquired = false;
         try {
           const startTime = Date.now();
           const allFindings: ScanFindingInput[] = [];
@@ -150,17 +235,23 @@ export async function POST(req: Request) {
             targetName: resolvedTarget.name,
           });
 
-          // Create initial database ScanJob
           scanJob = await createScanJobRecord(resolvedTarget.id, safeProfile);
+          slotAcquired = await acquireScanSlotWithWait(scanJob.id, req.signal);
+          if (!slotAcquired) {
+            await updateScanJobStatus(scanJob.id, "FAILED", {
+              completedAt: new Date(),
+              logs: ["[Orchestrator] Client aborted stream before scan slot opened."],
+            }).catch(() => null);
+            return;
+          }
 
-          // Dynamic Spider Crawl
           emit({
             type: "LOG",
             message: `[Spider] Crawling internal attack surface and form handlers...`,
             progress: 10,
           });
           const crawlResult = await WebCrawlerSpider.crawl(resolvedTarget.url, {
-            mockMode: Boolean(mockMode),
+            mockMode,
             maxPages: safeProfile === "FULL_DAST" ? 20 : 8,
           });
           emit({
@@ -173,7 +264,7 @@ export async function POST(req: Request) {
             targetUrl: resolvedTarget.url,
             workspaceId: resolvedTarget.workspaceId,
             timeoutMs: 6000,
-            mockMode: Boolean(mockMode),
+            mockMode,
             endpoints: crawlResult.endpoints.map((e) => e.url),
             discoveredEndpoints: crawlResult.endpoints.map((e) => ({
               url: e.url,
@@ -183,94 +274,8 @@ export async function POST(req: Request) {
             })),
           };
 
-          // Step 1: Security Headers & CORS
-          await runStreamPluginStep({
-            plugin: new SecurityHeadersPlugin(),
-            ctx,
-            startMessage: "[HeadersPlugin] Probing HTTP response headers, CORS & TLS downgrade defense...",
-            progress: 20,
-            emit,
-            allFindings,
-            allLogs,
-          });
+          await runProfileStreamPlugins({ safeProfile, ctx, emit, allFindings, allLogs });
 
-          // Step 2: DNS Security & Spoofing
-          if (safeProfile !== "SSL_AUDIT") {
-            await runStreamPluginStep({
-              plugin: new DnsSecurityPlugin(),
-              ctx,
-              startMessage: "[DnsPlugin] Resolving SPF / DMARC records for domain security posture...",
-              progress: 35,
-              emit,
-              allFindings,
-              allLogs,
-            });
-          }
-
-          // Step 3: Exposure, OWASP Top 10, WebSocket, OAST, CORS & Custom Rules (aligned with SecurityScanOrchestrator)
-          if (safeProfile === "OWASP_TOP_10" || safeProfile === "FULL_DAST") {
-            await runStreamPluginStep({
-              plugin: new ExposureScannerPlugin(),
-              ctx,
-              startMessage: "[ExposurePlugin] Scanning sensitive paths (/.env, /.git/HEAD, backups)...",
-              progress: 50,
-              emit,
-              allFindings,
-              allLogs,
-            });
-
-            await runStreamPluginStep({
-              plugin: new OwaspTop10Plugin(),
-              ctx,
-              startMessage: "[OwaspPlugin] Simulating SQL injection & reflected XSS input reflection...",
-              progress: 65,
-              emit,
-              allFindings,
-              allLogs,
-            });
-
-            await runStreamPluginStep({
-              plugin: new WebSocketSecurityPlugin(),
-              ctx,
-              startMessage: "[WebSocketPlugin] Auditing WebSocket upgrade origin & transport posture...",
-              progress: 75,
-              emit,
-              allFindings,
-              allLogs,
-            });
-
-            await runStreamPluginStep({
-              plugin: new SsrfOastCanaryPlugin(),
-              ctx,
-              startMessage: "[SsrfOastPlugin] Probing blind SSRF parameters with OAST canary verification...",
-              progress: 82,
-              emit,
-              allFindings,
-              allLogs,
-            });
-
-            await runStreamPluginStep({
-              plugin: new CorsExploitPocPlugin(),
-              ctx,
-              startMessage: "[CorsPocPlugin] Auditing cross-origin reflection & credential leakage...",
-              progress: 88,
-              emit,
-              allFindings,
-              allLogs,
-            });
-
-            await runStreamPluginStep({
-              plugin: new CustomRulesScannerPlugin(),
-              ctx,
-              startMessage: "[CustomRules] Evaluating custom enterprise security policies and data matchers...",
-              progress: 92,
-              emit,
-              allFindings,
-              allLogs,
-            });
-          }
-
-          // Step 5: Perform TLS probe BEFORE opening database transaction (API-10)
           emit({
             type: "LOG",
             message: `[Orchestrator] Persisting ${allFindings.length} findings to SQLite database...`,
@@ -293,7 +298,6 @@ export async function POST(req: Request) {
             sslStatus: sslProbe.sslStatus,
           });
 
-          // Dispatch real-time webhook alert if critical/high vulnerabilities discovered
           dispatchScanWebhookAlert(
             resolvedTarget.name,
             resolvedTarget.url,
@@ -338,6 +342,9 @@ export async function POST(req: Request) {
             message: `[Orchestrator] Failure: ${errMsg}`,
           });
         } finally {
+          if (slotAcquired && scanJob?.id) {
+            releaseScanSlot(scanJob.id);
+          }
           if (!streamClosed) {
             streamClosed = true;
             try {
@@ -347,6 +354,9 @@ export async function POST(req: Request) {
             }
           }
         }
+      },
+      cancel() {
+        streamClosed = true;
       },
     });
 

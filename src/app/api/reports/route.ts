@@ -5,6 +5,11 @@ import { listCodeAnalysesSummary } from "@/lib/repositories/codeAnalysisReposito
 import { loadReportExportTargets } from "@/lib/repositories/systemRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { generateHtmlComplianceDossier } from "@/lib/reports/htmlReportGenerator";
+import {
+  ComplianceFrameworkResult,
+  evaluateCompliance,
+} from "@/lib/compliance/complianceEngine";
+import { VulnerabilityDto } from "@/types";
 
 function mapSarifLevel(severity: string): "error" | "warning" | "note" {
   if (severity === "CRITICAL" || severity === "HIGH") return "error";
@@ -70,93 +75,29 @@ function buildOwaspFramework(
   };
 }
 
-function buildSoc2Framework(hasExposure: boolean, activeVulnsCount: number): ComplianceFrameworkReport {
-  const controls: ComplianceControl[] = [
-    { id: "CC6.1", name: "Logical Access Controls", status: hasExposure ? "WARN" : "PASS", note: hasExposure ? "Unauthenticated file access flagged" : "Role-based access enforced" },
-    { id: "CC6.6", name: "Perimeter Vulnerability Scanning", status: "PASS", note: "Continuous DAST scanner active" },
-    { id: "CC7.1", name: "Vulnerability Remediation Tracking", status: activeVulnsCount > 5 ? "WARN" : "PASS", note: `${activeVulnsCount} active vulnerabilities tracked` },
-    { id: "CC7.2", name: "Security Incident Anomaly Detection", status: "PASS", note: "Automated alert webhooks configured" },
-  ];
-  const passing = controls.filter((c) => c.status === "PASS").length;
-  const score = Math.round((passing / controls.length) * 100);
-  return {
-    id: "soc2",
-    name: "SOC 2 Type II Security Readiness",
-    status: score >= 80 ? "Audited" : "Action Required",
-    complianceScore: score,
-    passingControls: passing,
-    totalControls: controls.length,
-    description: "Trust Services Criteria evaluation for data confidentiality, integrity, and availability.",
-    controls,
-  };
-}
-
-function buildIsoFramework(hasExposure: boolean, hasCryptoFailure: boolean, hasInjection: boolean, activeVulnsCount: number): ComplianceFrameworkReport {
-  const controls: ComplianceControl[] = [
-    { id: "A.12.6", name: "Technical Vulnerability Management", status: activeVulnsCount > 5 ? "WARN" : "PASS", note: `${activeVulnsCount} active vulnerabilities tracked in SQLite` },
-    { id: "A.13.1", name: "Network Controls & TLS Hardening", status: hasCryptoFailure ? "FAIL" : "PASS", note: hasCryptoFailure ? "Insecure TLS cipher detected" : "TLS 1.3 enforced" },
-    { id: "A.14.2", name: "Security in Development & Injection Defense", status: hasInjection ? "WARN" : "PASS", note: hasInjection ? "Injection flaw detected" : "Injection controls verified" },
-    { id: "A.18.1", name: "Protection of Sensitive Configuration Files", status: hasExposure ? "FAIL" : "PASS", note: hasExposure ? "Exposed repository or .env detected" : "Dotfiles restricted" },
-  ];
-  const passing = controls.filter((c) => c.status === "PASS").length;
-  const score = Math.round((passing / controls.length) * 100);
-  return {
-    id: "iso27001",
-    name: "ISO/IEC 27001:2022 Posture",
-    status: score >= 80 ? "Audited" : "Action Required",
-    complianceScore: score,
-    passingControls: passing,
-    totalControls: controls.length,
-    description: "International standard for information security management systems (ISMS).",
-    controls,
-  };
-}
-
-function buildPciFramework(hasCryptoFailure: boolean, hasInjection: boolean, hasXss: boolean): ComplianceFrameworkReport {
-  const controls: ComplianceControl[] = [
-    { id: "Req 4.1", name: "Strong Cryptography in Transit", status: hasCryptoFailure ? "FAIL" : "PASS", note: hasCryptoFailure ? "Insecure cipher detected" : "Strong cryptographic ciphers active" },
-    { id: "Req 6.5.1", name: "SQL & Command Injection Prevention", status: hasInjection ? "FAIL" : "PASS", note: hasInjection ? "SQL injection vulnerability open" : "No injection vulnerabilities active" },
-    { id: "Req 6.5.7", name: "Cross-Site Scripting (XSS) Prevention", status: hasXss ? "FAIL" : "PASS", note: hasXss ? "Reflected XSS canary flagged" : "XSS encoding controls verified" },
-    { id: "Req 11.2", name: "Continuous External Vulnerability Scanning", status: "PASS", note: "Autonomous perimeter DAST scans active" },
-  ];
-  const passing = controls.filter((c) => c.status === "PASS").length;
-  const score = Math.round((passing / controls.length) * 100);
-  return {
-    id: "pci",
-    name: "PCI-DSS v4.0 Perimeter Baseline",
-    status: score >= 80 ? "Compliant" : "Action Required",
-    complianceScore: score,
-    passingControls: passing,
-    totalControls: controls.length,
-    description: "Payment Card Industry Data Security Standard requirements for external perimeters.",
-    controls,
-  };
-}
-
-function buildHipaaFramework(
-  hasExposure: boolean,
-  hasCryptoFailure: boolean,
-  hasInjection: boolean,
-  hasMisconfig: boolean
+function toReportFramework(
+  id: string,
+  description: string,
+  result: ComplianceFrameworkResult,
+  healthyLabel: string
 ): ComplianceFrameworkReport {
-  const controls: ComplianceControl[] = [
-    { id: "164.312(a)(1)", name: "Access Control & Technical Safeguards", status: hasExposure ? "FAIL" : "PASS", note: hasExposure ? "Sensitive environment credentials or paths exposed" : "Access controls and unique user identification enforced" },
-    { id: "164.312(a)(2)(iv)", name: "Encryption and Decryption in Transit", status: hasCryptoFailure ? "FAIL" : "PASS", note: hasCryptoFailure ? "Insecure SSL/TLS cipher suite detected" : "FIPS-compliant TLS encryption in transit active" },
-    { id: "164.312(b)", name: "Audit Controls & Security Event Logging", status: "PASS", note: "Centralized immutable audit logs recorded in SQLite" },
-    { id: "164.312(c)(1)", name: "ePHI Data Integrity & Injection Defense", status: hasInjection ? "FAIL" : "PASS", note: hasInjection ? "SQL injection vulnerability threatens ePHI integrity" : "Data integrity validation active across all endpoints" },
-    { id: "164.312(e)(1)", name: "Transmission Security & Perimeter Hardening", status: hasMisconfig ? "WARN" : "PASS", note: hasMisconfig ? "Perimeter defense headers (CSP/HSTS) missing" : "Modern perimeter security headers enforced" },
-  ];
-  const passing = controls.filter((c) => c.status === "PASS").length;
-  const score = Math.round((passing / controls.length) * 100);
   return {
-    id: "hipaa",
-    name: "HIPAA Security Rule (45 CFR §164.312)",
-    status: score >= 80 ? "Compliant" : "Action Required",
-    complianceScore: score,
-    passingControls: passing,
-    totalControls: controls.length,
-    description: "Technical safeguards for protecting the confidentiality, integrity, and availability of electronic protected health information (ePHI).",
-    controls,
+    id,
+    name: result.name === "SOC 2 Type II" ? "SOC 2 Type II Security Readiness" : result.name,
+    status: result.readinessPercentage >= 80 ? healthyLabel : "Action Required",
+    complianceScore: result.readinessPercentage,
+    passingControls: result.compliantCount,
+    totalControls: result.totalControls,
+    description,
+    controls: result.controls.map((c) => ({
+      id: c.code,
+      name: c.title,
+      status: c.status === "COMPLIANT" ? "PASS" : "FAIL",
+      note:
+        c.linkedVulnerabilities.length > 0
+          ? `${c.linkedVulnerabilities.length} open finding(s): ${c.linkedVulnerabilities[0].title}`
+          : c.remediationSummary,
+    })),
   };
 }
 
@@ -231,6 +172,7 @@ function generateCsvResponse(reportData: ReportExportPayload, reportType: string
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="veydris-compliance-matrix-${Date.now()}.csv"`,
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }
@@ -251,6 +193,7 @@ function generateCsvResponse(reportData: ReportExportPayload, reportType: string
     headers: {
       "Content-Type": "text/csv",
       "Content-Disposition": `attachment; filename="veydris-security-report-${Date.now()}.csv"`,
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }
@@ -319,6 +262,7 @@ function generateSarifResponse(reportData: ReportExportPayload): Response {
     headers: {
       "Content-Type": "application/sarif+json; charset=utf-8",
       "Content-Disposition": `attachment; filename="veydris-security-findings-${Date.now()}.sarif"`,
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }
@@ -331,7 +275,14 @@ export async function GET(req: Request) {
     }
 
     const { searchParams } = new URL(req.url);
-    const format = searchParams.get("format") || "json";
+    const format = (searchParams.get("format") || "json").toLowerCase();
+    const VALID_REPORT_FORMATS = new Set(["json", "csv", "html", "print", "sarif"]);
+    if (!VALID_REPORT_FORMATS.has(format)) {
+      return NextResponse.json(
+        { error: "Invalid format. Supported formats: json, csv, html, print, sarif" },
+        { status: 400 }
+      );
+    }
     const targetId = searchParams.get("targetId");
 
     const targets = await loadReportExportTargets(targetId, rbac.auth.workspaceId);
@@ -348,7 +299,6 @@ export async function GET(req: Request) {
     const hasMisconfig = activeVulns.some((v) => v.cweId === "CWE-1021" || v.cweId === "CWE-942" || v.title.toLowerCase().includes("policy") || v.title.toLowerCase().includes("cors"));
     const hasExposure = activeVulns.some((v) => v.cweId === "CWE-538" || v.cweId === "CWE-552" || v.title.toLowerCase().includes("exposed") || v.title.toLowerCase().includes(".git"));
     const hasAuthFailure = activeVulns.some((v) => v.cweId === "CWE-307" || v.title.toLowerCase().includes("auth"));
-    const hasXss = activeVulns.some((v) => v.cweId === "CWE-79" || v.title.toLowerCase().includes("xss"));
     const hasSupplyChainRisk = activeVulns.some(
       (v) =>
         Boolean(v.cveId) ||
@@ -365,10 +315,48 @@ export async function GET(req: Request) {
       hasAuthFailure,
       hasSupplyChainRisk
     );
-    const soc2Fw = buildSoc2Framework(hasExposure, activeVulns.length);
-    const isoFw = buildIsoFramework(hasExposure, hasCryptoFailure, hasInjection, activeVulns.length);
-    const pciFw = buildPciFramework(hasCryptoFailure, hasInjection, hasXss);
-    const hipaaFw = buildHipaaFramework(hasExposure, hasCryptoFailure, hasInjection, hasMisconfig);
+
+    const vulnsDto: VulnerabilityDto[] = allVulns.map((v) => ({
+      id: v.id,
+      title: v.title,
+      description: v.description || "",
+      severity: v.severity as VulnerabilityDto["severity"],
+      cveId: v.cveId || undefined,
+      cweId: v.cweId || undefined,
+      cvssScore: v.cvssScore,
+      affectedUrl: v.affectedUrl,
+      httpMethod: v.httpMethod,
+      proofOfConcept: v.proofOfConcept || undefined,
+      remediation: v.remediation || "",
+      status: v.status as VulnerabilityDto["status"],
+      detectedAt: v.detectedAt.toISOString(),
+      targetId: v.targetId,
+    }));
+    const evaluatedFrameworks = evaluateCompliance(vulnsDto);
+    const soc2Fw = toReportFramework(
+      "soc2",
+      "Trust Services Criteria evaluation for data confidentiality, integrity, and availability.",
+      evaluatedFrameworks.SOC2,
+      "Audited"
+    );
+    const isoFw = toReportFramework(
+      "iso27001",
+      "International standard for information security management systems (ISMS).",
+      evaluatedFrameworks.ISO27001,
+      "Audited"
+    );
+    const pciFw = toReportFramework(
+      "pci",
+      "Payment Card Industry Data Security Standard requirements for external perimeters.",
+      evaluatedFrameworks.PCIDSS,
+      "Compliant"
+    );
+    const hipaaFw = toReportFramework(
+      "hipaa",
+      "Technical safeguards for protecting electronic protected health information (ePHI).",
+      evaluatedFrameworks.HIPAA,
+      "Compliant"
+    );
 
     const codeAnalyses = await listCodeAnalysesSummary(targetId, 1000, rbac.auth.workspaceId);
 
@@ -423,6 +411,7 @@ export async function GET(req: Request) {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Content-Disposition": `inline; filename="veydris-compliance-dossier-${Date.now()}.html"`,
+          "X-Content-Type-Options": "nosniff",
         },
       });
     }

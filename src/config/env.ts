@@ -16,10 +16,15 @@ function parseMaxConcurrentScans(val: string | undefined): number {
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  NEXT_PUBLIC_APP_URL: z.string().url().optional(),
+  NEXT_PUBLIC_APP_URL: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().url().optional()
+  ),
   APP_URL: z.string().optional(),
   RENDER_EXTERNAL_URL: z.string().optional(),
   SESSION_SECRET: z.string().min(1).optional(),
+  ENCRYPTION_KEY: z.string().optional(),
+  WEBHOOK_SECRET: z.string().optional(),
   ALLOW_PUBLIC_REGISTRATION: z
     .enum(["true", "false"])
     .optional()
@@ -195,14 +200,19 @@ export function getEnv(): AppEnv {
   }
 
   // Preserve valid credentials and URLs even when an unrelated field (e.g. NEXT_PUBLIC_APP_URL) fails schema parsing
+  const rawNextUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const validNextUrl = rawNextUrl && URL.canParse(rawNextUrl) ? rawNextUrl : undefined;
   return {
     NODE_ENV:
       process.env.NODE_ENV === "production" || process.env.NODE_ENV === "test"
         ? process.env.NODE_ENV
         : "development",
+    NEXT_PUBLIC_APP_URL: validNextUrl,
     APP_URL: process.env.APP_URL || undefined,
     RENDER_EXTERNAL_URL: process.env.RENDER_EXTERNAL_URL || undefined,
     SESSION_SECRET: process.env.SESSION_SECRET || undefined,
+    ENCRYPTION_KEY: process.env.ENCRYPTION_KEY || undefined,
+    WEBHOOK_SECRET: process.env.WEBHOOK_SECRET || undefined,
     ALLOW_PUBLIC_REGISTRATION: process.env.ALLOW_PUBLIC_REGISTRATION === "true",
     STRICT_ENV_CHECK: process.env.STRICT_ENV_CHECK === "true",
     MAX_CONCURRENT_SCANS: parseMaxConcurrentScans(process.env.MAX_CONCURRENT_SCANS),

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { CustomSecurityRule } from "@/lib/scanner/customRulesDefaults";
+import { hasNestedQuantifier } from "@/lib/scanner/customRulesEngine";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody, isPrismaNotFoundError } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
@@ -16,7 +17,10 @@ const createCustomRuleSchema = z.object({
   name: z.string().trim().min(1, "Rule name is required").max(120),
   description: z.string().trim().max(500).optional().default(""),
   severity: z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]).optional().default("MEDIUM"),
-  matchType: z.string().trim().min(1).max(60).optional().default("header_missing"),
+  matchType: z
+    .enum(["header_missing", "header_contains", "header_not_contains", "body_contains", "status_code_equals"])
+    .optional()
+    .default("header_missing"),
   targetHeader: z.string().trim().max(120).nullable().optional(),
   pattern: z.string().max(500).optional().default(""),
   remediation: z.string().trim().max(1000).optional().default("Apply enterprise standard security controls."),
@@ -50,6 +54,65 @@ export async function GET(req: Request) {
   }
 }
 
+async function handleDeleteRule(workspaceId: string, ruleId: string, actor: string) {
+  try {
+    await deleteCustomRuleById(ruleId, workspaceId);
+  } catch (err) {
+    if (isPrismaNotFoundError(err)) {
+      return NextResponse.json({ error: "Custom rule not found" }, { status: 404 });
+    }
+    throw err;
+  }
+  await recordAuditEvent({
+    workspaceId,
+    actor,
+    action: "CUSTOM_RULE_DELETED",
+    targetId: ruleId,
+    severity: "WARNING",
+    details: { ruleId },
+  });
+  const allRules = await listCustomRules(workspaceId);
+  return NextResponse.json({ success: true, rules: allRules });
+}
+
+async function handleCreateRule(workspaceId: string, rawRule: unknown, actor: string) {
+  const validated = createCustomRuleSchema.safeParse(rawRule);
+  if (!validated.success) {
+    return NextResponse.json(
+      { error: validated.error.issues[0]?.message || "Invalid custom rule payload" },
+      { status: 400 }
+    );
+  }
+  const data = validated.data;
+  if (data.matchType === "body_contains" && data.pattern && hasNestedQuantifier(data.pattern.trim())) {
+    return NextResponse.json(
+      { error: "Invalid regex pattern: nested quantifiers are rejected to prevent ReDoS." },
+      { status: 400 }
+    );
+  }
+  const created = await createCustomRuleRecord({
+    workspaceId,
+    name: data.name,
+    description: data.description,
+    severity: data.severity,
+    matchType: data.matchType,
+    targetHeader: data.targetHeader || null,
+    pattern: data.pattern,
+    remediation: data.remediation,
+  });
+  await recordAuditEvent({
+    workspaceId,
+    actor,
+    action: "CUSTOM_RULE_CREATED",
+    targetId: created.id,
+    targetName: created.name,
+    severity: "INFO",
+    details: { severity: created.severity, matchType: created.matchType },
+  });
+  const allRules = await listCustomRules(workspaceId);
+  return NextResponse.json({ success: true, rule: created, rules: allRules }, { status: 201 });
+}
+
 export async function POST(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN"]);
@@ -61,6 +124,7 @@ export async function POST(req: Request) {
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const { action, rule, ruleId } = parsedBody.data;
+    const actor = rbac.auth.userEmail || rbac.auth.keyName || "admin";
 
     if (action === "toggle" && typeof ruleId === "string" && ruleId.trim()) {
       const allRules = await toggleCustomRuleById(ruleId.trim(), rbac.auth.workspaceId);
@@ -71,56 +135,11 @@ export async function POST(req: Request) {
     }
 
     if (action === "delete" && typeof ruleId === "string" && ruleId.trim()) {
-      try {
-        await deleteCustomRuleById(ruleId.trim(), rbac.auth.workspaceId);
-      } catch (err) {
-        if (isPrismaNotFoundError(err)) {
-          return NextResponse.json({ error: "Custom rule not found" }, { status: 404 });
-        }
-        throw err;
-      }
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
-        action: "CUSTOM_RULE_DELETED",
-        targetId: ruleId.trim(),
-        severity: "WARNING",
-        details: { ruleId: ruleId.trim() },
-      });
-      const allRules = await listCustomRules(rbac.auth.workspaceId);
-      return NextResponse.json({ success: true, rules: allRules });
+      return handleDeleteRule(rbac.auth.workspaceId, ruleId.trim(), actor);
     }
 
     if (action === "create" && rule) {
-      const validated = createCustomRuleSchema.safeParse(rule);
-      if (!validated.success) {
-        return NextResponse.json(
-          { error: validated.error.issues[0]?.message || "Invalid custom rule payload" },
-          { status: 400 }
-        );
-      }
-      const data = validated.data;
-      const created = await createCustomRuleRecord({
-        workspaceId: rbac.auth.workspaceId,
-        name: data.name,
-        description: data.description,
-        severity: data.severity,
-        matchType: data.matchType,
-        targetHeader: data.targetHeader || null,
-        pattern: data.pattern,
-        remediation: data.remediation,
-      });
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
-        action: "CUSTOM_RULE_CREATED",
-        targetId: created.id,
-        targetName: created.name,
-        severity: "INFO",
-        details: { severity: created.severity, matchType: created.matchType },
-      });
-      const allRules = await listCustomRules(rbac.auth.workspaceId);
-      return NextResponse.json({ success: true, rule: created, rules: allRules }, { status: 201 });
+      return handleCreateRule(rbac.auth.workspaceId, rule, actor);
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });

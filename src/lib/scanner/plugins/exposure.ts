@@ -54,49 +54,7 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
     ];
 
     for (const item of testPaths) {
-      try {
-        const fullUrl = new URL(item.path, ctx.targetUrl).toString();
-        const res = await safeScannerFetch(
-          fullUrl,
-          {
-            method: "GET",
-            headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
-          },
-          2000
-        );
-        logs.push(`[ExposurePlugin] Probed ${item.path} (HTTP ${res.status})`);
-
-        if (res.status === 200) {
-          const contentType = (res.headers.get("content-type") || "").toLowerCase();
-          const text = await readBoundedText(res, 65_536);
-          const isHtml = contentType.includes("text/html") || /^\s*<(!doctype|html|head|body)/i.test(text);
-
-          const isGit = !isHtml && item.path.includes(".git") && text.includes("ref: refs/");
-          const isEnv = !isHtml && item.path.includes(".env") && (
-            /(?:DATABASE_URL|SECRET|TOKEN|API_KEY|APP_KEY|PORT|PASSWORD|JWT|AWS_)\s*=/i.test(text) ||
-            /^[ \t]*[A-Z0-9_]{3,}[ \t]*=[ \t]*['"]?[^\s'"]+/m.test(text)
-          );
-          const isBak = !isHtml && item.path.includes(".bak") && (text.includes("<?php") || text.includes("define(") || text.includes("DB_"));
-          const isServerStatus = item.path.includes("server-status") && (text.includes("Apache Server Status") || text.includes("Server Version"));
-
-          if (isGit || isEnv || isBak || isServerStatus) {
-            logs.push(`[ExposurePlugin] [CRITICAL] Sensitive resource exposure confirmed at ${item.path}!`);
-            findings.push({
-              title: item.title,
-              severity: item.severity,
-              cweId: item.cwe,
-              cvssScore: item.score,
-              affectedUrl: fullUrl,
-              httpMethod: "GET",
-              description: `Accessible sensitive resource detected at path ${item.path}`,
-              proofOfConcept: `GET ${item.path} HTTP/1.1\nHTTP/1.1 200 OK\n${text.slice(0, 150)}...`,
-              remediation: `Deny public access to ${item.path} via web server access control lists.`,
-            });
-          }
-        }
-      } catch (e: unknown) {
-        logs.push(`[ExposurePlugin] Path ${item.path} unreachable: ${e instanceof Error ? e.message : String(e)}`);
-      }
+      await this.probeSensitivePath(ctx.targetUrl, item, findings, logs);
     }
 
     logs.push(`[ExposurePlugin] Sensitive exposure audit finished with ${findings.length} findings.`);
@@ -107,5 +65,69 @@ export class ExposureScannerPlugin implements ISecurityScannerPlugin {
       findings,
       logs,
     };
+  }
+
+  private isConfirmedExposure(pathName: string, contentType: string, text: string): boolean {
+    const isHtml = contentType.includes("text/html") || /^\s*<(!doctype|html|head|body)/i.test(text);
+    if (pathName.includes("server-status")) {
+      return text.includes("Apache Server Status") || text.includes("Server Version");
+    }
+    if (isHtml) return false;
+    if (pathName.includes(".git")) return text.includes("ref: refs/");
+    if (pathName.includes(".env")) {
+      return (
+        /(?:DATABASE_URL|SECRET|TOKEN|API_KEY|APP_KEY|PORT|PASSWORD|JWT|AWS_)\s*=/i.test(text) ||
+        /^[ \t]*[A-Z0-9_]{3,}[ \t]*=[ \t]*['"]?[^\s'"]+/m.test(text)
+      );
+    }
+    if (pathName.includes(".bak")) {
+      return text.includes("<?php") || text.includes("define(") || text.includes("DB_");
+    }
+    return false;
+  }
+
+  private async probeSensitivePath(
+    targetUrl: string,
+    item: { path: string; title: string; severity: "CRITICAL" | "HIGH" | "LOW"; cwe: string; score: number },
+    findings: ScanFindingInput[],
+    logs: string[]
+  ): Promise<void> {
+    try {
+      const fullUrl = new URL(item.path, targetUrl).toString();
+      const res = await safeScannerFetch(
+        fullUrl,
+        {
+          method: "GET",
+          headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
+        },
+        2000
+      );
+      logs.push(`[ExposurePlugin] Probed ${item.path} (HTTP ${res.status})`);
+
+      if (res.status !== 200) {
+        await res.body?.cancel().catch(() => {});
+        return;
+      }
+
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      const text = await readBoundedText(res, 65_536);
+
+      if (this.isConfirmedExposure(item.path, contentType, text)) {
+        logs.push(`[ExposurePlugin] [CRITICAL] Sensitive resource exposure confirmed at ${item.path}!`);
+        findings.push({
+          title: item.title,
+          severity: item.severity,
+          cweId: item.cwe,
+          cvssScore: item.score,
+          affectedUrl: fullUrl,
+          httpMethod: "GET",
+          description: `Accessible sensitive resource detected at path ${item.path}`,
+          proofOfConcept: `GET ${item.path} HTTP/1.1\nHTTP/1.1 200 OK\n${text.slice(0, 150)}...`,
+          remediation: `Deny public access to ${item.path} via web server access control lists.`,
+        });
+      }
+    } catch (e: unknown) {
+      logs.push(`[ExposurePlugin] Path ${item.path} unreachable: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 }

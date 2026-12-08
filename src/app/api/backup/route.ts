@@ -148,6 +148,38 @@ export async function GET(req: Request) {
   }
 }
 
+async function validateBackupTargetsSsrf(
+  targets: Array<{ url: string }> | undefined
+): Promise<NextResponse | null> {
+  if (!Array.isArray(targets)) return null;
+  for (const t of targets) {
+    const ssrf = await validateSsrfTarget(t.url);
+    const isDnsUnresolvable = !ssrf.valid && Boolean(ssrf.error?.startsWith("DNS resolution failed"));
+    if (!ssrf.valid && !isDnsUnresolvable) {
+      return NextResponse.json(
+        { error: `SSRF Security Violation in backup target '${t.url}': ${ssrf.error}` },
+        { status: 403 }
+      );
+    }
+  }
+  return null;
+}
+
+function verifyBackupChecksum(rawBody: Record<string, unknown>): NextResponse | null {
+  if (!rawBody.checksum) return null;
+  const rest = Object.fromEntries(
+    Object.entries(rawBody).filter(([k]) => k !== "checksum" && k !== "action")
+  );
+  const computedHash = crypto.createHash("sha256").update(JSON.stringify(rest)).digest("hex");
+  if (rawBody.checksum !== computedHash) {
+    return NextResponse.json(
+      { error: "Backup integrity violation: SHA-256 checksum mismatch. Backup file may be corrupted or tampered." },
+      { status: 400 }
+    );
+  }
+  return null;
+}
+
 export async function POST(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN"]);
@@ -166,22 +198,8 @@ export async function POST(req: Request) {
       );
     }
 
-    // Verify integrity checksum before deeper schema validation (if present)
-    if (rawBody.checksum) {
-      const rest = Object.fromEntries(
-        Object.entries(rawBody).filter(([k]) => k !== "checksum" && k !== "action")
-      );
-      const computedHash = crypto
-        .createHash("sha256")
-        .update(JSON.stringify(rest))
-        .digest("hex");
-      if (rawBody.checksum !== computedHash) {
-        return NextResponse.json(
-          { error: "Backup integrity violation: SHA-256 checksum mismatch. Backup file may be corrupted or tampered." },
-          { status: 400 }
-        );
-      }
-    }
+    const checksumErr = verifyBackupChecksum(rawBody);
+    if (checksumErr) return checksumErr;
 
     const validatedBundle = backupBundleSchema.safeParse(rawBody);
     if (!validatedBundle.success) {
@@ -192,62 +210,53 @@ export async function POST(req: Request) {
     }
     const body = validatedBundle.data;
 
-    // If action is "restore", require and verify integrity checksum & SSRF policy before performing transactional restore
-    if (body.action === "restore") {
-      if (!body.checksum || typeof body.checksum !== "string") {
-        return NextResponse.json(
-          { error: "Backup integrity violation: SHA-256 checksum is required for restore." },
-          { status: 400 }
-        );
-      }
-      if (Array.isArray(body.data.targets)) {
-        for (const t of body.data.targets) {
-          const ssrf = await validateSsrfTarget(t.url);
-          const isDnsUnresolvable = !ssrf.valid && Boolean(ssrf.error?.startsWith("DNS resolution failed"));
-          if (!ssrf.valid && !isDnsUnresolvable) {
-            return NextResponse.json(
-              { error: `SSRF Security Violation in backup target '${t.url}': ${ssrf.error}` },
-              { status: 403 }
-            );
-          }
-        }
-      }
-      const { restoredTargets, restoredRules } = await restoreSystemBackupAtomic(
-        body.data.targets,
-        body.data.customRules,
-        rbac.auth.workspaceId
-      );
-
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        action: "DATABASE_RESTORE_EXECUTED",
-        actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Administrator",
-        targetId: "SYSTEM",
-        severity: "WARNING",
-        details: {
-          restoredTargets,
-          restoredRules,
-          exportedAt: body.exportedAt,
-        },
-      });
-
+    if (body.action !== "restore") {
       return NextResponse.json({
         success: true,
-        restored: true,
-        message: `Database restored: ${restoredTargets} targets and ${restoredRules} custom rules processed.`,
-        counts: {
-          targets: restoredTargets,
-          customRules: restoredRules,
-        },
+        restored: false,
+        message: "Backup bundle validated successfully",
+        validatedCounts: body.counts || {},
+        exportedAt: body.exportedAt,
       });
     }
 
+    if (!body.checksum || typeof body.checksum !== "string") {
+      return NextResponse.json(
+        { error: "Backup integrity violation: SHA-256 checksum is required for restore." },
+        { status: 400 }
+      );
+    }
+
+    const ssrfErr = await validateBackupTargetsSsrf(body.data.targets);
+    if (ssrfErr) return ssrfErr;
+
+    const { restoredTargets, restoredRules } = await restoreSystemBackupAtomic(
+      body.data.targets,
+      body.data.customRules,
+      rbac.auth.workspaceId
+    );
+
+    await recordAuditEvent({
+      workspaceId: rbac.auth.workspaceId,
+      action: "DATABASE_RESTORE_EXECUTED",
+      actor: rbac.auth.userEmail || rbac.auth.keyName || "Security Administrator",
+      targetId: "SYSTEM",
+      severity: "WARNING",
+      details: {
+        restoredTargets,
+        restoredRules,
+        exportedAt: body.exportedAt,
+      },
+    });
+
     return NextResponse.json({
       success: true,
-      restored: false,
-      message: "Backup bundle validated successfully",
-      validatedCounts: body.counts || {},
-      exportedAt: body.exportedAt,
+      restored: true,
+      message: `Database restored: ${restoredTargets} targets and ${restoredRules} custom rules processed.`,
+      counts: {
+        targets: restoredTargets,
+        customRules: restoredRules,
+      },
     });
   } catch {
     return NextResponse.json(

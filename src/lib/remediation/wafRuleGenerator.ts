@@ -55,17 +55,25 @@ function sanitizeHeaderValue(value: string): string {
   return value.replaceAll(/["\\\r\n;]/g, " ").trim().slice(0, 120);
 }
 
+function sanitizePathForRule(rawPath: string): string {
+  const stripped = rawPath
+    .split("?")[0]
+    ?.replaceAll(/["\\;{}\s]/g, "")
+    .trim();
+  if (!stripped) return "/";
+  return stripped.startsWith("/") ? stripped.slice(0, 200) : `/${stripped.slice(0, 199)}`;
+}
+
 function extractTargetPath(affectedUrl?: string): string {
   if (!affectedUrl) return "/";
   try {
-    if (affectedUrl.startsWith("http://") || affectedUrl.startsWith("https://")) {
-      return new URL(affectedUrl).pathname || "/";
+    if (/^https?:\/\//i.test(affectedUrl)) {
+      return sanitizePathForRule(new URL(affectedUrl).pathname || "/");
     }
   } catch {
     // Fallback to raw path extraction
   }
-  const cleaned = affectedUrl.split("?")[0]?.trim() || "/";
-  return cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
+  return sanitizePathForRule(affectedUrl);
 }
 
 function escapeRegexLiteral(input: string): string {
@@ -169,14 +177,16 @@ const RULE_TEMPLATES: Record<RuleKind, RuleTemplate> = {
   EXPOSURE: {
     kind: "EXPOSURE",
     label: "Sensitive File & Path Traversal Shield (CWE-22 / CWE-200)",
-    modsecurity: (ctx) =>
-      [
+    modsecurity: (ctx) => {
+      const specificPathExpr = ctx.path !== "/" ? `|${ctx.escapedPath}` : "";
+      return [
         `# Veydris Virtual Patch: ${ctx.safeTitle} (${ctx.cweId})`,
-        `SecRule REQUEST_URI "@rx (?:\\.\\./|\\.git/|\\.env|wp-config\\.php|\\.bak$|${ctx.escapedPath})" \\`,
+        `SecRule REQUEST_URI "@rx (?:\\.\\./|\\.git/|\\.env|wp-config\\.php|\\.bak$${specificPathExpr})" \\`,
         `  "id:${ctx.ruleId},phase:1,deny,status:403,log,t:none,t:urlDecodeUni,t:lowercase,\\`,
         `  msg:'Veydris Virtual Patch: Sensitive path / traversal blocked',\\`,
         `  tag:'veydris/virtual-patch',tag:'${ctx.cweId}',severity:'${ctx.severity}'"`,
-      ].join("\n"),
+      ].join("\n");
+    },
     nginx: (ctx) =>
       [
         `# Veydris Virtual Patch: ${ctx.safeTitle} (${ctx.cweId})`,
@@ -185,9 +195,13 @@ const RULE_TEMPLATES: Record<RuleKind, RuleTemplate> = {
         `  return 403;`,
         `}`,
       ].join("\n"),
-    cloudflare: (ctx) =>
-      `# Veydris Virtual Patch (${ctx.cweId}) - Action: Block\n` +
-      `(http.request.uri.path contains "/.git" or http.request.uri.path contains "/.env" or http.request.uri.path contains "../" or http.request.uri.path eq "${ctx.path}")`,
+    cloudflare: (ctx) => {
+      const specificClause = ctx.path !== "/" ? ` or http.request.uri.path eq "${ctx.path}"` : "";
+      return (
+        `# Veydris Virtual Patch (${ctx.cweId}) - Action: Block\n` +
+        `(http.request.uri.path contains "/.git" or http.request.uri.path contains "/.env" or http.request.uri.path contains "../"${specificClause})`
+      );
+    },
   },
   HEADERS: {
     kind: "HEADERS",

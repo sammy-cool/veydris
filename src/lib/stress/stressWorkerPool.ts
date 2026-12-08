@@ -79,7 +79,7 @@ export async function executeMultiThreadedBatch(
 ): Promise<StressTestResult> {
   const startMs = Date.now();
   const batchResult = await runWorkerBatch(task);
-  const durationMs = Date.now() - startMs || 1000;
+  const durationMs = Math.max(1, Date.now() - startMs);
 
   const latencies = batchResult.latencies.sort((a, b) => a - b);
   const latency = computeLatencyMetrics(latencies);

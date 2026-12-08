@@ -22,6 +22,9 @@ export function encryptSecretAtRest(plaintext: string): string {
   }
   const key = deriveKey();
   if (!key) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("ENCRYPTION_KEY or SESSION_SECRET is required in production to encrypt sensitive secrets.");
+    }
     return plaintext;
   }
 

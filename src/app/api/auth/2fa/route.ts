@@ -3,13 +3,34 @@ import {
   activateUserTotpSecret,
   findUserTwoFactorAuthState,
 } from "@/lib/repositories/userRepository";
-import { generateTotpSecret, generateTotpUri, verifyTotpToken } from "@/lib/auth/totp";
+import {
+  generateTotpSecret,
+  generateTotpUri,
+  verifyAndConsumeTotpToken,
+} from "@/lib/auth/totp";
 import { verifyPassword } from "@/lib/auth/password";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { encryptSecretAtRest, decryptSecretAtRest } from "@/lib/security/secretBox";
 import { generateRecoveryBackupCodes } from "@/lib/auth/recovery";
+
+function canManageTarget2fa(
+  auth: { userEmail?: string; userRole?: string },
+  targetEmail: string
+): boolean {
+  return (Boolean(auth.userEmail) && targetEmail === auth.userEmail!.toLowerCase()) || auth.userRole === "ADMIN";
+}
+
+function countRemainingRecoveryCodes(recoveryCodesHash: string | null | undefined): number {
+  if (!recoveryCodesHash) return 0;
+  try {
+    const parsed: unknown = JSON.parse(recoveryCodesHash);
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export async function GET(req: Request) {
   try {
@@ -32,7 +53,7 @@ export async function GET(req: Request) {
       );
     }
 
-    if ((!auth.userEmail || email !== auth.userEmail.toLowerCase()) && auth.userRole !== "ADMIN") {
+    if (!canManageTarget2fa(auth, email)) {
       return NextResponse.json(
         { error: "Forbidden: Cannot provision 2FA secrets for another user." },
         { status: 403 }
@@ -41,33 +62,20 @@ export async function GET(req: Request) {
 
     if (searchParams.get("status") === "true") {
       const state = await findUserTwoFactorAuthState(email);
-      if (
-        state &&
-        auth.userEmail &&
-        email !== auth.userEmail.toLowerCase() &&
-        state.workspaceId !== auth.workspaceId
-      ) {
+      const isSelf = Boolean(auth.userEmail && email === auth.userEmail.toLowerCase());
+      if (state && !isSelf && state.workspaceId !== auth.workspaceId) {
         return NextResponse.json(
           { error: "Forbidden: Cannot inspect 2FA status for a user outside your workspace." },
           { status: 403 }
         );
       }
-      if (!state && (!auth.userEmail || email !== auth.userEmail.toLowerCase())) {
+      if (!state && !isSelf) {
         return NextResponse.json({ error: "User account not found in workspace" }, { status: 404 });
-      }
-      let remainingRecoveryCodes = 0;
-      if (state?.recoveryCodesHash) {
-        try {
-          const parsed: unknown = JSON.parse(state.recoveryCodesHash);
-          if (Array.isArray(parsed)) remainingRecoveryCodes = parsed.length;
-        } catch {
-          remainingRecoveryCodes = 0;
-        }
       }
       return NextResponse.json({
         success: true,
         totpEnabled: Boolean(state?.totpEnabled),
-        remainingRecoveryCodes,
+        remainingRecoveryCodes: countRemainingRecoveryCodes(state?.recoveryCodesHash),
       });
     }
 
@@ -87,6 +95,38 @@ export async function GET(req: Request) {
       { status: 500 }
     );
   }
+}
+
+async function authorizeExisting2faRotation(
+  existingUser: { id: string; totpEnabled: boolean; totpSecret: string | null; passwordHash: string },
+  currentPassword: unknown,
+  currentToken: unknown
+): Promise<NextResponse | null> {
+  if (!existingUser.totpEnabled || !existingUser.totpSecret) {
+    return null;
+  }
+
+  const hasValidPassword =
+    typeof currentPassword === "string" &&
+    currentPassword.length > 0 &&
+    currentPassword.length <= 256 &&
+    verifyPassword(currentPassword, existingUser.passwordHash);
+  const hasValidExistingTotp =
+    typeof currentToken === "string" &&
+    currentToken.trim().length > 0 &&
+    verifyAndConsumeTotpToken(
+      `2fa_rotate:${existingUser.id}`,
+      currentToken,
+      decryptSecretAtRest(existingUser.totpSecret)
+    );
+
+  if (!hasValidPassword && !hasValidExistingTotp) {
+    return NextResponse.json(
+      { error: "Current password or existing 2FA code is required to rotate an active 2FA secret." },
+      { status: 403 }
+    );
+  }
+  return null;
 }
 
 export async function POST(req: Request) {
@@ -113,7 +153,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if ((!auth.userEmail || targetEmail !== auth.userEmail.toLowerCase()) && auth.userRole !== "ADMIN") {
+    if (!canManageTarget2fa(auth, targetEmail)) {
       return NextResponse.json(
         { error: "Forbidden: Cannot modify 2FA settings for another user account." },
         { status: 403 }
@@ -128,41 +168,26 @@ export async function POST(req: Request) {
     }
 
     const existingUser = await findUserTwoFactorAuthState(targetEmail);
-
     if (!existingUser) {
-      return NextResponse.json(
-        { error: "User account not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User account not found" }, { status: 404 });
     }
-
     if (existingUser.workspaceId !== auth.workspaceId) {
       return NextResponse.json(
         { error: "Forbidden: Cannot modify 2FA settings for a user outside your workspace." },
         { status: 403 }
       );
     }
-
-    if (existingUser.totpEnabled && existingUser.totpSecret) {
-      const hasValidPassword =
-        typeof currentPassword === "string" &&
-        currentPassword.length > 0 &&
-        verifyPassword(currentPassword, existingUser.passwordHash);
-      const hasValidExistingTotp =
-        typeof currentToken === "string" &&
-        currentToken.trim().length > 0 &&
-        verifyTotpToken(currentToken, decryptSecretAtRest(existingUser.totpSecret));
-
-      if (!hasValidPassword && !hasValidExistingTotp) {
-        return NextResponse.json(
-          { error: "Current password or existing 2FA code is required to rotate an active 2FA secret." },
-          { status: 403 }
-        );
-      }
+    if (existingUser.disabled) {
+      return NextResponse.json(
+        { error: "Forbidden: Suspended accounts cannot modify 2FA configuration." },
+        { status: 403 }
+      );
     }
 
-    const isValid = verifyTotpToken(token, secret);
+    const rotationError = await authorizeExisting2faRotation(existingUser, currentPassword, currentToken);
+    if (rotationError) return rotationError;
 
+    const isValid = verifyAndConsumeTotpToken(`2fa_activate:${existingUser.id}`, token, secret);
     if (!isValid) {
       return NextResponse.json(
         { error: "Invalid 2FA code. Please ensure your clock is synchronized and retry." },
@@ -173,7 +198,6 @@ export async function POST(req: Request) {
     const encryptedSecret = encryptSecretAtRest(secret.trim());
     const { plainCodes, hashesJson } = generateRecoveryBackupCodes(8);
 
-    // Persist TOTP secret, recovery code hashes, and activation to user record
     await activateUserTotpSecret(existingUser.id, encryptedSecret, hashesJson);
 
     await recordAuditEvent({

@@ -191,12 +191,11 @@ export async function deleteTargetById(
   id: string,
   workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
 ) {
-  const owned = await prisma.target.findFirst({
+  const result = await prisma.target.deleteMany({
     where: { id, workspaceId },
-    select: { id: true },
   });
-  if (!owned) {
+  if (result.count === 0) {
     throw new Error("Target not found in active workspace");
   }
-  return prisma.target.delete({ where: { id } });
+  return result;
 }

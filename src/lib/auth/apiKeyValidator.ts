@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
+import { logger } from "@/lib/logger";
 import { verifySignedSessionToken } from "./sessionToken";
 import {
   findActiveUserSessionState,
@@ -85,9 +86,10 @@ async function validateSessionCookieAuth(req: Request): Promise<AuthValidationRe
       effectiveEmail = dbUser.email;
       effectiveRole = normalizeAuthRole(dbUser.role);
     }
-  } catch {
-    // Allow non-DB-backed stateless test tokens if database is unavailable in unit tests
-    if (sessionUser.uid) {
+  } catch (err) {
+    logger.warn("Session DB user lookup failed", { error: err });
+    // Only allow stateless tokens without uid in isolated unit tests
+    if (sessionUser.uid || process.env.NODE_ENV !== "test") {
       return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
     }
   }
@@ -147,8 +149,8 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
         source: "api_key",
       };
     }
-  } catch {
-    // Database query failed
+  } catch (err) {
+    logger.error("API key lookup failed", { error: err });
   }
 
   return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };

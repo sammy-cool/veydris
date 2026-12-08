@@ -85,6 +85,73 @@ function redactSecret(raw: string): string {
   return `${trimmed.slice(0, 4)}****${trimmed.slice(-4)}`;
 }
 
+function isInputPlaceholderOnly(lineText: string): boolean {
+  return (
+    /\bplaceholder\s*=\s*["']/.test(lineText) &&
+    !/(?:AKIA[0-9a-z]{16}|ghp_[a-z0-9]{20,}|sk_(?:live|test)_[a-z0-9]{16,}|BEGIN (?:RSA|EC|OPENSSH) PRIVATE KEY)/i.test(
+      lineText
+    )
+  );
+}
+
+function matchExplicitSecretRulesForLine(
+  lineText: string,
+  lineNum: number,
+  fileName: string
+): CodeIssue[] {
+  const matched: CodeIssue[] = [];
+  for (const rule of SECRET_RULES) {
+    const match = rule.pattern.exec(lineText);
+    if (!match || /x{8,}/i.test(match[0])) continue;
+    matched.push({
+      id: `SECRET-${rule.ruleId}-L${lineNum}`,
+      ruleId: rule.ruleId,
+      category: "VULNERABILITY",
+      severity: rule.severity,
+      title: rule.title,
+      message: `${rule.message} (Detected: ${redactSecret(match[0])})`,
+      line: lineNum,
+      filePath: fileName,
+      snippet: lineText.trim().replaceAll(match[0], redactSecret(match[0])).slice(0, 120),
+      remediation: rule.remediation,
+      effortMin: 15,
+      cweId: "CWE-798",
+    });
+  }
+  return matched;
+}
+
+function matchHighEntropyLiteral(
+  lineText: string,
+  lineNum: number,
+  fileName: string
+): CodeIssue | null {
+  if (lineText.includes("process.env")) return null;
+  const genMatch = GENERIC_ASSIGNMENT_RE.exec(lineText);
+  if (!genMatch) return null;
+
+  const [, varName, candidateValue] = genMatch;
+  if (PLACEHOLDER_RE.test(candidateValue)) return null;
+
+  const entropy = calculateShannonEntropy(candidateValue);
+  if (entropy < 3.2) return null;
+
+  return {
+    id: `SECRET-ENTROPY-L${lineNum}`,
+    ruleId: "SEC-ENTROPY-001",
+    category: "VULNERABILITY",
+    severity: "CRITICAL",
+    title: `Hardcoded High-Entropy Secret in '${varName}' (CWE-798)`,
+    message: `High-entropy credential literal (${entropy.toFixed(2)} bits/char) assigned to '${varName}' (${redactSecret(candidateValue)}).`,
+    line: lineNum,
+    filePath: fileName,
+    snippet: lineText.trim().replaceAll(candidateValue, redactSecret(candidateValue)).slice(0, 120),
+    remediation: `Move '${varName}' to environment variables (process.env.${varName.toUpperCase()}) and rotate the secret.`,
+    effortMin: 15,
+    cweId: "CWE-798",
+  };
+}
+
 /**
  * Scans source code lines for hardcoded API keys, private keys, DB credentials, and high-entropy secrets.
  */
@@ -95,54 +162,17 @@ export function scanForHardcodedSecrets(sourceCode: string, fileName = "source.t
   for (let idx = 0; idx < lines.length; idx++) {
     const lineText = lines[idx] || "";
     const lineNum = idx + 1;
-    if (/\bplaceholder\s*=\s*["']/.test(lineText)) continue;
-    let matchedExplicitRule = false;
+    if (isInputPlaceholderOnly(lineText)) continue;
 
-    for (const rule of SECRET_RULES) {
-      const match = rule.pattern.exec(lineText);
-      if (!match) continue;
-      if (/x{8,}/i.test(match[0])) continue;
-      matchedExplicitRule = true;
-      issues.push({
-        id: `SECRET-${rule.ruleId}-L${lineNum}`,
-        ruleId: rule.ruleId,
-        category: "VULNERABILITY",
-        severity: rule.severity,
-        title: rule.title,
-        message: `${rule.message} (Detected: ${redactSecret(match[0])})`,
-        line: lineNum,
-        filePath: fileName,
-        snippet: lineText.trim().replace(match[0], redactSecret(match[0])).slice(0, 120),
-        remediation: rule.remediation,
-        effortMin: 15,
-        cweId: "CWE-798",
-      });
+    const explicitIssues = matchExplicitSecretRulesForLine(lineText, lineNum, fileName);
+    if (explicitIssues.length > 0) {
+      issues.push(...explicitIssues);
+      continue;
     }
 
-    if (matchedExplicitRule || lineText.includes("process.env")) continue;
-
-    const genMatch = GENERIC_ASSIGNMENT_RE.exec(lineText);
-    if (!genMatch) continue;
-
-    const [, varName, candidateValue] = genMatch;
-    if (PLACEHOLDER_RE.test(candidateValue)) continue;
-
-    const entropy = calculateShannonEntropy(candidateValue);
-    if (entropy >= 3.2) {
-      issues.push({
-        id: `SECRET-ENTROPY-L${lineNum}`,
-        ruleId: "SEC-ENTROPY-001",
-        category: "VULNERABILITY",
-        severity: "CRITICAL",
-        title: `Hardcoded High-Entropy Secret in '${varName}' (CWE-798)`,
-        message: `High-entropy credential literal (${entropy.toFixed(2)} bits/char) assigned to '${varName}' (${redactSecret(candidateValue)}).`,
-        line: lineNum,
-        filePath: fileName,
-        snippet: lineText.trim().replace(candidateValue, redactSecret(candidateValue)).slice(0, 120),
-        remediation: `Move '${varName}' to environment variables (process.env.${varName.toUpperCase()}) and rotate the secret.`,
-        effortMin: 15,
-        cweId: "CWE-798",
-      });
+    const entropyIssue = matchHighEntropyLiteral(lineText, lineNum, fileName);
+    if (entropyIssue) {
+      issues.push(entropyIssue);
     }
   }
 

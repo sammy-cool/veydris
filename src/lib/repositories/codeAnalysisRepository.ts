@@ -59,14 +59,13 @@ export async function deleteCodeAnalysisById(
   id: string,
   workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
 ) {
-  const existing = await prisma.codeAnalysis.findFirst({
+  const result = await prisma.codeAnalysis.deleteMany({
     where: { id, workspaceId },
-    select: { id: true },
   });
-  if (!existing) {
+  if (result.count === 0) {
     throw new Error("Code analysis record not found in workspace");
   }
-  return prisma.codeAnalysis.delete({ where: { id } });
+  return result;
 }
 
 export async function purgeAllCodeAnalyses(

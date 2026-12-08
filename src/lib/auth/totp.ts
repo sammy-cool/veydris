@@ -89,13 +89,12 @@ export function computeTotpToken(secretBase32: string, timeSec: number = Math.fl
   return tokenNum.toString().padStart(6, "0");
 }
 
-/**
- * Verifies a 6-digit TOTP token allowing +/- 1 window (30 seconds) clock drift.
- */
-export function verifyTotpToken(token: string, secretBase32: string, windowSteps = 1): boolean {
+const usedTotpSteps = new Map<string, number>();
+
+function matchTotpStep(token: string, secretBase32: string, windowSteps: number): number | null {
   const cleanToken = typeof token === "string" ? token.trim() : "";
-  if (!/^\d{6}$/.test(cleanToken)) return false;
-  if (decodeBase32(secretBase32).length < 10) return false;
+  if (!/^\d{6}$/.test(cleanToken)) return null;
+  if (decodeBase32(secretBase32).length < 10) return null;
   const currentSec = Math.floor(Date.now() / 1000);
   const tokenBuf = Buffer.from(cleanToken, "utf8");
 
@@ -104,11 +103,41 @@ export function verifyTotpToken(token: string, secretBase32: string, windowSteps
     const expected = computeTotpToken(secretBase32, testTime);
     const expectedBuf = Buffer.from(expected, "utf8");
     if (tokenBuf.length === expectedBuf.length && crypto.timingSafeEqual(tokenBuf, expectedBuf)) {
-      return true;
+      return Math.floor(testTime / 30);
     }
   }
+  return null;
+}
 
-  return false;
+/**
+ * Verifies a 6-digit TOTP token allowing +/- 1 window (30 seconds) clock drift.
+ */
+export function verifyTotpToken(token: string, secretBase32: string, windowSteps = 1): boolean {
+  return matchTotpStep(token, secretBase32, windowSteps) !== null;
+}
+
+/**
+ * Verifies a 6-digit TOTP token and prevents immediate replay of the same time-step.
+ */
+export function verifyAndConsumeTotpToken(
+  scopeKey: string,
+  token: string,
+  secretBase32: string,
+  windowSteps = 1
+): boolean {
+  const matchedStep = matchTotpStep(token, secretBase32, windowSteps);
+  if (matchedStep === null) return false;
+
+  const key = `${scopeKey}:${crypto.createHash("sha256").update(secretBase32).digest("hex").slice(0, 12)}`;
+  const lastStep = usedTotpSteps.get(key);
+  if (typeof lastStep === "number" && matchedStep <= lastStep) {
+    return false;
+  }
+  if (usedTotpSteps.size > 5000) {
+    usedTotpSteps.clear();
+  }
+  usedTotpSteps.set(key, matchedStep);
+  return true;
 }
 
 /**

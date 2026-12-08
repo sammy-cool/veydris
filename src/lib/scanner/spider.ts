@@ -1,4 +1,3 @@
-import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { safeScannerFetch, readBoundedText } from "@/lib/scanner/safeFetch";
 
 /**
@@ -55,7 +54,7 @@ function extractForms(html: string, currentUrl: string, baseOrigin: string, disc
     try {
       const resolvedUrl = new URL(rawAction, currentUrl);
       const resolvedAction = resolvedUrl.toString();
-      if (resolvedUrl.origin === baseOrigin) {
+      if ((resolvedUrl.protocol === "http:" || resolvedUrl.protocol === "https:") && resolvedUrl.origin === baseOrigin) {
         discovered.set(`${method}:${resolvedAction}`, {
           url: resolvedAction,
           method,
@@ -91,7 +90,7 @@ function extractAnchors(
       resolved.hash = ""; // Strip URL fragments
       const cleanUrl = resolved.toString();
 
-      if (resolved.origin === baseOrigin && !visited.has(cleanUrl) && queue.length < maxPages * 2) {
+      if ((resolved.protocol === "http:" || resolved.protocol === "https:") && resolved.origin === baseOrigin && !visited.has(cleanUrl) && queue.length < maxPages * 2) {
         queue.push(cleanUrl);
       }
     } catch {
@@ -108,7 +107,7 @@ function extractScripts(html: string, currentUrl: string, baseOrigin: string, di
     try {
       const resolvedUrl = new URL(scriptMatch[1], currentUrl);
       const resolved = resolvedUrl.toString();
-      if (resolvedUrl.origin === baseOrigin && !discovered.has(resolved)) {
+      if ((resolvedUrl.protocol === "http:" || resolvedUrl.protocol === "https:") && resolvedUrl.origin === baseOrigin && !discovered.has(resolved)) {
         discovered.set(resolved, {
           url: resolved,
           method: "GET",
@@ -158,7 +157,7 @@ export class WebCrawlerSpider {
 
     let parsedBase: URL;
     try {
-      parsedBase = new URL(targetUrl.startsWith("http") ? targetUrl : `https://${targetUrl}`);
+      parsedBase = new URL(/^https?:\/\//i.test(targetUrl) ? targetUrl : `https://${targetUrl}`);
     } catch {
       return {
         targetUrl,
@@ -185,10 +184,6 @@ export class WebCrawlerSpider {
       const currentUrl = queue.shift()!;
       if (visited.has(currentUrl)) continue;
       visited.add(currentUrl);
-
-      // Validate SSRF security boundary
-      const ssrfCheck = await validateSsrfTarget(currentUrl);
-      if (!ssrfCheck.valid) continue;
 
       try {
         const res = await safeScannerFetch(
@@ -219,6 +214,8 @@ export class WebCrawlerSpider {
           formsCount += extractForms(html, currentUrl, baseOrigin, discovered);
           extractAnchors(html, currentUrl, baseOrigin, visited, queue, maxPages);
           extractScripts(html, currentUrl, baseOrigin, discovered);
+        } else {
+          await res.body?.cancel().catch(() => {});
         }
       } catch {
         // Individual link fetch failure does not halt crawl loop

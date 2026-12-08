@@ -16,6 +16,9 @@ function runStep(command, args) {
   if (result.error) {
     throw result.error;
   }
+  if (result.signal) {
+    process.exit(1);
+  }
   if (typeof result.status === "number" && result.status !== 0) {
     process.exit(result.status);
   }

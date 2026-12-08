@@ -104,25 +104,37 @@ export async function resolveOrCreateScanTarget(params: {
     // Keep raw formattedUrl if URL parsing fails
   }
 
-  return prisma.target.create({
-    data: {
-      workspaceId,
-      name: parsedHost,
-      url: formattedUrl,
-      environment: "production",
-      securityScore: probe.securityScore,
-      sslStatus: probe.sslStatus,
-    },
-  });
+  try {
+    return await prisma.target.create({
+      data: {
+        workspaceId,
+        name: parsedHost,
+        url: formattedUrl,
+        environment: "production",
+        securityScore: probe.securityScore,
+        sslStatus: probe.sslStatus,
+      },
+    });
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === "P2002") {
+      const winner = await prisma.target.findFirst({ where: { workspaceId, url: formattedUrl } });
+      if (winner) return winner;
+    }
+    throw err;
+  }
 }
 
-export async function createScanJobRecord(targetId: string, profile: ScanProfile) {
+export async function createScanJobRecord(
+  targetId: string,
+  profile: ScanProfile,
+  status: "RUNNING" | "QUEUED" = "RUNNING"
+) {
   return prisma.scanJob.create({
     data: {
       targetId,
       profile,
-      status: "RUNNING",
-      startedAt: new Date(),
+      status,
+      startedAt: status === "RUNNING" ? new Date() : null,
     },
   });
 }
@@ -196,19 +208,23 @@ export async function persistScanCompletion(params: {
       remediation: string | null;
     }> = [];
 
+    const updatesToRun: Promise<unknown>[] = [];
+
     for (const [key, f] of uniqueFindingsMap.entries()) {
       const existingVuln = existingMap.get(key);
 
       if (existingVuln) {
-        await tx.vulnerability.update({
-          where: { id: existingVuln.id },
-          data: {
-            scanJobId,
-            detectedAt: new Date(),
-            proofOfConcept: f.proofOfConcept || existingVuln.proofOfConcept,
-            remediation: f.remediation || existingVuln.remediation,
-          },
-        });
+        updatesToRun.push(
+          tx.vulnerability.update({
+            where: { id: existingVuln.id },
+            data: {
+              scanJobId,
+              detectedAt: new Date(),
+              proofOfConcept: f.proofOfConcept || existingVuln.proofOfConcept,
+              remediation: f.remediation || existingVuln.remediation,
+            },
+          })
+        );
       } else {
         toCreate.push({
           targetId,
@@ -229,6 +245,9 @@ export async function persistScanCompletion(params: {
       }
     }
 
+    if (updatesToRun.length > 0) {
+      await Promise.all(updatesToRun);
+    }
     if (toCreate.length > 0) {
       await tx.vulnerability.createMany({ data: toCreate });
     }
@@ -269,7 +288,7 @@ export async function persistScanCompletion(params: {
     });
 
     return { updatedScan: scanRecord, newScore: score };
-  });
+  }, { timeout: 15000 });
 
   return { updatedScan, newScore };
 }

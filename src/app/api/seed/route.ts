@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     }
 
     // 1-6. Execute clean & seed sequence atomically scoped to the caller's workspace
-    await resetAndSeedDemoDatabaseAtomic(rbac.auth.workspaceId);
+    await resetAndSeedDemoDatabaseAtomic(rbac.auth.workspaceId, rbac.auth.keyId);
 
     await recordAuditEvent({
       workspaceId: rbac.auth.workspaceId,

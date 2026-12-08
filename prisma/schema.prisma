@@ -55,6 +55,7 @@ model Target {
 
   @@unique([workspaceId, url])
   @@index([workspaceId])
+  @@index([workspaceId, lastScannedAt])
 }
 
 model ScanJob {
@@ -73,7 +74,9 @@ model ScanJob {
   vulnerabilities Vulnerability[]
 
   @@index([targetId])
+  @@index([targetId, createdAt])
   @@index([status])
+  @@index([status, createdAt])
   @@index([createdAt])
 }
 
@@ -106,6 +109,7 @@ model Vulnerability {
   @@index([scanJobId])
   @@index([targetId, status])
   @@index([severity])
+  @@index([cvssScore])
   @@index([status])
   @@index([detectedAt])
 }
@@ -194,7 +198,7 @@ model TeamMember {
 
 model WebhookConfig {
   id               String         @id @default(cuid())
-  workspaceId      String         @default("ws_default")
+  workspaceId      String         @unique @default("ws_default")
   url              String
   enabled          Boolean        @default(true)
   notifyOnCritical Boolean        @default(true)
@@ -203,20 +207,19 @@ model WebhookConfig {
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
-  @@index([workspaceId])
   @@index([enabled])
 }
 
 model ScanSchedule {
   id               String         @id @default(cuid())
-  workspaceId      String         @default("ws_default")
+  workspaceId      String         @unique @default("ws_default")
   frequency        String         @default("daily") // manual, 6h, daily, weekly
   enabled          Boolean        @default(true)
   lastRunAt        DateTime?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
-  @@index([workspaceId])
+  @@index([enabled])
 }
 
 model CodeAnalysis {
@@ -243,7 +246,10 @@ model CodeAnalysis {
   analyzedAt            DateTime  @default(now())
 
   @@index([workspaceId])
+  @@index([workspaceId, analyzedAt])
+  @@index([workspaceId, qualityGate])
   @@index([targetId])
+  @@index([targetId, analyzedAt])
   @@index([analyzedAt])
   @@index([qualityGate])
 }
@@ -260,6 +266,7 @@ model AuditLog {
   timestamp   DateTime @default(now())
 
   @@index([workspaceId])
+  @@index([workspaceId, timestamp])
   @@index([timestamp])
   @@index([targetId])
   @@index([severity])
@@ -277,7 +284,7 @@ model RateLimitRecord {
 
 model SonarConfig {
   id            String    @id @default(cuid())
-  workspaceId   String    @default("ws_default")
+  workspaceId   String    @unique @default("ws_default")
   serverUrl     String    @default("https://sonarcloud.io")
   token         String    @default("")
   organization  String?
@@ -286,8 +293,6 @@ model SonarConfig {
   lastSyncedAt  DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
-
-  @@index([workspaceId])
 }
 
 

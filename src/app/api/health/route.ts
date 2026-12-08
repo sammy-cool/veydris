@@ -19,7 +19,12 @@ export async function HEAD() {
 }
 
 export async function GET(req: Request) {
-  const strict = req ? new URL(req.url).searchParams.get("strict") === "true" : false;
+  let strict = false;
+  try {
+    strict = req ? new URL(req.url, "http://localhost").searchParams.get("strict") === "true" : false;
+  } catch {
+    strict = false;
+  }
   let dbLatencyMs: number | null = null;
   let dbStatus: "connected" | "reconnecting" = "connected";
 

@@ -71,15 +71,30 @@ export class BatchCodeQualityAnalyzer {
     let totalBlockers = 0;
     let totalCriticals = 0;
 
+    const LANGUAGE_BY_EXT: Record<string, string> = {
+      py: "python",
+      go: "go",
+      java: "java",
+      sh: "bash",
+      bash: "bash",
+      yaml: "yaml",
+      yml: "yaml",
+      rb: "ruby",
+      toml: "toml",
+      dockerfile: "dockerfile",
+    };
+
     for (const f of files) {
-      const ext = f.path.split(".").pop()?.toLowerCase() || "ts";
+      const lowerPath = f.path.toLowerCase();
+      const baseName = lowerPath.split("/").pop() || "";
+      const ext = baseName.includes(".") ? baseName.split(".").pop() || "ts" : "";
       let inferredLang = f.language;
       if (!inferredLang) {
-        if (ext === "py") inferredLang = "python";
-        else if (ext === "go") inferredLang = "go";
-        else if (ext === "java") inferredLang = "java";
-        else if (ext === "sh" || ext === "bash") inferredLang = "bash";
-        else inferredLang = "typescript";
+        if (baseName.includes("dockerfile") || baseName.includes("containerfile")) {
+          inferredLang = "dockerfile";
+        } else {
+          inferredLang = LANGUAGE_BY_EXT[ext] ?? "typescript";
+        }
       }
 
       const rep = CodeQualityAnalyzer.analyzeCode(f.content, f.path, inferredLang);

@@ -29,59 +29,48 @@ interface NucleiTemplateJson {
   }>;
 }
 
-/**
- * Parses a Nuclei-style vulnerability template (JSON or key-value YAML format)
- * into an internal CustomSecurityRule.
- */
-export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
-  const trimmed = raw.trim();
-
-  // 1. JSON Template format
-  if (trimmed.startsWith("{")) {
-    let data: NucleiTemplateJson;
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error("Nuclei JSON template must be a JSON object");
-      }
-      data = parsed as NucleiTemplateJson;
-    } catch (err) {
-      throw new Error(err instanceof Error ? `Invalid Nuclei JSON template: ${err.message}` : "Invalid Nuclei JSON template");
+function parseNucleiJsonTemplate(trimmed: string): CustomSecurityRule {
+  let data: NucleiTemplateJson;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Nuclei JSON template must be a JSON object");
     }
-    const info = data.info || {};
-    const matcher = (data.matchers && data.matchers[0]) || {};
+    data = parsed as NucleiTemplateJson;
+  } catch (err) {
+    throw new Error(err instanceof Error ? `Invalid Nuclei JSON template: ${err.message}` : "Invalid Nuclei JSON template");
+  }
+  const info = data.info || {};
+  const matcher = (data.matchers && data.matchers[0]) || {};
 
-    let matchType: CustomSecurityRule["matchType"];
-    let pattern = "";
+  let matchType: CustomSecurityRule["matchType"];
+  let pattern = "";
 
-    if (matcher.type === "status") {
-      matchType = "status_code_equals";
-      pattern = String((matcher.status && matcher.status[0]) || "200");
-    } else if (matcher.type === "regex") {
-      matchType = "regex";
-      pattern = (matcher.regex && matcher.regex[0]) || "";
-    } else if (matcher.part === "header") {
-      matchType = "header_contains";
-      pattern = (matcher.words && matcher.words[0]) || "";
-    } else {
-      matchType = "body_contains";
-      pattern = (matcher.words && matcher.words[0]) || "";
-    }
-
-    return {
-      id: data.id || `nuclei-${Date.now()}`,
-      name: info.name || data.id || "Nuclei Policy Rule",
-      description: info.description || "Community-defined vulnerability template rule",
-      severity: (info.severity?.toUpperCase() as CustomSecurityRule["severity"]) || "HIGH",
-      matchType,
-      targetHeader: matcher.header,
-      pattern,
-      remediation: info.remediation || "Review server response and apply recommended security controls.",
-      enabled: true,
-    };
+  if (matcher.type === "status") {
+    matchType = "status_code_equals";
+    pattern = String((matcher.status && matcher.status[0]) || "200");
+  } else if (matcher.type === "regex") {
+    matchType = "regex";
+    pattern = (matcher.regex && matcher.regex[0]) || "";
+  } else {
+    matchType = matcher.part === "header" ? "header_contains" : "body_contains";
+    pattern = (matcher.words && matcher.words[0]) || "";
   }
 
-  // 2. YAML-like key-value extractor
+  return {
+    id: data.id || `nuclei-${Date.now()}`,
+    name: info.name || data.id || "Nuclei Policy Rule",
+    description: info.description || "Community-defined vulnerability template rule",
+    severity: (info.severity?.toUpperCase() as CustomSecurityRule["severity"]) || "HIGH",
+    matchType,
+    targetHeader: matcher.header,
+    pattern,
+    remediation: info.remediation || "Review server response and apply recommended security controls.",
+    enabled: true,
+  };
+}
+
+function parseNucleiYamlTemplate(trimmed: string): CustomSecurityRule {
   const idMatch = trimmed.match(/^id:\s*(\S[^\r\n]*)$/m);
   const nameMatch = trimmed.match(/name:\s*(\S[^\r\n]*)$/m);
   const severityMatch = trimmed.match(/severity:\s*(\S[^\r\n]*)$/m);
@@ -102,34 +91,147 @@ export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
   };
 }
 
-function hasNestedQuantifier(pattern: string): boolean {
-  const groupQuantifierStack: boolean[] = [];
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === "\\") {
-      i++;
-      continue;
-    }
-    if (ch === "(") {
-      groupQuantifierStack.push(false);
-    } else if (
-      (ch === "+" || ch === "*" || ch === "}" || ch === "|") &&
-      groupQuantifierStack.length > 0
-    ) {
-      groupQuantifierStack[groupQuantifierStack.length - 1] = true;
-    } else if (ch === ")" && groupQuantifierStack.length > 0) {
-      const innerHadQuantifier = groupQuantifierStack.pop()!;
-      const next = pattern[i + 1];
-      const outerHasQuantifier = next === "+" || next === "*" || next === "?" || next === "{";
-      if (innerHadQuantifier && outerHasQuantifier) {
-        return true;
-      }
-      if ((innerHadQuantifier || outerHasQuantifier) && groupQuantifierStack.length > 0) {
-        groupQuantifierStack[groupQuantifierStack.length - 1] = true;
-      }
-    }
+/**
+ * Parses a Nuclei-style vulnerability template (JSON or key-value YAML format)
+ * into an internal CustomSecurityRule.
+ */
+export function parseNucleiStyleTemplate(raw: string): CustomSecurityRule {
+  const trimmed = raw.trim();
+  return trimmed.startsWith("{")
+    ? parseNucleiJsonTemplate(trimmed)
+    : parseNucleiYamlTemplate(trimmed);
+}
+
+const QUANTIFIER_CHARS = new Set(["+", "*", "{", "|"]);
+const OUTER_QUANTIFIER_CHARS = new Set(["+", "*", "?", "{"]);
+
+function evaluateGroupClosingQuantifier(
+  groupQuantifierStack: boolean[],
+  nextChar: string | undefined
+): boolean {
+  if (groupQuantifierStack.length === 0) return false;
+  const innerHadQuantifier = groupQuantifierStack.pop()!;
+  const outerHasQuantifier = Boolean(nextChar && OUTER_QUANTIFIER_CHARS.has(nextChar));
+  if (innerHadQuantifier && outerHasQuantifier) return true;
+  if ((innerHadQuantifier || outerHasQuantifier) && groupQuantifierStack.length > 0) {
+    groupQuantifierStack[groupQuantifierStack.length - 1] = true;
   }
   return false;
+}
+
+interface QuantifierScanState {
+  groupQuantifierStack: boolean[];
+  inCharClass: boolean;
+  prevWasQuantifier: boolean;
+}
+
+function advanceQuantifierCharState(pattern: string, i: number, state: QuantifierScanState): { nextIndex: number; nestedDetected: boolean } {
+  const ch = pattern[i];
+  if (ch === "\\") {
+    state.prevWasQuantifier = false;
+    return { nextIndex: i + 2, nestedDetected: false };
+  }
+  if (ch === "[" || ch === "]") {
+    if (ch === "[") state.prevWasQuantifier = false;
+    state.inCharClass = ch === "[";
+    return { nextIndex: i + 1, nestedDetected: false };
+  }
+  if (state.inCharClass) {
+    return { nextIndex: i + 1, nestedDetected: false };
+  }
+
+  const isQuant = QUANTIFIER_CHARS.has(ch) || ch === "?";
+  if (isQuant && state.prevWasQuantifier && ch !== "?") {
+    return { nextIndex: i + 1, nestedDetected: true };
+  }
+  state.prevWasQuantifier = ch === "+" || ch === "*";
+
+  if (ch === "(") {
+    state.groupQuantifierStack.push(false);
+  } else if (QUANTIFIER_CHARS.has(ch) && state.groupQuantifierStack.length > 0) {
+    state.groupQuantifierStack[state.groupQuantifierStack.length - 1] = true;
+  } else if (ch === ")" && evaluateGroupClosingQuantifier(state.groupQuantifierStack, pattern[i + 1])) {
+    return { nextIndex: i + 1, nestedDetected: true };
+  }
+  return { nextIndex: i + 1, nestedDetected: false };
+}
+
+export function hasNestedQuantifier(pattern: string): boolean {
+  const state: QuantifierScanState = {
+    groupQuantifierStack: [],
+    inCharClass: false,
+    prevWasQuantifier: false,
+  };
+  let i = 0;
+
+  while (i < pattern.length) {
+    const step = advanceQuantifierCharState(pattern, i, state);
+    if (step.nestedDetected) return true;
+    i = step.nextIndex;
+  }
+  return false;
+}
+
+async function readLazyBody(ruleRes: Response, cachedBody: { text: string | null }): Promise<string> {
+  if (cachedBody.text === null) {
+    try {
+      cachedBody.text = await readBoundedText(ruleRes, 1_000_000);
+    } catch {
+      cachedBody.text = "";
+    }
+  }
+  return cachedBody.text;
+}
+
+function evaluateBodyRegex(rule: CustomSecurityRule, body: string): { triggered: boolean; evidence: string } {
+  const cleanPattern = rule.pattern.trim();
+  if (!cleanPattern || cleanPattern.length > 256 || hasNestedQuantifier(cleanPattern)) {
+    return { triggered: false, evidence: "" };
+  }
+  try {
+    const rxMatch = new RegExp(cleanPattern, "i").exec(body.slice(0, 100_000));
+    if (rxMatch) {
+      return { triggered: true, evidence: `Response body matched regular expression '${cleanPattern}': ${rxMatch[0]}` };
+    }
+  } catch {
+    // Ignore invalid user-supplied regex patterns when evaluating response body
+  }
+  return { triggered: false, evidence: "" };
+}
+
+function evaluateHeaderOrStatusRule(
+  rule: CustomSecurityRule,
+  ruleHeaders: Headers,
+  ruleStatus: number
+): { triggered: boolean; evidence: string } | null {
+  const h = rule.targetHeader?.trim().toLowerCase() || "";
+  const headerVal = h ? ruleHeaders.get(h) || "" : "";
+  const pattern = rule.pattern;
+
+  if (rule.matchType === "header_missing") {
+    return h && !ruleHeaders.get(h)
+      ? { triggered: true, evidence: `Missing required enterprise security header: '${rule.targetHeader}'` }
+      : { triggered: false, evidence: "" };
+  }
+  if (rule.matchType === "status_code_equals") {
+    return ruleStatus.toString() === pattern.trim()
+      ? { triggered: true, evidence: `Endpoint responded with status ${ruleStatus}, matching alert condition ${pattern}` }
+      : { triggered: false, evidence: "" };
+  }
+  if (!pattern) {
+    return { triggered: false, evidence: "" };
+  }
+  if (rule.matchType === "header_contains") {
+    return headerVal.toLowerCase().includes(pattern.toLowerCase())
+      ? { triggered: true, evidence: `Header '${rule.targetHeader}' contains disallowed pattern '${pattern}': ${headerVal}` }
+      : { triggered: false, evidence: "" };
+  }
+  if (rule.matchType === "header_not_contains") {
+    return !headerVal.toLowerCase().includes(pattern.toLowerCase())
+      ? { triggered: true, evidence: `Header '${rule.targetHeader}' is missing required pattern '${pattern}' (actual: '${headerVal}')` }
+      : { triggered: false, evidence: "" };
+  }
+  return null;
 }
 
 async function evaluateRuleCondition(
@@ -139,73 +241,22 @@ async function evaluateRuleCondition(
   ruleRes: Response,
   cachedBody: { text: string | null }
 ): Promise<{ triggered: boolean; evidence: string }> {
-  async function getBody(): Promise<string> {
-    if (cachedBody.text === null) {
-      try {
-        cachedBody.text = await readBoundedText(ruleRes, 1_000_000);
-      } catch {
-        cachedBody.text = "";
-      }
+  const headerOutcome = evaluateHeaderOrStatusRule(rule, ruleHeaders, ruleStatus);
+  if (headerOutcome) return headerOutcome;
+
+  const pattern = rule.pattern;
+  const body = await readLazyBody(ruleRes, cachedBody);
+  if (rule.matchType === "body_contains") {
+    const idx = body.toLowerCase().indexOf(pattern.toLowerCase());
+    if (idx !== -1) {
+      const snippet = body.substring(Math.max(0, idx - 40), Math.min(body.length, idx + 80));
+      return { triggered: true, evidence: `Body matched pattern '${pattern}': ...${snippet.trim()}...` };
     }
-    return cachedBody.text;
+    return { triggered: false, evidence: "" };
   }
-
-  const h = rule.targetHeader?.toLowerCase() || "";
-  const headerVal = ruleHeaders.get(h) || "";
-
-  switch (rule.matchType) {
-    case "header_missing":
-      if (!ruleHeaders.get(h)) {
-        return { triggered: true, evidence: `Missing required enterprise security header: '${rule.targetHeader}'` };
-      }
-      break;
-
-    case "header_contains":
-      if (headerVal.toLowerCase().includes(rule.pattern.toLowerCase())) {
-        return { triggered: true, evidence: `Header '${rule.targetHeader}' contains disallowed pattern '${rule.pattern}': ${headerVal}` };
-      }
-      break;
-
-    case "header_not_contains":
-      if (!headerVal.toLowerCase().includes(rule.pattern.toLowerCase())) {
-        return { triggered: true, evidence: `Header '${rule.targetHeader}' is missing required pattern '${rule.pattern}' (actual: '${headerVal}')` };
-      }
-      break;
-
-    case "status_code_equals":
-      if (ruleStatus.toString() === rule.pattern.trim()) {
-        return { triggered: true, evidence: `Endpoint responded with status ${ruleStatus}, matching alert condition ${rule.pattern}` };
-      }
-      break;
-
-    case "body_contains": {
-      const body = await getBody();
-      if (body.toLowerCase().includes(rule.pattern.toLowerCase())) {
-        const idx = body.toLowerCase().indexOf(rule.pattern.toLowerCase());
-        const snippet = body.substring(Math.max(0, idx - 40), Math.min(body.length, idx + 80));
-        return { triggered: true, evidence: `Body matched pattern '${rule.pattern}': ...${snippet.trim()}...` };
-      }
-      break;
-    }
-
-    case "regex": {
-      const body = (await getBody()).slice(0, 100_000);
-      if (rule.pattern.length > 256 || hasNestedQuantifier(rule.pattern)) {
-        break;
-      }
-      try {
-        const rx = new RegExp(rule.pattern, "i");
-        const rxMatch = rx.exec(body);
-        if (rxMatch) {
-          return { triggered: true, evidence: `Response body matched regular expression '${rule.pattern}': ${rxMatch[0]}` };
-        }
-      } catch {
-        // Ignore invalid user-supplied regex patterns when evaluating response body
-      }
-      break;
-    }
+  if (rule.matchType === "regex") {
+    return evaluateBodyRegex(rule, body);
   }
-
   return { triggered: false, evidence: "" };
 }
 
@@ -236,16 +287,56 @@ async function fetchCustomRuleTarget(
       },
       ctx.timeoutMs || 3500
     );
+    const bodyNeeded = rule.matchType === "body_contains" || rule.matchType === "regex";
+    const bodyText = bodyNeeded ? await readBoundedText(customRes, 1_000_000) : "";
+    if (!bodyNeeded) {
+      await customRes.body?.cancel().catch(() => {});
+    }
     return {
       res: customRes,
       headers: customRes.headers,
       status: customRes.status,
-      bodyText: await readBoundedText(customRes, 1_000_000),
+      bodyText,
     };
   } catch {
     // Ignore unreachable or SSRF-blocked custom rule endpoints
   }
   return null;
+}
+
+const CUSTOM_RULE_CVSS: Record<string, number> = {
+  CRITICAL: 9.2,
+  HIGH: 7.5,
+  MEDIUM: 5.4,
+  LOW: 3.1,
+  INFO: 0.0,
+};
+
+async function loadActiveRules(
+  fallbackRules: CustomSecurityRule[],
+  workspaceId?: string
+): Promise<CustomSecurityRule[]> {
+  if (!workspaceId) return fallbackRules;
+  try {
+    const workspaceRules = await prisma.customRule.findMany({ where: { workspaceId } });
+    if (!workspaceRules || workspaceRules.length === 0) return fallbackRules;
+    return workspaceRules
+      .filter((r) => r.enabled)
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        severity: r.severity as CustomSecurityRule["severity"],
+        matchType: r.matchType as CustomSecurityRule["matchType"],
+        targetHeader: r.targetHeader || undefined,
+        pattern: r.pattern,
+        remediation: r.remediation,
+        enabled: r.enabled,
+      }));
+  } catch (err) {
+    console.warn("[CustomRules] DB load failed, falling back to default rules:", err instanceof Error ? err.message : err);
+    return fallbackRules;
+  }
 }
 
 export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
@@ -267,33 +358,8 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
     const findings: ScanFindingInput[] = [];
     const logs: string[] = [];
 
-    let activeRules = this.rules;
-
-    // Attempt to load live rules persisted in database for the active workspace
-    try {
-      const workspaceRules = await prisma.customRule.findMany({
-        where: ctx.workspaceId ? { workspaceId: ctx.workspaceId } : undefined,
-      });
-      if (workspaceRules && workspaceRules.length > 0) {
-        activeRules = workspaceRules
-          .filter((r) => r.enabled)
-          .map((r) => ({
-            id: r.id,
-            name: r.name,
-            description: r.description,
-            severity: r.severity as CustomSecurityRule["severity"],
-            matchType: r.matchType as CustomSecurityRule["matchType"],
-            targetHeader: r.targetHeader || undefined,
-            pattern: r.pattern,
-            remediation: r.remediation,
-            enabled: r.enabled,
-          }));
-      }
-    } catch {
-      // Fallback to constructor rules if DB inaccessible during isolated unit testing
-    }
-
-    logs.push(`[CustomRules] Running ${activeRules.filter((r) => r.enabled).length} enabled enterprise security rules`);
+    const activeRules = (await loadActiveRules(this.rules, ctx.workspaceId)).filter((r) => r.enabled);
+    logs.push(`[CustomRules] Running ${activeRules.length} enabled enterprise security rules`);
 
     if (ctx.mockMode) {
       logs.push("[CustomRules] Running in simulated mock mode");
@@ -338,52 +404,14 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
         return { pluginName: this.name, findings: [], logs, durationMs: Date.now() - startTime };
       }
 
-      const headers = res.headers;
-      const status = res.status;
       const cachedDefaultBody = { text: null as string | null };
-
-      for (const rule of activeRules) {
-        if (!rule.enabled) continue;
-
-        let ruleRes = res;
-        let ruleHeaders = headers;
-        let ruleStatus = status;
-        let cachedBody = cachedDefaultBody;
-        const ruleTargetUrl = rule.path ? new URL(rule.path, ctx.targetUrl).toString() : ctx.targetUrl;
-        const ruleMethod = rule.method || "GET";
-
-        if (rule.path || rule.method || rule.headers || rule.body) {
-          const customFetch = await fetchCustomRuleTarget(rule, ctx);
-          if (!customFetch) continue;
-          ruleRes = customFetch.res;
-          ruleHeaders = customFetch.headers;
-          ruleStatus = customFetch.status;
-          cachedBody = { text: customFetch.bodyText };
+      try {
+        for (const rule of activeRules) {
+          await this.evaluateSingleRule(rule, res, cachedDefaultBody, ctx, findings, logs);
         }
-
-        const { triggered, evidence } = await evaluateRuleCondition(rule, ruleHeaders, ruleStatus, ruleRes, cachedBody);
-
-        if (triggered) {
-          logs.push(`[CustomRules] Rule triggered: ${rule.name}`);
-          const cvssMap: Record<string, number> = {
-            CRITICAL: 9.2,
-            HIGH: 7.5,
-            MEDIUM: 5.4,
-            LOW: 3.1,
-            INFO: 0.0,
-          };
-
-          findings.push({
-            title: `[Policy] ${rule.name}`,
-            description: `${rule.description}\n\nCondition triggered: ${evidence}`,
-            severity: rule.severity,
-            affectedUrl: ruleTargetUrl,
-            httpMethod: ruleMethod,
-            cweId: "CWE-16",
-            cvssScore: cvssMap[rule.severity] || 5.0,
-            remediation: rule.remediation,
-            proofOfConcept: evidence,
-          });
+      } finally {
+        if (cachedDefaultBody.text === null) {
+          await res.body?.cancel().catch(() => {});
         }
       }
     } catch (err: unknown) {
@@ -396,5 +424,54 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
       logs,
       durationMs: Date.now() - startTime,
     };
+  }
+
+  private async evaluateSingleRule(
+    rule: CustomSecurityRule,
+    defaultRes: Response,
+    cachedDefaultBody: { text: string | null },
+    ctx: SecurityPluginContext,
+    findings: ScanFindingInput[],
+    logs: string[]
+  ): Promise<void> {
+    let ruleTargetUrl = ctx.targetUrl;
+    if (rule.path) {
+      try {
+        ruleTargetUrl = new URL(rule.path, ctx.targetUrl).toString();
+      } catch {
+        logs.push(`[CustomRules] Skipping rule '${rule.name}': invalid path '${rule.path}'`);
+        return;
+      }
+    }
+
+    let ruleRes = defaultRes;
+    let ruleHeaders = defaultRes.headers;
+    let ruleStatus = defaultRes.status;
+    let cachedBody = cachedDefaultBody;
+
+    if (rule.path || rule.method || rule.headers || rule.body) {
+      const customFetch = await fetchCustomRuleTarget(rule, ctx);
+      if (!customFetch) return;
+      ruleRes = customFetch.res;
+      ruleHeaders = customFetch.headers;
+      ruleStatus = customFetch.status;
+      cachedBody = { text: customFetch.bodyText };
+    }
+
+    const { triggered, evidence } = await evaluateRuleCondition(rule, ruleHeaders, ruleStatus, ruleRes, cachedBody);
+    if (!triggered) return;
+
+    logs.push(`[CustomRules] Rule triggered: ${rule.name}`);
+    findings.push({
+      title: `[Policy] ${rule.name}`,
+      description: `${rule.description}\n\nCondition triggered: ${evidence}`,
+      severity: rule.severity,
+      affectedUrl: ruleTargetUrl,
+      httpMethod: rule.method || "GET",
+      cweId: "CWE-16",
+      cvssScore: CUSTOM_RULE_CVSS[rule.severity] || 5.0,
+      remediation: rule.remediation,
+      proofOfConcept: evidence,
+    });
   }
 }

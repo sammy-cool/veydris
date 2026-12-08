@@ -15,12 +15,13 @@ export async function POST(req: Request) {
     if (!parsedBody.ok) return parsedBody.response;
     const { url } = parsedBody.data;
 
-    if (typeof url !== "string" || !url.startsWith("http")) {
+    const trimmedUrl = typeof url === "string" ? url.trim() : "";
+    if (!trimmedUrl || !/^https?:\/\//i.test(trimmedUrl)) {
       return NextResponse.json({ success: false, error: "A valid HTTP/HTTPS webhook URL is required" }, { status: 400 });
     }
 
     // SSRF Prevention Filter
-    const ssrfCheck = await validateSsrfTarget(url);
+    const ssrfCheck = await validateSsrfTarget(trimmedUrl);
     if (!ssrfCheck.valid) {
       return NextResponse.json({
         success: false,
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
     const startTime = Date.now();
     let res: Response;
     try {
-      res = await fetch(url, {
+      res = await fetch(trimmedUrl, {
         method: "POST",
         redirect: "manual",
         headers: {
@@ -56,16 +57,17 @@ export async function POST(req: Request) {
         }),
         signal: controller.signal,
       });
-      clearTimeout(timeoutId);
     } catch (fetchErr: unknown) {
-      clearTimeout(timeoutId);
       const msg = fetchErr instanceof Error ? fetchErr.message : "Connection timed out";
       return NextResponse.json({
         success: false,
         error: `Network dispatch failed: ${msg}`,
       }, { status: 502 });
+    } finally {
+      clearTimeout(timeoutId);
     }
 
+    await res.body?.cancel().catch(() => {});
     const latencyMs = Date.now() - startTime;
 
     return NextResponse.json({

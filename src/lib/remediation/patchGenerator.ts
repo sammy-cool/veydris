@@ -23,7 +23,7 @@ module.exports = {
         headers: [
           {
             key: 'Content-Security-Policy',
-            value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; object-src 'none';",
+            value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; object-src 'none';",
           },
         ],
       },
@@ -33,11 +33,11 @@ module.exports = {
       nginx: `# /etc/nginx/conf.d/security-headers.conf
 server {
     # Add robust Content-Security-Policy header
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; object-src 'none';" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; object-src 'none';" always;
 }`,
       apache: `# .htaccess or /etc/apache2/apache2.conf
 <IfModule mod_headers.c>
-    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; object-src 'none';"
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; object-src 'none';"
 </IfModule>`,
       express: `// server.js (Express with Helmet)
 const express = require('express');
@@ -293,7 +293,7 @@ export async function OPTIONS(req: Request) {
       nginx: `# /etc/nginx/conf.d/cors.conf
 map $http_origin $cors_origin {
     default "";
-    "~^https://${BRAND.productionHost.replaceAll(".", "\\\\.")}$" "$http_origin";
+    "~^https://${BRAND.productionHost.replaceAll(".", "\\.")}$" "$http_origin";
 }
 
 server {
