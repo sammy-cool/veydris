@@ -23,6 +23,6 @@ Veydris follows responsible, coordinated vulnerability disclosure. Please **do n
 
 ## Security Architecture Highlights
 - Cryptographic `HMAC-SHA256` session cookies with `HttpOnly`, `SameSite=Lax`, and Zero-Trust API RBAC (`ADMIN`, `OPERATOR`, `AUDITOR`).
-- RFC 6238 TOTP 2FA & WebAuthn / FIDO2 support.
+- RFC 6238 TOTP Two-Factor Authentication with single-use SHA-256 backup recovery codes.
 - Hardened CSP (`default-src 'self'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and HSTS.
 - Persistent SQLite/Turso sliding-window rate limiter & private/loopback SSRF firewall.

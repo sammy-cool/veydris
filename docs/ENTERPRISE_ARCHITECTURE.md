@@ -245,23 +245,23 @@ The compliance engine evaluates vulnerability findings across 5 major regulatory
    - `CC6.1` (Logical Boundary Defense)
    - `CC6.6` (Network & Boundary Protections)
    - `CC6.8` (Malicious Code & Injection Prevention)
-   - `CC7.1` (Vulnerability Infrastructure Monitoring)
+   - `CC7.1` (Infrastructure Vulnerability Monitoring)
+   - `CC7.2` (Security Telemetry & Anomaly Logging)
 3. **ISO/IEC 27001:2022**:
    - `A.8.8` (Management of Technical Vulnerabilities)
    - `A.8.20` (Network Security Management)
    - `A.8.24` (Use of Cryptography)
-   - `A.8.26` (Application Security Requirements)
+   - `A.8.28` (Secure Coding & Injection Prevention)
 4. **PCI-DSS v4.0**:
-   - `Requirement 6.2.4` (Software Engineering & Injection Prevention)
-   - `Requirement 6.3.1` (Identification of Security Vulnerabilities)
-   - `Requirement 6.4.1` (Public Web Application Protection)
-   - `Requirement 8.3.1` (Multi-Factor Authentication & Cryptographic Keys)
-5. **HIPAA Security Rule (45 CFR §164.312)**:
-   - `§164.312(a)(1)` (Access Control & Unique User Identification)
-   - `§164.312(a)(2)(iv)` (Encryption and Decryption Mechanisms)
-   - `§164.312(b)` (Audit Controls & Persistent Activity Logs)
-   - `§164.312(c)(1)` (Integrity Controls & Unauthorized Alteration Protection)
-   - `§164.312(e)(1)` (Transmission Security & End-to-End Encryption)
+   - `Req 6.3` (Vulnerability Identification & Triage)
+   - `Req 6.4` (Public Web Application & Header Protection)
+   - `Req 4.1` (Strong Cryptography & TLS During Transmission)
+   - `Req 10.2` (Audit Trail Logging & Integrity)
+5. **HIPAA Security Rule (45 CFR §164)**:
+   - `164.312(a)(1)` (Access Control & Unique User Identification)
+   - `164.312(c)(1)` (Integrity Controls & Unauthorized Alteration Protection)
+   - `164.312(e)(1)` (Transmission Security & End-to-End Encryption)
+   - `164.308(a)(1)` (Security Management Process & Risk Analysis)
 
 ---
 
@@ -314,7 +314,7 @@ The engine evaluates the Deflection Rate `(Blocked Payloads / Total Payloads) * 
   - `foreign_keys = ON` (Guarantees relational integrity between Targets, ScanJobs, and Vulnerabilities).
 - **Concurrency & Memory Protection**:
   - **In-Process Scan Concurrency Queue (`scanQueueManager.ts`)**: Enforces a strict semaphore (default `MAX_CONCURRENT_SCANS = 2`). Additional scans transition to `QUEUED` with real-time queue position indicators.
-  - **Render 512MB RAM Bounding**: V8 tuned via `NODE_OPTIONS="--max-old-space-size=450"` to guarantee aggressive pre-emptive garbage collection before Render's 512MB threshold.
+  - **Render 512MB RAM Bounding**: V8 runtime tuned via `NODE_OPTIONS="--max-old-space-size=384"` in `startCommand` (leaving unthrottled heap for build steps) to guarantee pre-emptive garbage collection safely inside Render's 512 MiB container ceiling.
   - **In-Memory Log Clamping**: API responses restrict historical telemetry to `.slice(-100)` to eliminate multi-megabyte JSON memory bloat.
   - **Crash & Restart Recovery (`lifecycleManager.ts`)**: On server startup, automatically reconciles any interrupted `RUNNING` scan jobs to `FAILED` with diagnostic crash recovery logs.
   - **Graceful Shutdown**: Intercepts `SIGTERM` / `SIGINT` to safely disconnect Prisma and clean up active timers.

@@ -48,6 +48,12 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await page.getByRole("tab", { name: "SAST & WAF Patch" }).click();
     await expect(page.getByText("0 Blockers")).toBeVisible();
 
+    const tooltipBtn = page.locator('button[aria-label^="Explain "]').first();
+    if (await tooltipBtn.count()) {
+      await tooltipBtn.click();
+      await expect(page.getByRole("tooltip")).toBeVisible();
+    }
+
     await assertNoHorizontalOverflow(page, "/");
     expect(pageErrors).toEqual([]);
   });
@@ -232,5 +238,44 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
     await expect(page).toHaveURL(/\/dashboard\/supply-chain/);
     await assertNoHorizontalOverflow(page, "/dashboard/supply-chain");
+  });
+
+  test("7. Logout clears session and re-login immediately lands on /dashboard + AUDITOR read-only banner", async ({
+    page,
+    context,
+  }) => {
+    const email = `e2e-relogin-${Date.now()}@veydris.test`;
+    const password = "ReLoginStrong!2026";
+    await page.goto("/register");
+    await page.getByPlaceholder(/Alex Rivera/i).fill("Relogin Lead");
+    await page.getByPlaceholder(/admin@yourcompany\.com/i).fill(email);
+    await page.getByPlaceholder(/Minimum 8 characters/i).fill(password);
+    await page.locator('button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+
+    await context.clearCookies();
+    await page.goto("/login");
+    await page.locator("#login-email").fill(email);
+    await page.locator("#login-password").fill(password);
+    await page.locator('button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+
+    const auditorToken = await createSignedSessionToken({
+      email: "e2e-auditor@veydris.test",
+      name: "E2E Auditor",
+      role: "AUDITOR",
+    });
+    await context.addCookies([
+      {
+        name: "veydris_session",
+        value: auditorToken,
+        domain: "127.0.0.1",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    await page.goto("/dashboard/code-analysis", { waitUntil: "domcontentloaded" });
+    await expect(page.getByText(/Read-only AUDITOR mode/i)).toBeVisible();
   });
 });

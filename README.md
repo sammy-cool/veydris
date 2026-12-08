@@ -1,13 +1,13 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Security Platform
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 315/315 Passing](https://img.shields.io/badge/tests-315%2F315%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
-[![E2E: 14/14 Playwright](https://img.shields.io/badge/E2E-14%2F14%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![Tests: 335/335 Passing](https://img.shields.io/badge/tests-335%2F335%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
+[![E2E: 16/16 Playwright](https://img.shields.io/badge/E2E-16%2F16%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
 [![Security Posture](https://veydris.onrender.com/api/badge)](https://veydris.onrender.com/api/badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)
-[![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1.0-6BA539.svg)](/api/docs)
+[![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1.0-6BA539.svg)](https://veydris.onrender.com/api/docs)
 [![100% Free & Zero CC](https://img.shields.io/badge/100%25-Free%20%26%20Zero%20CC-orange.svg)](https://github.com/sammy-cool/veydris)
 
 **Veydris** is a modern, unified DevSecOps intelligence, Attack Surface Management (ASM), and dynamic vulnerability orchestration platform. It operates 100% free with zero cloud dependencies, zero credit card requirements, and runs entirely on open-source technologies (Next.js 15 App Router, TypeScript, Tailwind CSS, Turso libSQL Cloud with SQLite WAL fallback, and Prisma 6).
@@ -174,7 +174,7 @@ The included workflow [`.github/workflows/keepalive.yml`](.github/workflows/keep
 Run the project's verification pipeline:
 
 ```bash
-# 1. Automated Vitest Suite (47 test suites, 315+ passing tests)
+# 1. Automated Vitest Suite (50 test suites, 335 passing tests)
 npx vitest run
 
 # 2. Strict TypeScript Compiler Check (0 errors)
@@ -183,10 +183,10 @@ npx tsc --noEmit
 # 3. Code Linting & SonarJS Clean Code (0 warnings, 0 errors)
 npm run lint
 
-# 4. Production Build Gate (All 58+ routes compiled)
+# 4. Production Build Gate (All 60 routes/endpoints compiled)
 npm run build
 
-# 5. Playwright E2E, 320px Mobile Responsiveness & Accessibility Gate (14/14 passing)
+# 5. Playwright E2E, 320px Mobile Responsiveness & Accessibility Gate (16/16 passing)
 npm run test:e2e
 ```
 
@@ -231,7 +231,7 @@ src/
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 47 Vitest suites (315+ tests) + 14 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # 50 Vitest suites (335 tests) + 16 Playwright E2E tests (desktop & 320px mobile)
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.
@@ -240,7 +240,7 @@ See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full 
 
 ## Roadmap (Post-v1.0.0)
 
-- **[P0 — Top Priority] Multi-Tenant Organizations**: Isolated workspaces (`Organization` + `OrganizationMember`), strict per-tenant data scoping across targets/scans/findings/webhooks, workspace switcher, and per-org RBAC & API keys for agencies, MSSPs, and multi-team enterprises.
+- **[Delivered in v1.x] Isolated Multi-Tenant Workspaces**: Every public signup receives a scoped `Workspace` (`FREE|PRO|ENTERPRISE`) as Owner (`ADMIN`), with strict `workspaceId` tenant isolation across targets, scans, vulnerabilities, webhooks, rules, API keys, SSE streams, and teammate invitations; cross-workspace membership switcher coming next.
 - **[P1] GitHub OAuth SSO**: One-click GitHub organization authentication and repository permission sync.
 - **[P2] Scheduled Executive Digests**: Automated weekly HTML/PDF security posture and compliance digests delivered via SMTP/webhook.
 - **[P3 — DX & Infra] Formatting Gate & Versioned DB Migrations**: Add `prettier --check` (`format:check`) in CI for external contributors and transition from `prisma db push` to versioned `prisma migrate deploy` migrations alongside multi-tenant rollouts.

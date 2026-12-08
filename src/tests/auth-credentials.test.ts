@@ -18,7 +18,7 @@ import {
   DELETE as teamDelete,
 } from "@/app/api/settings/team/route";
 import { prisma } from "@/lib/db/prisma";
-import { computeTotpToken } from "@/lib/auth/totp";
+import { computeTotpToken, generateTotpSecret } from "@/lib/auth/totp";
 import { runCli } from "@/cli/index";
 
 describe("Phase 1: Persistent Authentication & Credential Security", () => {
@@ -231,8 +231,8 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
     );
     expect(unverifiedRotateRes.status).toBe(403);
 
-    // Rotating an active 2FA secret with valid currentPassword succeeds
-    const verifiedRotateRes = await totpPost(
+    // Replaying the same activation secret + token inside the same 30s window is rejected (even with currentPassword)
+    const replaySameRes = await totpPost(
       new Request("http://localhost:3000/api/auth/2fa", {
         method: "POST",
         headers: {
@@ -242,7 +242,26 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
         body: JSON.stringify({
           email: mfaEmail,
           secret,
-          token: computeTotpToken(secret),
+          token: validCode,
+          currentPassword: "AdminPassword123!",
+        }),
+      })
+    );
+    expect(replaySameRes.status).toBe(401);
+
+    // Rotating an active 2FA secret to a fresh secret with valid currentPassword succeeds
+    const rotatedSecret = generateTotpSecret();
+    const verifiedRotateRes = await totpPost(
+      new Request("http://localhost:3000/api/auth/2fa", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `veydris_session=${userSession}`,
+        },
+        body: JSON.stringify({
+          email: mfaEmail,
+          secret: rotatedSecret,
+          token: computeTotpToken(rotatedSecret),
           currentPassword: "AdminPassword123!",
         }),
       })
