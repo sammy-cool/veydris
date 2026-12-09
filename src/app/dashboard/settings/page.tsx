@@ -1826,8 +1826,8 @@ export default function SettingsPage() {
 
             {/* Code Snippet Box */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-300 font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-300 font-mono break-all min-w-0">
                   {getCiPlatformFileName(selectedCiPlatform)}
                 </span>
                 <Button

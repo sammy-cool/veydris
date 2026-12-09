@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Shield, Lock, Mail, ArrowRight, KeyRound, AlertCircle, Sparkles } from "lucide-react";
@@ -41,13 +41,17 @@ export default function LoginPage() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [publicRegEnabled, setPublicRegEnabled] = useState(true);
   const [rememberedEmail, setRememberedEmail] = useState<string | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try {
       const savedEmail = localStorage.getItem("veydris_last_email")?.trim();
       if (savedEmail) {
-        setEmail((prev) => prev || savedEmail);
         setRememberedEmail(savedEmail);
+        const inputEl = emailInputRef.current;
+        if (!inputEl || (!inputEl.value && document.activeElement !== inputEl)) {
+          setEmail((prev) => prev || savedEmail);
+        }
       }
     } catch {
       // Ignore storage access errors
@@ -209,6 +213,7 @@ export default function LoginPage() {
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
+                      ref={emailInputRef}
                       id="login-email"
                       name="email"
                       type="email"

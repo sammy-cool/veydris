@@ -48,11 +48,11 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await page.getByRole("tab", { name: "SAST & WAF Patch" }).click();
     await expect(page.getByText("0 Blockers")).toBeVisible();
 
-    const tooltipBtn = page.locator('button[aria-label^="Explain "]').first();
-    if (await tooltipBtn.count()) {
-      await tooltipBtn.click();
-      await expect(page.getByRole("tooltip")).toBeVisible();
-    }
+    const tooltipBtn = page.locator('button[aria-label^="What is "]').first();
+    await expect(tooltipBtn).toBeVisible();
+    await tooltipBtn.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
 
     await assertNoHorizontalOverflow(page, "/");
     expect(pageErrors).toEqual([]);
