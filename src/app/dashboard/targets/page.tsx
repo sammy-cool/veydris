@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
+import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
 import { TargetDto, VulnerabilityDto } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { getScoreGrade } from "@/lib/domain/calculator";
@@ -316,7 +317,7 @@ function renderSubdomainContent(
           return (
             <div
               key={item.fqdn}
-              className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-between gap-3 text-xs"
+              className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex flex-wrap items-center justify-between gap-3 text-xs"
             >
               <div className="space-y-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -648,7 +649,7 @@ export default function TargetsPage() {
   const avgScore =
     targets.length > 0
       ? Math.round(targets.reduce((acc, t) => acc + t.securityScore, 0) / targets.length)
-      : 100;
+      : null;
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -691,7 +692,9 @@ export default function TargetsPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <span className="text-xs text-slate-400">Average Security Posture</span>
-                <div className="text-2xl font-bold text-emerald-400 mt-1">{avgScore}/100</div>
+                <div className={`text-2xl font-bold mt-1 ${avgScore !== null ? "text-emerald-400" : "text-slate-300"}`}>
+                  {avgScore !== null ? `${avgScore}/100` : "—/100"}
+                </div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
                 <ShieldCheck className="w-5 h-5" />
@@ -775,7 +778,9 @@ export default function TargetsPage() {
 
         {/* Interactive Attack Path & Blast Radius Topology */}
         {viewMode === "topology" && (
-          <AttackPathGraph targets={targets} vulnerabilities={vulnerabilities} />
+          <WidgetErrorBoundary title="Attack Path Topology">
+            <AttackPathGraph targets={targets} vulnerabilities={vulnerabilities} />
+          </WidgetErrorBoundary>
         )}
 
         {/* Attack Surface Heatmap Matrix */}
@@ -865,7 +870,7 @@ export default function TargetsPage() {
                     </div>
 
                     {/* Active Issues Breakdown */}
-                    <div className="flex items-center justify-between pt-1 border-t border-navy-800/80 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-navy-800/80 text-xs">
                       <Link
                         href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(target.id)}`}
                         className="text-slate-400 hover:text-white flex items-center gap-1 text-[11px]"

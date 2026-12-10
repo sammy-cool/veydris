@@ -186,7 +186,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
         {/* Threat Payload Audits Table */}
         {audits.length > 0 && (
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+            <div className="text-xs font-semibold text-slate-300 flex flex-wrap items-center justify-between gap-2">
               <span>Simulated Attack Vector Inspection ({audits.length} Payloads)</span>
               <Badge variant="INFO">Breach &amp; Attack Simulation (BAS)</Badge>
             </div>

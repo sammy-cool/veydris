@@ -252,14 +252,14 @@ export default function SupplyChainPage() {
   );
 
   return (
-    <div className="min-h-screen bg-navy-950 text-slate-100 overflow-x-hidden">
+    <div className="min-h-screen bg-navy-950 text-slate-100">
       <TopHeader
         title="SBOM & Supply Chain Security (OWASP A06)"
         description="CycloneDX v1.5 Software Bill of Materials & CVE dependency auditing"
         glossaryKey="sbom"
       />
 
-      <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
         {/* Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -310,6 +310,17 @@ export default function SupplyChainPage() {
         )}
 
         {/* KPI Cards */}
+        {isLoading && !audit && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-busy="true">
+            {[1, 2, 3, 4].map((slot) => (
+              <Card key={slot} className="p-4 space-y-2 animate-pulse">
+                <div className="h-3 w-28 rounded bg-navy-800" />
+                <div className="h-7 w-16 rounded bg-navy-800" />
+                <div className="h-3 w-36 rounded bg-navy-800" />
+              </Card>
+            ))}
+          </div>
+        )}
         {audit && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card className="p-4 space-y-1">
@@ -549,7 +560,7 @@ export default function SupplyChainPage() {
             )}
           </Card>
         )}
-      </main>
+      </div>
     </div>
   );
 }

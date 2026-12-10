@@ -421,7 +421,7 @@ OPTIONS:
   --email <email>    Admin account email for recover-admin
   --password <pw>    New password (min ${AUTH_CONSTANTS.MIN_PASSWORD_LENGTH} chars) for recover-admin
   --disable-2fa      Clear lost TOTP/recovery codes during recover-admin
-  --profile <mode>   DAST Profile: FAST_RECON | OWASP_TOP_10 | FULL_DAST (default: OWASP_TOP_10)
+  --profile <mode>   DAST Profile: FAST_RECON | OWASP_TOP_10 | FULL_DAST | SSL_AUDIT (default: OWASP_TOP_10)
   --format <fmt>     Output format: table | json | sarif (default: table)
   --fail-on <sev>    Exit with code 1 if findings reach: BLOCKER | CRITICAL | MAJOR (default: BLOCKER)
   --output <file>    Optional path to write report output

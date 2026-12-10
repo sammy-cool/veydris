@@ -17,7 +17,7 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { BRAND } from "@/config/brand";
-import { APP_META } from "@/constants";
+import { APP_META, PERIMETER_CONSTANTS } from "@/constants";
 import { copyTextToClipboard } from "@/lib/utils";
 
 interface OpenApiOperation {
@@ -85,7 +85,7 @@ function parseOpenApiPaths(
       const op = methods[methodKey];
       const params = op.parameters?.map((p) => `?${p.name} (${p.description || p.in})`).join(" | ");
       const requestBody = buildExampleBody(op);
-      const isPublic = routePath === "/api/health" || routePath === "/api/badge" || routePath === "/api/docs";
+      const isPublic = PERIMETER_CONSTANTS.PUBLIC_API_PREFIXES.some((prefix) => routePath === prefix);
       const authHeader = isPublic ? "" : ` -H "Authorization: Bearer <API_KEY>"`;
       const bodyPart = requestBody ? ` -H "Content-Type: application/json" -d '${requestBody.replace(/\n\s*/g, " ")}'` : "";
 

@@ -135,6 +135,8 @@ export function OnboardingModal() {
     void loadProgress(controller.signal).then((stats) => {
       if (!controller.signal.aborted && stats && stats.targetsCount === 0) {
         timerId = setTimeout(() => {
+          // Do not interrupt if the user already opened Command Palette or another dialog
+          if (document.querySelector('[role="dialog"]')) return;
           setIsOpen(true);
         }, 350);
       }
@@ -231,7 +233,7 @@ export function OnboardingModal() {
                   <Button
                     size="sm"
                     variant={completed ? "outline" : "primary"}
-                    className="w-full sm:w-auto text-xs gap-1.5 min-h-[38px]"
+                    className="w-full sm:w-auto text-xs gap-1.5 min-h-[44px] sm:min-h-[38px]"
                   >
                     <span>{step.cta}</span>
                     <ArrowRight className="w-3.5 h-3.5" />

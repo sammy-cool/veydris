@@ -35,6 +35,7 @@ import { BRAND } from "@/config/brand";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin } from "@/config/rbac";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { TargetDto } from "@/types";
@@ -1022,35 +1023,37 @@ function StressTestContent() {
                 </CardHeader>
                 <CardContent className="p-5">
                   <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={result.timeline} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id="rpsGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
-                          </linearGradient>
-                        </defs>
-                        <XAxis dataKey="second" stroke="#64748b" fontSize={11} tickFormatter={(s) => `${s}s`} />
-                        <YAxis stroke="#64748b" fontSize={11} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: "#0f172a",
-                            borderColor: "#1e293b",
-                            borderRadius: "8px",
-                            fontSize: "12px",
-                          }}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="rps"
-                          name="Requests/sec"
-                          stroke="#3b82f6"
-                          strokeWidth={2}
-                          fillOpacity={1}
-                          fill="url(#rpsGrad)"
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
+                    <WidgetErrorBoundary title="Stress Trajectory Chart">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={result.timeline} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id="rpsGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
+                              <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                            </linearGradient>
+                          </defs>
+                          <XAxis dataKey="second" stroke="#64748b" fontSize={11} tickFormatter={(s) => `${s}s`} />
+                          <YAxis stroke="#64748b" fontSize={11} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: "#0f172a",
+                              borderColor: "#1e293b",
+                              borderRadius: "8px",
+                              fontSize: "12px",
+                            }}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="rps"
+                            name="Requests/sec"
+                            stroke="#3b82f6"
+                            strokeWidth={2}
+                            fillOpacity={1}
+                            fill="url(#rpsGrad)"
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </WidgetErrorBoundary>
                   </div>
                 </CardContent>
               </Card>

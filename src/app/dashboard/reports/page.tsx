@@ -101,6 +101,28 @@ function getControlBadgeVariant(status: string): "success" | "warning" | "CRITIC
   return "CRITICAL";
 }
 
+function computeReportPosture(
+  scopedTargets: ReportTargetItem[],
+  summary: ReportResponse["summary"] | undefined
+) {
+  const hasTargets = scopedTargets.length > 0;
+  const avgScore = hasTargets
+    ? Math.round(scopedTargets.reduce((acc, t) => acc + (t.securityScore || 0), 0) / scopedTargets.length)
+    : 0;
+  const grade = hasTargets ? getScoreGrade(avgScore) : "—";
+  const defconLevel = hasTargets
+    ? getDefconLevel(avgScore)
+    : { level: "STANDBY", status: "No Targets Audited", color: "text-slate-300 border-navy-700 bg-navy-900" };
+  const validSslCount = scopedTargets.filter((t) => t.sslStatus === "Valid").length;
+  const tlsValidPct = hasTargets ? Math.round((validSslCount / scopedTargets.length) * 100) : 0;
+  const totalVulns = summary?.totalVulnerabilities ?? 0;
+  const remediationRate =
+    totalVulns > 0 && summary
+      ? Math.round(((summary.resolvedVulnerabilities ?? 0) / totalVulns) * 100)
+      : 0;
+  return { hasTargets, avgScore, grade, defconLevel, validSslCount, tlsValidPct, remediationRate };
+}
+
 export default function ReportsPage() {
   const sessionUser = useCurrentUser();
   const [report, setReport] = useState<ReportResponse | null>(null);
@@ -291,23 +313,15 @@ export default function ReportsPage() {
     selectedTargetId === "ALL"
       ? allTargets
       : allTargets.filter((t) => t.id === selectedTargetId);
-  const avgScore =
-    scopedTargets.length > 0
-      ? Math.round(scopedTargets.reduce((acc, t) => acc + (t.securityScore || 0), 0) / scopedTargets.length)
-      : 0;
-  const grade = getScoreGrade(avgScore);
-  const defconLevel = getDefconLevel(avgScore);
-  const validSslCount = scopedTargets.filter((t) => t.sslStatus === "Valid").length;
-  const tlsValidPct =
-    scopedTargets.length > 0 ? Math.round((validSslCount / scopedTargets.length) * 100) : 0;
-
-  const remediationRate = report?.summary
-    ? Math.round(
-        ((report.summary.resolvedVulnerabilities ?? 0) /
-          Math.max(1, report.summary.totalVulnerabilities ?? 1)) *
-          100
-      )
-    : 0;
+  const {
+    hasTargets,
+    avgScore,
+    grade,
+    defconLevel,
+    validSslCount,
+    tlsValidPct,
+    remediationRate,
+  } = computeReportPosture(scopedTargets, report?.summary);
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -399,7 +413,7 @@ export default function ReportsPage() {
                 <h3 className="text-base font-bold text-white">Audit Dossier &amp; Compliance Center</h3>
               </div>
               <p className="text-xs text-slate-400">
-                Generate formal compliance documentation with live verified findings and CVSS telemetry directly from SQLite.
+                Generate formal compliance documentation with live verified findings and CVSS telemetry directly from persistent workspace storage.
               </p>
             </div>
 
@@ -509,8 +523,8 @@ export default function ReportsPage() {
 
         {/* Loading State */}
         {isLoading && (
-          <div className="text-center py-12 text-slate-500 text-sm">
-            Evaluating compliance controls against live SQLite database...
+          <div className="text-center py-12 text-slate-300 text-sm">
+            Evaluating compliance controls against live workspace database...
           </div>
         )}
 
@@ -546,19 +560,21 @@ export default function ReportsPage() {
                   </div>
 
                   {/* Letter Grade Badge */}
-                  <div className="flex items-center gap-4 shrink-0 bg-navy-950 p-4 rounded-xl border border-navy-800">
+                  <div className="flex flex-wrap items-center gap-4 shrink-0 w-full sm:w-auto bg-navy-950 p-4 rounded-xl border border-navy-800">
                     <div className="text-center">
-                      <div className="text-4xl font-black text-emerald-400 tracking-tight">
+                      <div className={`text-4xl font-black tracking-tight ${hasTargets ? "text-emerald-400" : "text-slate-300"}`}>
                         {grade}
                       </div>
                       <div className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">
                         Security Grade
                       </div>
                     </div>
-                    <div className="h-10 w-px bg-navy-800" />
-                    <div className="space-y-1">
-                      <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                        <span className="text-emerald-400">{avgScore}</span>
+                    <div className="h-10 w-px bg-navy-800 hidden sm:block" />
+                    <div className="space-y-1 min-w-0">
+                      <div className="text-xs font-bold text-white flex flex-wrap items-center gap-1.5">
+                        <span className={hasTargets ? "text-emerald-400" : "text-slate-300"}>
+                          {hasTargets ? avgScore : "—"}
+                        </span>
                         <span className="text-slate-400">/ 100 Posture Index</span>
                       </div>
                       <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${defconLevel.color}`}>
@@ -580,7 +596,15 @@ export default function ReportsPage() {
               </CardHeader>
               <CardContent className="p-6 space-y-4 text-xs text-slate-300 leading-relaxed">
                 <p>
-                  During the continuous testing window, {BRAND.name} Autonomous Security Platform conducted non-disruptive dynamic probes across <strong>{report?.summary?.totalTargets ?? 0} monitored target domains</strong>. The global perimeter posture score stands at <strong>{avgScore}/100 (Letter Grade {grade})</strong>, reflecting rigorous adherence to secure transmission baselines and perimeter hygiene.
+                  {hasTargets ? (
+                    <>
+                      During the continuous testing window, {BRAND.name} Autonomous Security Platform conducted non-disruptive dynamic probes across <strong>{report?.summary?.totalTargets ?? 0} monitored target domains</strong>. The global perimeter posture score stands at <strong>{avgScore}/100 (Letter Grade {grade})</strong>, reflecting rigorous adherence to secure transmission baselines and perimeter hygiene.
+                    </>
+                  ) : (
+                    <>
+                      No monitored targets are currently registered in this workspace. Register your first domain or API in Targets &amp; ASM to generate an empirical posture index, compliance rollup, and executive dossier.
+                    </>
+                  )}
                 </p>
                 <p>
                   A cumulative total of <strong>{report?.summary?.totalVulnerabilities ?? 0} findings</strong> were evaluated. Through automated regression verification and targeted remediation patch deployments, <strong>{report?.summary?.resolvedVulnerabilities ?? 0} issues have been successfully remediated and verified live</strong>, yielding an overall resolution efficacy rate of <strong>{remediationRate}%</strong>.

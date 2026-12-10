@@ -66,7 +66,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
       </div>
 
       {/* Navigation List */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <nav aria-label="SecOps console navigation" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
         <div className="mx-1 mb-3 px-2.5 py-2 rounded-lg bg-navy-900/90 border border-navy-800 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">

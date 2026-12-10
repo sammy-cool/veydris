@@ -22,7 +22,7 @@ export function Card({ children, className, ...props }: CardProps) {
 
 export function CardHeader({ children, className, ...props }: CardProps) {
   return (
-    <div className={cn("p-5 border-b border-navy-800 flex items-center justify-between", className)} {...props}>
+    <div className={cn("p-5 border-b border-navy-800 flex flex-wrap items-center justify-between gap-2", className)} {...props}>
       {children}
     </div>
   );
@@ -30,9 +30,9 @@ export function CardHeader({ children, className, ...props }: CardProps) {
 
 export function CardTitle({ children, className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
-    <h3 className={cn("text-base font-semibold text-white tracking-tight", className)} {...props}>
+    <h2 className={cn("text-base font-semibold text-white tracking-tight", className)} {...props}>
       {children}
-    </h3>
+    </h2>
   );
 }
 

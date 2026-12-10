@@ -8,7 +8,63 @@ import { Badge } from "@/components/ui/Badge";
 import { ScanJobDto } from "@/types";
 import { formatDuration, formatDate } from "@/lib/utils";
 
-export function RecentScansTable({ recentScans }: { recentScans: ScanJobDto[] }) {
+function renderRecentScanRows(recentScans: ScanJobDto[], isLoading: boolean) {
+  if (isLoading && recentScans.length === 0) {
+    return (
+      <tr>
+        <td colSpan={7} className="py-8 text-center text-slate-300">
+          Loading recent scan audits...
+        </td>
+      </tr>
+    );
+  }
+  if (recentScans.length === 0) {
+    return (
+      <tr>
+        <td colSpan={7} className="py-8 text-center text-slate-300">
+          No scans executed yet. Click &quot;New Scan&quot; to initiate audit.
+        </td>
+      </tr>
+    );
+  }
+  return recentScans.map((scan) => (
+    <tr key={scan.id} className="hover:bg-navy-850/50 transition-colors">
+      <td className="py-3.5 px-5 font-medium text-white">
+        <div className="flex items-center gap-2">
+          <Globe className="w-3.5 h-3.5 text-brand-400 shrink-0" />
+          <span>{scan.targetName}</span>
+        </div>
+      </td>
+      <td className="py-3.5 px-5 font-mono text-slate-400">{scan.profile}</td>
+      <td className="py-3.5 px-5">
+        <Badge variant={scan.status === "COMPLETED" ? "success" : "warning"}>
+          {scan.status}
+        </Badge>
+      </td>
+      <td className="py-3.5 px-5">
+        <span className="font-semibold text-white">{scan.findingsCount}</span> findings
+      </td>
+      <td className="py-3.5 px-5 font-mono text-slate-400">{formatDuration(scan.durationSec)}</td>
+      <td className="py-3.5 px-5 text-slate-400">{formatDate(scan.completedAt || scan.createdAt)}</td>
+      <td className="py-3.5 px-5 text-right">
+        <Link
+          href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(scan.targetId)}`}
+          className="inline-flex items-center justify-center min-h-[44px] sm:min-h-0 sm:h-8 px-2.5 text-[11px] font-medium rounded-lg border border-navy-700 text-slate-300 hover:bg-navy-800 hover:text-white transition-colors"
+        >
+          Triage Findings
+        </Link>
+      </td>
+    </tr>
+  ));
+}
+
+export function RecentScansTable({
+  recentScans,
+  isLoading = false,
+}: {
+  recentScans: ScanJobDto[];
+  isLoading?: boolean;
+}) {
   return (
     <Card>
       <CardHeader>
@@ -38,43 +94,7 @@ export function RecentScansTable({ recentScans }: { recentScans: ScanJobDto[] })
             </tr>
           </thead>
           <tbody className="divide-y divide-navy-800">
-            {recentScans.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-500">
-                  No scans executed yet. Click &quot;New Scan&quot; to initiate audit.
-                </td>
-              </tr>
-            ) : (
-              recentScans.map((scan) => (
-                <tr key={scan.id} className="hover:bg-navy-850/50 transition-colors">
-                  <td className="py-3.5 px-5 font-medium text-white">
-                    <div className="flex items-center gap-2">
-                      <Globe className="w-3.5 h-3.5 text-brand-400 shrink-0" />
-                      <span>{scan.targetName}</span>
-                    </div>
-                  </td>
-                  <td className="py-3.5 px-5 font-mono text-slate-400">{scan.profile}</td>
-                  <td className="py-3.5 px-5">
-                    <Badge variant={scan.status === "COMPLETED" ? "success" : "warning"}>
-                      {scan.status}
-                    </Badge>
-                  </td>
-                  <td className="py-3.5 px-5">
-                    <span className="font-semibold text-white">{scan.findingsCount}</span> findings
-                  </td>
-                  <td className="py-3.5 px-5 font-mono text-slate-400">{formatDuration(scan.durationSec)}</td>
-                  <td className="py-3.5 px-5 text-slate-400">{formatDate(scan.completedAt || scan.createdAt)}</td>
-                  <td className="py-3.5 px-5 text-right">
-                    <Link
-                      href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(scan.targetId)}`}
-                      className="inline-flex items-center justify-center min-h-[44px] sm:min-h-0 sm:h-8 px-2.5 text-[11px] font-medium rounded-lg border border-navy-700 text-slate-300 hover:bg-navy-800 hover:text-white transition-colors"
-                    >
-                      Triage Findings
-                    </Link>
-                  </td>
-                </tr>
-              ))
-            )}
+            {renderRecentScanRows(recentScans, isLoading)}
           </tbody>
         </table>
       </CardContent>

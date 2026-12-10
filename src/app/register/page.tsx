@@ -34,7 +34,7 @@ export default function RegisterPage() {
     }
 
     const controller = new AbortController();
-    fetch("/api/auth/session", { signal: controller.signal })
+    fetch("/api/auth/session?bootstrap=1", { signal: controller.signal })
       .then((res) => res.json().catch(() => null))
       .then((data) => {
         if (data?.setupRequired) {

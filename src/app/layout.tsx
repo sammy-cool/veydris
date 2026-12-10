@@ -22,6 +22,7 @@ function resolveMetadataBase(): URL | undefined {
 
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
+  alternates: { canonical: "/" },
   title: `${BRAND.name} | ${BRAND.tagline}`,
   description:
     "Open-source continuous dynamic security scanning (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat intelligence with zero external cost.",
@@ -40,6 +41,7 @@ export const metadata: Metadata = {
     title: `${BRAND.name} — ${BRAND.tagline}`,
     description:
       "Enterprise vulnerability triage, AST-based SAST analysis, automated crawler spidering, and FIRST CVSS v3.1 risk computation.",
+    url: BRAND.productionUrl,
     type: "website",
     locale: "en_US",
     siteName: `${BRAND.name} Security`,
@@ -84,7 +86,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
       </head>
-      <body className="min-h-screen bg-navy-950 text-slate-100 antialiased selection:bg-brand-500 selection:text-white overflow-x-hidden">
+      <body className="min-h-screen bg-navy-950 text-slate-100 antialiased selection:bg-brand-500 selection:text-white">
         {children}
         {telemetry.enabled && (
           <Script

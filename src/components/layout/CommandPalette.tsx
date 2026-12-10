@@ -311,7 +311,7 @@ export function CommandPalette() {
           )}
         </ul>
 
-        <div className="px-4 py-2 bg-navy-950 border-t border-navy-800 flex items-center justify-between text-[11px] text-slate-400">
+        <div className="px-4 py-2 bg-navy-950 border-t border-navy-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
           <span>Use ↑ ↓ to navigate, Enter to open</span>
           <span className="font-mono">Ctrl+K / Cmd+K</span>
         </div>

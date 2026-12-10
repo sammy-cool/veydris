@@ -1799,24 +1799,27 @@ export default function SettingsPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Scan Profile</label>
+                <label htmlFor="ci-scan-profile" className="text-xs font-medium text-slate-300">Scan Profile</label>
                 <select
+                  id="ci-scan-profile"
                   value={ciProfile}
                   onChange={(e) => setCiProfile(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+                  className="w-full min-h-[44px] sm:min-h-0 sm:h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
                 >
                   <option value="FAST_RECON">Fast Perimeter Recon</option>
                   <option value="OWASP_TOP_10">OWASP Top 10 Core Audit</option>
                   <option value="FULL_DAST">Full Comprehensive DAST</option>
+                  <option value="SSL_AUDIT">TLS / SSL Security Audit</option>
                 </select>
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Fail Pipeline On</label>
+                <label htmlFor="ci-fail-on" className="text-xs font-medium text-slate-300">Fail Pipeline On</label>
                 <select
+                  id="ci-fail-on"
                   value={ciFailOn}
                   onChange={(e) => setCiFailOn(e.target.value as "CRITICAL" | "HIGH")}
-                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+                  className="w-full min-h-[44px] sm:min-h-0 sm:h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
                 >
                   <option value="CRITICAL">Critical Severity Findings Only</option>
                   <option value="HIGH">Critical OR High Severity Findings</option>
@@ -2566,13 +2569,13 @@ function DatabaseMaintenanceCard({
         <div>
           <CardTitle className="flex items-center gap-2 text-white">
             <Database className="w-4 h-4 text-brand-400" />
-            SQLite Local Telemetry &amp; Database Maintenance
+            Workspace Database Telemetry &amp; Maintenance
           </CardTitle>
           <p className="text-xs text-slate-400 mt-0.5">
-            Manage local database state, restore baseline demo targets, and purge stale scan jobs.
+            Manage persistent SQLite / Turso workspace state, backups, and telemetry retention.
           </p>
         </div>
-        <Badge variant="warning">Zero CC / Local Storage</Badge>
+        <Badge variant="warning">Zero CC / Persistent DB</Badge>
       </CardHeader>
       <CardContent className="p-5 space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
@@ -2608,13 +2611,14 @@ function DatabaseMaintenanceCard({
               Upload a previously exported Veydris JSON backup snapshot to restore targets and custom rules with cryptographic verification.
             </p>
           </div>
-          <label className="inline-flex items-center justify-center h-8 px-3 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 cursor-pointer transition-colors whitespace-nowrap gap-1.5">
+          <label className="inline-flex items-center justify-center min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 cursor-pointer transition-colors whitespace-nowrap gap-1.5 focus-within:ring-2 focus-within:ring-brand-500">
             <Upload className={`w-3.5 h-3.5 text-cyan-400 ${restoring ? "animate-spin" : ""}`} />
             <span>{restoring ? "Restoring..." : "Upload & Restore"}</span>
             <input
               type="file"
+              aria-label="Upload JSON backup snapshot"
               accept=".json,application/json"
-              className="hidden"
+              className="sr-only"
               disabled={restoring}
               onChange={onRestoreFile}
             />
@@ -2645,7 +2649,7 @@ function DatabaseMaintenanceCard({
               Reset &amp; Re-seed Baseline Telemetry
             </div>
             <p className="text-xs text-slate-400 max-w-lg">
-              Cleans all current scan records and reloads pristine OWASP Top 10 findings, production targets, and compliance scorecards into SQLite.
+              Cleans current workspace scan records and reloads OWASP Top 10 findings, production targets, and compliance scorecards into persistent database storage.
             </p>
           </div>
           <Button

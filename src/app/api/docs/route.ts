@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { BRAND } from "@/config/brand";
-import { APP_META } from "@/constants";
+import { APP_META, AUTH_CONSTANTS, SCANNER_CONSTANTS } from "@/constants";
 
 export async function GET() {
   const openApiSpec = {
@@ -42,6 +42,14 @@ export async function GET() {
             },
             "503": { description: "Database or engine failure" },
           },
+        },
+      },
+      "/api/docs": {
+        get: {
+          summary: "OpenAPI 3.1.0 JSON Specification",
+          description: "Serves the live OpenAPI 3.1.0 schema documenting all Veydris REST endpoints.",
+          tags: ["System"],
+          responses: { "200": { description: "OpenAPI specification document" } },
         },
       },
       "/api/badge": {
@@ -103,7 +111,21 @@ export async function GET() {
           responses: {
             "201": { description: "Target successfully registered" },
             "400": { description: "Invalid URL or missing fields" },
+            "409": { description: "Duplicate target URL in workspace" },
           },
+        },
+        patch: {
+          summary: "Update Target Details",
+          description: "Updates target name, URL (SSRF-validated), or environment.",
+          tags: ["Attack Surface Management"],
+          responses: { "200": { description: "Target updated" }, "404": { description: "Target not found" } },
+        },
+        delete: {
+          summary: "Delete Monitored Target",
+          description: "Removes a target and associated findings/scans by ?id=.",
+          tags: ["Attack Surface Management"],
+          parameters: [{ name: "id", in: "query", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Target deleted" }, "404": { description: "Target not found" } },
         },
       },
       "/api/scans": {
@@ -128,7 +150,8 @@ export async function GET() {
                   properties: {
                     targetId: { type: "string", description: "Existing workspace target ID (provide targetId or targetUrl)" },
                     targetUrl: { type: "string", example: "https://api.example.com", description: "Target URL to scan (auto-registers target if omitted targetId)" },
-                    profile: { type: "string", enum: ["FAST_RECON", "OWASP_TOP_10", "FULL_DAST", "SSL_AUDIT"], example: "OWASP_TOP_10" },
+                    profile: { type: "string", enum: [...SCANNER_CONSTANTS.SCAN_PROFILES], example: "OWASP_TOP_10" },
+                    wait: { type: "boolean", default: false, description: "Wait synchronously for completion (or pass ?wait=true)" },
                     mockMode: { type: "boolean", default: false },
                   },
                 },
@@ -144,6 +167,12 @@ export async function GET() {
         },
       },
       "/api/code-analysis": {
+        get: {
+          summary: "List SAST Audit History",
+          description: "Retrieves persisted AST static code analyses for the active workspace.",
+          tags: ["SAST & Code Quality"],
+          responses: { "200": { description: "List of workspace SAST audits" } },
+        },
         post: {
           summary: "AST-Based SAST Analysis",
           description: "Traverses real TypeScript / JavaScript syntax tree (ts.createSourceFile) to detect security vulnerabilities and code smells with zero regex false positives.",
@@ -166,6 +195,13 @@ export async function GET() {
           responses: {
             "201": { description: "Quality gate status, AST findings, and saved analysis record" },
           },
+        },
+        delete: {
+          summary: "Delete SAST Audit Record",
+          description: "Removes a saved SAST analysis record by ?id=.",
+          tags: ["SAST & Code Quality"],
+          parameters: [{ name: "id", in: "query", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Analysis deleted" }, "404": { description: "Record not found" } },
         },
       },
       "/api/stress-test": {
@@ -405,6 +441,7 @@ export async function GET() {
       },
       "/api/oast/callback": {
         get: { summary: "Out-of-Band SSRF Canary Collector", description: "Records blind SSRF HTTP interaction tokens for DAST verification.", tags: ["DAST Scanner"], responses: { "200": { description: "Interaction recorded" }, "400": { description: "Invalid token" } } },
+        post: { summary: "Out-of-Band SSRF Canary Collector (POST)", description: "Accepts blind SSRF HTTP POST callbacks for DAST verification.", tags: ["DAST Scanner"], responses: { "200": { description: "Interaction recorded" }, "400": { description: "Invalid token" } } },
       },
     },
     components: {
@@ -417,7 +454,7 @@ export async function GET() {
         cookieAuth: {
           type: "apiKey",
           in: "cookie",
-          name: "veydris_session",
+          name: AUTH_CONSTANTS.SESSION_COOKIE_NAME,
           description: "HMAC-SHA256 signed HttpOnly browser session cookie.",
         },
       },
@@ -432,7 +469,7 @@ export async function GET() {
               type: "object",
               properties: {
                 status: { type: "string", example: "connected" },
-                driver: { type: "string", example: "SQLite (WAL mode)" },
+                driver: { type: "string", example: "SQLite (WAL mode) | Turso (libSQL Cloud)" },
                 latencyMs: { type: "integer", example: 1 },
               },
             },
@@ -445,6 +482,10 @@ export async function GET() {
                 nucleiRuleEngine: { type: "string", example: "active" },
                 cvss31Calculator: { type: "string", example: "active" },
                 stressWorkerPool: { type: "string", example: "active" },
+                totp2fa: { type: "string", example: "active" },
+                auditTrail: { type: "string", example: "active" },
+                sseEventBus: { type: "string", example: "active" },
+                hotfixPatchGenerator: { type: "string", example: "active" },
               },
             },
           },

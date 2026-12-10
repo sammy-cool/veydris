@@ -34,6 +34,7 @@ import { DashboardStatsDto, ScanJobDto, TargetDto, ScanProfile } from "@/types";
 import { DefconThreatBanner } from "@/components/dashboard/DefconThreatBanner";
 import { PostureMetricCard } from "@/components/dashboard/PostureMetricCard";
 import { RecentScansTable } from "@/components/dashboard/RecentScansTable";
+import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
 import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
@@ -487,31 +488,33 @@ export default function DashboardOverviewPage() {
                 {pieData.reduce((sum, item) => sum + item.value, 0) === 0 ? (
                   <p className="text-xs text-slate-400">Zero active vulnerabilities recorded.</p>
                 ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={pieData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={45}
-                      outerRadius={70}
-                      paddingAngle={4}
-                      dataKey="value"
-                    >
-                      {pieData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#0f172a",
-                        borderColor: "#1e293b",
-                        borderRadius: "8px",
-                        fontSize: "12px",
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
+                <WidgetErrorBoundary title="Severity Distribution Chart">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={pieData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={45}
+                        outerRadius={70}
+                        paddingAngle={4}
+                        dataKey="value"
+                      >
+                        {pieData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0f172a",
+                          borderColor: "#1e293b",
+                          borderRadius: "8px",
+                          fontSize: "12px",
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </WidgetErrorBoundary>
                 )}
               </div>
 
@@ -542,7 +545,7 @@ export default function DashboardOverviewPage() {
         <SonarQualityGateBanner stats={stats} />
 
         {/* Recent Scan Jobs Table (Figma Row 3) */}
-        <RecentScansTable recentScans={recentScans} />
+        <RecentScansTable recentScans={recentScans} isLoading={stats === null && !dashboardError} />
       </div>
 
       {/* New Scan Modal */}
@@ -657,35 +660,37 @@ function PostureTrendCard({ stats }: { stats: DashboardStatsDto | null }) {
             <p className="text-xs text-slate-400">Run your first scan to populate 30-day posture history.</p>
           )}
           {stats && stats.postureTrends.length > 0 && (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={stats.postureTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickLine={false} />
-                <YAxis domain={[50, 100]} stroke="#64748b" fontSize={11} tickLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "#0f172a",
-                    borderColor: "#1e293b",
-                    borderRadius: "8px",
-                    fontSize: "12px",
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="score"
-                  name="Security Score"
-                  stroke="#3b82f6"
-                  strokeWidth={2}
-                  fillOpacity={1}
-                  fill="url(#scoreGrad)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            <WidgetErrorBoundary title="Posture Trend Chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={stats.postureTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickLine={false} />
+                  <YAxis domain={[50, 100]} stroke="#64748b" fontSize={11} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#0f172a",
+                      borderColor: "#1e293b",
+                      borderRadius: "8px",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="score"
+                    name="Security Score"
+                    stroke="#3b82f6"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#scoreGrad)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </WidgetErrorBoundary>
           )}
         </div>
       </CardContent>

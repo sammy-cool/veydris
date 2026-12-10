@@ -32,6 +32,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
       {/* Modal Dialog */}
       <div
         ref={dialogRef}
+        data-dialog-surface
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
@@ -43,7 +44,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
       >
         <div className="flex items-start justify-between gap-2 pb-4 border-b border-navy-800 shrink-0">
           <div className="min-w-0 pr-2">
-            <h2 id={titleId} className="text-lg font-semibold text-white truncate">{title}</h2>
+            <h2 id={titleId} className="text-lg font-semibold text-white break-words">{title}</h2>
             {description && <p className="text-xs text-slate-400 mt-1">{description}</p>}
           </div>
           <button

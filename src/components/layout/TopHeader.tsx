@@ -196,10 +196,11 @@ export function TopHeader({
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            aria-label="Search CVEs or endpoints"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search CVEs or endpoints... (↵)"
-            className="w-56 lg:w-64 h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+            className="w-56 lg:w-64 h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-brand-500 transition-colors"
           />
         </form>
 
@@ -331,7 +332,7 @@ export function TopHeader({
                 <Link
                   href="/dashboard/vulnerabilities"
                   onClick={() => setShowNotifications(false)}
-                  className="text-xs text-brand-400 hover:text-brand-300 font-semibold inline-flex items-center gap-1"
+                  className="text-xs text-brand-400 hover:text-brand-300 font-semibold inline-flex items-center justify-center min-h-[44px] sm:min-h-[32px] px-2 gap-1"
                 >
                   <span>Open Findings Triage Console</span>
                   <ArrowRight className="w-3 h-3" />

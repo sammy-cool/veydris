@@ -339,7 +339,7 @@ export default function ScansPage() {
   const avgDuration =
     scans.length > 0
       ? Math.round(scans.reduce((acc, s) => acc + s.durationSec, 0) / scans.length)
-      : 0;
+      : null;
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -380,7 +380,7 @@ export default function ScansPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <span className="text-xs text-slate-400">Average Audit Duration</span>
-                <div className="text-2xl font-bold text-slate-200 mt-1">{avgDuration}s</div>
+                <div className="text-2xl font-bold text-slate-200 mt-1">{avgDuration !== null ? `${avgDuration}s` : "—"}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
                 <Clock className="w-5 h-5" />

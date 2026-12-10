@@ -22,7 +22,9 @@ import { getButtonClassName } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
+import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
 import { BRAND } from "@/config/brand";
+import { APP_META } from "@/constants";
 
 export default function LandingPage() {
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
@@ -33,8 +35,9 @@ export default function LandingPage() {
 
   const dockerCommand = `docker run -d -p 3000:3000 ${BRAND.dockerImage}`;
 
-  const handleCopyDocker = () => {
-    void copyTextToClipboard(dockerCommand);
+  const handleCopyDocker = async () => {
+    const ok = await copyTextToClipboard(dockerCommand);
+    if (!ok) return;
     setCopiedDocker(true);
     setTimeout(() => setCopiedDocker(false), 2000);
   };
@@ -45,10 +48,11 @@ export default function LandingPage() {
     }
   }, []);
 
-  const handleCopyCurl = () => {
-    void copyTextToClipboard(
+  const handleCopyCurl = async () => {
+    const ok = await copyTextToClipboard(
       `curl -X POST ${hostUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "${BRAND.productionUrl}", "profile": "OWASP_TOP_10"}'`
     );
+    if (!ok) return;
     setCopiedCurl(true);
     setTimeout(() => setCopiedCurl(false), 2000);
   };
@@ -56,7 +60,7 @@ export default function LandingPage() {
   const faqs = [
     {
       q: `Is ${BRAND.name} really 100% free with no credit card required?`,
-      a: `Yes. ${BRAND.name} is designed to be completely free and open-source. The local scanner engine runs directly in your environment with SQLite and TypeScript, requiring zero cloud dependencies or paid APIs.`,
+      a: `Yes. ${BRAND.name} is designed to be completely free and open-source. The scanner runs directly in your environment with TypeScript and SQLite WAL or Turso libSQL storage, requiring zero paid APIs or credit cards.`,
     },
     {
       q: `What types of security scans does ${BRAND.name} execute?`,
@@ -99,7 +103,7 @@ export default function LandingPage() {
             <div className="lg:col-span-7 text-center lg:text-left space-y-5 min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium max-w-full">
                 <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse shrink-0" />
-                <span className="truncate">{BRAND.name} v1.0.0 • Autonomous AppSec &amp; DevSecOps • 100% Free</span>
+                <span className="truncate">{BRAND.name} v{APP_META.version} • Autonomous AppSec &amp; DevSecOps • 100% Free</span>
                 <InfoTooltip glossaryKey="devsecops" />
               </div>
 
@@ -195,7 +199,9 @@ export default function LandingPage() {
 
             {/* Right: Interactive 3D Threat Shield Canvas */}
             <div className="lg:col-span-5 min-w-0">
-              <ThreatShield3D activeTab={activeHeroTab} onSelectTab={setActiveHeroTab} />
+              <WidgetErrorBoundary title="3D Threat Shield">
+                <ThreatShield3D activeTab={activeHeroTab} onSelectTab={setActiveHeroTab} />
+              </WidgetErrorBoundary>
             </div>
           </div>
 
@@ -289,7 +295,7 @@ export default function LandingPage() {
                   <InfoTooltip glossaryKey="compliance" />
                 </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Instant mapping to OWASP Top 10 (2021) and SOC 2 Type II audit scorecards with one-click PDF, JSON, and CSV exports.
+                  Instant mapping to OWASP Top 10 (2021), SOC 2 Type II, ISO 27001, PCI-DSS v4.0, and HIPAA readiness scorecards with Print-to-PDF, SARIF, JSON, and CSV exports.
                 </p>
               </CardContent>
             </Card>
@@ -320,7 +326,7 @@ export default function LandingPage() {
                 </div>
                 <div className="flex items-center gap-3 text-sm text-slate-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>Configurable scan profiles (Fast Recon, Full DAST, SSL Audit)</span>
+                  <span>Configurable scan profiles (Fast Recon, OWASP Top 10, Full DAST, SSL Audit)</span>
                 </div>
               </div>
             </div>
@@ -396,7 +402,7 @@ export default function LandingPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>SQLite local persistent storage</span>
+                    <span>Persistent SQLite WAL / Turso libSQL storage</span>
                   </div>
                 </div>
                 <Link
@@ -433,7 +439,7 @@ export default function LandingPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>SOC 2 & ISO 27001 readiness exports</span>
+                    <span>SOC 2, ISO 27001, PCI-DSS &amp; HIPAA readiness exports</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />

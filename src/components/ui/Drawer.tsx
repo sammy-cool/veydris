@@ -277,7 +277,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
               const patches = generateRemediationPatches(vulnerability.title, vulnerability.cweId);
               return (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-xs font-semibold text-brand-300 uppercase tracking-wider flex items-center gap-2">
                       <Code2 className="w-4 h-4 text-brand-400" />
                       One-Click Framework Patch Diffs
