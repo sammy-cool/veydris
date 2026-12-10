@@ -1,13 +1,18 @@
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 
-function isReservedIPv4PairOrPrefix(p0: number, p1: number, p2: number): boolean {
+function isReservedRangeIPv4(p0: number, p1: number): boolean {
   if (p0 === 0 || p0 === 10 || p0 === 127 || p0 >= 224) return true;
   if (p0 === 169 && p1 === 254) return true;
   if (p0 === 172 && p1 >= 16 && p1 <= 31) return true;
   if (p0 === 192 && p1 === 168) return true;
   if (p0 === 100 && p1 >= 64 && p1 <= 127) return true;
-  if (p0 === 198 && (p1 === 18 || p1 === 19)) return true; // Benchmarking (198.18.0.0/15)
+  return p0 === 198 && (p1 === 18 || p1 === 19);
+}
+
+function isReservedIPv4PairOrPrefix(p0: number, p1: number, p2: number): boolean {
+  if (isReservedRangeIPv4(p0, p1)) return true;
+  if (p0 === 192 && p1 === 88 && p2 === 99) return true; // 6to4 relay anycast (192.88.99.0/24)
   return (
     (p0 === 192 && p1 === 0 && (p2 === 0 || p2 === 2)) ||
     (p0 === 198 && p1 === 51 && p2 === 100) ||
@@ -102,8 +107,8 @@ function isPrivateIPv6(ip: string): boolean {
   const top16 = Number((addr >> 112n) & 0xffffn);
   // fc00::/7 (Unique Local Addresses: fc00..fdff)
   if ((top16 & 0xfe00) === 0xfc00) return true;
-  // fe80::/10 (Link-Local: fe80..febf)
-  if ((top16 & 0xffc0) === 0xfe80) return true;
+  // fe80::/10 (Link-Local: fe80..febf) and fec0::/10 (Deprecated Site-Local: fec0..feff)
+  if ((top16 & 0xffc0) === 0xfe80 || (top16 & 0xffc0) === 0xfec0) return true;
   // ff00::/8 (Multicast)
   if ((top16 & 0xff00) === 0xff00) return true;
   // 2002::/16 (6to4 tunneling)

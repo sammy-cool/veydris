@@ -126,7 +126,7 @@ function getMockCrawlResult(targetUrl: string, baseOrigin: string): CrawlResult 
     { url: `${baseOrigin}/`, method: "GET", source: "anchor", statusCode: 200, parameterNames: [] },
     { url: `${baseOrigin}/api/v1/search`, method: "GET", source: "form", statusCode: 200, parameterNames: ["q", "page"] },
     { url: `${baseOrigin}/auth/login`, method: "POST", source: "form", statusCode: 200, parameterNames: ["username", "password"] },
-    { url: `${baseOrigin}/dashboard/overview`, method: "GET", source: "anchor", statusCode: 200, parameterNames: [] },
+    { url: `${baseOrigin}/dashboard`, method: "GET", source: "anchor", statusCode: 200, parameterNames: [] },
     { url: `${baseOrigin}/api/health`, method: "GET", source: "script", statusCode: 200, parameterNames: [] },
   ];
   return {

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
-import { parseJsonBody } from "@/lib/api/apiResponse";
+import { parseJsonBody, clampPaginationLimit, escapeCsvCell } from "@/lib/api/apiResponse";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import { findTargetById } from "@/lib/repositories/targetRepository";
 import {
@@ -44,13 +44,6 @@ const createVulnerabilityBodySchema = z.object({
   remediation: z.string().max(10_000).nullable().optional(),
 });
 
-function toCsvCell(val: string | number | null | undefined): string {
-  if (val === null || val === undefined) return '""';
-  const raw = String(val);
-  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return `"${neutralized.replace(/"/g, '""')}"`;
-}
-
 export async function GET(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
@@ -60,7 +53,7 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
-    const limit = Math.min(250, Math.max(1, parseInt(searchParams.get("limit") || "100", 10) || 100));
+    const limit = clampPaginationLimit(searchParams.get("limit"), 100, 250);
 
     const { total, items } = await queryVulnerabilities(
       {
@@ -78,16 +71,16 @@ export async function GET(req: Request) {
       const csvHeader = ["ID", "Target", "Title", "Severity", "CVSS", "Status", "Affected URL", "CVE", "CWE", "Detected At"];
       const rows = items.map((v) =>
         [
-          toCsvCell(v.id),
-          toCsvCell(v.targetName),
-          toCsvCell(v.title),
-          toCsvCell(v.severity),
-          toCsvCell(v.cvssScore),
-          toCsvCell(v.status),
-          toCsvCell(v.affectedUrl),
-          toCsvCell(v.cveId || ""),
-          toCsvCell(v.cweId || ""),
-          toCsvCell(v.detectedAt),
+          escapeCsvCell(v.id),
+          escapeCsvCell(v.targetName),
+          escapeCsvCell(v.title),
+          escapeCsvCell(v.severity),
+          escapeCsvCell(v.cvssScore),
+          escapeCsvCell(v.status),
+          escapeCsvCell(v.affectedUrl),
+          escapeCsvCell(v.cveId || ""),
+          escapeCsvCell(v.cweId || ""),
+          escapeCsvCell(v.detectedAt),
         ].join(",")
       );
       const csvContent = [csvHeader.join(","), ...rows].join("\r\n");

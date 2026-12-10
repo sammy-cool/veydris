@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { BRAND } from "@/config/brand";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -89,7 +90,12 @@ export function computeTotpToken(secretBase32: string, timeSec: number = Math.fl
   return tokenNum.toString().padStart(6, "0");
 }
 
-const usedTotpSteps = new Map<string, number>();
+interface UsedTotpEntry {
+  step: number;
+  expiresAt: number;
+}
+
+const usedTotpSteps = new Map<string, UsedTotpEntry>();
 
 function matchTotpStep(token: string, secretBase32: string, windowSteps: number): number | null {
   const cleanToken = typeof token === "string" ? token.trim() : "";
@@ -129,21 +135,31 @@ export function verifyAndConsumeTotpToken(
   if (matchedStep === null) return false;
 
   const key = `${scopeKey}:${crypto.createHash("sha256").update(secretBase32).digest("hex").slice(0, 12)}`;
-  const lastStep = usedTotpSteps.get(key);
-  if (typeof lastStep === "number" && matchedStep <= lastStep) {
+  const now = Date.now();
+  const existing = usedTotpSteps.get(key);
+  if (existing && matchedStep <= existing.step && existing.expiresAt > now) {
     return false;
   }
-  if (usedTotpSteps.size > 5000) {
-    usedTotpSteps.clear();
+  if (usedTotpSteps.size >= 5000) {
+    for (const [k, entry] of usedTotpSteps.entries()) {
+      if (entry.expiresAt <= now) {
+        usedTotpSteps.delete(k);
+      }
+    }
+    if (usedTotpSteps.size >= 5000) {
+      const oldestKey = usedTotpSteps.keys().next().value;
+      if (oldestKey) usedTotpSteps.delete(oldestKey);
+    }
   }
-  usedTotpSteps.set(key, matchedStep);
+  const ttlMs = (windowSteps + 2) * 30 * 1000;
+  usedTotpSteps.set(key, { step: matchedStep, expiresAt: now + ttlMs });
   return true;
 }
 
 /**
  * Generates an otpauth:// URI for authenticator QR apps (Google Authenticator, Authy, 1Password).
  */
-export function generateTotpUri(userEmail: string, secretBase32: string, issuer = "Veydris Security"): string {
+export function generateTotpUri(userEmail: string, secretBase32: string, issuer = BRAND.name): string {
   const cleanEmail = encodeURIComponent(userEmail);
   const cleanIssuer = encodeURIComponent(issuer);
   return `otpauth://totp/${cleanIssuer}:${cleanEmail}?secret=${secretBase32}&issuer=${cleanIssuer}&algorithm=SHA1&digits=6&period=30`;

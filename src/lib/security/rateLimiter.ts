@@ -126,7 +126,7 @@ export async function checkPersistentRateLimit(
 }
 
 /**
- * Extracts and validates client IP identifier safely using proxy headers (prefers CDN/rightmost hop).
+ * Extracts and validates the client IP identifier using trusted edge proxy headers and RFC 7239 forwarding chains.
  */
 export function getClientIp(req: Request): string {
   const realIp = req.headers.get("cf-connecting-ip")?.trim() || req.headers.get("x-real-ip")?.trim();

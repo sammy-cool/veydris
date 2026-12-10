@@ -127,32 +127,6 @@ export async function createCustomRuleRecord(data: {
   });
 }
 
-export async function listTeamMembers() {
-  return prisma.teamMember.findMany({ orderBy: { createdAt: "asc" } });
-}
-
-export async function findTeamMemberByEmail(email: string) {
-  return prisma.teamMember.findUnique({ where: { email } });
-}
-
-export async function findTeamMemberById(id: string) {
-  return prisma.teamMember.findUnique({ where: { id } });
-}
-
-export async function createTeamMemberRecord(data: {
-  name: string;
-  email: string;
-  role: string;
-  roleBadge: string;
-  status: string;
-}) {
-  return prisma.teamMember.create({ data });
-}
-
-export async function deleteTeamMemberById(id: string) {
-  return prisma.teamMember.delete({ where: { id } });
-}
-
 export async function getOrCreateWebhookConfig(
   workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
 ) {

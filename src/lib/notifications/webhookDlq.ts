@@ -27,9 +27,8 @@ const dlqStore = globalDlq.__veydris_webhook_dlq ?? new Map<string, DlqItem>();
 const MAX_DLQ_ENTRIES = 1000;
 let isProcessingRetries = false;
 
-if (process.env.NODE_ENV !== "production") {
-  globalDlq.__veydris_webhook_dlq = dlqStore;
-}
+// Always share across Next.js route chunks in both production and development
+globalDlq.__veydris_webhook_dlq = dlqStore;
 
 function applyDlqRetryFailure(item: DlqItem, errorMessage: string): boolean {
   item.attempts++;

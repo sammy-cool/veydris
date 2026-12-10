@@ -3,7 +3,14 @@ import { createTargetSchema } from "@/schemas";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { enforceRbac } from "@/lib/auth/rbac";
-import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
+import {
+  parseJsonBody,
+  isPrismaNotFoundError,
+  isPrismaUniqueConstraintError,
+  clampPaginationLimit,
+  apiError,
+} from "@/lib/api/apiResponse";
+import { logger } from "@/lib/logger";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import {
@@ -24,10 +31,7 @@ export async function GET(req: Request) {
 
     const url = new URL(req.url);
     const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);
-    const limit = Math.min(
-      250,
-      Math.max(1, Number.parseInt(url.searchParams.get("limit") || "100", 10) || 100)
-    );
+    const limit = clampPaginationLimit(url.searchParams.get("limit"), 100, 250);
 
     const { total, items } = await listTargetsWithSummary(page, limit, rbac.auth.workspaceId);
 
@@ -130,7 +134,14 @@ export async function POST(req: Request) {
     );
 
     return NextResponse.json({ ...target, probeDetails: probe }, { status: 201 });
-  } catch {
+  } catch (err) {
+    if (isPrismaUniqueConstraintError(err)) {
+      return NextResponse.json(
+        { error: "Target with this URL is already registered in your workspace." },
+        { status: 409 }
+      );
+    }
+    logger.error("Failed to create target", { error: err });
     return NextResponse.json(
       { error: "Failed to create target" },
       { status: 500 }

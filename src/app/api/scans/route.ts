@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { scanOrchestrator } from "@/lib/scanner/orchestrator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { enforceRbac } from "@/lib/auth/rbac";
-import { parseJsonBody } from "@/lib/api/apiResponse";
+import { parseJsonBody, clampPaginationLimit } from "@/lib/api/apiResponse";
+import { SCANNER_CONSTANTS } from "@/constants";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
@@ -30,7 +31,7 @@ export async function GET(req: Request) {
 
     const url = new URL(req.url);
     const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10) || 50));
+    const limit = clampPaginationLimit(url.searchParams.get("limit"), 50, 100);
 
     const { total, items } = await queryScans(page, limit, rbac.auth.workspaceId);
 
@@ -162,7 +163,7 @@ async function executeScanJob(
   }
 }
 
-const VALID_SCAN_PROFILES: readonly ScanProfile[] = ["FAST_RECON", "OWASP_TOP_10", "FULL_DAST", "SSL_AUDIT"];
+const VALID_SCAN_PROFILES: readonly ScanProfile[] = SCANNER_CONSTANTS.SCAN_PROFILES;
 
 async function resolveValidatedScanTarget(params: {
   targetId: unknown;

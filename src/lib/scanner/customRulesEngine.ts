@@ -169,6 +169,19 @@ export function hasNestedQuantifier(pattern: string): boolean {
     if (step.nestedDetected) return true;
     i = step.nextIndex;
   }
+
+  // Also reject multiple ungrouped greedy wildcards (e.g. `.*.*.*c`, `.+.+.+`) that cause polynomial ReDoS backtracking
+  let wildcardQuantifiers = 0;
+  for (let idx = 0; idx + 1 < pattern.length; idx++) {
+    if (pattern[idx] === "\\") {
+      idx++;
+      continue;
+    }
+    if (pattern[idx] === "." && (pattern[idx + 1] === "*" || pattern[idx + 1] === "+")) {
+      wildcardQuantifiers++;
+      if (wildcardQuantifiers >= 3) return true;
+    }
+  }
   return false;
 }
 

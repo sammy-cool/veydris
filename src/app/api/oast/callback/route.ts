@@ -34,7 +34,7 @@ export async function GET(req: Request) {
     const recorded = OastManager.recordInteraction(
       token,
       "HTTP",
-      req.headers.get("x-forwarded-for") || undefined,
+      clientIp,
       sanitizedHeaders
     );
 

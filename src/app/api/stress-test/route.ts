@@ -4,6 +4,7 @@ import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
+import { SCANNER_CONSTANTS } from "@/constants";
 import { TrafficPattern, AdvancedAttackVector, GeoRegion, StressTestResult } from "@/lib/stress/types";
 
 const VALID_PATTERNS: readonly TrafficPattern[] = ["CONSTANT_LOAD", "SPIKE_BURST", "STEP_RAMP_UP", "CHAOS_JITTER"];
@@ -48,7 +49,13 @@ function sanitizeStressHeaders(raw: unknown): Record<string, string> | undefined
 function sanitizeBaselineResult(raw: unknown): StressTestResult | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
-  if (typeof obj.requestsPerSec !== "number" || typeof obj.latencyStats !== "object" || obj.latencyStats === null) {
+  const hasCurrentShape =
+    typeof obj.rps === "number" && typeof obj.latency === "object" && obj.latency !== null;
+  const hasLegacyShape =
+    typeof obj.requestsPerSec === "number" &&
+    typeof obj.latencyStats === "object" &&
+    obj.latencyStats !== null;
+  if (!hasCurrentShape && !hasLegacyShape) {
     return undefined;
   }
   return raw as StressTestResult;
@@ -120,6 +127,13 @@ export async function POST(req: Request) {
     const parsedSla = parseFloat(String(targetSla));
     const safeSla = !Number.isNaN(parsedSla) && parsedSla >= 90 && parsedSla <= 99.999 ? parsedSla : 99.9;
     const safeMethod = pickAllowed(String(httpMethod).toUpperCase(), ["GET", "POST", "HEAD"] as const, "GET");
+
+    if (typeof payload === "string" && payload.length > SCANNER_CONSTANTS.MAX_STRESS_PAYLOAD_BYTES) {
+      return NextResponse.json(
+        { error: `Custom payload exceeds ${SCANNER_CONSTANTS.MAX_STRESS_PAYLOAD_BYTES} character limit.` },
+        { status: 413 }
+      );
+    }
 
     const result = await loadGenerator.execute({
       targetUrl: normalizedTarget,

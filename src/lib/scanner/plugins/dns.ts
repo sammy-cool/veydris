@@ -1,4 +1,5 @@
 import { resolveTxt } from "node:dns/promises";
+import { extractDomain } from "@/lib/scanner/subdomainEnumerator";
 import { ISecurityScannerPlugin, SecurityPluginContext, SecurityPluginExecutionResult, ScanFindingInput } from "@/lib/domain/ports";
 
 export class DnsSecurityPlugin implements ISecurityScannerPlugin {
@@ -8,36 +9,10 @@ export class DnsSecurityPlugin implements ISecurityScannerPlugin {
   private extractDomain(rawUrl: string): string {
     try {
       const parsed = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
-      const hostname = parsed.hostname;
-
-      if (
-        hostname === "localhost" ||
-        /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) ||
-        hostname.includes(":") ||
-        hostname.endsWith(".local") ||
-        hostname.endsWith(".internal")
-      ) {
-        return hostname;
-      }
-
-      const parts = hostname.split(".");
-
-      // Recognition for multi-part country code top-level domains (ccTLDs)
-      const commonSecondLevels = new Set(["co", "com", "gov", "org", "edu", "net", "ac", "nic", "res"]);
-      if (
-        parts.length >= 3 &&
-        commonSecondLevels.has(parts[parts.length - 2].toLowerCase()) &&
-        parts[parts.length - 1].length === 2
-      ) {
-        // e.g. api.service.gov.in -> service.gov.in, gitroast.co.uk -> gitroast.co.uk
-        return parts.slice(-3).join(".");
-      }
-
-      if (parts.length > 2) {
-        // e.g. api.veydris.io -> veydris.io
-        return parts.slice(-2).join(".");
-      }
-      return hostname;
+      const host = parsed.hostname;
+      if (!host) return "veydris.local";
+      if (host.endsWith(".local") || host.endsWith(".internal")) return host;
+      return extractDomain(host) || "veydris.local";
     } catch {
       return "veydris.local";
     }

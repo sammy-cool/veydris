@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { logger } from "@/lib/logger";
 
 const ENCRYPTED_PREFIX = "enc:v1:";
 
@@ -45,6 +46,7 @@ export function decryptSecretAtRest(stored: string): string {
   }
   const key = deriveKey();
   if (!key) {
+    logger.warn("Secret decryption skipped: missing ENCRYPTION_KEY or SESSION_SECRET");
     return "";
   }
 
@@ -52,6 +54,7 @@ export function decryptSecretAtRest(stored: string): string {
     const remainder = stored.slice(ENCRYPTED_PREFIX.length);
     const parts = remainder.split(":");
     if (parts.length !== 3) {
+      logger.warn("Secret decryption failed: malformed ciphertext envelope");
       return "";
     }
     const [ivHex, tagHex, cipherHex] = parts;
@@ -62,7 +65,8 @@ export function decryptSecretAtRest(stored: string): string {
       decipher.final(),
     ]);
     return decrypted.toString("utf8");
-  } catch {
+  } catch (err) {
+    logger.warn("Secret decryption failed: key mismatch or corrupted auth tag", { error: err });
     return "";
   }
 }

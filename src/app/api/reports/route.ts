@@ -4,6 +4,7 @@ import { APP_META } from "@/constants";
 import { listCodeAnalysesSummary } from "@/lib/repositories/codeAnalysisRepository";
 import { loadReportExportTargets } from "@/lib/repositories/systemRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { escapeCsvCell } from "@/lib/api/apiResponse";
 import { generateHtmlComplianceDossier } from "@/lib/reports/htmlReportGenerator";
 import {
   ComplianceFrameworkResult,
@@ -15,12 +16,6 @@ function mapSarifLevel(severity: string): "error" | "warning" | "note" {
   if (severity === "CRITICAL" || severity === "HIGH") return "error";
   if (severity === "MEDIUM") return "warning";
   return "note";
-}
-
-function escapeCsv(val: string | number | null | undefined): string {
-  const raw = String(val ?? "");
-  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 interface ComplianceControl {
@@ -165,7 +160,7 @@ function generateCsvResponse(reportData: ReportExportPayload, reportType: string
     const rows: string[] = [["Framework", "Control ID", "Control Name", "Status", "Audit Notes"].join(",")];
     for (const fw of reportData.frameworks) {
       for (const ctrl of fw.controls) {
-        rows.push([escapeCsv(fw.name), escapeCsv(ctrl.id), escapeCsv(ctrl.name), escapeCsv(ctrl.status), escapeCsv(ctrl.note)].join(","));
+        rows.push([escapeCsvCell(fw.name), escapeCsvCell(ctrl.id), escapeCsvCell(ctrl.name), escapeCsvCell(ctrl.status), escapeCsvCell(ctrl.note)].join(","));
       }
     }
     return new Response(rows.join("\r\n"), {
@@ -181,10 +176,10 @@ function generateCsvResponse(reportData: ReportExportPayload, reportType: string
   const timestamp = new Date().toISOString();
   for (const t of reportData.targets) {
     if (t.vulnerabilities.length === 0) {
-      csv += `${escapeCsv(t.name)},${escapeCsv(t.url)},"No Vulnerabilities Detected","NONE",0,"CLEAN",${escapeCsv(t.url)},"${timestamp}"\n`;
+      csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},"No Vulnerabilities Detected","NONE",0,"CLEAN",${escapeCsvCell(t.url)},"${timestamp}"\n`;
     } else {
       for (const v of t.vulnerabilities) {
-        csv += `${escapeCsv(t.name)},${escapeCsv(t.url)},${escapeCsv(v.title)},${escapeCsv(v.severity)},${v.cvssScore},${escapeCsv(v.status)},${escapeCsv(v.affectedUrl)},"${timestamp}"\n`;
+        csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},${escapeCsvCell(v.title)},${escapeCsvCell(v.severity)},${v.cvssScore},${escapeCsvCell(v.status)},${escapeCsvCell(v.affectedUrl)},"${timestamp}"\n`;
       }
     }
   }

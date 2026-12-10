@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
+import { logger } from "@/lib/logger";
 
 export type AuditSeverity = "INFO" | "WARNING" | "CRITICAL";
 
@@ -53,7 +54,8 @@ export async function getRecentAuditLogs(limit = 50, workspaceId = AUTH_CONSTANT
       orderBy: { timestamp: "desc" },
       take: safeLimit,
     });
-  } catch {
+  } catch (error) {
+    logger.error("Failed to query audit logs", { error, workspaceId });
     return [];
   }
 }
@@ -70,7 +72,8 @@ export async function pruneAuditLogs(daysToKeep = 90): Promise<number> {
       },
     });
     return result.count;
-  } catch {
+  } catch (error) {
+    logger.error("Failed to prune historical audit logs", { error, daysToKeep });
     return 0;
   }
 }

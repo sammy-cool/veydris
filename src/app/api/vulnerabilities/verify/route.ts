@@ -8,6 +8,7 @@ import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { readBoundedText } from "@/lib/scanner/safeFetch";
+import { extractDomain } from "@/lib/scanner/subdomainEnumerator";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { resolveTxt } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
@@ -42,9 +43,7 @@ interface SastIssueRecord {
 
 async function verifyDnsFinding(vuln: VerifyVulnContext, titleLower: string): Promise<VerificationOutcome> {
   try {
-    const hostname = new URL(vuln.target.url).hostname;
-    const parts = hostname.split(".");
-    const domain = parts.length > 2 ? parts.slice(-2).join(".") : hostname;
+    const domain = extractDomain(vuln.target.url);
 
     if (titleLower.includes("dmarc")) {
       const dmarcHost = `_dmarc.${domain}`;
@@ -402,7 +401,7 @@ async function runVerificationDispatch(
     vuln.affectedUrl.includes("(line ") ||
     /\.(?:ts|js|jsx|tsx|py|go|java|sh|sql)\b/i.test(vuln.affectedUrl) ||
     vuln.description.includes("[Sonar Rule:") ||
-    !vuln.affectedUrl.startsWith("http")
+    (!vuln.affectedUrl.startsWith("http") && !vuln.affectedUrl.startsWith("/"))
   ) {
     return verifySastFinding(vuln, titleLower, workspaceId);
   }

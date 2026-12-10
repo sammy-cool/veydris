@@ -31,15 +31,15 @@ export async function POST(req: Request) {
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
     const raw = parsedBody.data;
-    const vulnTitle = readNonEmptyString(raw.vulnTitle, "Security Vulnerability");
-    const cweId = readNonEmptyString(raw.cweId, "CWE-SECURITY");
-    const filePath = readNonEmptyString(raw.filePath, "src/index.ts");
+    const vulnTitle = readNonEmptyString(raw.vulnTitle, "Security Vulnerability").replace(/[\r\n]/g, " ").slice(0, 300);
+    const cweId = readNonEmptyString(raw.cweId, "CWE-SECURITY").replace(/[\r\n]/g, "").slice(0, 50);
+    const filePath = readNonEmptyString(raw.filePath, "src/index.ts").slice(0, 500);
     if (filePath.includes("..") || filePath.startsWith("/") || /[\r\n]/.test(filePath)) {
       return NextResponse.json({ error: "Invalid filePath for hotfix patch" }, { status: 400 });
     }
-    const originalSnippet = typeof raw.originalSnippet === "string" ? raw.originalSnippet : "// Vulnerable code";
-    const remediationSnippet = typeof raw.remediationSnippet === "string" ? raw.remediationSnippet : "// Remediated secure code";
-    const repo = readNonEmptyString(raw.repo, "owner/repository");
+    const originalSnippet = typeof raw.originalSnippet === "string" ? raw.originalSnippet.slice(0, 50_000) : "// Vulnerable code";
+    const remediationSnippet = typeof raw.remediationSnippet === "string" ? raw.remediationSnippet.slice(0, 50_000) : "// Remediated secure code";
+    const repo = readNonEmptyString(raw.repo, "owner/repository").replace(/[\r\n]/g, "").slice(0, 120);
 
     const timestamp = Date.now();
     const branchName = `veydris/hotfix-${cweId.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${timestamp.toString().slice(-6)}`;

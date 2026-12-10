@@ -20,6 +20,7 @@ import { decryptSecretAtRest } from "@/lib/security/secretBox";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { logger } from "@/lib/logger";
 
 function extractCookieToken(req: Request): string | null {
   const cookieHeader = req.headers.get("cookie");
@@ -253,7 +254,8 @@ export async function POST(req: Request) {
 async function unauthenticatedSessionResponse(
   req: Request,
   clearCookie: boolean,
-  publicRegistrationEnabled: boolean
+  publicRegistrationEnabled: boolean,
+  bootstrapMode = false
 ) {
   const userCount = await countUsers();
   const res = NextResponse.json(
@@ -262,7 +264,7 @@ async function unauthenticatedSessionResponse(
       setupRequired: userCount === 0,
       publicRegistrationEnabled,
     },
-    { status: 401 }
+    { status: bootstrapMode ? 200 : 401 }
   );
   if (clearCookie) clearSessionCookie(res, req);
   return res;
@@ -273,11 +275,12 @@ export async function GET(req: Request) {
     const publicRegistrationEnabled =
       process.env.NODE_ENV !== "production" ||
       process.env.ALLOW_PUBLIC_REGISTRATION === "true";
+    const bootstrapMode = new URL(req.url).searchParams.get("bootstrap") === "1";
 
     const token = extractCookieToken(req);
     const result = await verifySignedSessionToken(token);
     if (!result.valid || !result.user || (await isSessionJtiRevoked(result.user.jti))) {
-      return unauthenticatedSessionResponse(req, Boolean(token), publicRegistrationEnabled);
+      return unauthenticatedSessionResponse(req, Boolean(token), publicRegistrationEnabled, bootstrapMode);
     }
 
     const dbUser = await findActiveUserSessionState({
@@ -285,12 +288,12 @@ export async function GET(req: Request) {
       email: result.user.email,
     });
     const isRevokedOrDisabled =
-      (Boolean(result.user.uid) && !dbUser) ||
+      ((Boolean(result.user.uid) || process.env.NODE_ENV === "production") && !dbUser) ||
       Boolean(dbUser?.disabled) ||
       (dbUser !== null && typeof result.user.tv === "number" && dbUser.tokenVersion !== result.user.tv);
 
     if (isRevokedOrDisabled) {
-      return unauthenticatedSessionResponse(req, true, publicRegistrationEnabled);
+      return unauthenticatedSessionResponse(req, true, publicRegistrationEnabled, bootstrapMode);
     }
 
     const workspace = dbUser ? await findWorkspaceById(dbUser.workspaceId) : null;
@@ -319,23 +322,45 @@ export async function GET(req: Request) {
   }
 }
 
+async function revokeLogoutSessions(
+  req: Request,
+  token: string | null,
+  revokeAllDevices: boolean
+): Promise<NextResponse | null> {
+  if (!token) return null;
+  const result = await verifySignedSessionToken(token);
+  if (!result.valid || !result.user) return null;
+
+  if (result.user.jti) {
+    try {
+      await revokeSessionJti(result.user.jti, new Date(result.user.exp));
+    } catch (err) {
+      logger.error("Failed to revoke session JTI during logout", { error: err, jti: result.user.jti });
+    }
+  }
+  if (!revokeAllDevices || !result.user.uid) return null;
+
+  try {
+    await incrementUserTokenVersion(result.user.uid);
+    return null;
+  } catch (err) {
+    logger.error("Failed to increment tokenVersion during global logout", { error: err, uid: result.user.uid });
+    const errRes = NextResponse.json(
+      { error: "Failed to revoke sessions across all devices" },
+      { status: 503 }
+    );
+    clearSessionCookie(errRes, req);
+    return errRes;
+  }
+}
+
 export async function DELETE(req: Request) {
   try {
     const token = extractCookieToken(req);
-    const url = new URL(req.url);
-    const revokeAllDevices = url.searchParams.get("all") === "true";
+    const revokeAllDevices = new URL(req.url).searchParams.get("all") === "true";
 
-    if (token) {
-      const result = await verifySignedSessionToken(token);
-      if (result.valid && result.user) {
-        if (result.user.jti) {
-          await revokeSessionJti(result.user.jti, new Date(result.user.exp)).catch(() => null);
-        }
-        if (revokeAllDevices && result.user.uid) {
-          await incrementUserTokenVersion(result.user.uid).catch(() => null);
-        }
-      }
-    }
+    const errResponse = await revokeLogoutSessions(req, token, revokeAllDevices);
+    if (errResponse) return errResponse;
 
     const response = NextResponse.json({
       success: true,

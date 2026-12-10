@@ -55,6 +55,20 @@ export function isPrismaNotFoundError(err: unknown): boolean {
   return false;
 }
 
+/** Checks whether a caught error represents a Prisma P2002 unique constraint collision. */
+export function isPrismaUniqueConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  if ("code" in err && (err as { code?: unknown }).code === "P2002") return true;
+  return err instanceof Error && err.message.includes("UNIQUE constraint failed");
+}
+
+/** Escapes CSV values safely with OWASP formula-injection mitigation. */
+export function escapeCsvCell(value: unknown): string {
+  const str = value === null || value === undefined ? "" : String(value);
+  const safeStr = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safeStr.replaceAll('"', '""')}"`;
+}
+
 export function clampPaginationLimit(
   raw: string | number | null | undefined,
   defaultLimit = 50,
