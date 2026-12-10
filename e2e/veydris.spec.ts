@@ -1,5 +1,30 @@
 import { test, expect, Page } from "@playwright/test";
-import { createSignedSessionToken } from "../src/lib/auth/sessionToken";
+
+async function registerAndAuthenticateWorkspaceAdmin(page: Page, label: string) {
+  const email = `e2e-${label}-${Date.now()}-${Math.floor(Math.random() * 10000)}@veydris.test`;
+  const password = "StrongE2EAdmin!2026";
+  const res = await page.request.post("/api/auth/session", {
+    data: {
+      action: "register",
+      name: `E2E ${label}`,
+      email,
+      password,
+    },
+  });
+  expect(res.status(), `Failed to register E2E admin for ${label}`).toBe(200);
+  return { email, password };
+}
+
+async function dismissOnboardingIfShown(page: Page) {
+  const onboard = page.getByRole("dialog").filter({ hasText: /Welcome to Veydris/i });
+  try {
+    await onboard.waitFor({ state: "visible", timeout: 2500 });
+    await onboard.getByRole("button", { name: /Maybe Later|Close/i }).first().click();
+    await expect(onboard).toBeHidden();
+  } catch {
+    // Onboarding did not appear (e.g. already dismissed or non-empty workspace)
+  }
+}
 
 const DASHBOARD_ROUTES = [
   "/dashboard",
@@ -75,7 +100,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     expect(docsRes.status()).toBe(200);
   });
 
-  test("3. User registration flow and all 10 dashboard routes render cleanly with zero 5xx & zero overflow", async ({
+  test("3. User registration flow and all 11 dashboard routes render cleanly with zero 5xx & zero overflow", async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -109,24 +134,8 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
   test("4. Interactive Cyber Attack & Threat Simulation (BAS) renders scorecard in UI", async ({
     page,
-    context,
   }) => {
-    const adminToken = await createSignedSessionToken({
-      email: "e2e-admin@veydris.test",
-      name: "E2E Admin",
-      role: "ADMIN",
-    });
-
-    await context.addCookies([
-      {
-        name: "veydris_session",
-        value: adminToken,
-        domain: "127.0.0.1",
-        path: "/",
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-    ]);
+    await registerAndAuthenticateWorkspaceAdmin(page, "bas");
 
     await page.goto("/dashboard/stress-test", { waitUntil: "domcontentloaded" });
     await expect(page.getByText(/Cyber Attack & Threat Simulation Engine/i)).toBeVisible();
@@ -144,24 +153,8 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
   test("4b. Interactive SBOM & Supply Chain (OWASP A06) audits manifest & renders CVEs", async ({
     page,
-    context,
   }) => {
-    const adminToken = await createSignedSessionToken({
-      email: "e2e-admin@veydris.test",
-      name: "E2E Admin",
-      role: "ADMIN",
-    });
-
-    await context.addCookies([
-      {
-        name: "veydris_session",
-        value: adminToken,
-        domain: "127.0.0.1",
-        path: "/",
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-    ]);
+    await registerAndAuthenticateWorkspaceAdmin(page, "sbom");
 
     await page.goto("/dashboard/supply-chain", { waitUntil: "domcontentloaded" });
     await expect(page.getByText(/SBOM & Supply Chain Security/i)).toBeVisible();
@@ -202,7 +195,6 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
   test("6. Live SVG Security Posture Badge (/api/badge) & Ctrl+K Command Palette navigation", async ({
     page,
-    context,
     request,
   }) => {
     const badgeRes = await request.get("/api/badge");
@@ -211,24 +203,10 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     const svgText = await badgeRes.text();
     expect(svgText).toContain("<svg");
 
-    const adminToken = await createSignedSessionToken({
-      email: "e2e-admin@veydris.test",
-      name: "E2E Admin",
-      role: "ADMIN",
-    });
-
-    await context.addCookies([
-      {
-        name: "veydris_session",
-        value: adminToken,
-        domain: "127.0.0.1",
-        path: "/",
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-    ]);
+    await registerAndAuthenticateWorkspaceAdmin(page, "cmd");
 
     await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
+    await dismissOnboardingIfShown(page);
     await page.getByRole("button", { name: "Open Command Palette" }).click();
 
     const searchInput = page.getByLabel("Search commands and routes");
@@ -240,11 +218,11 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await assertNoHorizontalOverflow(page, "/dashboard/supply-chain");
   });
 
-  test("7. Logout clears session and re-login immediately lands on /dashboard + AUDITOR read-only banner", async ({
+  test("7. Interactive UI Logout preserves prefilled email, clears session, re-logins to /dashboard + AUDITOR read-only banner", async ({
     page,
     context,
   }) => {
-    const email = `e2e-relogin-${Date.now()}@veydris.test`;
+    const email = `e2e-relogin-${Date.now()}-${Math.floor(Math.random() * 1000)}@veydris.test`;
     const password = "ReLoginStrong!2026";
     await page.goto("/register");
     await page.getByPlaceholder(/Alex Rivera/i).fill("Relogin Lead");
@@ -253,29 +231,90 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await page.locator('button[type="submit"]').click();
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
 
-    await context.clearCookies();
-    await page.goto("/login");
-    await page.locator("#login-email").fill(email);
+    await dismissOnboardingIfShown(page);
+
+    // Real interactive logout via Command Palette
+    await page.getByRole("button", { name: "Open Command Palette" }).click();
+    await page.getByRole("button", { name: /Sign Out of Console Account/i }).click();
+    await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
+    await expect(page.locator("#login-email")).toHaveValue(email);
+
     await page.locator("#login-password").fill(password);
     await page.locator('button[type="submit"]').click();
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
 
-    const auditorToken = await createSignedSessionToken({
-      email: "e2e-auditor@veydris.test",
-      name: "E2E Auditor",
-      role: "AUDITOR",
+    // Invite a real DB-backed AUDITOR via workspace Admin API and activate via /reset-password
+    const auditorEmail = `e2e-auditor-${Date.now()}-${Math.floor(Math.random() * 1000)}@veydris.test`;
+    const inviteRes = await page.request.post("/api/settings/team", {
+      data: { name: "E2E Auditor", email: auditorEmail, role: "AUDITOR" },
     });
-    await context.addCookies([
-      {
-        name: "veydris_session",
-        value: auditorToken,
-        domain: "127.0.0.1",
-        path: "/",
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-    ]);
+    expect(inviteRes.status()).toBe(201);
+    const inviteData = (await inviteRes.json()) as { inviteUrl: string };
+    expect(inviteData.inviteUrl).toContain("/reset-password?token=");
+
+    await context.clearCookies();
+    await page.goto(inviteData.inviteUrl, { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#reset-password")).toBeVisible({ timeout: 10_000 });
+    await page.locator("#reset-password").fill("AuditorPassStrong!2026");
+    await page.locator("#reset-password-confirm").fill("AuditorPassStrong!2026");
+    await page.getByRole("button", { name: /Set Password & Enter Console/i }).click();
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+
     await page.goto("/dashboard/code-analysis", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText(/Read-only AUDITOR mode/i)).toBeVisible();
+    await expect(page.getByText(/Read-only AUDITOR mode/i)).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("8. Dashboard Accessibility Landmarks, Reports Empty Standby State & Mock Scan + Auto-Fix Remediation Modal", async ({
+    page,
+  }) => {
+    const email = `e2e-e2e8-${Date.now()}-${Math.floor(Math.random() * 1000)}@veydris.test`;
+    const password = "E2EFlowStrong!2026";
+    await page.goto("/register");
+    await page.getByPlaceholder(/Alex Rivera/i).fill("E2E Operator");
+    await page.getByPlaceholder(/admin@yourcompany\.com/i).fill(email);
+    await page.getByPlaceholder(/Minimum 8 characters/i).fill(password);
+    await page.locator('button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+
+    await dismissOnboardingIfShown(page);
+
+    // Empty Reports workspace shows Standby instead of misleading Grade F / DEFCON 2
+    await page.goto("/dashboard/reports", { waitUntil: "domcontentloaded" });
+    await expect(page.getByText(/STANDBY: No Targets Audited/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/directly from SQLite/i)).toHaveCount(0);
+
+    // Accessibility landmarks: single <main>, labeled <nav>, skip link
+    const navLabels = await page.locator("nav[aria-label]").count();
+    const mainCount = await page.locator("main").count();
+    expect(navLabels).toBeGreaterThanOrEqual(1);
+    expect(mainCount).toBe(1);
+
+    // Seed mock scan in isolated workspace and open Remediation Studio Auto-Fix + Escape close
+    const scanRes = await page.evaluate(async () => {
+      const r = await fetch("/api/scans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUrl: "https://example.com", mockMode: true }),
+      });
+      return { status: r.status, data: await r.json() };
+    });
+    expect(scanRes.status).toBe(201);
+
+    await page.goto("/dashboard/vulnerabilities", { waitUntil: "domcontentloaded" });
+    const autoFix = page.getByRole("button", { name: /Auto-Fix/i }).first();
+    await expect(autoFix).toBeVisible({ timeout: 10_000 });
+    await autoFix.click();
+    const studioDialog = page.getByRole("dialog", { name: "Interactive Remediation Studio" });
+    await expect(studioDialog).toBeVisible();
+    await studioDialog.getByRole("tab", { name: /Virtual Patch \(WAF\)/i }).click();
+    await expect(studioDialog.getByText(/location|SecRule|cloudflare|nginx/i).first()).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press("Escape");
+    await expect(studioDialog).toBeHidden();
+
+    if (scanRes.data?.targetId) {
+      await page.evaluate(async (id) => {
+        await fetch(`/api/targets?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      }, scanRes.data.targetId);
+    }
   });
 });

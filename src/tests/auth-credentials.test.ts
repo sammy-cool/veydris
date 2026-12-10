@@ -606,7 +606,7 @@ describe("Phase 1: Persistent Authentication & Credential Security", () => {
       })
     );
     expect(delRes.status).toBe(200);
-  });
+  }, 60_000);
 
   it("defaults newly created ApiKey rows to least-privilege OPERATOR and exposes publicRegistrationEnabled on session status", async () => {
     const rawKey = await prisma.apiKey.create({

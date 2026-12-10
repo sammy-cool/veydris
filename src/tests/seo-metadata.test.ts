@@ -22,12 +22,14 @@ describe("Robots & Sitemap Metadata Generation", () => {
     expect(rules.allow).not.toContain("/dashboard/api-docs");
   });
 
-  it("generates sitemap entries with priority and changeFrequency", () => {
+  it("generates sitemap entries without noindex auth or dashboard routes", () => {
     const entries = sitemap();
     expect(Array.isArray(entries)).toBe(true);
     expect(entries.length).toBeGreaterThan(0);
     expect(entries[0].priority).toBe(1.0);
-    expect(entries.some((e) => e.url.includes("/login"))).toBe(true);
+    // Login & register emit noindex meta in their layouts, so they must not be submitted in sitemap.xml
+    expect(entries.some((e) => e.url.includes("/login"))).toBe(false);
+    expect(entries.some((e) => e.url.includes("/register"))).toBe(false);
     expect(entries.some((e) => e.url.includes("/dashboard"))).toBe(false);
   });
 
