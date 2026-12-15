@@ -78,48 +78,48 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-navy-950 flex flex-col">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-navy-900 focus:px-4 focus:py-3 focus:text-white">
+        Skip to main content
+      </a>
       <Navbar />
 
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
       {/* Hero Section */}
-      <section className="relative pt-24 pb-14 md:pt-28 md:pb-20 overflow-hidden">
+      <section className="relative pt-24 pb-14 md:pt-32 md:pb-20 overflow-hidden">
         {/* Architectural Cyber Grid Backdrop */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none opacity-35 [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_80%)]"
+          className="absolute inset-0 pointer-events-none opacity-15 [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_80%)]"
           style={{
             backgroundImage:
               "linear-gradient(to right, rgba(51, 65, 85, 0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(51, 65, 85, 0.35) 1px, transparent 1px)",
             backgroundSize: "48px 48px",
           }}
         />
-        {/* Dual Ambient Indigo & Cyan Glows */}
-        <div className="absolute top-20 left-1/4 w-[520px] h-[300px] bg-brand-600/20 blur-[130px] pointer-events-none rounded-full" />
-        <div className="absolute top-16 right-1/4 w-[420px] h-[280px] bg-cyan-500/15 blur-[130px] pointer-events-none rounded-full" />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {/* Left: Positioning, CTAs & Copyable Quickstart */}
-            <div className="lg:col-span-7 text-center lg:text-left space-y-5 min-w-0">
+            <div className="lg:col-span-7 text-left space-y-5 min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium max-w-full">
                 <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse shrink-0" />
                 <span className="truncate">{BRAND.name} v{APP_META.version} • Autonomous AppSec &amp; DevSecOps • 100% Free</span>
                 <InfoTooltip glossaryKey="devsecops" />
               </div>
 
-              <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-white tracking-tight leading-[1.14]">
+              <h1 className="text-4xl sm:text-5xl lg:text-[2.75rem] xl:text-6xl font-semibold text-white tracking-tight leading-[1.1]">
                 Unified AppSec, Code SAST
-                <span className="block bg-gradient-to-r from-sky-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">
+                <span className="block text-brand-300">
                   &amp; Attack Surface Defense
                 </span>
               </h1>
 
-              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl mx-auto lg:mx-0">
+              <p className="text-base text-slate-300 leading-relaxed max-w-xl">
                 Automate DAST, AST SAST, Secret Detection, CycloneDX SBOM + CISA KEV, WAF Virtual Patching, and Breach &amp; Attack Simulation in one self-hosted console.
               </p>
 
               {/* Clickable Claim Explainers (i) for Public Users & Teams */}
-              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2 text-[11px] text-slate-300">
+              <div className="flex flex-wrap items-center justify-start gap-2 text-xs text-slate-300">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
                   <span>DAST</span>
                   <InfoTooltip glossaryKey="dast" />
@@ -142,13 +142,13 @@ export default function LandingPage() {
                 </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-1">
+              <div className="flex flex-col sm:flex-row items-center justify-start gap-3 pt-1">
                 <Link
                   href="/register"
                   className={getButtonClassName({
                     size: "lg",
                     variant: "primary",
-                    className: "w-full sm:w-auto min-h-[44px] shadow-lg shadow-brand-500/25",
+                    className: "w-full sm:w-auto min-h-[44px]",
                   })}
                 >
                   Create Free Workspace
@@ -532,7 +532,7 @@ export default function LandingPage() {
       </section>
 
       {/* Blue CTA Banner */}
-      <section className="py-14 bg-gradient-to-r from-brand-700 via-brand-600 to-indigo-700">
+      <section className="py-14 bg-brand-700 border-t border-brand-500/30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
             Secure Your Web Attack Surface Today
@@ -586,7 +586,7 @@ export default function LandingPage() {
             </div>
             <p>© {new Date().getFullYear()} {BRAND.name}. Open-source under MIT License.</p>
           </div>
-          <p className="text-[11px] text-slate-500 text-center sm:text-left border-t border-navy-900 pt-4">
+          <p className="text-xs text-slate-400 text-center sm:text-left border-t border-navy-900 pt-4">
             Responsible Use Policy: Execute {BRAND.name} DAST, OAST, and BAS checks strictly against domains, APIs, and repositories you own or hold explicit written authorization to assess.
           </p>
         </div>

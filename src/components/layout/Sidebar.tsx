@@ -88,12 +88,13 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           const isActive =
             item.href === "/dashboard"
               ? pathname === "/dashboard"
-              : pathname.startsWith(item.href);
+              : pathname === item.href || pathname.startsWith(`${item.href}/`);
 
           return (
             <Link
               key={item.name}
               href={item.href}
+              aria-current={pathname === item.href ? "page" : undefined}
               onClick={onCloseMobile}
               className={cn(
                 "flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium transition-all group",

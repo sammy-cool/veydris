@@ -398,6 +398,7 @@ export function ThreatShield3D({
   }, []);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width - 0.5;
     const ny = (e.clientY - rect.top) / rect.height - 0.5;
@@ -437,6 +438,7 @@ export function ThreatShield3D({
               type="button"
               onClick={() => onSelectTab(node.tab)}
               aria-label={`Inspect ${node.label} engine`}
+              aria-pressed={isSelected}
               style={{ left: `${node.xPct}%`, top: `${node.yPct}%`, transform: "translate(-50%, -50%)" }}
               className={`absolute min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-full text-[11px] font-mono font-semibold border transition-all backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
                 isSelected

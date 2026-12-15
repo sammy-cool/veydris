@@ -83,6 +83,30 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     expect(pageErrors).toEqual([]);
   });
 
+  test("Public navigation supports keyboard access and valid link controls", async ({ page }) => {
+    await page.goto("/");
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to main content" });
+    await expect(skip).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main-content")).toBeFocused();
+
+    const nav = page.getByRole("navigation", { name: "Primary site navigation" });
+    await expect(nav.locator("a button")).toHaveCount(0);
+    const toggle = nav.getByRole("button", { name: "Toggle navigation menu" });
+    if (await toggle.isVisible()) {
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(nav.getByRole("link", { name: "Sign In" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(toggle).toBeFocused();
+    } else {
+      await expect(nav.getByRole("link", { name: "Sign In" })).toBeVisible();
+    }
+    await assertNoHorizontalOverflow(page, "/");
+  });
+
   test("2. Zero-Trust perimeter redirects unauthenticated /dashboard and blocks private /api/* routes", async ({
     page,
     request,

@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { ArrowRight, Menu, X } from "lucide-react";
-import { Button, getButtonClassName } from "@/components/ui/Button";
+import { getButtonClassName } from "@/components/ui/Button";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const NAV_LINKS = [
@@ -16,11 +16,14 @@ const NAV_LINKS = [
 export function Navbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (!isMobileMenuOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsMobileMenuOpen(false);
+        menuButtonRef.current?.focus();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -37,7 +40,7 @@ export function Navbar() {
           </Link>
 
           {/* Desktop Nav Links */}
-          <div className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-300">
+          <div className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-300">
             {NAV_LINKS.map((item) => (
               <Link key={item.href} href={item.href} className="hover:text-white transition-colors">
                 {item.label}
@@ -47,25 +50,23 @@ export function Navbar() {
 
           {/* Desktop CTA Actions & Mobile Toggle */}
           <div className="flex items-center gap-2 sm:gap-3">
-            <Link href="/login" className="hidden sm:inline-block">
-              <Button variant="ghost" size="sm">
-                Sign In
-              </Button>
+            <Link href="/login" className={getButtonClassName({ variant: "ghost", size: "sm", className: "hidden lg:inline-flex" })}>
+              Sign In
             </Link>
-            <Link href="/dashboard" prefetch={false} className="hidden sm:inline-block">
-              <Button variant="primary" size="sm">
-                Launch Console
-                <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
-              </Button>
+            <Link href="/dashboard" prefetch={false} className={getButtonClassName({ variant: "primary", size: "sm", className: "hidden lg:inline-flex" })}>
+              Launch Console
+              <ArrowRight className="w-3.5 h-3.5 ml-1.5" aria-hidden="true" />
             </Link>
 
             {/* Mobile Menu Hamburger Button */}
             <button
               type="button"
+              ref={menuButtonRef}
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="md:hidden w-11 h-11 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-navy-800 focus:outline-none focus:ring-2 focus:ring-brand-500/40 transition-colors"
+              className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-navy-800 focus:outline-none focus:ring-2 focus:ring-brand-500/40 transition-colors"
               aria-label="Toggle navigation menu"
               aria-expanded={isMobileMenuOpen}
+              aria-controls="mobile-site-navigation"
             >
               {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
@@ -74,8 +75,8 @@ export function Navbar() {
       </div>
 
       {/* Mobile Slide-down Drawer */}
-      {isMobileMenuOpen && (
-        <div className="md:hidden bg-navy-950 border-b border-navy-800 px-4 pt-3 pb-6 space-y-4 animate-in slide-in-from-top duration-200">
+      <div id="mobile-site-navigation" hidden={!isMobileMenuOpen}>
+        <div className="lg:hidden bg-navy-950 border-b border-navy-800 px-4 pt-3 pb-6 space-y-4 animate-in slide-in-from-top duration-200">
           <div className="flex flex-col space-y-1">
             {NAV_LINKS.map((item) => (
               <Link
@@ -108,7 +109,7 @@ export function Navbar() {
             </Link>
           </div>
         </div>
-      )}
+      </div>
     </nav>
   );
 }
