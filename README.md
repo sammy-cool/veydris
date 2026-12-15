@@ -183,12 +183,14 @@ npx tsc --noEmit
 # 3. Code linting & SonarJS checks
 npm run lint
 
-# 4. Production build check
+# 4. Production build check (does not run database synchronization)
 npm run build
 
 # 5. Playwright E2E, mobile responsiveness & accessibility checks
 npm run test:e2e
 ```
+
+Database synchronization is an explicit operation (`npm run db:sync`). For local development, initialize the database with `npm run setup` before running the verification pipeline. Render runs synchronization after a successful build; check that the service uses the updated Blueprint build command. Cloud synchronization requires `NODE_ENV=production` and does not allow demo fixtures. Back up production data before schema changes.
 
 ### Drop-In GitHub Code Scanning (SARIF v2.1.0)
 Veydris includes a ready-to-use workflow at [`.github/workflows/veydris-scan.yml`](.github/workflows/veydris-scan.yml) that runs AST SAST, Hardcoded Secret Detection (`CWE-798`), and Supply Chain SBOM CVE auditing on every Pull Request and uploads **SARIF v2.1.0** directly to GitHub's **Security → Code Scanning Alerts** tab:

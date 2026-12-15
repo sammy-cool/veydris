@@ -1,6 +1,5 @@
 /** @type {import('next').NextConfig} */
 const isProd = process.env.NODE_ENV === 'production';
-const nextBuildPrechecked = process.env.NEXT_BUILD_PRECHECKED === '1';
 
 const sentinelUrl = process.env.NEXT_PUBLIC_SENTINEL_URL?.trim() || 'https://sentinel-e73v.onrender.com/sdk/sentinel.js';
 const sentinelProjectId = process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID?.trim() || 'proj-1794784202511';
@@ -46,12 +45,6 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
-  eslint: {
-    ignoreDuringBuilds: nextBuildPrechecked,
-  },
-  typescript: {
-    ignoreBuildErrors: nextBuildPrechecked,
-  },
   experimental: {
     webpackMemoryOptimizations: true,
   },

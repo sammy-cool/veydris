@@ -7,8 +7,8 @@ services:
     env: node
     plan: free
     region: oregon
-    # Run sequential typecheck + lint before Next.js bundling; runtime heap capped in startCommand only
-    buildCommand: npm ci --include=dev && npm run build
+    # Build first; synchronize the database only after a successful build.
+    buildCommand: npm ci --include=dev && npm run build && npm run db:sync
     startCommand: NODE_OPTIONS="--max-old-space-size=384" npm run start
     healthCheckPath: /api/health
     envVars:

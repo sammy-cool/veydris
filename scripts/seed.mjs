@@ -11,6 +11,11 @@ const tursoUrl =
     : undefined);
 const tursoAuthToken = process.env.TURSO_AUTH_TOKEN || process.env.TURSO_TOKEN;
 
+// A cloud database must never receive destructive local demo fixtures.
+if (tursoUrl && (process.env.NODE_ENV !== "production" || process.argv.includes("--force-demo"))) {
+  throw new Error("Cloud database seeding requires NODE_ENV=production and forbids --force-demo.");
+}
+
 const prisma = tursoUrl
   ? new PrismaClient({
       adapter: new PrismaLibSql({
