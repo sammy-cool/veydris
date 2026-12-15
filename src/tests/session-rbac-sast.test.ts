@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
@@ -45,6 +45,23 @@ describe("Phase 1: Cryptographic Session Authentication & RBAC", () => {
     const verified = await verifySignedSessionToken(expiredToken);
     expect(verified.valid).toBe(false);
     expect(verified.expired).toBe(true);
+  });
+
+  it("requires persistent claims and a configured secret in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SESSION_SECRET", "production-test-secret-not-for-deployment");
+    try {
+      const user = { email: "admin@corp.com", role: "ADMIN" };
+      const incomplete = await createSignedSessionToken(user);
+      expect((await verifySignedSessionToken(incomplete)).valid).toBe(false);
+      const complete = await createSignedSessionToken({ ...user, uid: "u1", wid: "w1", tv: 0 });
+      expect((await verifySignedSessionToken(complete)).valid).toBe(true);
+      vi.stubEnv("SESSION_SECRET", "");
+      expect((await verifySignedSessionToken(complete)).valid).toBe(false);
+      await expect(createSignedSessionToken(user)).rejects.toThrow("SESSION_SECRET");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("enforces role-based access control (RBAC)", async () => {

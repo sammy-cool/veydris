@@ -25,6 +25,7 @@ describe("Database Backup & Disaster Recovery Engine", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("application/json");
     expect(res.headers.get("X-Backup-Checksum")).toBeDefined();
+    expect(res.headers.get("Cache-Control")).toBe("no-store, private");
 
     const bundle = await res.json();
     expect(bundle.platform).toBe(`${BRAND.name} Security Operations`);

@@ -10,6 +10,9 @@ function getSessionSecret(): string {
   if (configured && configured.length > 0) {
     return configured;
   }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET is required in production");
+  }
   if (!globalForSession.__veydrisEphemeralSessionSecret) {
     const bytes = new Uint8Array(32);
     crypto.getRandomValues(bytes);
@@ -90,7 +93,15 @@ function parseValidatedPayload(b64: string): SessionVerificationResult {
   ) {
     return { valid: false, error: "Malformed session claims" };
   }
-  if (typeof data.exp !== "number" || !Number.isFinite(data.exp) || Date.now() > data.exp) {
+  if (process.env.NODE_ENV === "production" && (
+    typeof data.uid !== "string" || !data.uid ||
+    typeof data.wid !== "string" || !data.wid ||
+    typeof data.jti !== "string" || !data.jti ||
+    typeof data.tv !== "number" || !Number.isSafeInteger(data.tv) || data.tv < 0
+  )) {
+    return { valid: false, error: "Missing persistent session claims" };
+  }
+  if (typeof data.exp !== "number" || !Number.isFinite(data.exp) || Date.now() >= data.exp) {
     return { valid: false, expired: true, error: "Session token expired" };
   }
   return { valid: true, user: data as SessionUser };

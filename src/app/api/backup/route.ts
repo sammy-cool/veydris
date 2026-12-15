@@ -138,6 +138,7 @@ export async function GET(req: Request) {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="veydris-disaster-recovery-backup-${timestamp}.json"`,
         "X-Backup-Checksum": checksum,
+        "Cache-Control": "no-store, private",
       },
     });
   } catch {

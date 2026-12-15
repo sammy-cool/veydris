@@ -336,6 +336,11 @@ async function revokeLogoutSessions(
       await revokeSessionJti(result.user.jti, new Date(result.user.exp));
     } catch (err) {
       logger.error("Failed to revoke session JTI during logout", { error: err, jti: result.user.jti });
+      if (!revokeAllDevices || !result.user.uid) {
+        const response = NextResponse.json({ error: "Failed to revoke session" }, { status: 503 });
+        clearSessionCookie(response, req);
+        return response;
+      }
     }
   }
   if (!revokeAllDevices || !result.user.uid) return null;
