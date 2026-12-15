@@ -1,33 +1,45 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import fs from "node:fs";
+import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(__dirname, "..");
 const cliEntry = path.resolve(__dirname, "../src/cli/index.ts");
-const isWindows = process.platform === "win32";
-const localTsx = path.resolve(
-  __dirname,
-  `../node_modules/.bin/${isWindows ? "tsx.cmd" : "tsx"}`
-);
+const require = createRequire(import.meta.url);
 
-const runner = fs.existsSync(localTsx) ? localTsx : isWindows ? "tsx.cmd" : "tsx";
+try {
+  const envFile = path.join(projectRoot, ".env");
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  // Node can load the installed TypeScript runner without a shell or .cmd shim.
+  const loader = pathToFileURL(require.resolve("tsx")).href;
+  const child = spawn(process.execPath, ["--import", loader, cliEntry, ...process.argv.slice(2)], {
+    stdio: "inherit",
+    shell: false,
+    env: {
+      ...process.env,
+      VEYDRIS_PROJECT_ROOT: projectRoot,
+      TSX_TSCONFIG_PATH: path.resolve(__dirname, "../tsconfig.json"),
+    },
+  });
 
-// Execute CLI directly via local tsx without runtime network downloads or shell injection
-const child = spawn(runner, [cliEntry, ...process.argv.slice(2)], {
-  stdio: "inherit",
-  shell: false,
-});
+  const forwardInterrupt = () => child.kill("SIGINT");
+  const forwardTermination = () => child.kill("SIGTERM");
+  process.once("SIGINT", forwardInterrupt);
+  process.once("SIGTERM", forwardTermination);
 
-child.on("error", (err) => {
-  console.error(`[Veydris CLI] Failed to launch runner '${runner}': ${err.message}`);
-  process.exit(1);
-});
-
-child.on("exit", (code, signal) => {
-  if (signal) {
-    process.exit(1);
-  }
-  process.exit(code ?? 0);
-});
+  child.once("error", (error) => {
+    console.error(`[Veydris CLI] Failed to start Node: ${error.message}`);
+    process.exitCode = 1;
+  });
+  child.once("close", (code, signal) => {
+    process.removeListener("SIGINT", forwardInterrupt);
+    process.removeListener("SIGTERM", forwardTermination);
+    process.exitCode = signal ? 1 : (code ?? 1);
+  });
+} catch (error) {
+  console.error(`[Veydris CLI] Unable to load the installed runner. Run npm ci. ${error.message}`);
+  process.exitCode = 1;
+}

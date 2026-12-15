@@ -3,31 +3,28 @@ import { PrismaLibSql } from "@prisma/adapter-libsql";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { getDatabaseConnection, getTursoConfig } from "../src/lib/db/connection.mjs";
 
-const tursoUrl =
-  process.env.TURSO_DATABASE_URL ||
-  (process.env.DATABASE_URL?.startsWith("libsql://") || process.env.DATABASE_URL?.startsWith("https://")
-    ? process.env.DATABASE_URL
-    : undefined);
-const tursoAuthToken = process.env.TURSO_AUTH_TOKEN || process.env.TURSO_TOKEN;
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const envFile = path.join(projectRoot, ".env");
+if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+
+const tursoUrl = getTursoConfig()?.url;
 
 // A cloud database must never receive destructive local demo fixtures.
 if (tursoUrl && (process.env.NODE_ENV !== "production" || process.argv.includes("--force-demo"))) {
   throw new Error("Cloud database seeding requires NODE_ENV=production and forbids --force-demo.");
 }
 
-const prisma = tursoUrl
-  ? new PrismaClient({
-      adapter: new PrismaLibSql({
-        url: tursoUrl,
-        authToken: tursoAuthToken,
-      }),
-    })
-  : new PrismaClient();
+const connection = getDatabaseConnection(process.env, projectRoot);
+const prisma = new PrismaClient({
+  adapter: new PrismaLibSql(connection.config, connection.options),
+});
 
 async function syncTursoSchemaIfNeeded() {
   if (!tursoUrl) return;
-  const schemaSqlPath = path.resolve(process.cwd(), "prisma/schema.sql");
+  const schemaSqlPath = path.join(projectRoot, "prisma/schema.sql");
   if (!fs.existsSync(schemaSqlPath)) return;
 
   const sql = fs.readFileSync(schemaSqlPath, "utf8");

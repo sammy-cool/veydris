@@ -4,7 +4,7 @@ Use a disposable local SQLite database and only test systems you are authorized 
 
 ## Local setup
 
-Use the Node.js 20 and npm 10 baseline documented in the repository. From a fresh clone:
+Use Node.js 24 LTS (`.nvmrc`) and npm 10 or newer. From a fresh clone:
 
 ```bash
 npm ci

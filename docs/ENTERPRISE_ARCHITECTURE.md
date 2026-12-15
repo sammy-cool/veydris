@@ -40,7 +40,7 @@ flowchart TD
         SSEListener["EventSource SSE Receiver\n(Realtime Telemetry)"]
     end
 
-    subgraph ServerLayer ["Veydris Server Runtime (Node.js 20+)"]
+    subgraph ServerLayer ["Veydris Server Runtime (Node.js 24 LTS)"]
         NextServer["Next.js HTTP API & Server Engine"]
         EventBus["In-Process EventBus\n(Realtime Scan & Alert Broadcasts)"]
         ScannerOrch["Scan Orchestrator\n(DAST & Spider Engine)"]

@@ -99,7 +99,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ## Quickstart (Local Development)
 
 ### Prerequisites
-- Node.js >= 20.x
+- Node.js 24 LTS (the version selected by `.nvmrc`, CI and Docker)
 - npm >= 10.x
 
 ### 1. Clone & Install
@@ -114,6 +114,8 @@ npm ci
 npm run db:push
 npx prisma generate
 ```
+
+The Prisma CLI, generated client and libSQL adapter use the same pinned Prisma 7 version. Local `file:./dev.db` still resolves to `prisma/dev.db`; existing SQLite timestamps retain their epoch-millisecond format. Both the application and maintenance scripts share this connection configuration. Prisma CLI reads `.env`; the npm database scripts load it explicitly.
 
 Optional: `npm run db:seed` loads demo fixtures and known demo credentials. It deletes existing targets and related records; use only on a disposable local database. Ensure remote database variables are unset. Never use demo credentials on a public instance.
 
@@ -147,25 +149,20 @@ See [environment configuration](.env.example). Back up production data before sc
 
 ## Verification & Quality Gates
 
-Run the project's verification pipeline:
+Use a disposable local SQLite database initialized as shown above. Install the browser once, then run the complete verification pipeline:
 
 ```bash
-# 1. Automated Vitest suite
-npx vitest run
-
-# 2. Strict TypeScript compiler check
-npx tsc --noEmit
-
-# 3. Code linting & SonarJS checks
-npm run lint
-
-# 4. Production build check (does not run database synchronization)
-npm run build
-
-# 5. Install Chromium and run browser tests
 npx playwright install chromium
-npm run test:e2e
+npm run verify:all
 ```
+
+`verify:all` runs the native Node smoke-script tests, Vitest with application coverage, TypeScript, lint, the self-SAST scan, a production-mode verification build and Playwright. The verification build disables external browser telemetry. The ordinary `npm run build` used for deployment keeps your configured telemetry setting. Neither build synchronizes the database.
+
+Verification writes to the normal `.next` directory. Run a fresh `npm run build` with your deployment environment before serving a release; changing a `NEXT_PUBLIC_*` variable only at server startup cannot change the compiled browser bundle. The Render and Docker build paths already rebuild it.
+
+Unit tests reject inherited remote database settings. The verification build and Playwright server select local SQLite explicitly; prepare a disposable local database before running them. Native CLI smoke tests create and remove their own temporary databases.
+
+To run a stage separately, use `test:smoke`, `test:coverage`, `typecheck`, `lint`, `scan:self`, `build:verification` or `test:e2e`. Run `build:verification` before a standalone browser-test run. Playwright requires port 3100 to be free and starts its own server against the current build. CI also runs `npm audit` against the current advisory database; run that command locally when checking dependency changes.
 
 ### Coverage and SonarQube
 

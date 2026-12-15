@@ -1,9 +1,22 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { extractDomain, enumerateSubdomains } from "@/lib/scanner/subdomainEnumerator";
 import { CustomRulesScannerPlugin, DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesEngine";
 import { loadGenerator } from "@/lib/stress/loadGenerator";
 import { isPrivateOrReservedIp, validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit } from "@/lib/security/rateLimiter";
+
+vi.mock("node:dns/promises", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:dns/promises")>(),
+  lookup: vi.fn(async (hostname: string) => {
+    if (hostname === "public.example.test") {
+      return [{ address: "93.184.216.34", family: 4 }];
+    }
+    if (hostname === "private.example.test") {
+      return [{ address: "10.0.0.1", family: 4 }];
+    }
+    throw new Error(`No DNS fixture for ${hostname}`);
+  }),
+}));
 
 describe("Advanced Enterprise Features Suite", () => {
   describe("Subdomain Enumeration & Domain Extraction", () => {
@@ -78,7 +91,7 @@ describe("Advanced Enterprise Features Suite", () => {
       expect(isPrivateOrReservedIp("google.com")).toBe(false);
     });
 
-    it("rejects loopback and localhost URLs, and permits valid public domains", async () => {
+    it("rejects loopback, localhost and private DNS records, and permits public DNS records", async () => {
       const res = await validateSsrfTarget("http://localhost:3000/api");
       expect(res.valid).toBe(false);
       expect(res.error).toBeDefined();
@@ -86,9 +99,13 @@ describe("Advanced Enterprise Features Suite", () => {
       const ipRes = await validateSsrfTarget("http://127.0.0.1/test");
       expect(ipRes.valid).toBe(false);
 
-      const domainRes = await validateSsrfTarget("https://gitroast-latest.onrender.com/api/history/leaderboard/worst?page=1&limit=10");
+      const privateDomain = await validateSsrfTarget("https://private.example.test/api");
+      expect(privateDomain.valid).toBe(false);
+      expect(privateDomain.error).toContain("private/reserved IP");
+
+      const domainRes = await validateSsrfTarget("https://public.example.test/api");
       expect(domainRes.valid).toBe(true);
-      expect(domainRes.resolvedIp).toBeDefined();
+      expect(domainRes.resolvedIp).toBe("93.184.216.34");
     });
   });
 

@@ -2,6 +2,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SonarQubeClient } from "@/lib/sonar/sonarClient";
 import { prisma } from "@/lib/db/prisma";
 
+// HTTP is mocked below; DNS must be deterministic without bypassing SSRF.
+vi.mock("node:dns/promises", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:dns/promises")>(),
+  lookup: vi.fn(async (hostname: string) => {
+    if (hostname === "sonar.example.test") {
+      return [{ address: "93.184.216.34", family: 4 }];
+    }
+    throw new Error(`No DNS fixture for ${hostname}`);
+  }),
+}));
+
 describe("SonarQube Remote Client & Enterprise Integration", () => {
   let targetId: string;
 
@@ -42,7 +53,7 @@ describe("SonarQube Remote Client & Enterprise Integration", () => {
     });
 
     try {
-      const res = await SonarQubeClient.testConnection("https://sonarcloud.io", "my-valid-token");
+      const res = await SonarQubeClient.testConnection("https://sonar.example.test", "my-valid-token");
       expect(res.success).toBe(true);
       expect(res.serverVersion).toBe("10.4.0");
       expect(res.status).toBe("UP");
@@ -61,7 +72,7 @@ describe("SonarQube Remote Client & Enterprise Integration", () => {
     });
 
     try {
-      const res = await SonarQubeClient.testConnection("https://sonarcloud.io", "invalid-token");
+      const res = await SonarQubeClient.testConnection("https://sonar.example.test", "invalid-token");
       expect(res.success).toBe(false);
       expect(res.error).toContain("Invalid SonarQube authentication token");
     } finally {
@@ -91,7 +102,7 @@ describe("SonarQube Remote Client & Enterprise Integration", () => {
     } as any);
 
     try {
-      const measures = await SonarQubeClient.fetchMeasures("https://sonarcloud.io", "token", "my-project");
+      const measures = await SonarQubeClient.fetchMeasures("https://sonar.example.test", "token", "my-project");
       expect(measures.get("alert_status")).toBe("OK");
       expect(measures.get("bugs")).toBe("0");
       expect(measures.get("vulnerabilities")).toBe("1");
@@ -126,7 +137,7 @@ describe("SonarQube Remote Client & Enterprise Integration", () => {
 
     try {
       const syncResult = await SonarQubeClient.syncProjectToTarget(
-        "https://sonarcloud.io",
+        "https://sonar.example.test",
         "sonar-secret",
         "enterprise-api",
         targetId

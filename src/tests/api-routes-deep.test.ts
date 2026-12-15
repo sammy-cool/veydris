@@ -16,6 +16,17 @@ import { GET as teamGet, POST as teamPost, PATCH as teamPatch, DELETE as teamDel
 import { POST as codeAnalysisPost, GET as codeAnalysisGet, DELETE as codeAnalysisDelete } from "@/app/api/code-analysis/route";
 import { systemEventBus } from "@/lib/events/systemEventBus";
 
+// Mock DNS instead of the SSRF validator, including for mocked HTTP requests.
+vi.mock("node:dns/promises", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:dns/promises")>(),
+  lookup: vi.fn(async (hostname: string) => {
+    if (hostname === "webhook.example.test") {
+      return [{ address: "93.184.216.34", family: 4 }];
+    }
+    throw new Error(`No DNS fixture for ${hostname}`);
+  }),
+}));
+
 describe("Deep API Routes Integration & Edge Case Suite", () => {
   let adminToken: string;
   let operatorToken: string;
@@ -323,16 +334,19 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ ok: true }), { status: 200 })
     );
-    const liveWebhook = await webhookTestPost(
-      new Request("http://localhost/api/webhook/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", cookie: `veydris_session=${adminToken}` },
-        body: JSON.stringify({ url: "https://example.com/webhook" }),
-      })
-    );
-    fetchSpy.mockRestore();
-    expect(liveWebhook.status).toBe(200);
-    expect((await liveWebhook.json()).success).toBe(true);
+    try {
+      const liveWebhook = await webhookTestPost(
+        new Request("http://localhost/api/webhook/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", cookie: `veydris_session=${adminToken}` },
+          body: JSON.stringify({ url: "https://webhook.example.test/webhook" }),
+        })
+      );
+      expect(liveWebhook.status).toBe(200);
+      expect((await liveWebhook.json()).success).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+    }
 
     // Vulnerability verification (SBOM, SAST, and protocol-relative SSRF block)
     const target = await prisma.target.create({

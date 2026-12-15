@@ -4,7 +4,6 @@ import path from "node:path";
 import { AstQualityAnalyzer } from "../lib/sonar/astAnalyzer";
 import { scanForHardcodedSecrets } from "../lib/sonar/secretScanner";
 import { auditWorkspaceDependencies } from "../lib/scanner/sbomSupplyChainEngine";
-import { scanOrchestrator } from "../lib/scanner/orchestrator";
 import { BRAND } from "../config/brand";
 import { CodeIssue, IssueSeverity } from "../lib/sonar/types";
 import { AUTH_CONSTANTS } from "../constants";
@@ -370,6 +369,7 @@ async function executeDastCommand(opts: CliOptions): Promise<{ exitCode: number;
   }
 
   try {
+    const { scanOrchestrator } = await import("../lib/scanner/orchestrator");
     const result = await scanOrchestrator.runScan(opts.target, opts.profile || "OWASP_TOP_10", false);
     const criticalOrHigh = result.findings.filter((f) => f.severity === "CRITICAL" || f.severity === "HIGH");
     const exitCode = criticalOrHigh.length > 0 ? 1 : 0;

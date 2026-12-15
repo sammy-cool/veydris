@@ -1,5 +1,5 @@
 # Multi-stage production build for Veydris Web Security Platform
-FROM node:20-alpine AS base
+FROM node:24-alpine AS base
 
 # Install dependencies only when needed
 FROM base AS deps
@@ -8,6 +8,8 @@ WORKDIR /app
 
 COPY package*.json ./
 COPY prisma ./prisma/
+COPY prisma.config.ts ./prisma.config.ts
+COPY src/lib/db/connection.mjs ./src/lib/db/connection.mjs
 
 RUN npm ci
 
@@ -43,6 +45,10 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/next.config.mjs ./next.config.mjs
+COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
+COPY --from=builder /app/src/lib/db/connection.mjs ./src/lib/db/connection.mjs
+COPY --from=builder /app/scripts/seed.mjs /app/scripts/db-sync.mjs ./scripts/
 
 RUN chown -R nextjs:nodejs /app
 
@@ -53,4 +59,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["sh", "-c", "case \"${TURSO_DATABASE_URL:-$DATABASE_URL}\" in libsql://*|https://*) ;; *) npx prisma db push --skip-generate ;; esac && exec npx next start"]
+CMD ["sh", "-c", "case \"${TURSO_DATABASE_URL:-$DATABASE_URL}\" in libsql://*|https://*) ;; *) npx prisma db push ;; esac && exec npx next start"]

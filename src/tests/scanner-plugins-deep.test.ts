@@ -5,7 +5,17 @@ import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
 import { OwaspTop10Plugin } from "@/lib/scanner/plugins/owasp";
 import { WebCrawlerSpider } from "@/lib/scanner/spider";
 import { LoadGenerator } from "@/lib/stress/loadGenerator";
-import * as ssrfModule from "@/lib/security/ssrfValidator";
+
+// Exercise the real SSRF validator before each mocked scanner HTTP request.
+vi.mock("node:dns/promises", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:dns/promises")>(),
+  lookup: vi.fn(async (hostname: string) => {
+    if (["insecure.example.test", "secure.example.test", "unreachable.test", "vulnerable.example.test", "app.test"].includes(hostname)) {
+      return [{ address: "93.184.216.34", family: 4 }];
+    }
+    throw new Error(`No DNS fixture for ${hostname}`);
+  }),
+}));
 
 describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
   const originalFetch = global.fetch;
@@ -30,8 +40,6 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
 
   it("detects insecure plaintext HTTP and all missing security headers", async () => {
     const plugin = new SecurityHeadersPlugin();
-    vi.spyOn(ssrfModule, "validateSsrfTarget").mockResolvedValue({ valid: true, resolvedIp: "93.184.216.34" });
-
     global.fetch = vi.fn().mockImplementation(() => {
       return Promise.resolve(
         new Response("OK", {
@@ -44,7 +52,7 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
     });
 
     const result = await plugin.execute({
-      targetUrl: "http://insecure-site.com",
+      targetUrl: "http://insecure.example.test",
       mockMode: false,
     });
 
@@ -56,8 +64,6 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
 
   it("detects X-Powered-By and Insecure CORS Wildcard with Credentials", async () => {
     const plugin = new SecurityHeadersPlugin();
-    vi.spyOn(ssrfModule, "validateSsrfTarget").mockResolvedValue({ valid: true, resolvedIp: "93.184.216.34" });
-
     global.fetch = vi.fn().mockResolvedValue(
       new Response("OK", {
         status: 200,
@@ -74,7 +80,7 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
     );
 
     const result = await plugin.execute({
-      targetUrl: "https://api.secure-site.com",
+      targetUrl: "https://secure.example.test",
       mockMode: false,
     });
 
@@ -84,8 +90,6 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
 
   it("handles unreachable targets without fabricating false-positive findings when HEAD and GET fetch reject", async () => {
     const plugin = new SecurityHeadersPlugin();
-    vi.spyOn(ssrfModule, "validateSsrfTarget").mockResolvedValue({ valid: true, resolvedIp: "93.184.216.34" });
-
     global.fetch = vi.fn().mockRejectedValue(new Error("Connection refused ECONNREFUSED"));
 
     const result = await plugin.execute({
@@ -201,11 +205,11 @@ describe("OwaspTop10Plugin Deep Coverage Suite", () => {
     });
 
     const result = await plugin.execute({
-      targetUrl: "https://vulnerable.app",
+      targetUrl: "https://vulnerable.example.test",
       mockMode: false,
       discoveredEndpoints: [
         {
-          url: "https://vulnerable.app/search",
+          url: "https://vulnerable.example.test/search",
           method: "GET",
           source: "form",
           parameterNames: ["query"],
@@ -235,8 +239,6 @@ describe("WebCrawlerSpider In-Process Parsing Suite", () => {
   });
 
   it("crawls HTML body, extracts forms, inputs, scripts, and anchor links", async () => {
-    vi.spyOn(ssrfModule, "validateSsrfTarget").mockResolvedValue({ valid: true, resolvedIp: "93.184.216.34" });
-
     const mockHtml = `
       <!DOCTYPE html>
       <html>

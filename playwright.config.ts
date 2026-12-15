@@ -41,12 +41,18 @@ export default defineConfig({
   webServer: {
     command: `npm run start -- -p ${PORT} -H 127.0.0.1`,
     url: `${BASE_URL}/api/health`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 60_000,
     env: {
       NODE_ENV: "production",
       ALLOW_PUBLIC_REGISTRATION: "true",
       NEXT_PUBLIC_SENTINEL_ENABLED: "false",
+      TURSO_DATABASE_URL: "",
+      TURSO_AUTH_TOKEN: "",
+      TURSO_TOKEN: "",
+      DATABASE_URL: process.env.DATABASE_URL?.startsWith("file:")
+        ? process.env.DATABASE_URL
+        : "file:./dev.db",
       SESSION_SECRET: E2E_SESSION_SECRET,
     },
   },

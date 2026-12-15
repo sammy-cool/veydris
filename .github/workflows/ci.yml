@@ -20,20 +20,26 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Dependency vulnerability audit
+        run: npm audit
 
       - name: Generate Prisma Client & Database
         run: |
           npx prisma generate
           npx prisma db push
           node scripts/seed.mjs --if-empty
+
+      - name: Native smoke and CLI tests
+        run: npm run test:smoke
 
       - name: Pillar 1 - Unit Tests & Coverage Report (Vitest)
         run: npm run test:coverage
@@ -63,7 +69,7 @@ jobs:
         run: npm run scan:self
 
       - name: Pillar 4 - Production Build Gate
-        run: npm run build
+        run: npm run build:verification
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
@@ -78,3 +84,18 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  windows-compatibility:
+    name: Windows SQLite and CLI regression tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install prisma generate
+      - run: npm run db:push
+      - run: npm run test:smoke
+      - run: npm test -- src/tests/prisma-migration.test.ts src/tests/db-and-repositories-deep.test.ts src/tests/turso-adapter.test.ts

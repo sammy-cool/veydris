@@ -7,3 +7,17 @@ node_modules
 brain
 scratch
 *.log
+
+# Environment secrets and local databases must not enter image layers.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.db
+**/*.db-*
+**/*.db.*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite.*
+coverage
+playwright-report
+test-results

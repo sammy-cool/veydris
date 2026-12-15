@@ -17,9 +17,9 @@ const supplyChainPostSchema = z.object({
   liveOsvLookup: z.boolean().optional().default(false),
   targetId: z.string().min(1).optional(),
   promoteToBacklog: z.boolean().optional().default(false),
-  manifestJson: z.record(z.unknown()).optional(),
+  manifestJson: z.record(z.string(), z.unknown()).optional(),
   rawManifestText: z.string().max(200_000).optional(),
-  lockfileJson: z.record(z.unknown()).nullable().optional(),
+  lockfileJson: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export async function GET(req: Request) {

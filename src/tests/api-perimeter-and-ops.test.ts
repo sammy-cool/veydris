@@ -13,6 +13,17 @@ import {
 } from "@/app/api/targets/route";
 import { GitHubPrBot } from "@/lib/remediation/githubPrBot";
 
+// Resolve only fixture hosts; keep the production SSRF checks in every route.
+vi.mock("node:dns/promises", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:dns/promises")>(),
+  lookup: vi.fn(async (hostname: string) => {
+    if (hostname === "webhook.example.test") {
+      return [{ address: "93.184.216.34", family: 4 }];
+    }
+    throw new Error(`No DNS fixture for ${hostname}`);
+  }),
+}));
+
 describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
   const createdTargetIds: string[] = [];
 
@@ -112,7 +123,7 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: `veydris_session=${adminToken}` },
         body: JSON.stringify({
-          url: "https://example.com/veydris-webhook",
+          url: "https://webhook.example.test/veydris-webhook",
           enabled: true,
           notifyOnCritical: true,
           notifyOnHigh: false,
@@ -124,7 +135,7 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
 
   it("handles full Target CRUD, 409 duplicate check, health re-probe & deletion on /api/targets", async () => {
     const adminToken = await createSignedSessionToken({ email: "admin@veydris.test", role: "ADMIN" });
-    const uniqueUrl = `https://target-${randomUUID()}.example.com`;
+    const uniqueUrl = `https://target-${randomUUID()}.example.test`;
 
     const missingFields = await targetsPost(
       new Request("http://localhost/api/targets", {

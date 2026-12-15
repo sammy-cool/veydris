@@ -1,6 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 
+vi.mock("node:dns/promises", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:dns/promises")>(),
+  lookup: vi.fn(async (hostname: string) => {
+    if (hostname === "webhook.example.test") {
+      return [{ address: "93.184.216.34", family: 4 }];
+    }
+    throw new Error(`No DNS fixture for ${hostname}`);
+  }),
+}));
+
 describe("Webhook Dead Letter Queue (DLQ) Engine", () => {
   beforeEach(() => {
     // Clean DLQ
@@ -57,7 +67,7 @@ describe("Webhook Dead Letter Queue (DLQ) Engine", () => {
 
   it("successfully processes and delivers due webhooks when endpoint responds 200", async () => {
     const item = WebhookDlqManager.enqueue(
-      "https://api.github.com/webhook-sink",
+      "https://webhook.example.test/webhook-sink",
       { test: "ok" },
       "Network hiccup"
     );
@@ -81,7 +91,7 @@ describe("Webhook Dead Letter Queue (DLQ) Engine", () => {
 
   it("exhausts max attempts and marks item as DEAD_LETTER on repeated network failures", async () => {
     const item = WebhookDlqManager.enqueue(
-      "https://api.github.com/broken-sink",
+      "https://webhook.example.test/broken-sink",
       { test: "fail" },
       "DNS resolution failure",
       2 // max 2 attempts

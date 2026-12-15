@@ -1,17 +1,24 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { getTursoConfig } from "../src/lib/db/connection.mjs";
 
-const tursoUrl =
-  process.env.TURSO_DATABASE_URL ||
-  (process.env.DATABASE_URL?.startsWith("libsql://") ||
-  process.env.DATABASE_URL?.startsWith("https://")
-    ? process.env.DATABASE_URL
-    : undefined);
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const prismaCli = createRequire(import.meta.url).resolve("prisma/build/index.js");
+const seedScript = path.join(projectRoot, "scripts/seed.mjs");
+const envFile = path.join(projectRoot, ".env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+const tursoUrl = getTursoConfig()?.url;
 
 function runStep(command, args) {
   const result = spawnSync(command, args, {
+    cwd: projectRoot,
     stdio: "inherit",
     env: process.env,
-    shell: process.platform === "win32",
+    shell: false,
   });
   if (result.error) {
     throw result.error;
@@ -28,9 +35,9 @@ if (tursoUrl) {
   console.log(
     "[DB Sync] Turso libSQL detected — skipping local prisma/dev.db push and syncing idempotent schema directly to Turso Cloud."
   );
-  runStep("node", ["scripts/seed.mjs", "--if-empty"]);
+  runStep(process.execPath, [seedScript, "--if-empty"]);
 } else {
   console.log("[DB Sync] Local SQLite mode — synchronizing prisma/dev.db schema.");
-  runStep("npx", ["prisma", "db", "push"]);
-  runStep("node", ["scripts/seed.mjs", "--if-empty"]);
+  runStep(process.execPath, [prismaCli, "db", "push"]);
+  runStep(process.execPath, [seedScript, "--if-empty"]);
 }

@@ -164,10 +164,28 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await page.goto("/dashboard/stress-test", { waitUntil: "domcontentloaded" });
     await expect(page.getByText(/Cyber Attack & Threat Simulation Engine/i)).toBeVisible();
 
+    // Never let a UI regression turn this test into an external load test.
+    await page.route("**/api/stress-test", async (route) => {
+      const payload = route.request().postDataJSON() as { mockMode?: boolean } | null;
+      if (payload?.mockMode !== true) {
+        await route.abort("blockedbyclient");
+        return;
+      }
+      await route.continue();
+    });
+
     await page.locator("select").first().selectOption("CUSTOM");
-    await page.locator('input[type="url"]').fill("https://example.com");
+    await page.locator('input[type="url"]').fill("https://simulation.veydris.test");
+    await page.getByRole("button", { name: /Calibrated Heuristic Simulation/i }).click();
     await page.getByRole("button", { name: /SQLi Injection Storm/i }).click();
+    const simulationRequest = page.waitForRequest((request) =>
+      new URL(request.url()).pathname === "/api/stress-test" && request.method() === "POST"
+    );
     await page.getByRole("button", { name: /Execute Traffic Simulation/i }).click();
+    expect((await simulationRequest).postDataJSON()).toMatchObject({
+      targetUrl: "https://simulation.veydris.test",
+      mockMode: true,
+    });
 
     await expect(page.getByText(/Cyber Attack & Threat Defense Scorecard \(BAS\)/i)).toBeVisible({
       timeout: 20_000,
@@ -318,7 +336,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
       const r = await fetch("/api/scans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetUrl: "https://example.com", mockMode: true }),
+        body: JSON.stringify({ targetUrl: "https://scan.veydris.test", mockMode: true }),
       });
       return { status: r.status, data: await r.json() };
     });

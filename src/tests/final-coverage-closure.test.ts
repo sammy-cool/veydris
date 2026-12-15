@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { EventEmitter } from "node:events";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
+import { hashPassword } from "@/lib/auth/password";
 import { AUTH_CONSTANTS } from "@/constants";
 import { prisma } from "@/lib/db/prisma";
 
@@ -42,19 +44,13 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
     expect(json.tokenId).toBe("valid_oast_tok_123");
   });
 
-  it("exercises POST /api/seed RBAC, production lock, error catch, and isolated workspace seed", async () => {
+  it("enforces POST /api/seed RBAC and handles repository failures", async () => {
     const opTok = await createSignedSessionToken({ email: "op@veydris.test", role: "OPERATOR" });
     const admTok = await createSignedSessionToken({ email: "adm@veydris.test", role: "ADMIN" });
     const { POST } = await import("@/app/api/seed/route");
 
     const r403Op = await POST(new Request("http://localhost/api/seed", { method: "POST", headers: { Cookie: authCookie(opTok) } }));
     expect(r403Op.status).toBe(403);
-
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("ALLOW_DB_RESEED", "false");
-    const rProd = await POST(new Request("http://localhost/api/seed", { method: "POST", headers: { Cookie: authCookie(admTok) } }));
-    expect(rProd.status).toBe(403);
-    vi.unstubAllEnvs();
 
     vi.resetModules();
     vi.doMock("@/lib/repositories/systemRepository", () => ({
@@ -63,6 +59,59 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
     const modFail = await import("@/app/api/seed/route");
     const r500 = await modFail.POST(new Request("http://localhost/api/seed", { method: "POST", headers: { Cookie: authCookie(admTok) } }));
     expect(r500.status).toBe(500);
+  });
+
+  it("keeps production reseeding locked for a valid persisted admin session", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SESSION_SECRET", randomBytes(32).toString("hex"));
+    vi.stubEnv("ALLOW_DB_RESEED", "false");
+
+    const workspaceId = `ws_seed_lock_${randomUUID()}`;
+    await prisma.workspace.create({
+      data: { id: workspaceId, slug: workspaceId, name: "Seed lock test" },
+    });
+
+    try {
+      const admin = await prisma.user.create({
+        data: {
+          workspaceId,
+          email: `${workspaceId}@veydris.test`,
+          name: "Seed lock admin",
+          passwordHash: hashPassword(randomUUID()),
+          role: "ADMIN",
+        },
+      });
+      const repository = await import("@/lib/repositories/systemRepository");
+      const reseed = vi.spyOn(repository, "resetAndSeedDemoDatabaseAtomic")
+        .mockRejectedValue(new Error("Production reseed must not be called"));
+      const { POST } = await import("@/app/api/seed/route");
+      const incompleteToken = await createSignedSessionToken({ email: admin.email, role: admin.role });
+      const incompleteResponse = await POST(new Request("http://localhost/api/seed", {
+        method: "POST",
+        headers: { Cookie: authCookie(incompleteToken) },
+      }));
+      expect(incompleteResponse.status).toBe(401);
+
+      const token = await createSignedSessionToken({
+        uid: admin.id,
+        wid: admin.workspaceId,
+        tv: admin.tokenVersion,
+        email: admin.email,
+        role: admin.role,
+      });
+      const response = await POST(new Request("http://localhost/api/seed", {
+        method: "POST",
+        headers: { Cookie: authCookie(token) },
+      }));
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        error: "Database re-seed is disabled in production unless ALLOW_DB_RESEED=true.",
+      });
+      expect(reseed).not.toHaveBeenCalled();
+    } finally {
+      await prisma.user.deleteMany({ where: { workspaceId } });
+      await prisma.workspace.delete({ where: { id: workspaceId } });
+    }
   });
 
   it("exercises POST /api/sonar/sync validation, 404, missing config, SSRF block, and sync success", async () => {
@@ -321,77 +370,87 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
   });
 
   it("exercises GET/POST/PUT /api/settings/sonar SSRF guards, secret encryption & connection test", async () => {
+    // Keep the real SSRF checks while making public-host DNS deterministic.
+    vi.doMock("node:dns/promises", () => ({
+      lookup: vi.fn().mockResolvedValue([{ address: "93.184.216.34", family: 4 }]),
+    }));
+    vi.stubEnv("ENCRYPTION_KEY", randomBytes(32).toString("hex"));
     vi.doMock("@/lib/sonar/sonarClient", () => ({
       SonarQubeClient: {
         testConnection: vi.fn().mockResolvedValue({ success: true, version: "10.6.0", latencyMs: 12 }),
       },
     }));
 
-    const wsId = `ws_sonar_${Date.now()}`;
+    const wsId = `ws_sonar_${randomUUID()}`;
     await prisma.workspace.create({ data: { id: wsId, slug: wsId, name: "Sonar Test WS", plan: "FREE" } });
-    const admTok = await createSignedSessionToken({ email: "adm@sonar.test", role: "ADMIN", wid: wsId });
-    const opTok = await createSignedSessionToken({ email: "op@sonar.test", role: "OPERATOR", wid: wsId });
+    try {
+      const admTok = await createSignedSessionToken({ email: "adm@sonar.test", role: "ADMIN", wid: wsId });
+      const opTok = await createSignedSessionToken({ email: "op@sonar.test", role: "OPERATOR", wid: wsId });
 
-    const { GET, POST, PUT } = await import("@/app/api/settings/sonar/route");
+      const { GET, POST, PUT } = await import("@/app/api/settings/sonar/route");
 
-    expect((await GET(new Request("http://localhost/api/settings/sonar", { headers: { Cookie: authCookie(opTok) } }))).status).toBe(403);
-    expect((await PUT(new NextRequest("http://localhost/api/settings/sonar", { method: "PUT", headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) }, body: JSON.stringify({}) }))).status).toBe(400);
+      expect((await GET(new Request("http://localhost/api/settings/sonar", { headers: { Cookie: authCookie(opTok) } }))).status).toBe(403);
+      expect((await PUT(new NextRequest("http://localhost/api/settings/sonar", { method: "PUT", headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) }, body: JSON.stringify({}) }))).status).toBe(400);
 
-    expect(
-      (
-        await POST(
-          new NextRequest("http://localhost/api/settings/sonar", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
-            body: JSON.stringify({ serverUrl: "" }),
-          })
-        )
-      ).status
-    ).toBe(400);
+      expect(
+        (
+          await POST(
+            new NextRequest("http://localhost/api/settings/sonar", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
+              body: JSON.stringify({ serverUrl: "" }),
+            })
+          )
+        ).status
+      ).toBe(400);
 
-    expect(
-      (
-        await POST(
-          new NextRequest("http://localhost/api/settings/sonar", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
-            body: JSON.stringify({ serverUrl: "http://169.254.169.254/latest" }),
-          })
-        )
-      ).status
-    ).toBe(403);
+      expect(
+        (
+          await POST(
+            new NextRequest("http://localhost/api/settings/sonar", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
+              body: JSON.stringify({ serverUrl: "http://169.254.169.254/latest" }),
+            })
+          )
+        ).status
+      ).toBe(403);
 
-    const rSave = await POST(
-      new NextRequest("http://localhost/api/settings/sonar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
-        body: JSON.stringify({
-          serverUrl: "https://sonarcloud.io",
-          token: "squ_test_secret_token",
-          organization: "veydris-org",
-          autoSync: true,
-        }),
-      })
-    );
-    expect(rSave.status).toBe(200);
-    expect((await rSave.json()).config.hasToken).toBe(true);
+      const rSave = await POST(
+        new NextRequest("http://localhost/api/settings/sonar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
+          body: JSON.stringify({
+            serverUrl: "https://sonar.example.test",
+            token: "squ_test_secret_token",
+            organization: "veydris-org",
+            autoSync: true,
+          }),
+        })
+      );
+      expect(rSave.status).toBe(200);
+      expect((await rSave.json()).config.hasToken).toBe(true);
+      const stored = await prisma.sonarConfig.findUnique({ where: { workspaceId: wsId } });
+      expect(stored?.token).toMatch(/^enc:v1:/);
+      expect(stored?.token).not.toContain("squ_test_secret_token");
 
-    const rGet = await GET(new Request("http://localhost/api/settings/sonar", { headers: { Cookie: authCookie(admTok) } }));
-    expect(rGet.status).toBe(200);
-    expect((await rGet.json()).config.organization).toBe("veydris-org");
+      const rGet = await GET(new Request("http://localhost/api/settings/sonar", { headers: { Cookie: authCookie(admTok) } }));
+      expect(rGet.status).toBe(200);
+      expect((await rGet.json()).config.organization).toBe("veydris-org");
 
-    const rPut = await PUT(
-      new NextRequest("http://localhost/api/settings/sonar", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
-        body: JSON.stringify({}),
-      })
-    );
-    expect(rPut.status).toBe(200);
-    expect((await rPut.json()).success).toBe(true);
-
-    await prisma.sonarConfig.deleteMany({ where: { workspaceId: wsId } });
-    await prisma.workspace.delete({ where: { id: wsId } });
+      const rPut = await PUT(
+        new NextRequest("http://localhost/api/settings/sonar", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
+          body: JSON.stringify({}),
+        })
+      );
+      expect(rPut.status).toBe(200);
+      expect((await rPut.json()).success).toBe(true);
+    } finally {
+      await prisma.sonarConfig.deleteMany({ where: { workspaceId: wsId } });
+      await prisma.workspace.delete({ where: { id: wsId } });
+    }
   });
 
   it("exercises POST /api/code-analysis/batch validation, 413 cap, 404 target & persistence", async () => {

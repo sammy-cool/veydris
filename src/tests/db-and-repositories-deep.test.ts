@@ -4,7 +4,7 @@ import { createTargetRecord } from "@/lib/repositories/targetRepository";
 import { isSessionJtiRevoked } from "@/lib/repositories/userRepository";
 import { getOrCreateWebhookConfig, toggleCustomRuleById } from "@/lib/repositories/settingsRepository";
 import { findVulnerabilityWithTarget } from "@/lib/repositories/vulnerabilityRepository";
-import { prisma } from "@/lib/db/prisma";
+import { ensureSqlitePragmas, prisma } from "@/lib/db/prisma";
 
 describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification)", () => {
   const originalEnv = process.env;
@@ -70,11 +70,15 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
 
     const execMock = vi.fn().mockResolvedValue(1);
     const queryMock = vi.fn().mockResolvedValue([{ name: "id" }]);
-    const adapterMock = vi.fn().mockImplementation((cfg) => ({ cfg }));
-    const prismaCtorMock = vi.fn().mockImplementation(() => ({
-      $executeRawUnsafe: execMock,
-      $queryRawUnsafe: queryMock,
-    }));
+    const adapterMock = vi.fn().mockImplementation(function (cfg) {
+      return { cfg };
+    });
+    const prismaCtorMock = vi.fn().mockImplementation(function () {
+      return {
+        $executeRawUnsafe: execMock,
+        $queryRawUnsafe: queryMock,
+      };
+    });
 
     vi.doMock("@prisma/adapter-libsql", () => ({ PrismaLibSql: adapterMock }));
     vi.doMock("@prisma/client", () => ({ PrismaClient: prismaCtorMock }));
@@ -108,6 +112,121 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
       g.sqlitePragmasInitialized = prevPragmas;
       g.tursoSchemaInitialized = prevTursoInit;
       g.tursoSchemaPromise = undefined;
+    }
+  });
+
+  it("shares local pragma initialization and retries after a failed attempt", async () => {
+    await ensureSqlitePragmas();
+    vi.resetModules();
+    process.env = {
+      ...originalEnv,
+      TURSO_DATABASE_URL: "",
+      DATABASE_URL: "file:./dev.db",
+    };
+    const g = globalThis as unknown as {
+      prisma?: unknown;
+      sqlitePragmasInitialized?: boolean;
+      sqlitePragmasPromise?: Promise<void>;
+    };
+    const previous = {
+      prisma: g.prisma,
+      sqlitePragmasInitialized: g.sqlitePragmasInitialized,
+      sqlitePragmasPromise: g.sqlitePragmasPromise,
+    };
+    let releaseTimeout!: () => void;
+    const timeoutReady = new Promise<void>((resolve) => { releaseTimeout = resolve; });
+    const query = vi.fn<(statement: string) => Promise<unknown>>()
+      .mockResolvedValue([])
+      .mockImplementationOnce(() => timeoutReady);
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    g.prisma = { $queryRawUnsafe: query };
+    g.sqlitePragmasInitialized = false;
+    g.sqlitePragmasPromise = undefined;
+
+    try {
+      const dbMod = await import("@/lib/db/prisma");
+      const first = dbMod.ensureSqlitePragmas();
+      const second = dbMod.ensureSqlitePragmas();
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(query).toHaveBeenNthCalledWith(1, "PRAGMA busy_timeout = 5000;");
+      releaseTimeout();
+      await Promise.all([first, second]);
+      expect(query.mock.calls.map(([statement]) => statement)).toEqual([
+        "PRAGMA busy_timeout = 5000;",
+        "PRAGMA journal_mode = WAL;",
+        "PRAGMA synchronous = NORMAL;",
+      ]);
+      expect(g.sqlitePragmasInitialized).toBe(true);
+      expect(g.sqlitePragmasPromise).toBeUndefined();
+
+      g.sqlitePragmasInitialized = false;
+      query.mockReset()
+        .mockResolvedValue([])
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error("SQLITE_BUSY"));
+      await dbMod.ensureSqlitePragmas();
+      expect(g.sqlitePragmasInitialized).toBe(false);
+      expect(g.sqlitePragmasPromise).toBeUndefined();
+      expect(warning).toHaveBeenCalledWith("[DB] SQLite PRAGMA initialization notice:", "SQLITE_BUSY");
+
+      await dbMod.ensureSqlitePragmas();
+      expect(query).toHaveBeenCalledTimes(5);
+      expect(g.sqlitePragmasInitialized).toBe(true);
+      expect(g.sqlitePragmasPromise).toBeUndefined();
+    } finally {
+      releaseTimeout();
+      await g.sqlitePragmasPromise;
+      Object.assign(g, previous);
+    }
+  });
+
+  it("skips automatic database work during a production build and initializes at runtime", async () => {
+    await ensureSqlitePragmas();
+    vi.resetModules();
+    process.env = {
+      ...originalEnv,
+      NEXT_PHASE: "phase-production-build",
+      TURSO_DATABASE_URL: "libsql://build-test.turso.io",
+      TURSO_AUTH_TOKEN: "mock-build-token",
+    };
+    const g = globalThis as unknown as {
+      prisma?: unknown;
+      sqlitePragmasInitialized?: boolean;
+      sqlitePragmasPromise?: Promise<void>;
+      tursoSchemaInitialized?: boolean;
+      tursoSchemaPromise?: Promise<void>;
+    };
+    const previous = {
+      prisma: g.prisma,
+      sqlitePragmasInitialized: g.sqlitePragmasInitialized,
+      sqlitePragmasPromise: g.sqlitePragmasPromise,
+      tursoSchemaInitialized: g.tursoSchemaInitialized,
+      tursoSchemaPromise: g.tursoSchemaPromise,
+    };
+    const execute = vi.fn().mockResolvedValue(1);
+    const query = vi.fn().mockResolvedValue([{ name: "id" }]);
+    g.prisma = { $executeRawUnsafe: execute, $queryRawUnsafe: query };
+    g.sqlitePragmasInitialized = false;
+    g.sqlitePragmasPromise = undefined;
+    g.tursoSchemaInitialized = false;
+    g.tursoSchemaPromise = undefined;
+
+    try {
+      const dbMod = await import("@/lib/db/prisma");
+      expect(execute).not.toHaveBeenCalled();
+      expect(query).not.toHaveBeenCalled();
+      expect(g.sqlitePragmasPromise).toBeUndefined();
+      expect(g.tursoSchemaPromise).toBeUndefined();
+
+      process.env.NEXT_PHASE = "phase-production-server";
+      await dbMod.ensureSqlitePragmas();
+      expect(execute).toHaveBeenCalled();
+      expect(query).toHaveBeenCalled();
+      expect(g.tursoSchemaInitialized).toBe(true);
+      expect(g.sqlitePragmasInitialized).toBe(true);
+    } finally {
+      await Promise.all([g.sqlitePragmasPromise, g.tursoSchemaPromise]);
+      Object.assign(g, previous);
     }
   });
 
