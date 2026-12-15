@@ -5,6 +5,7 @@ import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher"
 import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { persistScanCompletion } from "@/lib/repositories/scanRepository";
 import { logger } from "@/lib/logger";
+import { acquireScanSlotWithWait, releaseScanSlot } from "@/lib/scanner/scanQueueManager";
 
 export interface ScheduleStatus {
   frequency: "manual" | "6h" | "daily" | "weekly";
@@ -25,16 +26,22 @@ async function executeScheduledTargetScan(
   mockMode: boolean
 ): Promise<boolean> {
   let scanJobId: string | null = null;
+  let slotAcquired = false;
   try {
     const scanJob = await prisma.scanJob.create({
       data: {
         targetId: target.id,
         profile: "OWASP_TOP_10",
-        status: "RUNNING",
-        startedAt: new Date(),
+        status: "QUEUED",
       },
     });
     scanJobId = scanJob.id;
+    slotAcquired = await acquireScanSlotWithWait(scanJob.id);
+    if (!slotAcquired) throw new Error("Scheduled scan slot unavailable");
+    await prisma.scanJob.update({
+      where: { id: scanJob.id },
+      data: { status: "RUNNING", startedAt: new Date() },
+    });
 
     const result = await scanOrchestrator.runScan(
       target.url,
@@ -88,6 +95,8 @@ async function executeScheduledTargetScan(
         .catch(() => null);
     }
     return false;
+  } finally {
+    if (slotAcquired && scanJobId) releaseScanSlot(scanJobId);
   }
 }
 
@@ -198,7 +207,7 @@ export function stopSchedulerDaemon(): boolean {
   if (schedulerGlobal.__veydris_scheduler_timer) {
     clearInterval(schedulerGlobal.__veydris_scheduler_timer);
     schedulerGlobal.__veydris_scheduler_timer = null;
-    schedulerGlobal.__veydris_scheduler_busy = false;
+    // An in-flight cycle owns the busy flag until its finally block runs.
     return true;
   }
   return false;

@@ -2,8 +2,8 @@
  * In-Process Scan Concurrency & Memory Protection Queue Manager
  * 
  * Enforces a strict semaphore (default MAX_CONCURRENT = 2) on active scans
- * to guarantee that Node.js heap memory remains well below the 512MB RAM cap
- * on Render Free Tier and memory-constrained production pods.
+ * to limit simultaneous scan work in memory-constrained deployments.
+ * This is process-local and does not guarantee a fixed memory ceiling.
  */
 
 import { ScanProfile } from "@/types";
@@ -127,20 +127,10 @@ function processNextInQueue(): void {
 
 /**
  * Releases a concurrency slot when a scan completes or fails.
- * Triggers explicit garbage collection if available and processes next in line.
+ * Processes the next queued task only when an active slot was actually released.
  */
 export function releaseScanSlot(scanJobId: string): void {
-  queueGlobal.__veydris_scan_queue_active.delete(scanJobId);
-
-  // Trigger optional manual garbage collection to reclaim memory immediately
-  try {
-    const globalObj = globalThis as unknown as { gc?: () => void };
-    if (typeof globalObj.gc === "function") {
-      globalObj.gc();
-    }
-  } catch {
-    // Ignore if gc is unavailable
-  }
+  if (!queueGlobal.__veydris_scan_queue_active.delete(scanJobId)) return;
 
   processNextInQueue();
 }

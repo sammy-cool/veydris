@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  acquireScanSlotWithWait,
   submitScanToQueue,
   releaseScanSlot,
   getScanQueueState,
@@ -10,6 +11,27 @@ describe("Scan Concurrency & Memory Protection Queue Manager", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     resetScanQueueStateForTests();
+  });
+
+  it("does not acquire a slot for an already aborted request", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    expect(await acquireScanSlotWithWait("aborted", controller.signal)).toBe(false);
+    expect(getScanQueueState().activeCount).toBe(0);
+  });
+
+  it("shares capacity with waiting callers and tolerates duplicate releases", async () => {
+    expect(await acquireScanSlotWithWait("waiting-1")).toBe(true);
+    expect(await acquireScanSlotWithWait("waiting-2")).toBe(true);
+    const controller = new AbortController();
+    const pending = acquireScanSlotWithWait("waiting-3", controller.signal);
+    controller.abort();
+    expect(await pending).toBe(false);
+    releaseScanSlot("waiting-1");
+    releaseScanSlot("waiting-1");
+    expect(getScanQueueState().activeScanIds).toEqual(["waiting-2"]);
+    releaseScanSlot("waiting-2");
+    expect(getScanQueueState().activeCount).toBe(0);
   });
 
   it("executes first 2 scans immediately when under concurrency limit", () => {
