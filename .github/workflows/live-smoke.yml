@@ -1,0 +1,23 @@
+name: Live Deployment Smoke Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify smoke runner
+        run: node --test scripts/smoke-live.test.mjs
+      - name: Check deployed application
+        env:
+          RENDER_APP_URL: ${{ vars.RENDER_APP_URL || 'https://veydris.onrender.com' }}
+        run: node scripts/smoke-live.mjs

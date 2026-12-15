@@ -7,6 +7,9 @@ on:
     - cron: '*/10 * * * *'
   workflow_dispatch: # Allows manual trigger from GitHub Actions UI
 
+permissions:
+  contents: read
+
 jobs:
   ping:
     name: Ping Veydris Health & Root Endpoints
@@ -21,15 +24,16 @@ jobs:
           echo "Pinging ${TARGET}/api/health ..."
 
           # Ping /api/health with up to 60s timeout to allow cold wakeups if needed
-          HEALTH_CODE=$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 60 "${TARGET}/api/health" || echo "000")
+          HEALTH_CODE=$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 60 "${TARGET}/api/health" || true)
           echo "HTTP Health Status Code: ${HEALTH_CODE}"
 
           # Ping root landing page as well to simulate active browser traffic
-          ROOT_CODE=$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 60 "${TARGET}/" || echo "000")
+          ROOT_CODE=$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 60 "${TARGET}/" || true)
           echo "HTTP Root Status Code: ${ROOT_CODE}"
 
-          if [ "$HEALTH_CODE" -ge 200 ] && [ "$HEALTH_CODE" -lt 400 ]; then
-            echo "Veydris is alive, active, and healthy! Render instance sleep prevented."
+          if [ "$HEALTH_CODE" = "200" ] && [ "$ROOT_CODE" = "200" ]; then
+            echo "Both endpoints returned HTTP 200 (liveness only)."
           else
-            echo "Warning: Received unexpected status code: ${HEALTH_CODE}. Check target health."
+            echo "Unexpected response: health=${HEALTH_CODE}, root=${ROOT_CODE}."
+            exit 1
           fi
