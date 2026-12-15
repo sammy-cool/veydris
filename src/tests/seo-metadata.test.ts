@@ -18,6 +18,7 @@ describe("Robots & Sitemap Metadata Generation", () => {
     const rules = Array.isArray(config.rules) ? config.rules[0] : config.rules;
     expect(rules.disallow).toContain("/api/");
     expect(rules.disallow).toContain("/dashboard/api-docs");
+    expect(rules.disallow).toContain("/dashboard");
     expect(rules.allow).toContain("/.well-known/security.txt");
     expect(rules.allow).not.toContain("/dashboard/api-docs");
   });
@@ -27,6 +28,7 @@ describe("Robots & Sitemap Metadata Generation", () => {
     expect(Array.isArray(entries)).toBe(true);
     expect(entries.length).toBeGreaterThan(0);
     expect(entries[0].priority).toBe(1.0);
+    expect(entries[0].lastModified).toBeUndefined();
     // Login & register emit noindex meta in their layouts, so they must not be submitted in sitemap.xml
     expect(entries.some((e) => e.url.includes("/login"))).toBe(false);
     expect(entries.some((e) => e.url.includes("/register"))).toBe(false);

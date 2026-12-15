@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
   title: `${BRAND.name} | ${BRAND.tagline}`,
   description:
-    "Open-source continuous dynamic security scanning (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat intelligence with zero external cost.",
+    "Open-source continuous dynamic security scanning (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat intelligence for security review.",
   keywords: [
     "security scanner",
     "DAST",
@@ -50,7 +50,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `${BRAND.name} | DevSecOps & Attack Surface Intelligence`,
     description:
-      "Zero-cost continuous DAST scanning, AST SAST analysis, and CVSS v3.1 risk computation.",
+      "Continuous DAST scanning, AST SAST analysis, and CVSS v3.1 risk computation.",
   },
 };
 
@@ -61,12 +61,7 @@ const jsonLd = {
   url: BRAND.productionUrl,
   softwareVersion: APP_META.version,
   applicationCategory: "SecurityApplication",
-  operatingSystem: "All",
-  offers: {
-    "@type": "Offer",
-    price: "0",
-    priceCurrency: "USD",
-  },
+  operatingSystem: "Cross-platform",
   description:
     "Autonomous DevSecOps & Attack Surface Management with AST-based SAST, DAST spidering, and FIRST CVSS v3.1 calculation.",
 };

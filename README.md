@@ -1,16 +1,16 @@
 # Veydris — Autonomous DevSecOps & Attack Surface Security Platform
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
-[![Tests: 335/335 Passing](https://img.shields.io/badge/tests-335%2F335%20passing-brightgreen.svg)](https://github.com/sammy-cool/veydris)
-[![E2E: 16/16 Playwright](https://img.shields.io/badge/E2E-16%2F16%20Playwright-brightgreen.svg)](https://github.com/sammy-cool/veydris)
-[![Security Posture](https://veydris.onrender.com/api/badge)](https://veydris.onrender.com/api/badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1.0-6BA539.svg)](https://veydris.onrender.com/api/docs)
-[![100% Free & Zero CC](https://img.shields.io/badge/100%25-Free%20%26%20Zero%20CC-orange.svg)](https://github.com/sammy-cool/veydris)
 
-**Veydris** is a modern, unified DevSecOps intelligence, Attack Surface Management (ASM), and dynamic vulnerability orchestration platform. It operates 100% free with zero cloud dependencies, zero credit card requirements, and runs entirely on open-source technologies (Next.js 15 App Router, TypeScript, Tailwind CSS, Turso libSQL Cloud with SQLite WAL fallback, and Prisma 6).
+**Veydris** is an open-source application security console for dynamic web scanning, static code analysis, dependency auditing and vulnerability triage. Self-host with SQLite or configure remote libSQL storage. External integrations and hosting may incur costs.
+
+[Live instance](https://veydris.onrender.com/) · [API documentation](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+
+Only scan systems you own or have explicit permission to test. Findings and compliance mappings are review aids, not guarantees of security or certification. The hosted instance is not a substitute for an isolated test environment.
 
 ---
 
@@ -106,15 +106,16 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ```bash
 git clone https://github.com/sammy-cool/veydris.git
 cd veydris
-npm install
+npm ci
 ```
 
-### 2. Initialize Database & Demo Seed Data
+### 2. Initialize a fresh local database
 ```bash
+npm run db:push
 npx prisma generate
-npx prisma db push
-node scripts/seed.mjs
 ```
+
+Optional: `npm run db:seed` loads demo fixtures and known demo credentials. It deletes existing targets and related records; use only on a disposable local database. Ensure remote database variables are unset. Never use demo credentials on a public instance.
 
 ### 3. Launch Development Server
 ```bash
@@ -128,44 +129,18 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ---
 
-## 100% Free Live Deployment (Render & Turso — Zero CC)
+## Hosted deployment (Render & Turso)
 
-Veydris comes pre-configured with a Render Blueprint [`render.yaml`](render.yaml) for instant, 100% free deployment with zero credit card required:
+Use the [Render Blueprint](render.yaml) or configure a web service manually. Review current [Render pricing](https://render.com/pricing) and [Turso pricing](https://turso.tech/pricing) before deploying. Free-tier availability, limits and billing requirements are provider-specific.
 
-1. Fork or push this repository to your GitHub account.
-2. Create a free database on [Turso.tech](https://turso.tech) (libSQL Cloud, 100% free forever, 9GB storage, zero CC).
-3. Sign in to [Render.com](https://render.com) using your GitHub account (No credit card needed).
-4. Click **New +** -> **Web Service** -> select your `veydris` repository.
-5. In Render Environment Variables, add:
-   - `SESSION_SECRET` = 64-char hex (`openssl rand -hex 32`) — **Required** (cookie signing across Edge & Node)
-   - `ENCRYPTION_KEY` = 64-char hex (`openssl rand -hex 32`) — **Recommended** (AES-256-GCM at-rest secrets)
-   - `TURSO_DATABASE_URL` = `libsql://your-db.turso.io` — **Required** for persistent Turso cloud storage
-   - `TURSO_AUTH_TOKEN` = `your-turso-auth-token` — **Required** with `TURSO_DATABASE_URL`
-   - `ALLOW_PUBLIC_REGISTRATION` = `"true"` (Public Multi-Tenant SaaS) or `"false"` (Invite-Only Enterprise)
-   *(Render automatically injects `RENDER=true` and `RENDER_EXTERNAL_URL`, and Sentinel telemetry defaults are built in—see [`.env.example`](.env.example) for the complete reference of every variable.)*
-6. Click **Create Web Service**. Render builds and deploys Veydris automatically!
+- Build: `npm ci --include=dev && npm run build && npm run db:sync`
+- Start: `npm run start`
+- Health check: `/api/health`; use `/api/health?strict=true` to check database readiness as well.
+- Configure `SESSION_SECRET`, a separate `ENCRYPTION_KEY`, `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the hosting environment. Generate independent secrets with `openssl rand -hex 32`.
+- Set `ALLOW_PUBLIC_REGISTRATION=false` for invite-only deployment; enable public registration only after reviewing isolation and abuse controls.
+- Set `NEXT_PUBLIC_APP_URL` to your public origin. Set `NEXT_PUBLIC_SENTINEL_ENABLED=false` if you do not want the external browser telemetry integration.
 
----
-
-## 24/7 Self-Sovereign Live Uptime (Zero 3rd-Party Websites)
-
-Render free tier services sleep after 15 minutes of inactivity. Veydris includes built-in, 100% private mechanisms to stay awake 24/7 without exposing your endpoints to any external monitoring service:
-
-### Tier 1: Built-in In-Process Autonomous Heartbeat (Automatic)
-The Node.js server lifecycle daemon ([src/lib/services/autonomousHeartbeat.ts](src/lib/services/autonomousHeartbeat.ts)) automatically pings its own public URL (`RENDER_EXTERNAL_URL/api/health`) every 8 minutes, resetting Render's 15-minute inactivity timer directly from within the container.
-
-### Tier 2: Local Workstation CLI Heartbeat
-Run directly from your own terminal:
-```bash
-# Single execution (ideal for user crontab: */10 * * * *)
-bash scripts/keepalive-local.sh
-
-# Continuous local background daemon
-npm run keepalive:local:daemon
-```
-
-### Tier 3: GitHub Actions Heartbeat Workflow
-The included workflow [`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml) runs inside your private GitHub repository on a schedule to ensure continuous health.
+See [environment configuration](.env.example). Back up production data before schema synchronization. Free hosting may sleep or restart; continuous availability is not guaranteed.
 
 ---
 
@@ -186,7 +161,8 @@ npm run lint
 # 4. Production build check (does not run database synchronization)
 npm run build
 
-# 5. Playwright E2E, mobile responsiveness & accessibility checks
+# 5. Install Chromium and run browser tests
+npx playwright install chromium
 npm run test:e2e
 ```
 
@@ -196,7 +172,7 @@ npm run test:e2e
 - `npm run test:coverage:release` requires 100% lines, statements, branches and functions in that scope. The tagged GitHub Release workflow blocks publication if this check fails. Ordinary CI reports coverage without claiming the target has been reached.
 - To enable SonarQube Server analysis on main-branch pushes, create project `veydris-core` on a reachable server, set repository variable `SONAR_HOST_URL` and repository secret `SONAR_TOKEN`. Configure the server quality profile and quality gate. Analysis waits for the gate result; without the URL it is skipped. SonarJS lint is not a substitute for server analysis.
 
-Database synchronization is an explicit operation (`npm run db:sync`). For local development, initialize the database with `npm run setup` before running the verification pipeline. Render runs synchronization after a successful build; check that the service uses the updated Blueprint build command. Cloud synchronization requires `NODE_ENV=production` and does not allow demo fixtures. Back up production data before schema changes.
+Database synchronization is an explicit operation (`npm run db:sync`). For local development, initialize a disposable local database with `npm run db:push` and `npx prisma generate` before running the verification pipeline. Render runs synchronization after a successful build; check that the service uses the updated Blueprint build command. Cloud synchronization requires `NODE_ENV=production` and does not allow demo fixtures. Back up production data before schema changes.
 
 ### Drop-In GitHub Code Scanning (SARIF v2.1.0)
 Veydris includes a ready-to-use workflow at [`.github/workflows/veydris-scan.yml`](.github/workflows/veydris-scan.yml) that runs AST SAST, Hardcoded Secret Detection (`CWE-798`), and Supply Chain SBOM CVE auditing on every Pull Request and uploads **SARIF v2.1.0** directly to GitHub's **Security → Code Scanning Alerts** tab:
@@ -239,7 +215,7 @@ src/
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
-└── tests/                # 50 Vitest suites (335 tests) + 16 Playwright E2E tests (desktop & 320px mobile)
+└── tests/                # Vitest suites; browser tests live in e2e/
 ```
 
 See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full C4 architecture diagrams, UI wireframes, and threat modeling.

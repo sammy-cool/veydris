@@ -13,6 +13,7 @@ export default function robots(): MetadataRoute.Robots {
         "/login",
         "/register",
         "/reset-password",
+        "/dashboard",
         "/dashboard/",
         "/dashboard/targets",
         "/dashboard/scans",

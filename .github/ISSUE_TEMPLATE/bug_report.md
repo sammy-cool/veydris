@@ -1,10 +1,12 @@
 ---
 name: Bug Report
-about: Report a defect, security regression, or unexpected behavior in Veydris
+about: Report a non-security defect or unexpected behavior in Veydris
 title: "[Bug]: "
 labels: bug
 assignees: ""
 ---
+
+Report vulnerabilities privately using [SECURITY.md](../../SECURITY.md). Do not include secrets or sensitive scan data.
 
 ## Describe the Bug
 A clear and concise description of what happened.

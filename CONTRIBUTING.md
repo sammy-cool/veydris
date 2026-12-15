@@ -1,40 +1,33 @@
 # Contributing to Veydris
 
-Thank you for helping make **Veydris** an industry-leading open-source DevSecOps & Attack Surface Management platform!
+Use a disposable local SQLite database and only test systems you are authorized to access. Report vulnerabilities privately via [SECURITY.md](SECURITY.md).
 
----
+## Local setup
 
-## Local Development Setup
+Use the Node.js 20 and npm 10 baseline documented in the repository. From a fresh clone:
 
 ```bash
-git clone https://github.com/sammy-cool/veydris.git
-cd veydris
-npm install
+npm ci
+npm run db:push
 npx prisma generate
-npx prisma db push
-node scripts/seed.mjs
 npm run dev
 ```
 
----
+Do not point local tests at production or remote databases. Demo seeding is optional and destructive; see the [README](README.md).
 
-## Quality Gate Checklist (Required Before PR)
-
-Every Pull Request must pass all verification gates cleanly with zero warnings or errors:
+## Before opening a pull request
 
 ```bash
-# 1. Unit, Integration, Coverage, Typecheck, Lint & Production Build
-npm run verify
-
-# 2. Playwright E2E, 320px Mobile Responsiveness & Accessibility
-npm run test:e2e
+npx playwright install chromium
+npm run verify:all
 ```
 
----
+Report actual results and any skipped checks. Include regression tests for behavior changes, and update documentation and API contracts when applicable. The strict release coverage gate is `npm run test:coverage:release`; ordinary CI reports coverage separately.
 
-## Engineering Standards
-- **100% Free & Open Source**: Zero paid APIs, zero credit card requirements, zero proprietary SaaS dependencies.
-- **Zero-Trust RBAC**: All state-mutating or sensitive API routes must enforce `enforceRbac(...)` and schema validation (`zod`).
-- **Clean Code**: Follow SonarJS rules (cognitive complexity `<= 15`, zero dead stores, zero ReDoS, no duplicated logic).
-- **Mobile-First & Accessible**: All UI views must render with zero horizontal overflow down to `320px` viewport width and meet WCAG 2.1 AA/AAA semantics.
-- **Conventional Commits**: Use semantic commit prefixes (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
+## Engineering standards
+
+- Preserve authorization, workspace isolation, input validation and safe error handling.
+- Prefer small, typed changes and existing abstractions.
+- Check keyboard navigation, focus, responsive layouts and empty/error states for UI changes. WCAG 2.2 AA is a target, not a certification.
+- Use conventional commit prefixes such as `fix:`, `feat:`, `docs:` and `test:`.
+- Never include credentials, customer data or sensitive scan output in issues or pull requests.
