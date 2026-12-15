@@ -99,8 +99,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ## Quickstart (Local Development)
 
 ### Prerequisites
-- Node.js 24 LTS (the version selected by `.nvmrc`, CI and Docker)
-- npm >= 10.x
+- Node.js 24.24.0 LTS and npm 11.21.3 (local development and CI use `.nvmrc`; Docker tracks Node 24 Alpine)
 
 ### 1. Clone & Install
 ```bash
@@ -156,7 +155,9 @@ npx playwright install chromium
 npm run verify:all
 ```
 
-`verify:all` runs the native Node smoke-script tests, Vitest with application coverage, TypeScript, lint, the self-SAST scan, a production-mode verification build and Playwright. The verification build disables external browser telemetry. The ordinary `npm run build` used for deployment keeps your configured telemetry setting. Neither build synchronizes the database.
+`verify:all` first checks that the test toolchain loads and generates Prisma Client, then runs the native Node smoke-script tests, Vitest with application coverage, TypeScript, lint, the self-SAST scan, a production-mode verification build and Playwright. Database schema initialization remains explicit. The verification build disables external browser telemetry. The ordinary `npm run build` used for deployment keeps your configured telemetry setting. Neither build synchronizes the database.
+
+Run `npm run doctor` to check the installed test toolchain without opening the application database. It prints the complete native-loader error chain when a platform binding cannot load. See [Dependency recovery](docs/DEPENDENCY_RECOVERY.md) for Windows installation errors and lockfile recovery.
 
 Verification writes to the normal `.next` directory. Run a fresh `npm run build` with your deployment environment before serving a release; changing a `NEXT_PUBLIC_*` variable only at server startup cannot change the compiled browser bundle. The Render and Docker build paths already rebuild it.
 
