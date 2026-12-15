@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:coverage:release": "vitest run --coverage.enabled --coverage.thresholds.100",
     "test:e2e": "playwright test",
     "verify": "npm run test:coverage && npm run typecheck && npm run lint && npm run build",
     "verify:all": "npm run verify && npm run test:e2e",
