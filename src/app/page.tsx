@@ -219,15 +219,15 @@ export default function LandingPage() {
               <div className="text-xs sm:text-sm text-slate-400 font-medium">Free & Open Source</div>
             </div>
             <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-brand-400">&lt; 45s</div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">Average Scan Latency</div>
+              <div className="text-3xl sm:text-4xl font-extrabold text-brand-400">DAST</div>
+              <div className="text-xs sm:text-sm text-slate-400 font-medium">Automated Web Audits</div>
             </div>
             <div className="space-y-1">
               <div className="text-3xl sm:text-4xl font-extrabold text-white inline-flex items-center gap-1.5">
                 <span>OWASP Top 10</span>
                 <InfoTooltip glossaryKey="cvss" />
               </div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">Full Coverage Heuristics</div>
+              <div className="text-xs sm:text-sm text-slate-400 font-medium">Selected Vulnerability Heuristics</div>
             </div>
             <div className="space-y-1">
               <div className="text-3xl sm:text-4xl font-extrabold text-emerald-400 inline-flex items-center gap-1.5">
@@ -244,7 +244,7 @@ export default function LandingPage() {
       <section id="features" className="py-20 md:py-28 relative">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto space-y-4 mb-16">
-            <Badge variant="INFO">Enterprise Security Standards</Badge>
+            <Badge variant="INFO">Security & Compliance Tooling</Badge>
             <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight inline-flex flex-wrap items-center justify-center gap-2">
               <span>Engineered for DevSecOps &amp; Security Engineers</span>
               <InfoTooltip glossaryKey="devsecops" />
@@ -352,7 +352,7 @@ export default function LandingPage() {
                 {"  "}-H <span className="text-emerald-400">&quot;Authorization: Bearer &lt;API_KEY&gt;&quot;</span> \<br />
                 {"  "}-H <span className="text-emerald-400">&quot;Content-Type: application/json&quot;</span> \<br />
                 {"  "}-d <span className="text-amber-400">&#39;&#123;&quot;targetUrl&quot;: &quot;{BRAND.productionUrl}&quot;, &quot;profile&quot;: &quot;OWASP_TOP_10&quot;&#125;&#39;</span><br /><br />
-                <span className="text-slate-500">&#47;&#47; Response received in 220ms:</span><br />
+                <span className="text-slate-500">&#47;&#47; Example response:</span><br />
                 <span className="text-slate-100">&#123;</span><br />
                 {"  "}<span className="text-blue-400">&quot;status&quot;</span>: <span className="text-emerald-400">&quot;COMPLETED&quot;</span>,<br />
                 {"  "}<span className="text-blue-400">&quot;securityScore&quot;</span>: 94,<br />

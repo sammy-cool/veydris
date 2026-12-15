@@ -174,19 +174,19 @@ The included workflow [`.github/workflows/keepalive.yml`](.github/workflows/keep
 Run the project's verification pipeline:
 
 ```bash
-# 1. Automated Vitest Suite (50 test suites, 335 passing tests)
+# 1. Automated Vitest suite
 npx vitest run
 
-# 2. Strict TypeScript Compiler Check (0 errors)
+# 2. Strict TypeScript compiler check
 npx tsc --noEmit
 
-# 3. Code Linting & SonarJS Clean Code (0 warnings, 0 errors)
+# 3. Code linting & SonarJS checks
 npm run lint
 
-# 4. Production Build Gate (All 60 routes/endpoints compiled)
+# 4. Production build check
 npm run build
 
-# 5. Playwright E2E, 320px Mobile Responsiveness & Accessibility Gate (16/16 passing)
+# 5. Playwright E2E, mobile responsiveness & accessibility checks
 npm run test:e2e
 ```
 

@@ -90,7 +90,7 @@ const TAB_DATA: Record<HeroTabId, TabMetrics> = {
       },
     ],
     streamText: `[${BRAND.name} SAST] Sample preview: AST nodes & secrets audited; ModSecurity + Nginx virtual patch synthesized.`,
-    badgeText: "Zero Leaks",
+    badgeText: "Preview",
   },
   sbom: {
     label: "SBOM & BAS",
@@ -127,7 +127,7 @@ const TAB_DATA: Record<HeroTabId, TabMetrics> = {
       },
     ],
     streamText: `[${BRAND.name} BAS] Sample preview: SQLi/XSS/L7 storm & CycloneDX npm/PyPI/Go supply-chain audit.`,
-    badgeText: "Hardened",
+    badgeText: "Preview",
   },
 };
 
@@ -202,10 +202,10 @@ export function HeroControlPlane({
               })}
             </div>
 
-            <div className="hidden lg:flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
               <span className="text-xs font-semibold text-emerald-400">
-                Sample View · Self-Audit ({BRAND.productionHost})
+                Illustrative data · not live scan results
               </span>
             </div>
           </div>
