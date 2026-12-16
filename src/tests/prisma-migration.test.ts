@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { PrismaClient } from "@prisma/client";
-import { PrismaLibSql } from "@prisma/adapter-libsql";
+import { execFile } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
+import { promisify } from "node:util";
 import { getDatabaseConnection, getSqliteDatabaseUrl, toLibSqlFileUrl } from "@/lib/db/connection.mjs";
+
+const execFileAsync = promisify(execFile);
 
 describe("Prisma 7 database compatibility", () => {
   const projectRoot = path.join(os.tmpdir(), "veydris-path-test");
@@ -60,70 +62,29 @@ describe("Prisma 7 database compatibility", () => {
 
   it("reads existing epoch-millisecond rows and writes compatible dates through the adapter", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "veydris prisma7-"));
-    const adapter = new PrismaLibSql(
-      { url: toLibSqlFileUrl(pathToFileURL(path.join(directory, "compatibility.db")).href) },
-      { timestampFormat: "unixepoch-ms" },
-    );
-    const client = new PrismaClient({ adapter });
-    const originalDate = new Date("2025-01-02T03:04:05.000Z");
-    const nextDate = new Date("2026-02-03T04:05:06.000Z");
+    const fixture = fileURLToPath(new URL("./fixtures/prisma-compatibility.mjs", import.meta.url));
+    const databaseUrl = pathToFileURL(path.join(directory, "compatibility.db")).href;
+    const failures: unknown[] = [];
+
+    // Native SQLite statements can retain file handles after $disconnect().
+    // Finish the owning process before deleting its database, including on Windows.
+    try {
+      const { stdout } = await execFileAsync(process.execPath, [fixture, databaseUrl], {
+        timeout: 15_000,
+        windowsHide: true,
+      });
+      expect(stdout.trim()).toBe("Prisma compatibility assertions passed");
+    } catch (error) {
+      failures.push(error);
+    }
 
     try {
-      await client.$executeRawUnsafe(`CREATE TABLE "Workspace" (
-        "id" TEXT PRIMARY KEY, "name" TEXT NOT NULL, "slug" TEXT UNIQUE NOT NULL,
-        "plan" TEXT NOT NULL DEFAULT 'FREE', "createdAt" DATETIME NOT NULL,
-        "updatedAt" DATETIME NOT NULL
-      )`);
-      await client.$executeRaw`
-        INSERT INTO "Workspace" ("id", "name", "slug", "createdAt", "updatedAt")
-        VALUES ('existing', 'Existing workspace', 'existing', ${originalDate.getTime()}, ${originalDate.getTime()})
-      `;
-
-      const existing = await client.workspace.findUniqueOrThrow({ where: { id: "existing" } });
-      expect(existing.createdAt).toEqual(originalDate);
-      expect(existing.updatedAt).toEqual(originalDate);
-
-      await client.workspace.create({
-        data: {
-          id: "new",
-          name: "New workspace",
-          slug: "new",
-          createdAt: nextDate,
-          updatedAt: nextDate,
-        },
-      });
-      const stored = await client.$queryRaw<Array<{ kind: string; value: bigint | number }>>`
-        SELECT typeof("createdAt") AS "kind", CAST("createdAt" AS INTEGER) AS "value" FROM "Workspace" WHERE "id" = 'new'
-      `;
-      expect(stored[0].kind).toBe("integer");
-      expect(Number(stored[0].value)).toBe(nextDate.getTime());
-      const laterRows = await client.workspace.findMany({
-        where: { createdAt: { gt: originalDate } },
-        select: { id: true },
-      });
-      expect(laterRows).toEqual([{ id: "new" }]);
-
-      const defaultDateRow = await client.workspace.create({
-        data: { id: "default-date", name: "Default timestamp", slug: "default-date" },
-      });
-      const defaultStorage = await client.$queryRaw<Array<{ kind: string; value: bigint | number }>>`
-        SELECT typeof("createdAt") AS "kind", CAST("createdAt" AS INTEGER) AS "value"
-        FROM "Workspace" WHERE "id" = 'default-date'
-      `;
-      expect(defaultStorage[0].kind).toBe("integer");
-      expect(Number(defaultStorage[0].value)).toBe(defaultDateRow.createdAt.getTime());
-      await expect(client.workspace.create({
-        data: { id: "duplicate", name: "Duplicate slug", slug: "existing" },
-      })).rejects.toMatchObject({ code: "P2002" });
-
-      await client.$transaction([
-        client.workspace.update({ where: { id: "existing" }, data: { name: "Updated workspace" } }),
-        client.workspace.delete({ where: { id: "new" } }),
-      ]);
-      expect(await client.workspace.count()).toBe(2);
-    } finally {
-      await client.$disconnect();
-      await rm(directory, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch (error) {
+      failures.push(error);
     }
+
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, "SQLite compatibility and cleanup both failed");
   });
 });
