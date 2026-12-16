@@ -38,6 +38,18 @@ function jsonStreamError(error: string, status: number, extraHeaders?: Record<st
   });
 }
 
+async function recordStreamFailure(scanJobId: string | undefined, logs: string[], errorMessage: string): Promise<void> {
+  if (!scanJobId) return;
+  try {
+    await updateScanJobStatus(scanJobId, "FAILED", {
+      completedAt: new Date(),
+      logs: [...logs, `[Orchestrator] Scan execution failed: ${errorMessage}`],
+    });
+  } catch {
+    // Release the worker and close the stream even if failure persistence is unavailable.
+  }
+}
+
 async function runStreamPluginStep(params: {
   plugin: ISecurityScannerPlugin;
   ctx: SecurityPluginContext;
@@ -48,19 +60,23 @@ async function runStreamPluginStep(params: {
   allLogs: string[];
 }): Promise<void> {
   const { plugin, ctx, startMessage, progress, emit, allFindings, allLogs } = params;
+  ctx.signal?.throwIfAborted();
   emit({ type: "LOG", message: startMessage, progress });
   try {
     const res = await plugin.execute(ctx);
+    ctx.signal?.throwIfAborted();
     allFindings.push(...res.findings);
     allLogs.push(...res.logs);
     for (const f of res.findings) {
       emit({ type: "FINDING", finding: f });
     }
   } catch (err: unknown) {
+    ctx.signal?.throwIfAborted();
     const msg = err instanceof Error ? err.message : String(err);
-    const errLine = `[Orchestrator] Plugin error in ${plugin.name}: ${msg}`;
+    const errLine = `[Orchestrator] Scan incomplete: ${plugin.name} failed: ${msg}`;
     allLogs.push(errLine);
     emit({ type: "LOG", message: errLine, progress });
+    throw new Error(errLine, { cause: err });
   }
 }
 
@@ -208,25 +224,28 @@ export async function POST(req: Request) {
 
     const encoder = new TextEncoder();
     const resolvedTarget = resolved.target;
+    const cancellation = new AbortController();
+    const signal = AbortSignal.any([req.signal, cancellation.signal]);
     let streamClosed = false;
 
     const stream = new ReadableStream({
       async start(controller) {
         function emit(data: Record<string, unknown>) {
-          if (streamClosed || req.signal.aborted) return;
+          if (streamClosed || signal.aborted) return;
           try {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
           } catch {
             streamClosed = true;
+            cancellation.abort();
           }
         }
 
         let scanJob: { id: string } | null = null;
         let slotAcquired = false;
+        const allLogs: string[] = [];
         try {
-          const startTime = Date.now();
+          signal.throwIfAborted();
           const allFindings: ScanFindingInput[] = [];
-          const allLogs: string[] = [];
 
           emit({
             type: "START",
@@ -235,8 +254,8 @@ export async function POST(req: Request) {
             targetName: resolvedTarget.name,
           });
 
-          scanJob = await createScanJobRecord(resolvedTarget.id, safeProfile);
-          slotAcquired = await acquireScanSlotWithWait(scanJob.id, req.signal);
+          scanJob = await createScanJobRecord(resolvedTarget.id, safeProfile, "QUEUED");
+          slotAcquired = await acquireScanSlotWithWait(scanJob.id, signal);
           if (!slotAcquired) {
             await updateScanJobStatus(scanJob.id, "FAILED", {
               completedAt: new Date(),
@@ -244,6 +263,9 @@ export async function POST(req: Request) {
             }).catch(() => null);
             return;
           }
+          signal.throwIfAborted();
+          const startTime = Date.now();
+          await updateScanJobStatus(scanJob.id, "RUNNING", { startedAt: new Date(startTime) });
 
           emit({
             type: "LOG",
@@ -253,7 +275,9 @@ export async function POST(req: Request) {
           const crawlResult = await WebCrawlerSpider.crawl(resolvedTarget.url, {
             mockMode,
             maxPages: safeProfile === "FULL_DAST" ? 20 : 8,
+            signal,
           });
+          signal.throwIfAborted();
           emit({
             type: "LOG",
             message: `[Spider] Discovered ${crawlResult.totalDiscovered} endpoints and ${crawlResult.formsFound} forms in ${crawlResult.durationMs}ms`,
@@ -262,6 +286,7 @@ export async function POST(req: Request) {
 
           const ctx: SecurityPluginContext = {
             targetUrl: resolvedTarget.url,
+            signal,
             workspaceId: resolvedTarget.workspaceId,
             timeoutMs: 6000,
             mockMode,
@@ -275,10 +300,11 @@ export async function POST(req: Request) {
           };
 
           await runProfileStreamPlugins({ safeProfile, ctx, emit, allFindings, allLogs });
+          signal.throwIfAborted();
 
           emit({
             type: "LOG",
-            message: `[Orchestrator] Persisting ${allFindings.length} findings to SQLite database...`,
+            message: `[Orchestrator] Saving ${allFindings.length} findings...`,
             progress: 95,
           });
 
@@ -288,6 +314,7 @@ export async function POST(req: Request) {
           const sslProbe = mockMode
             ? { sslStatus: resolvedTarget.sslStatus || "Valid" }
             : await inspectTargetTlsAndHealth(resolvedTarget.url);
+          signal.throwIfAborted();
 
           const { updatedScan: completedScan, newScore } = await persistScanCompletion({
             scanJobId: scanJob.id,
@@ -325,17 +352,11 @@ export async function POST(req: Request) {
             },
           });
         } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : "Scan execution failed";
-          try {
-            if (scanJob?.id) {
-              await updateScanJobStatus(scanJob.id, "FAILED", {
-                completedAt: new Date(),
-                logs: [`[Orchestrator] Scan execution failed: ${errMsg}`],
-              });
-            }
-          } catch {
-            // Best-effort job failure status update
-          }
+          const causeMessage = err instanceof Error ? err.message : "Scan execution failed";
+          const errMsg = signal.aborted
+            ? "Client aborted scan stream before completion."
+            : causeMessage;
+          await recordStreamFailure(scanJob?.id, allLogs, errMsg);
 
           emit({
             type: "ERROR",
@@ -357,6 +378,7 @@ export async function POST(req: Request) {
       },
       cancel() {
         streamClosed = true;
+        cancellation.abort();
       },
     });
 

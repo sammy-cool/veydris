@@ -6,6 +6,7 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
   description = "Audits HTTP response headers for missing HSTS, CSP, X-Frame-Options, and permissive CORS policies";
 
   async execute(ctx: SecurityPluginContext): Promise<SecurityPluginExecutionResult> {
+    ctx.signal?.throwIfAborted();
     const start = Date.now();
     const findings: ScanFindingInput[] = [];
     const logs: string[] = [];
@@ -46,11 +47,12 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
     }
 
     try {
-      const res = await this.fetchHeadersResponse(ctx.targetUrl, ctx.timeoutMs || 4000);
+      const res = await this.fetchHeadersResponse(ctx.targetUrl, ctx.timeoutMs || 4000, ctx.signal);
       this.evaluateSecurityHeaders(ctx.targetUrl, res.headers, findings, logs);
       await res.body?.cancel().catch(() => {});
     } catch (err: unknown) {
-      logs.push(`[HeadersPlugin] Target unreachable during header audit: ${err instanceof Error ? err.message : String(err)}`);
+      ctx.signal?.throwIfAborted();
+      throw new Error(`Target unreachable during header audit: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     }
 
     return {
@@ -61,12 +63,13 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
     };
   }
 
-  private async fetchHeadersResponse(targetUrl: string, timeoutMs: number): Promise<Response> {
+  private async fetchHeadersResponse(targetUrl: string, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
     try {
       const headRes = await safeScannerFetch(
         targetUrl,
         {
           method: "HEAD",
+          signal,
           headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
         },
         timeoutMs
@@ -76,6 +79,7 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
       }
       await headRes.body?.cancel().catch(() => {});
     } catch {
+      signal?.throwIfAborted();
       // Fallback to GET below
     }
 
@@ -83,6 +87,7 @@ export class SecurityHeadersPlugin implements ISecurityScannerPlugin {
       targetUrl,
       {
         method: "GET",
+        signal,
         headers: { "User-Agent": "Veydris-Security-Scanner/1.0" },
       },
       timeoutMs

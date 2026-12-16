@@ -299,7 +299,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await expect(page.locator("#reset-password")).toBeVisible({ timeout: 10_000 });
     await page.locator("#reset-password").fill("AuditorPassStrong!2026");
     await page.locator("#reset-password-confirm").fill("AuditorPassStrong!2026");
-    await page.getByRole("button", { name: /Set Password & Enter Console/i }).click();
+    await page.getByRole("button", { name: "Activate account", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
 
     await page.goto("/dashboard/code-analysis", { waitUntil: "domcontentloaded" });

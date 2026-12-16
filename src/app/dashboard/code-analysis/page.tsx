@@ -2137,17 +2137,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .nvmrc
+          cache: npm
       - run: npm ci
+      - run: npx prisma generate
+      - run: npm run db:push
+      - run: node scripts/seed.mjs --if-empty
       - run: npm run test:coverage
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@v4
+        if: github.event_name == 'push' && vars.SONAR_HOST_URL != ''
+        uses: SonarSource/sonarqube-scan-action@v8.3.0
         env:
           SONAR_TOKEN: \${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: \${{ secrets.SONAR_HOST_URL }}`}
+          SONAR_HOST_URL: \${{ vars.SONAR_HOST_URL }}`}
             </pre>
           </div>
         </CardContent>

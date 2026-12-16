@@ -46,17 +46,13 @@ async function initBackgroundDaemons(): Promise<void> {
   }
 }
 
-async function initLifecycleHooks(): Promise<void> {
+async function initLifecycleHooks(startedAt: Date): Promise<void> {
   try {
     const { reconcileOrphanedScanJobs, registerGracefulShutdown } = await import("@/lib/services/lifecycleManager");
     registerGracefulShutdown();
-    void (async () => {
-      const { ensureTursoSchema } = await import("@/lib/db/prisma");
-      await ensureTursoSchema();
-      await reconcileOrphanedScanJobs();
-    })().catch((err) => {
-      logger.error("[Instrumentation] Async startup reconciliation failed", { error: err });
-    });
+    const { ensureTursoSchema } = await import("@/lib/db/prisma");
+    await ensureTursoSchema();
+    await reconcileOrphanedScanJobs(startedAt);
     logger.info("[Instrumentation] Veydris Lifecycle & Graceful Shutdown hooks initialized.");
   } catch (err) {
     logger.error("[Instrumentation] Failed to initialize lifecycle hooks", { error: err });
@@ -67,7 +63,8 @@ async function initLifecycleHooks(): Promise<void> {
  * Bootstraps Node.js-only background daemons, schema sync, and graceful shutdown hooks.
  */
 export async function bootstrapNodeRuntime(): Promise<void> {
+  const startedAt = new Date();
   await auditStartupEnvironment();
+  await initLifecycleHooks(startedAt);
   await initBackgroundDaemons();
-  await initLifecycleHooks();
 }

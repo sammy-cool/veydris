@@ -142,12 +142,13 @@ export async function createScanJobRecord(
 export async function updateScanJobStatus(
   scanJobId: string,
   status: string,
-  extra?: { completedAt?: Date; logs?: string[] }
+  extra?: { startedAt?: Date; completedAt?: Date; logs?: string[] }
 ) {
   return prisma.scanJob.update({
     where: { id: scanJobId },
     data: {
       status,
+      ...(extra?.startedAt ? { startedAt: extra.startedAt } : {}),
       ...(extra?.completedAt ? { completedAt: extra.completedAt } : {}),
       ...(extra?.logs ? { logs: JSON.stringify(extra.logs) } : {}),
     },

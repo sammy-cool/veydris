@@ -11,7 +11,9 @@ export async function safeScannerFetch(
   init: RequestInit = {},
   timeoutMs = 5000
 ): Promise<Response> {
+  init.signal?.throwIfAborted();
   const ssrfCheck = await validateSsrfTarget(url);
+  init.signal?.throwIfAborted();
   if (!ssrfCheck.valid) {
     throw new Error(`SSRF Security Violation: ${ssrfCheck.error}`);
   }

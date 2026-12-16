@@ -149,8 +149,10 @@ export class WebCrawlerSpider {
       maxPages?: number;
       timeoutMs?: number;
       mockMode?: boolean;
+      signal?: AbortSignal;
     } = {}
   ): Promise<CrawlResult> {
+    options.signal?.throwIfAborted();
     const start = Date.now();
     const maxPages = options.maxPages || 15;
     const timeoutMs = options.timeoutMs || 3500;
@@ -181,6 +183,7 @@ export class WebCrawlerSpider {
     let formsCount = 0;
 
     while (queue.length > 0 && visited.size < maxPages) {
+      options.signal?.throwIfAborted();
       const currentUrl = queue.shift()!;
       if (visited.has(currentUrl)) continue;
       visited.add(currentUrl);
@@ -190,6 +193,7 @@ export class WebCrawlerSpider {
           currentUrl,
           {
             method: "GET",
+            signal: options.signal,
             headers: {
               "User-Agent": "Veydris-Security-Spider/1.0",
               Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
@@ -218,6 +222,7 @@ export class WebCrawlerSpider {
           await res.body?.cancel().catch(() => {});
         }
       } catch {
+        options.signal?.throwIfAborted();
         // Individual link fetch failure does not halt crawl loop
       }
     }

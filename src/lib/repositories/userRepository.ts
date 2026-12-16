@@ -114,6 +114,17 @@ export async function incrementUserTokenVersion(userId: string): Promise<number>
   return updated.tokenVersion;
 }
 
+export async function revokeAllUserSessionsIfCurrent(
+  userId: string,
+  tokenVersion: number
+): Promise<boolean> {
+  const updated = await prisma.user.updateMany({
+    where: { id: userId, tokenVersion, disabled: false },
+    data: { tokenVersion: { increment: 1 } },
+  });
+  return updated.count === 1;
+}
+
 export async function incrementUserTokenVersionByEmail(email: string): Promise<void> {
   await prisma.user.updateMany({
     where: { email: email.toLowerCase().trim() },

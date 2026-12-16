@@ -102,7 +102,7 @@ async function authorizeExisting2faRotation(
   currentPassword: unknown,
   currentToken: unknown
 ): Promise<NextResponse | null> {
-  if (!existingUser.totpEnabled || !existingUser.totpSecret) {
+  if (!existingUser.totpEnabled) {
     return null;
   }
 
@@ -112,6 +112,7 @@ async function authorizeExisting2faRotation(
     currentPassword.length <= 256 &&
     verifyPassword(currentPassword, existingUser.passwordHash);
   const hasValidExistingTotp =
+    typeof existingUser.totpSecret === "string" &&
     typeof currentToken === "string" &&
     currentToken.trim().length > 0 &&
     verifyAndConsumeTotpToken(

@@ -27,6 +27,7 @@ function ResetPasswordForm() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -73,12 +74,30 @@ function ResetPasswordForm() {
         body: JSON.stringify({ token, password }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) {
+      if (!res.ok || !data?.success) {
         setError(data?.error || "Failed to update password.");
         return;
       }
+      if (data.requiresLogin) {
+        try {
+          localStorage.removeItem("veydris_user");
+          if (typeof data.email === "string") {
+            localStorage.setItem("veydris_last_email", data.email);
+          }
+        } catch {
+          // The password update remains successful when browser storage is unavailable.
+        }
+        setPassword("");
+        setConfirmPassword("");
+        setPasswordUpdated(true);
+        return;
+      }
       if (data?.user) {
-        localStorage.setItem("veydris_user", JSON.stringify(data.user));
+        try {
+          localStorage.setItem("veydris_user", JSON.stringify(data.user));
+        } catch {
+          // Invitation acceptance succeeded even if browser storage is unavailable.
+        }
       }
       window.location.assign("/dashboard");
     } catch (err: unknown) {
@@ -92,6 +111,28 @@ function ResetPasswordForm() {
     return (
       <div className="p-6 text-center text-xs text-slate-400">
         Verifying cryptographic recovery token...
+      </div>
+    );
+  }
+
+  if (passwordUpdated) {
+    return (
+      <div role="status" className="space-y-4">
+        <h1 className="text-lg font-bold text-white flex items-center gap-2">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+          Password updated
+        </h1>
+        <p className="text-sm text-slate-300">
+          Sign in with your new password to continue. If two-factor authentication is enabled,
+          you will also need your authenticator or a recovery code.
+        </p>
+        <Link
+          href="/login"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-brand-400 hover:text-brand-300"
+        >
+          Continue to sign in
+          <ArrowRight className="w-4 h-4" />
+        </Link>
       </div>
     );
   }
@@ -183,7 +224,7 @@ function ResetPasswordForm() {
           </div>
 
           <Button type="submit" variant="primary" className="w-full" isLoading={submitting}>
-            Set Password &amp; Enter Console
+            {meta.purpose === "INVITE" ? "Activate account" : "Update password"}
             <ArrowRight className="w-4 h-4 ml-2" />
           </Button>
         </form>

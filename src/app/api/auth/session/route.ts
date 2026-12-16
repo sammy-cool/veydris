@@ -5,9 +5,9 @@ import {
   findActiveUserSessionState,
   findUserByEmail,
   findWorkspaceById,
-  incrementUserTokenVersion,
   isSessionJtiRevoked,
   registerUserAtomic,
+  revokeAllUserSessionsIfCurrent,
   revokeSessionJti,
 } from "@/lib/repositories/userRepository";
 import { AUTH_CONSTANTS } from "@/constants";
@@ -116,8 +116,14 @@ async function verifySecondFactorChallenge(
   },
   totpCode: unknown
 ): Promise<NextResponse | null> {
-  if (!user.totpEnabled || !user.totpSecret) {
+  if (!user.totpEnabled) {
     return null;
+  }
+  if (!user.totpSecret) {
+    return NextResponse.json(
+      { error: "Two-factor authentication is unavailable for this account. Contact your workspace administrator." },
+      { status: 503 }
+    );
   }
   if (typeof totpCode !== "string" || !totpCode.trim()) {
     return NextResponse.json({
@@ -327,36 +333,43 @@ async function revokeLogoutSessions(
   token: string | null,
   revokeAllDevices: boolean
 ): Promise<NextResponse | null> {
-  if (!token) return null;
   const result = await verifySignedSessionToken(token);
-  if (!result.valid || !result.user) return null;
+  if (!result.valid || !result.user) {
+    return revokeAllDevices ? logoutErrorResponse(req, "A current session is required to log out all devices.", 401) : null;
+  }
+
+  if (revokeAllDevices) {
+    const { uid, jti, tv } = result.user;
+    try {
+      if (
+        !uid || !jti || typeof tv !== "number" || !Number.isSafeInteger(tv) || tv < 0 ||
+        (await isSessionJtiRevoked(jti)) ||
+        !(await revokeAllUserSessionsIfCurrent(uid, tv))
+      ) {
+        return logoutErrorResponse(req, "A current session is required to log out all devices.", 401);
+      }
+      return null;
+    } catch (err) {
+      logger.error("Failed to revoke sessions across all devices", { error: err, uid });
+      return logoutErrorResponse(req, "Failed to revoke sessions across all devices", 503);
+    }
+  }
 
   if (result.user.jti) {
     try {
       await revokeSessionJti(result.user.jti, new Date(result.user.exp));
     } catch (err) {
       logger.error("Failed to revoke session JTI during logout", { error: err, jti: result.user.jti });
-      if (!revokeAllDevices || !result.user.uid) {
-        const response = NextResponse.json({ error: "Failed to revoke session" }, { status: 503 });
-        clearSessionCookie(response, req);
-        return response;
-      }
+      return logoutErrorResponse(req, "Failed to revoke session", 503);
     }
   }
-  if (!revokeAllDevices || !result.user.uid) return null;
+  return null;
+}
 
-  try {
-    await incrementUserTokenVersion(result.user.uid);
-    return null;
-  } catch (err) {
-    logger.error("Failed to increment tokenVersion during global logout", { error: err, uid: result.user.uid });
-    const errRes = NextResponse.json(
-      { error: "Failed to revoke sessions across all devices" },
-      { status: 503 }
-    );
-    clearSessionCookie(errRes, req);
-    return errRes;
-  }
+function logoutErrorResponse(req: Request, error: string, status: number): NextResponse {
+  const response = NextResponse.json({ error }, { status });
+  clearSessionCookie(response, req);
+  return response;
 }
 
 export async function DELETE(req: Request) {

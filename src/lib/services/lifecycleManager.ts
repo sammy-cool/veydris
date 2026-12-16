@@ -2,7 +2,7 @@
  * Server Lifecycle & Infrastructure Resilience Manager
  * 
  * Handles:
- * 1. Startup reconciliation: Recovers any orphaned scan jobs left in 'RUNNING' status
+ * 1. Startup reconciliation: Recovers orphaned RUNNING and QUEUED scan jobs
  *    due to container restarts, auto-deploys, or cold shutdowns.
  * 2. Graceful shutdown: Intercepts SIGTERM/SIGINT signals from Render or Docker,
  *    cleanly stops background daemons, and closes database connections.
@@ -19,29 +19,31 @@ interface LifecycleGlobalState {
 const lifecycleGlobal = globalThis as unknown as LifecycleGlobalState;
 
 /**
- * Reconciles orphaned scan jobs that were in 'RUNNING' state when the previous container terminated.
+ * Reconciles unfinished jobs from before startup. Queue work is process-local,
+ * so queued jobs cannot resume after the process that owned them has exited.
  */
-export async function reconcileOrphanedScanJobs(): Promise<{ reconciledCount: number }> {
+export async function reconcileOrphanedScanJobs(startedBefore = new Date()): Promise<{ reconciledCount: number }> {
   try {
-    const runningJobs = await prisma.scanJob.findMany({
-      where: { status: "RUNNING" },
-      select: { id: true, logs: true },
+    const unfinishedJobs = await prisma.scanJob.findMany({
+      where: { status: { in: ["RUNNING", "QUEUED"] }, createdAt: { lt: startedBefore } },
+      select: { id: true, status: true, logs: true },
     });
 
-    if (runningJobs.length === 0) {
+    if (unfinishedJobs.length === 0) {
       return { reconciledCount: 0 };
     }
 
     const now = new Date();
     const { safeParseJsonArray } = await import("@/lib/utils");
-    await prisma.$transaction(
-      runningJobs.map((job) => {
+    const updates = await prisma.$transaction(
+      unfinishedJobs.map((job) => {
         const existingLogs = safeParseJsonArray<string>(job.logs);
         existingLogs.push(
           `[System Recovery ${now.toISOString()}] Scan job interrupted by container restart, cold shutdown, or new deployment.`
         );
-        return prisma.scanJob.update({
-          where: { id: job.id },
+        return prisma.scanJob.updateMany({
+          // A completion or transition committed after the read must win.
+          where: { id: job.id, status: job.status, createdAt: { lt: startedBefore } },
           data: {
             status: "FAILED",
             completedAt: now,
@@ -51,8 +53,9 @@ export async function reconcileOrphanedScanJobs(): Promise<{ reconciledCount: nu
       })
     );
 
-    console.log(`[LifecycleManager] Reconciled ${runningJobs.length} orphaned scan job(s) from previous container instance.`);
-    return { reconciledCount: runningJobs.length };
+    const reconciledCount = updates.reduce((count, update) => count + update.count, 0);
+    console.log(`[LifecycleManager] Reconciled ${reconciledCount} orphaned scan job(s) from previous container instance.`);
+    return { reconciledCount };
   } catch (error) {
     console.error("[LifecycleManager] Failed to reconcile orphaned scan jobs on startup:", error);
     return { reconciledCount: 0 };

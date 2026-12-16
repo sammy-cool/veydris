@@ -29,17 +29,18 @@ import { APP_META } from "@/constants";
 export default function LandingPage() {
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [activeHeroTab, setActiveHeroTab] = useState<HeroTabId>("dast");
-  const [copiedDocker, setCopiedDocker] = useState(false);
+  const [copiedClone, setCopiedClone] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [hostUrl, setHostUrl] = useState<string>(BRAND.productionUrl);
 
-  const dockerCommand = `docker run -d -p 3000:3000 ${BRAND.dockerImage}`;
+  const cloneCommand = `git clone ${BRAND.githubRepoUrl}.git`;
+  const setupUrl = `${BRAND.githubRepoUrl}#quickstart-local-development`;
 
-  const handleCopyDocker = async () => {
-    const ok = await copyTextToClipboard(dockerCommand);
+  const handleCopyClone = async () => {
+    const ok = await copyTextToClipboard(cloneCommand);
     if (!ok) return;
-    setCopiedDocker(true);
-    setTimeout(() => setCopiedDocker(false), 2000);
+    setCopiedClone(true);
+    setTimeout(() => setCopiedClone(false), 2000);
   };
 
   React.useEffect(() => {
@@ -50,7 +51,7 @@ export default function LandingPage() {
 
   const handleCopyCurl = async () => {
     const ok = await copyTextToClipboard(
-      `curl -X POST ${hostUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "${BRAND.productionUrl}", "profile": "OWASP_TOP_10"}'`
+      `curl -X POST ${hostUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://your-authorized-app.example", "profile": "OWASP_TOP_10"}'`
     );
     if (!ok) return;
     setCopiedCurl(true);
@@ -59,8 +60,8 @@ export default function LandingPage() {
 
   const faqs = [
     {
-      q: `Is ${BRAND.name} really 100% free with no credit card required?`,
-      a: `Yes. ${BRAND.name} is designed to be completely free and open-source. The scanner runs directly in your environment with TypeScript and SQLite WAL or Turso libSQL storage, requiring zero paid APIs or credit cards.`,
+      q: `What does it cost to use ${BRAND.name}?`,
+      a: `${BRAND.name} is MIT-licensed open-source software with no software subscription. You can run it locally with SQLite. Hosting, remote storage, and optional external services have their own costs and limits.`,
     },
     {
       q: `What types of security scans does ${BRAND.name} execute?`,
@@ -68,11 +69,11 @@ export default function LandingPage() {
     },
     {
       q: `Can I integrate ${BRAND.name} into our CI/CD deployment pipelines?`,
-      a: `Absolutely. ${BRAND.name} features a RESTful API and CLI webhook endpoints. You can trigger automated security regression audits on every pull request or deployment.`,
+      a: `Yes. Call the REST API or CLI from your CI jobs. The scan API accepts background jobs; check their status and findings before deciding whether a deployment should proceed. An accepted job is not a passed security check.`,
     },
     {
       q: `How does ${BRAND.name} verify vulnerability findings?`,
-      a: "Every finding comes with raw HTTP request and response proof-of-concept evidence, CVSS v3.1 base metrics, and actionable code patch recommendations to eliminate false positives.",
+      a: "Findings include supporting observations and remediation guidance where the check provides them. Some checks are heuristic and can produce false positives or miss issues. Review the evidence, test proposed changes, and run the scan again after a fix.",
     },
   ];
 
@@ -103,7 +104,7 @@ export default function LandingPage() {
             <div className="lg:col-span-7 text-left space-y-5 min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium max-w-full">
                 <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse shrink-0" />
-                <span className="truncate">{BRAND.name} v{APP_META.version} • Autonomous AppSec &amp; DevSecOps • 100% Free</span>
+                <span className="truncate">{BRAND.name} v{APP_META.version} • Self-hosted application security • MIT licensed</span>
                 <InfoTooltip glossaryKey="devsecops" />
               </div>
 
@@ -115,7 +116,7 @@ export default function LandingPage() {
               </h1>
 
               <p className="text-base text-slate-300 leading-relaxed max-w-xl">
-                Automate DAST, AST SAST, Secret Detection, CycloneDX SBOM + CISA KEV, WAF Virtual Patching, and Breach &amp; Attack Simulation in one self-hosted console.
+                Scan authorized web apps, review code and dependencies, and manage security findings from one workspace.
               </p>
 
               {/* Clickable Claim Explainers (i) for Public Users & Teams */}
@@ -135,10 +136,6 @@ export default function LandingPage() {
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
                   <span>Attack Surface</span>
                   <InfoTooltip glossaryKey="asm" />
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
-                  <span>Next.js 15</span>
-                  <InfoTooltip glossaryKey="nextjs" />
                 </span>
               </div>
 
@@ -180,21 +177,27 @@ export default function LandingPage() {
                 </a>
               </div>
 
-              {/* 1-Click Copyable Docker Quickstart Pill */}
+              {/* Source checkout and complete setup guide */}
               <div className="w-full sm:w-auto max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1 py-1 text-left min-w-0">
                 <span className="text-brand-400 font-mono text-xs shrink-0">$</span>
                 <code className="text-[11px] sm:text-xs font-mono text-slate-300 overflow-x-auto whitespace-nowrap flex-1 min-w-0">
-                  {dockerCommand}
+                  {cloneCommand}
                 </code>
                 <button
                   type="button"
-                  onClick={handleCopyDocker}
-                  aria-label="Copy Docker quickstart command"
+                  onClick={handleCopyClone}
+                  aria-label={copiedClone ? "Repository clone command copied" : "Copy repository clone command"}
                   className="min-h-[44px] min-w-[44px] rounded-lg bg-navy-800/80 hover:bg-navy-700 text-slate-200 flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                 >
-                  {copiedDocker ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  {copiedClone ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 </button>
               </div>
+              <p className="text-xs text-slate-400">
+                <a href={setupUrl} className="text-brand-300 underline underline-offset-4 hover:text-white">
+                  Follow the setup guide
+                </a>{" "}
+                to configure your database and start the console.
+              </p>
             </div>
 
             {/* Right: Interactive 3D Threat Shield Canvas */}
@@ -215,8 +218,8 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
             <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-white">100%</div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">Free & Open Source</div>
+              <div className="text-3xl sm:text-4xl font-extrabold text-white">MIT</div>
+              <div className="text-xs sm:text-sm text-slate-400 font-medium">Open Source License</div>
             </div>
             <div className="space-y-1">
               <div className="text-3xl sm:text-4xl font-extrabold text-brand-400">DAST</div>
@@ -224,17 +227,17 @@ export default function LandingPage() {
             </div>
             <div className="space-y-1">
               <div className="text-3xl sm:text-4xl font-extrabold text-white inline-flex items-center gap-1.5">
-                <span>OWASP Top 10</span>
-                <InfoTooltip glossaryKey="cvss" />
+                <span>OWASP</span>
+                <InfoTooltip glossaryKey="dast" />
               </div>
               <div className="text-xs sm:text-sm text-slate-400 font-medium">Selected Vulnerability Heuristics</div>
             </div>
             <div className="space-y-1">
               <div className="text-3xl sm:text-4xl font-extrabold text-emerald-400 inline-flex items-center gap-1.5">
-                <span>0 CC</span>
+                <span>Self-hosted</span>
                 <InfoTooltip glossaryKey="zeroCc" />
               </div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">No Credit Card Required</div>
+              <div className="text-xs sm:text-sm text-slate-400 font-medium">Choose Your Infrastructure</div>
             </div>
           </div>
         </div>
@@ -295,7 +298,7 @@ export default function LandingPage() {
                   <InfoTooltip glossaryKey="compliance" />
                 </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Instant mapping to OWASP Top 10 (2021), SOC 2 Type II, ISO 27001, PCI-DSS v4.0, and HIPAA readiness scorecards with Print-to-PDF, SARIF, JSON, and CSV exports.
+                  Map findings to selected framework controls and export reports for review. Readiness scorecards support an audit; they do not establish compliance or certification.
                 </p>
               </CardContent>
             </Card>
@@ -313,7 +316,7 @@ export default function LandingPage() {
                 Integrate Continuous DAST Directly Into Your CI/CD Pipelines
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Trigger security scans on pull request merge or deploy webhooks. Receive structured JSON payloads with severity ratings, CVSS scores, and verifiable HTTP proof-of-concept evidence.
+                Call the scan API from a CI job, then check the job status and review its findings. Use the result to inform your own deployment gate.
               </p>
               <div className="space-y-3">
                 <div className="flex items-center gap-3 text-sm text-slate-300">
@@ -322,7 +325,7 @@ export default function LandingPage() {
                 </div>
                 <div className="flex items-center gap-3 text-sm text-slate-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>Zero external rate limits or credit card meters</span>
+                  <span>Bounded concurrency and request limits protect the scanner</span>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-slate-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -351,50 +354,51 @@ export default function LandingPage() {
                 <span className="text-brand-400">$</span> curl -X POST {hostUrl}/api/scans \<br />
                 {"  "}-H <span className="text-emerald-400">&quot;Authorization: Bearer &lt;API_KEY&gt;&quot;</span> \<br />
                 {"  "}-H <span className="text-emerald-400">&quot;Content-Type: application/json&quot;</span> \<br />
-                {"  "}-d <span className="text-amber-400">&#39;&#123;&quot;targetUrl&quot;: &quot;{BRAND.productionUrl}&quot;, &quot;profile&quot;: &quot;OWASP_TOP_10&quot;&#125;&#39;</span><br /><br />
-                <span className="text-slate-500">&#47;&#47; Example response:</span><br />
+                {"  "}-d <span className="text-amber-400">&#39;&#123;&quot;targetUrl&quot;: &quot;https://your-authorized-app.example&quot;, &quot;profile&quot;: &quot;OWASP_TOP_10&quot;&#125;&#39;</span><br /><br />
+                <span className="text-slate-500">&#47;&#47; HTTP 202: example queued job (excerpt)</span><br />
                 <span className="text-slate-100">&#123;</span><br />
-                {"  "}<span className="text-blue-400">&quot;status&quot;</span>: <span className="text-emerald-400">&quot;COMPLETED&quot;</span>,<br />
-                {"  "}<span className="text-blue-400">&quot;securityScore&quot;</span>: 94,<br />
-                {"  "}<span className="text-blue-400">&quot;findingsCount&quot;</span>: 2,<br />
-                {"  "}<span className="text-blue-400">&quot;findings&quot;</span>: [<br />
-                {"    "}&#123; <span className="text-blue-400">&quot;title&quot;</span>: <span className="text-amber-400">&quot;Missing Content-Security-Policy&quot;</span>, <span className="text-blue-400">&quot;severity&quot;</span>: <span className="text-orange-400">&quot;HIGH&quot;</span> &#125;<br />
-                {"  "}]<br />
+                {"  "}<span className="text-blue-400">&quot;id&quot;</span>: <span className="text-emerald-400">&quot;&lt;scan-id&gt;&quot;</span>,<br />
+                {"  "}<span className="text-blue-400">&quot;status&quot;</span>: <span className="text-amber-400">&quot;QUEUED&quot;</span>,<br />
+                {"  "}<span className="text-blue-400">&quot;queuePosition&quot;</span>: 1<br />
                 <span className="text-slate-100">&#125;</span>
               </pre>
+              <p className="pt-4 text-slate-400 leading-relaxed">
+                Replace the example URL with an authorized target. Jobs may be QUEUED or RUNNING when accepted.
+                Check GET /api/scans with the same API key and match the returned job ID before using the result.
+              </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Pricing Comparison */}
+      {/* Ways to use the same open-source product */}
       <section id="pricing" className="py-20 md:py-28">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto space-y-4 mb-16">
-            <Badge variant="success">100% Free & Transparent</Badge>
+            <Badge variant="success">One Open-Source Product</Badge>
             <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
-              Predictable, Zero-Cost Security Tooling
+              Run Veydris Your Way
             </h2>
             <p className="text-slate-400 text-sm sm:text-base">
-              No credit card, no artificial usage tiers, and no hidden subscriptions.
+              The same MIT-licensed codebase for individual projects and teams. Hosting, storage, and external services have their own costs and limits.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-            {/* Community Free */}
+            {/* Individual projects */}
             <Card className="flex flex-col justify-between">
               <CardContent className="p-6 space-y-6">
                 <div>
-                  <h3 className="text-lg font-bold text-white">Community Edition</h3>
+                  <h3 className="text-lg font-bold text-white">Individual Projects</h3>
                   <p className="text-xs text-slate-400 mt-1">For independent security researchers and developers.</p>
                   <div className="mt-4 text-3xl font-extrabold text-white">
-                    $0 <span className="text-xs text-slate-400 font-normal">/ forever free</span>
+                    $0 <span className="text-xs text-slate-400 font-normal">software license fee</span>
                   </div>
                 </div>
                 <div className="space-y-3 text-xs text-slate-300">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Unlimited manual scans</span>
+                    <span>Manual scans with configurable profiles</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -406,44 +410,44 @@ export default function LandingPage() {
                   </div>
                 </div>
                 <Link
-                  href="/dashboard"
+                  href="/register"
                   prefetch={false}
                   className={getButtonClassName({ variant: "secondary", className: "w-full" })}
                 >
-                  Deploy Community
+                  Create Workspace
                 </Link>
               </CardContent>
             </Card>
 
-            {/* Pro Tier (Featured) */}
+            {/* Team workflows */}
             <Card className="border-brand-500/50 shadow-xl shadow-brand-500/10 flex flex-col justify-between relative">
               <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-brand-600 text-white text-[10px] font-bold uppercase tracking-wider">
-                Recommended
+                Team Workflows
               </div>
               <CardContent className="p-6 space-y-6">
                 <div>
-                  <h3 className="text-lg font-bold text-white">Professional SecOps</h3>
+                  <h3 className="text-lg font-bold text-white">Security Teams</h3>
                   <p className="text-xs text-slate-400 mt-1">For high-velocity DevOps and continuous CI/CD security.</p>
                   <div className="mt-4 text-3xl font-extrabold text-white">
-                    $0 <span className="text-xs text-slate-400 font-normal">/ open source</span>
+                    $0 <span className="text-xs text-slate-400 font-normal">software license fee</span>
                   </div>
                 </div>
                 <div className="space-y-3 text-xs text-slate-300">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Automated continuous background monitoring</span>
+                    <span>Scheduled scans while your instance is running</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Deep HTTP Proof of Concept evidence</span>
+                    <span>Finding evidence and remediation guidance</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>SOC 2, ISO 27001, PCI-DSS &amp; HIPAA readiness exports</span>
+                    <span>Control mappings and report exports</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Unlimited monitored targets</span>
+                    <span>Workspace roles and shared target inventory</span>
                   </div>
                 </div>
                 <Link
@@ -451,19 +455,19 @@ export default function LandingPage() {
                   prefetch={false}
                   className={getButtonClassName({ variant: "primary", className: "w-full" })}
                 >
-                  Launch Pro Workspace
+                  Open Team Console
                 </Link>
               </CardContent>
             </Card>
 
-            {/* Enterprise Tier */}
+            {/* Self-hosting */}
             <Card className="flex flex-col justify-between">
               <CardContent className="p-6 space-y-6">
                 <div>
-                  <h3 className="text-lg font-bold text-white">Enterprise Self-Hosted</h3>
+                  <h3 className="text-lg font-bold text-white">Your Infrastructure</h3>
                   <p className="text-xs text-slate-400 mt-1">For organizations requiring strict data sovereignty.</p>
                   <div className="mt-4 text-3xl font-extrabold text-white">
-                    Self-Host <span className="text-xs text-slate-400 font-normal">/ unlimited nodes</span>
+                    Self-Host <span className="text-xs text-slate-400 font-normal">on your own instance</span>
                   </div>
                 </div>
                 <div className="space-y-3 text-xs text-slate-300">
@@ -480,13 +484,12 @@ export default function LandingPage() {
                     <span>Custom security plugin extensions</span>
                   </div>
                 </div>
-                <Link
-                  href="/dashboard"
-                  prefetch={false}
+                <a
+                  href={`${BRAND.githubRepoUrl}#hosted-deployment-render--turso`}
                   className={getButtonClassName({ variant: "secondary", className: "w-full" })}
                 >
-                  Start Self-Hosting
-                </Link>
+                  Read Deployment Guide
+                </a>
               </CardContent>
             </Card>
           </div>
@@ -538,7 +541,7 @@ export default function LandingPage() {
             Secure Your Web Attack Surface Today
           </h2>
           <p className="text-sm text-blue-100 max-w-xl mx-auto">
-            Zero setup fees, zero credit card requirements, and instant vulnerability discovery.
+            Add an authorized target, run a scan, and review the evidence with your team.
           </p>
           <div className="pt-2">
             <Link

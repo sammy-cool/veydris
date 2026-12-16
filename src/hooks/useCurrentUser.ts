@@ -48,6 +48,14 @@ function readCachedSession(): CurrentUserSession | null {
   }
 }
 
+function clearCachedSession(): void {
+  try {
+    localStorage.removeItem("veydris_user");
+  } catch {
+    // Browser storage is optional; the server session remains authoritative.
+  }
+}
+
 export function useCurrentUser(): CurrentUserSession {
   const defaultSession: CurrentUserSession = {
     name: "Security User",
@@ -67,10 +75,12 @@ export function useCurrentUser(): CurrentUserSession {
 
       if (activeController) activeController.abort();
       activeController = new AbortController();
-      fetch("/api/auth/session", { signal: activeController.signal })
+      const controller = activeController;
+      fetch("/api/auth/session", { signal: controller.signal })
         .then(async (res) => {
+          if (controller.signal.aborted) return { status: "aborted" as const };
           if (res.status === 401) {
-            localStorage.removeItem("veydris_user");
+            clearCachedSession();
             return { status: "unauthenticated" as const };
           }
           if (!res.ok) return { status: "transient_error" as const };
@@ -78,13 +88,14 @@ export function useCurrentUser(): CurrentUserSession {
           return { status: "ok" as const, data: json };
         })
         .then((result) => {
+          if (controller.signal.aborted || result.status === "aborted") return;
           if (result.status === "transient_error") {
             setUser((prev) => ({ ...prev, loaded: true }));
             return;
           }
           const data = result.status === "ok" ? result.data : null;
           if (!data?.authenticated || !data.user) {
-            localStorage.removeItem("veydris_user");
+            clearCachedSession();
             setUser({ ...defaultSession, loaded: true });
             return;
           }
@@ -94,12 +105,6 @@ export function useCurrentUser(): CurrentUserSession {
           const workspaceId = typeof data.user.workspaceId === "string" ? data.user.workspaceId : undefined;
           const workspaceName = typeof data.user.workspaceName === "string" ? data.user.workspaceName : undefined;
           const plan = typeof data.user.plan === "string" ? data.user.plan : undefined;
-          localStorage.setItem(
-            "veydris_user",
-            JSON.stringify({ email, name, role, workspaceId, workspaceName, plan })
-          );
-          localStorage.setItem("veydris_last_email", email);
-          localStorage.setItem("veydris_last_name", name);
           setUser({
             name,
             email,
@@ -111,8 +116,19 @@ export function useCurrentUser(): CurrentUserSession {
             loaded: true,
             publicRegistrationEnabled: Boolean(data.publicRegistrationEnabled),
           });
+          try {
+            localStorage.setItem(
+              "veydris_user",
+              JSON.stringify({ email, name, role, workspaceId, workspaceName, plan })
+            );
+            localStorage.setItem("veydris_last_email", email);
+            localStorage.setItem("veydris_last_name", name);
+          } catch {
+            // Disabled or full storage must not hide an authenticated user's controls.
+          }
         })
         .catch((err) => {
+          if (controller.signal.aborted) return;
           if (err instanceof Error && err.name === "AbortError") return;
           setUser((prev) => ({ ...prev, loaded: true }));
         });

@@ -23,6 +23,7 @@ export interface DiscoveredEndpointContext {
 
 export interface SecurityPluginContext {
   targetUrl: string;
+  signal?: AbortSignal;
   workspaceId?: string;
   timeoutMs?: number;
   mockMode?: boolean;

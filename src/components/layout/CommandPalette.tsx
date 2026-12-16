@@ -123,7 +123,11 @@ const COMMAND_ITEMS: CommandItem[] = [
       try {
         const res = await fetch("/api/auth/session", { method: "DELETE" });
         if (!res.ok) return;
-        localStorage.removeItem("veydris_user");
+        try {
+          localStorage.removeItem("veydris_user");
+        } catch {
+          // The server has ended the session; optional storage must not block navigation.
+        }
         window.location.assign("/login");
       } catch {
         // Network error — keep user on page rather than assuming sign out succeeded

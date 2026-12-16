@@ -88,17 +88,14 @@ describe("SecurityHeadersPlugin Deep Coverage Suite", () => {
     expect(result.findings.some((f) => f.title.includes("Insecure CORS Wildcard with Credentials"))).toBe(true);
   });
 
-  it("handles unreachable targets without fabricating false-positive findings when HEAD and GET fetch reject", async () => {
+  it("reports a failed audit when neither HEAD nor GET can reach the target", async () => {
     const plugin = new SecurityHeadersPlugin();
     global.fetch = vi.fn().mockRejectedValue(new Error("Connection refused ECONNREFUSED"));
 
-    const result = await plugin.execute({
+    await expect(plugin.execute({
       targetUrl: "https://unreachable.test",
       mockMode: false,
-    });
-
-    expect(result.findings.length).toBe(0);
-    expect(result.logs.some((l) => l.includes("Target unreachable during header audit"))).toBe(true);
+    })).rejects.toThrow("Target unreachable during header audit");
   });
 });
 

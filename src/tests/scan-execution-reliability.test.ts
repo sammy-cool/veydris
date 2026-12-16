@@ -1,0 +1,218 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  createScanJobRecord: vi.fn(),
+  updateScanJobStatus: vi.fn(),
+  persistScanCompletion: vi.fn(),
+  resolveOrCreateScanTarget: vi.fn(),
+  findTargetById: vi.fn(),
+  validateSsrfTarget: vi.fn(),
+  safeScannerFetch: vi.fn(),
+  webhook: vi.fn(),
+}));
+
+vi.mock("@/lib/db/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/auth/rbac", () => ({
+  enforceRbac: vi.fn().mockResolvedValue({ allowed: true, auth: { workspaceId: "ws_scan_test" } }),
+}));
+vi.mock("@/config/env", () => ({ getEnv: () => ({ MAX_CONCURRENT_SCANS: 1 }) }));
+vi.mock("@/lib/security/rateLimiter", () => ({
+  checkRateLimit: () => ({ allowed: true }),
+  getClientIp: () => "127.0.0.1",
+}));
+vi.mock("@/lib/security/ssrfValidator", () => ({ validateSsrfTarget: mocks.validateSsrfTarget }));
+vi.mock("@/lib/scanner/safeFetch", () => ({ safeScannerFetch: mocks.safeScannerFetch, readBoundedText: vi.fn() }));
+vi.mock("@/lib/scanner/tlsInspector", () => ({ inspectTargetTlsAndHealth: vi.fn().mockResolvedValue({ sslStatus: "Valid" }) }));
+vi.mock("@/lib/events/systemEventBus", () => ({ broadcastSystemEvent: vi.fn() }));
+vi.mock("@/lib/notifications/webhookDispatcher", () => ({ dispatchScanWebhookAlert: mocks.webhook }));
+vi.mock("@/lib/repositories/targetRepository", () => ({ findTargetById: mocks.findTargetById }));
+vi.mock("@/lib/repositories/scanRepository", () => ({
+  createScanJobRecord: mocks.createScanJobRecord,
+  updateScanJobStatus: mocks.updateScanJobStatus,
+  persistScanCompletion: mocks.persistScanCompletion,
+  resolveOrCreateScanTarget: mocks.resolveOrCreateScanTarget,
+  queryScans: vi.fn(),
+}));
+
+import { POST as postScan } from "@/app/api/scans/route";
+import { POST as postStreamScan } from "@/app/api/scans/stream/route";
+import { SecurityScanOrchestrator } from "@/lib/scanner/orchestrator";
+import { WebCrawlerSpider } from "@/lib/scanner/spider";
+import { SecurityHeadersPlugin } from "@/lib/scanner/plugins/headers";
+import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
+import { ExposureScannerPlugin } from "@/lib/scanner/plugins/exposure";
+import { OwaspTop10Plugin } from "@/lib/scanner/plugins/owasp";
+import { WebSocketSecurityPlugin } from "@/lib/scanner/plugins/websocket";
+import { SsrfOastCanaryPlugin } from "@/lib/scanner/plugins/ssrfOast";
+import { CorsExploitPocPlugin } from "@/lib/scanner/plugins/corsPoc";
+import { CustomRulesScannerPlugin } from "@/lib/scanner/customRulesEngine";
+import { acquireScanSlotWithWait, getScanQueueState, releaseScanSlot, resetScanQueueStateForTests } from "@/lib/scanner/scanQueueManager";
+
+const target = {
+  id: "target_scan_test", name: "Synthetic fixture", url: "https://scan.example.test",
+  workspaceId: "ws_scan_test", sslStatus: "Valid",
+};
+const emptyPluginResult = { pluginName: "Fixture plugin", durationMs: 1, findings: [], logs: [] };
+const crawlResult = {
+  targetUrl: target.url, baseOrigin: target.url, durationMs: 1, totalDiscovered: 1, formsFound: 0,
+  endpoints: [{ url: target.url, method: "GET" as const, source: "anchor" as const, parameterNames: [], statusCode: 200 }],
+};
+type TestJob = { id: string; targetId: string; profile: string; status: string; startedAt: Date | null; completedAt: Date | null };
+const jobs = new Map<string, TestJob>();
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function scanRequest(path = "/api/scans?wait=true", body: Record<string, unknown> = {}, signal?: AbortSignal) {
+  return new Request(`http://localhost${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal,
+    body: JSON.stringify({ targetId: target.id, profile: "FAST_RECON", mockMode: true, ...body }),
+  });
+}
+
+describe("Scan execution reliability", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    resetScanQueueStateForTests();
+    jobs.clear();
+    mocks.validateSsrfTarget.mockReset().mockResolvedValue({ valid: true });
+    mocks.safeScannerFetch.mockReset();
+    mocks.webhook.mockResolvedValue(undefined);
+    mocks.findTargetById.mockResolvedValue(target);
+    mocks.resolveOrCreateScanTarget.mockResolvedValue(target);
+    mocks.createScanJobRecord.mockImplementation(async (targetId, profile, status = "RUNNING") => {
+      const job = { id: `scan_${jobs.size + 1}`, targetId, profile, status, startedAt: status === "RUNNING" ? new Date() : null, completedAt: null };
+      jobs.set(job.id, job);
+      return job;
+    });
+    mocks.updateScanJobStatus.mockImplementation(async (id, status, extra = {}) => {
+      const job = jobs.get(id)!;
+      Object.assign(job, { status }, extra);
+      return job;
+    });
+    mocks.persistScanCompletion.mockImplementation(async ({ scanJobId, findings, durationSec }) => {
+      const job = jobs.get(scanJobId)!;
+      job.status = "COMPLETED";
+      job.completedAt = new Date();
+      return { updatedScan: { ...job, target, findingsCount: findings.length, durationSec }, newScore: 100 };
+    });
+    vi.spyOn(WebCrawlerSpider, "crawl").mockResolvedValue(crawlResult);
+    for (const Plugin of [SecurityHeadersPlugin, DnsSecurityPlugin, ExposureScannerPlugin, OwaspTop10Plugin, WebSocketSecurityPlugin, SsrfOastCanaryPlugin, CorsExploitPocPlugin, CustomRulesScannerPlugin]) {
+      vi.spyOn(Plugin.prototype, "execute").mockResolvedValue(emptyPluginResult);
+    }
+  });
+
+  afterEach(() => {
+    resetScanQueueStateForTests();
+    vi.restoreAllMocks();
+  });
+
+  it("records QUEUED before enqueue, then RUNNING when the worker acquires capacity", async () => {
+    await acquireScanSlotWithWait("occupied");
+    const header = deferred<typeof emptyPluginResult>();
+    vi.mocked(SecurityHeadersPlugin.prototype.execute).mockReturnValueOnce(header.promise);
+
+    const response = await postScan(scanRequest("/api/scans?wait=false"));
+    expect(response.status).toBe(202);
+    const accepted = await response.json();
+    expect(accepted.status).toBe("QUEUED");
+    expect(mocks.createScanJobRecord).toHaveBeenCalledWith(target.id, "FAST_RECON", "QUEUED");
+    expect(jobs.get(accepted.id)?.startedAt).toBeNull();
+
+    releaseScanSlot("occupied");
+    await vi.waitFor(() => expect(jobs.get(accepted.id)?.status).toBe("RUNNING"));
+    expect(jobs.get(accepted.id)?.startedAt).toBeInstanceOf(Date);
+    header.resolve(emptyPluginResult);
+    await vi.waitFor(() => expect(jobs.get(accepted.id)?.status).toBe("COMPLETED"));
+    expect(mocks.updateScanJobStatus.mock.calls.some(([, status]) => status === "QUEUED")).toBe(false);
+    await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
+  });
+
+  it("does not persist a successful scan when execution-time SSRF validation rejects the target", async () => {
+    mocks.validateSsrfTarget.mockResolvedValueOnce({ valid: true }).mockResolvedValueOnce({ valid: false, error: "Private destination" });
+    const response = await postScan(scanRequest(undefined, { mockMode: false }));
+    expect(response.status).toBe(500);
+    expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
+    expect(jobs.get("scan_1")?.status).toBe("FAILED");
+    expect(WebCrawlerSpider.crawl).not.toHaveBeenCalled();
+    expect(getScanQueueState().activeCount).toBe(0);
+  });
+
+  it("cannot overwrite a fast worker completion with a delayed QUEUED status write", async () => {
+    await acquireScanSlotWithWait("occupied");
+    const delayedQueuedWrite = deferred<void>();
+    mocks.updateScanJobStatus.mockImplementation(async (id, status, extra = {}) => {
+      if (status === "QUEUED") await delayedQueuedWrite.promise;
+      return Object.assign(jobs.get(id)!, { status }, extra);
+    });
+
+    const accepted = postScan(scanRequest("/api/scans?wait=false"));
+    await vi.waitFor(() => expect(getScanQueueState().queuedCount).toBe(1));
+    releaseScanSlot("occupied");
+    await vi.waitFor(() => expect(mocks.persistScanCompletion).toHaveBeenCalledOnce());
+    delayedQueuedWrite.resolve();
+    expect((await accepted).status).toBe(202);
+    expect(jobs.get("scan_1")?.status).toBe("COMPLETED");
+    expect(getScanQueueState().activeCount).toBe(0);
+  });
+
+  it("rejects an unreachable header audit instead of treating zero observations as a clean scan", async () => {
+    vi.mocked(SecurityHeadersPlugin.prototype.execute).mockRestore();
+    mocks.safeScannerFetch.mockRejectedValue(new Error("Connection timed out"));
+    await expect(new SecurityScanOrchestrator().runScan(target.url, "SSL_AUDIT", false)).rejects.toThrow(/header|unreachable/i);
+  });
+
+  it("fails the scan when a required plugin throws, without a completed result or webhook", async () => {
+    vi.mocked(DnsSecurityPlugin.prototype.execute).mockRejectedValueOnce(new Error("Resolver unavailable"));
+    const response = await postScan(scanRequest());
+    expect(response.status).toBe(500);
+    expect(jobs.get("scan_1")?.status).toBe("FAILED");
+    expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
+    expect(mocks.webhook).not.toHaveBeenCalled();
+    expect(getScanQueueState().activeCount).toBe(0);
+  });
+
+  it("emits ERROR without COMPLETE when a streamed plugin fails", async () => {
+    vi.mocked(DnsSecurityPlugin.prototype.execute).mockRejectedValueOnce(new Error("Resolver unavailable"));
+    const response = await postStreamScan(scanRequest("/api/scans/stream"));
+    const messages = await response.text();
+    expect(messages).toContain('"type":"ERROR"');
+    expect(messages).toContain("Resolver unavailable");
+    expect(messages).not.toContain('"type":"COMPLETE"');
+    expect(jobs.get("scan_1")?.status).toBe("FAILED");
+    expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
+    expect(getScanQueueState().activeCount).toBe(0);
+  });
+
+  it("stops subsequent stream steps and completion persistence after reader cancellation", async () => {
+    const crawl = deferred<typeof crawlResult>();
+    vi.mocked(WebCrawlerSpider.crawl).mockReturnValueOnce(crawl.promise);
+    const response = await postStreamScan(scanRequest("/api/scans/stream"));
+    await vi.waitFor(() => expect(WebCrawlerSpider.crawl).toHaveBeenCalledOnce());
+    await response.body!.cancel();
+    crawl.resolve(crawlResult);
+    await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
+    expect(jobs.get("scan_1")?.status).toBe("FAILED");
+    expect(SecurityHeadersPlugin.prototype.execute).not.toHaveBeenCalled();
+    expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
+  });
+
+  it("does not persist a wait-mode scan after the requesting client aborts", async () => {
+    const crawl = deferred<typeof crawlResult>();
+    vi.mocked(WebCrawlerSpider.crawl).mockReturnValueOnce(crawl.promise);
+    const controller = new AbortController();
+    const responsePromise = postScan(scanRequest(undefined, {}, controller.signal));
+    await vi.waitFor(() => expect(WebCrawlerSpider.crawl).toHaveBeenCalledOnce());
+    controller.abort();
+    crawl.resolve(crawlResult);
+    const response = await responsePromise;
+    expect(response.status).toBe(499);
+    expect(jobs.get("scan_1")?.status).toBe("FAILED");
+    expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
+    expect(getScanQueueState().activeCount).toBe(0);
+  });
+});

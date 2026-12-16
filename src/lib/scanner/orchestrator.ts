@@ -20,6 +20,13 @@ export interface OrchestrationResult {
   discoveredEndpoints?: DiscoveredEndpoint[];
 }
 
+export class ScanExecutionError extends Error {
+  constructor(message: string, public readonly logs: string[], options?: ErrorOptions) {
+    super(message, options);
+    this.name = "ScanExecutionError";
+  }
+}
+
 export class SecurityScanOrchestrator {
   private plugins: ISecurityScannerPlugin[] = [];
 
@@ -49,8 +56,10 @@ export class SecurityScanOrchestrator {
     targetUrl: string,
     profile: ScanProfile = "OWASP_TOP_10",
     mockMode = false,
-    workspaceId?: string
+    workspaceId?: string,
+    signal?: AbortSignal
   ): Promise<OrchestrationResult> {
+    signal?.throwIfAborted();
     const startTime = Date.now();
     const allFindings: ScanFindingInput[] = [];
     const executionLogs: string[] = [];
@@ -59,16 +68,11 @@ export class SecurityScanOrchestrator {
 
     if (!mockMode) {
       const ssrfCheck = await validateSsrfTarget(targetUrl);
+      signal?.throwIfAborted();
       if (!ssrfCheck.valid) {
-        executionLogs.push(`[Orchestrator] SSRF Security Violation: ${ssrfCheck.error}`);
-        return {
-          targetUrl,
-          profile,
-          totalDurationMs: Date.now() - startTime,
-          findings: allFindings,
-          logs: executionLogs,
-          discoveredEndpoints: [],
-        };
+        const message = `SSRF Security Violation: ${ssrfCheck.error}`;
+        executionLogs.push(`[Orchestrator] ${message}`);
+        throw new ScanExecutionError(message, executionLogs);
       }
     }
 
@@ -77,11 +81,14 @@ export class SecurityScanOrchestrator {
     const crawlResult = await WebCrawlerSpider.crawl(targetUrl, {
       mockMode,
       maxPages: profile === "FULL_DAST" ? 20 : 8,
+      signal,
     });
+    signal?.throwIfAborted();
     executionLogs.push(`[Spider] Crawl completed in ${crawlResult.durationMs}ms: Discovered ${crawlResult.totalDiscovered} endpoints and ${crawlResult.formsFound} forms.`);
 
     const ctx: SecurityPluginContext = {
       targetUrl,
+      signal,
       workspaceId,
       timeoutMs: 6000,
       mockMode,
@@ -106,14 +113,19 @@ export class SecurityScanOrchestrator {
     });
 
     for (const plugin of activePlugins) {
+      signal?.throwIfAborted();
       executionLogs.push(`[Orchestrator] Invoking plugin: ${plugin.name}`);
       try {
         const res = await plugin.execute(ctx);
+        signal?.throwIfAborted();
         allFindings.push(...res.findings);
         executionLogs.push(...res.logs);
         executionLogs.push(`[Orchestrator] ${plugin.name} completed in ${res.durationMs}ms with ${res.findings.length} findings`);
       } catch (err: unknown) {
-        executionLogs.push(`[Orchestrator] Plugin error in ${plugin.name}: ${(err as Error).message}`);
+        signal?.throwIfAborted();
+        const message = `Scan incomplete: ${plugin.name} failed: ${err instanceof Error ? err.message : String(err)}`;
+        executionLogs.push(`[Orchestrator] ${message}`);
+        throw new ScanExecutionError(message, executionLogs, { cause: err });
       }
     }
 

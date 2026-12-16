@@ -24,10 +24,14 @@ function resolveSafeRedirectDestination(): string {
 }
 
 function persistSignedInUser(user: Record<string, unknown>, effectiveEmail: string): void {
-  localStorage.setItem("veydris_user", JSON.stringify(user));
-  localStorage.setItem("veydris_last_email", effectiveEmail);
-  if (typeof user.name === "string" && user.name.trim()) {
-    localStorage.setItem("veydris_last_name", user.name.trim());
+  try {
+    localStorage.setItem("veydris_user", JSON.stringify(user));
+    localStorage.setItem("veydris_last_email", effectiveEmail);
+    if (typeof user.name === "string" && user.name.trim()) {
+      localStorage.setItem("veydris_last_name", user.name.trim());
+    }
+  } catch {
+    // A successful cookie-based sign-in must not depend on optional browser storage.
   }
 }
 

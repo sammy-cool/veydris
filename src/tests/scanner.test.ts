@@ -27,13 +27,10 @@ describe("Scanner: SecurityScanOrchestrator", () => {
     expect(result.findings.some(f => f.title.includes("DMARC") || f.title.includes("SPF"))).toBe(true);
   });
 
-  it("should execute OwaspTop10Plugin in live mode and complete safely without throwing", async () => {
+  it("rejects a blocked destination instead of reporting an empty successful scan", async () => {
     const orchestrator = new SecurityScanOrchestrator();
-    const result = await orchestrator.runScan("https://localhost:9999", "OWASP_TOP_10", false);
-
-    expect(result.targetUrl).toBe("https://localhost:9999");
-    expect(result.logs.length).toBeGreaterThan(0);
-    expect(result.logs.some(l => l.includes("OWASP"))).toBe(true);
+    await expect(orchestrator.runScan("https://localhost:9999", "OWASP_TOP_10", false))
+      .rejects.toThrow(/SSRF Security Violation/);
   });
 
   it("should correctly handle multi-part ccTLDs like .co.uk and .gov.in in DNS plugin", async () => {

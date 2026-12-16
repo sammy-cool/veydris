@@ -23,6 +23,7 @@ import {
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { VulnerabilityDto } from "@/types";
+import { createPrRequest } from "./createPrRequest";
 
 interface RemediationStudioModalProps {
   isOpen: boolean;
@@ -95,7 +96,7 @@ const WAF_PLATFORM_LABELS: Record<WafPlatform, string> = {
 
 function getPrResultMessage(isSuccess: boolean, isDryRun: boolean): string {
   if (!isSuccess) return "PR Dispatch Error";
-  if (isDryRun) return "Dry-Run PR Validation Succeeded!";
+  if (isDryRun) return "Pull request plan prepared. No repository changes were made.";
   return "Security PR Successfully Opened!";
 }
 
@@ -107,8 +108,9 @@ export function RemediationStudioModal({
 }: RemediationStudioModalProps) {
   const sessionUser = useCurrentUser();
   const canOperate = isOperatorOrAdmin(sessionUser.role);
-  const [repo, setRepo] = useState("owner/repository");
-  const [targetFilePath, setTargetFilePath] = useState("src/security-patch.ts");
+  const [repo, setRepo] = useState("");
+  const [targetFilePath, setTargetFilePath] = useState("");
+  const [replacementContent, setReplacementContent] = useState("");
   const [githubToken, setGithubToken] = useState("");
   const [isDryRun, setIsDryRun] = useState(true);
   const [isSubmittingPr, setIsSubmittingPr] = useState(false);
@@ -118,6 +120,7 @@ export function RemediationStudioModal({
     prUrl?: string;
     branchName?: string;
     commitMessage?: string;
+    instructions?: string;
     error?: string;
   } | null>(null);
 
@@ -145,13 +148,17 @@ export function RemediationStudioModal({
   const wafTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const patchTimer = patchTimerRef.current;
-    const wafTimer = wafTimerRef.current;
     return () => {
-      if (patchTimer) clearTimeout(patchTimer);
-      if (wafTimer) clearTimeout(wafTimer);
+      if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+      if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    setTargetFilePath("");
+    setReplacementContent("");
+    setIsDryRun(true);
+  }, [vulnerability?.id]);
 
   useEffect(() => {
     setPrResult(null);
@@ -185,25 +192,19 @@ export function RemediationStudioModal({
     if (!canOperate) return;
     setIsSubmittingPr(true);
     setPrResult(null);
-    const effectiveDryRun = isDryRun || !githubToken.trim();
-    const cleanPatchCode = diffLines
-      .filter((l) => l.type !== "removed")
-      .map((l) => l.text)
-      .join("\n");
-
     try {
+      const request = createPrRequest({
+        repo,
+        filePath: targetFilePath,
+        remediatedContent: replacementContent,
+        githubToken,
+        dryRun: isDryRun,
+        vulnerability,
+      });
       const res = await fetch("/api/remediation/github-pr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          repo: repo.trim() || "owner/repository",
-          githubToken: githubToken.trim() || undefined,
-          dryRun: effectiveDryRun,
-          filePath: targetFilePath.trim() || "src/security-patch.ts",
-          remediatedContent: cleanPatchCode,
-          prTitle: `[Security Hotfix] Remediate ${vulnerability.title} (${vulnerability.cweId || "CWE"})`,
-          prBody: `## Veydris Automated Security Hotfix\nRemediating ${vulnerability.title} detected on ${vulnerability.affectedUrl}.`,
-        }),
+        body: JSON.stringify(request),
       });
 
       const data = await res.json().catch(() => null);
@@ -212,7 +213,7 @@ export function RemediationStudioModal({
       }
       setPrResult({
         ...data,
-        mode: effectiveDryRun ? "DRY_RUN" : "LIVE_PR",
+        mode: data.mode === "LIVE" ? "LIVE_PR" : "DRY_RUN",
       });
     } catch (err: unknown) {
       setPrResult({
@@ -224,7 +225,7 @@ export function RemediationStudioModal({
     }
   };
 
-  const handleSandboxVerify = async () => {
+  const handleVerifyEndpoint = async () => {
     setIsVerifying(true);
     setVerifyResult(null);
     try {
@@ -234,7 +235,7 @@ export function RemediationStudioModal({
         body: JSON.stringify({ id: vulnerability.id }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || `Sandbox verification probe failed (HTTP ${res.status}).`);
+      if (!res.ok) throw new Error(data?.error || `Endpoint verification failed (HTTP ${res.status}).`);
       setVerifyResult(data);
       if (data.resolved && onResolved) {
         onResolved(vulnerability.id);
@@ -243,7 +244,7 @@ export function RemediationStudioModal({
       setVerifyResult({
         resolved: false,
         latencyMs: 0,
-        message: err instanceof Error ? err.message : "Sandbox probe error",
+        message: err instanceof Error ? err.message : "Endpoint verification error",
       });
     } finally {
       setIsVerifying(false);
@@ -305,7 +306,7 @@ export function RemediationStudioModal({
             <div className="flex flex-wrap items-center gap-2">
               <Sparkles className="w-4 h-4 text-brand-400 shrink-0" />
               <h2 className="text-sm sm:text-base font-bold text-white">
-                Interactive Remediation Studio &amp; Auto-Fix Bot
+                Interactive Remediation Studio
               </h2>
               <Badge variant={vulnerability.severity}>{vulnerability.severity}</Badge>
             </div>
@@ -383,11 +384,13 @@ export function RemediationStudioModal({
               canOperate={canOperate}
               isVerifying={isVerifying}
               verifyResult={verifyResult}
-              onSandboxVerify={handleSandboxVerify}
+              onVerifyEndpoint={handleVerifyEndpoint}
               repo={repo}
               onRepoChange={setRepo}
               targetFilePath={targetFilePath}
               onTargetFilePathChange={setTargetFilePath}
+              replacementContent={replacementContent}
+              onReplacementContentChange={setReplacementContent}
               githubToken={githubToken}
               onGithubTokenChange={setGithubToken}
               isDryRun={isDryRun}
@@ -533,11 +536,13 @@ function CodeRemediationPanel({
   canOperate,
   isVerifying,
   verifyResult,
-  onSandboxVerify,
+  onVerifyEndpoint,
   repo,
   onRepoChange,
   targetFilePath,
   onTargetFilePathChange,
+  replacementContent,
+  onReplacementContentChange,
   githubToken,
   onGithubTokenChange,
   isDryRun,
@@ -552,17 +557,19 @@ function CodeRemediationPanel({
   canOperate: boolean;
   isVerifying: boolean;
   verifyResult: { resolved: boolean; message: string; latencyMs: number } | null;
-  onSandboxVerify: () => Promise<void>;
+  onVerifyEndpoint: () => Promise<void>;
   repo: string;
   onRepoChange: (v: string) => void;
   targetFilePath: string;
   onTargetFilePathChange: (v: string) => void;
+  replacementContent: string;
+  onReplacementContentChange: (v: string) => void;
   githubToken: string;
   onGithubTokenChange: (v: string) => void;
   isDryRun: boolean;
   onDryRunChange: (v: boolean) => void;
   isSubmittingPr: boolean;
-  prResult: { success: boolean; mode?: string; branchName?: string; prUrl?: string; error?: string } | null;
+  prResult: { success: boolean; mode?: string; branchName?: string; prUrl?: string; instructions?: string; error?: string } | null;
   onDispatchPr: (e: React.FormEvent) => Promise<void>;
 }) {
   return (
@@ -571,7 +578,7 @@ function CodeRemediationPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5 min-w-0">
             <FileCode className="w-3.5 h-3.5 text-brand-400 shrink-0" />
-            Proposed Unified Hotfix Diff
+            Illustrative remediation example
           </span>
           <Button
             variant="outline"
@@ -580,14 +587,14 @@ function CodeRemediationPanel({
             className="min-h-[44px] sm:min-h-[28px] text-[11px] gap-1 border-navy-700"
           >
             {copiedPatch ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            <span>{copiedPatch ? "Diff Copied" : "Copy Diff"}</span>
+            <span>{copiedPatch ? "Example Copied" : "Copy Example"}</span>
           </Button>
         </div>
 
         <div className="rounded-xl border border-navy-800 bg-navy-950 font-mono text-xs overflow-hidden">
           <div className="px-4 py-2 border-b border-navy-800 bg-navy-900/60 text-[11px] text-slate-300 flex flex-wrap items-center justify-between gap-2">
-            <span className="min-w-0 truncate">diff --git a/{targetFilePath || "security-patch.ts"}</span>
-            <span className="text-[10px] text-emerald-400 font-semibold shrink-0">Ready to Merge</span>
+            <span className="min-w-0">Example pattern for this finding category</span>
+            <span className="text-[10px] text-amber-400 font-semibold shrink-0">Adapt and test in your repository</span>
           </div>
           <div className="p-3 space-y-0.5 overflow-x-auto text-[11px] leading-relaxed">
             {diffLines.map((line, idx) => (
@@ -605,22 +612,22 @@ function CodeRemediationPanel({
           <div>
             <div className="text-xs font-semibold text-white flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>Sandbox Patch Verification</span>
+              <span>Check deployed endpoint</span>
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              Simulate live exploit injection against the target to verify if the remediation neutralizes the attack.
+              After deploying your change, recheck the affected endpoint. This check inspects the currently deployed service.
             </p>
           </div>
           <Button
             variant="outline"
             size="sm"
-            onClick={onSandboxVerify}
+            onClick={onVerifyEndpoint}
             disabled={isVerifying || !canOperate}
             title={canOperate ? "Probe target endpoint" : "Requires OPERATOR or ADMIN role"}
             className="gap-1.5 text-xs shrink-0"
           >
             <Play className={`w-3.5 h-3.5 ${isVerifying ? "animate-spin" : ""}`} />
-            <span>{isVerifying ? "Probing..." : "Verify Patch"}</span>
+            <span>{isVerifying ? "Probing..." : "Recheck Endpoint"}</span>
           </Button>
         </div>
 
@@ -650,7 +657,7 @@ function CodeRemediationPanel({
       <form onSubmit={onDispatchPr} className="space-y-4 pt-2 border-t border-navy-800">
         <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
           <GitPullRequest className="w-4 h-4 text-brand-400" />
-          <span>1-Click GitHub Security Pull Request Bot</span>
+          <span>Prepare a reviewed GitHub pull request</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -662,6 +669,7 @@ function CodeRemediationPanel({
               id="remediation-repo"
               type="text"
               required
+              maxLength={120}
               value={repo}
               onChange={(e) => onRepoChange(e.target.value)}
               placeholder="org/project"
@@ -677,6 +685,7 @@ function CodeRemediationPanel({
               id="remediation-filepath"
               type="text"
               required
+              maxLength={500}
               value={targetFilePath}
               onChange={(e) => onTargetFilePathChange(e.target.value)}
               placeholder="src/security-patch.ts"
@@ -697,6 +706,26 @@ function CodeRemediationPanel({
               className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
             />
           </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="remediation-file-content" className="text-xs font-medium text-slate-300">
+            Complete replacement file content
+          </label>
+          <p id="remediation-file-content-help" className="text-[11px] text-slate-400 leading-relaxed">
+            Paste the complete, reviewed file for the repository path above (up to 500 KB). The pull request replaces that file with exactly this content. The example above is a starting point for your own implementation.
+          </p>
+          <textarea
+            id="remediation-file-content"
+            required
+            rows={10}
+            spellCheck={false}
+            aria-describedby="remediation-file-content-help"
+            value={replacementContent}
+            onChange={(event) => onReplacementContentChange(event.target.value)}
+            placeholder="Paste your complete replacement file here"
+            className="w-full p-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono resize-y"
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -720,17 +749,18 @@ function CodeRemediationPanel({
             variant="primary"
             size="sm"
             disabled={!canOperate}
-            title={canOperate ? "Dispatch Security PR" : "Requires OPERATOR or ADMIN role"}
+            title={canOperate ? "Prepare the reviewed file change" : "Requires OPERATOR or ADMIN role"}
             isLoading={isSubmittingPr}
             className="gap-2 text-xs"
           >
             <GitPullRequest className="w-3.5 h-3.5" />
-            <span>Dispatch Security PR</span>
+            <span>{isDryRun || !githubToken.trim() ? "Preview Pull Request" : "Open Pull Request"}</span>
           </Button>
         </div>
 
         {prResult && (
           <div
+            role={prResult.success ? "status" : "alert"}
             className={`p-3.5 rounded-lg border text-xs space-y-1 ${
               prResult.success
                 ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-300"
@@ -739,7 +769,7 @@ function CodeRemediationPanel({
           >
             <div className="font-semibold flex flex-wrap items-center justify-between gap-2">
               <span>{getPrResultMessage(prResult.success, prResult.mode !== "LIVE_PR")}</span>
-              {prResult.prUrl && (
+              {prResult.mode === "LIVE_PR" && prResult.prUrl && (
                 <a
                   href={prResult.prUrl}
                   target="_blank"
@@ -757,6 +787,9 @@ function CodeRemediationPanel({
               </p>
             )}
             {prResult.error && <p className="text-[11px] text-rose-400">{prResult.error}</p>}
+            {prResult.mode === "DRY_RUN" && prResult.instructions && (
+              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-slate-300">{prResult.instructions}</pre>
+            )}
           </div>
         )}
       </form>

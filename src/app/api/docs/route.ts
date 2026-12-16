@@ -310,8 +310,8 @@ export async function GET() {
       },
       "/api/remediation/github-pr": {
         post: {
-          summary: "Dispatch Automated GitHub Remediation Pull Request",
-          description: "Synthesizes code fix diffs and creates an automated remediation PR against the target GitHub repository (or executes dry-run simulation).",
+          summary: "Create a GitHub remediation pull request from reviewed file content",
+          description: "Commits the supplied complete replacement file to a new branch and opens a pull request, or returns dry-run instructions. The caller must review and test the replacement; this endpoint does not synthesize or verify a code fix.",
           tags: ["Remediation"],
           requestBody: {
             required: true,
@@ -319,14 +319,14 @@ export async function GET() {
               "application/json": {
                 schema: {
                   type: "object",
-                  required: ["repo"],
+                  required: ["repo", "filePath", "remediatedContent"],
                   properties: {
                     repo: { type: "string", example: "owner/repository", description: "GitHub repository in 'owner/repo' format" },
                     baseBranch: { type: "string", default: "main", description: "Target base branch" },
                     branchName: { type: "string", description: "Optional remediation branch name" },
                     commitMessage: { type: "string", description: "Optional commit message" },
-                    filePath: { type: "string", default: "src/security.ts", description: "Target file path for remediation commit" },
-                    remediatedContent: { type: "string", description: "Patched file content to commit" },
+                    filePath: { type: "string", minLength: 1, maxLength: 500, description: "Explicit relative repository file path; traversal and control characters are rejected" },
+                    remediatedContent: { type: "string", minLength: 1, description: "Complete reviewed replacement file content, not a diff fragment. Maximum 500,000 UTF-8 bytes." },
                     prTitle: { type: "string", description: "Pull request title" },
                     prBody: { type: "string", description: "Pull request body markdown" },
                     githubToken: { type: "string", description: "Optional GitHub personal access token with repo scope" },
@@ -338,8 +338,11 @@ export async function GET() {
           },
           responses: {
             "200": { description: "Pull request dispatch result with branch, PR URL or simulation metadata" },
-            "400": { description: "Missing required parameters" },
-            "404": { description: "Vulnerability not found" },
+            "400": { description: "Missing or invalid repository, file path, replacement content, or dryRun value" },
+            "401": { description: "Unauthorized" },
+            "403": { description: "Forbidden (requires ADMIN or OPERATOR)" },
+            "413": { description: "Replacement content exceeds the byte limit" },
+            "502": { description: "GitHub pull request operation failed" },
           },
         },
       },

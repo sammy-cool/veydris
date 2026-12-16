@@ -93,9 +93,13 @@ export default function RegisterPage() {
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.user) {
-        localStorage.setItem("veydris_user", JSON.stringify(data.user));
-        localStorage.setItem("veydris_last_email", effectiveEmail);
-        localStorage.setItem("veydris_last_name", effectiveName);
+        try {
+          localStorage.setItem("veydris_user", JSON.stringify(data.user));
+          localStorage.setItem("veydris_last_email", effectiveEmail);
+          localStorage.setItem("veydris_last_name", effectiveName);
+        } catch {
+          // The account and cookie session already exist; caching is optional.
+        }
         // Full document navigation avoids stale pre-auth Router Cache redirects to /login
         window.location.assign("/dashboard");
         return;

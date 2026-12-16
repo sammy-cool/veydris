@@ -4,6 +4,7 @@ import { useEffect, useRef, RefObject } from "react";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const openDialogs: symbol[] = [];
 
 /**
  * Shared accessible dialog lifecycle hook:
@@ -24,6 +25,9 @@ export function useDialogLifecycle(
   useEffect(() => {
     if (!isOpen) return;
 
+    const dialogId = Symbol("dialog");
+    openDialogs.push(dialogId);
+    const isTopDialog = () => openDialogs[openDialogs.length - 1] === dialogId;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     const activeCount = Number(document.body.dataset.veydrisDialogCount || "0");
     if (activeCount === 0) {
@@ -33,6 +37,7 @@ export function useDialogLifecycle(
     document.body.dataset.veydrisDialogCount = String(activeCount + 1);
 
     const focusTimer = setTimeout(() => {
+      if (!isTopDialog()) return;
       const container = dialogRef.current;
       if (!container) return;
       const bodyScope = container.querySelector<HTMLElement>("[data-dialog-body]") || container;
@@ -47,6 +52,7 @@ export function useDialogLifecycle(
     }, 0);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isTopDialog()) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onCloseRef.current();
@@ -80,6 +86,9 @@ export function useDialogLifecycle(
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       clearTimeout(focusTimer);
+      const shouldRestoreFocus = isTopDialog();
+      const dialogIndex = openDialogs.indexOf(dialogId);
+      if (dialogIndex !== -1) openDialogs.splice(dialogIndex, 1);
       const nextCount = Math.max(0, Number(document.body.dataset.veydrisDialogCount || "1") - 1);
       document.body.dataset.veydrisDialogCount = String(nextCount);
       if (nextCount === 0) {
@@ -88,7 +97,7 @@ export function useDialogLifecycle(
         delete document.body.dataset.veydrisPrevOverflow;
       }
       window.removeEventListener("keydown", handleKeyDown);
-      if (previousFocusRef.current && typeof previousFocusRef.current.focus === "function") {
+      if (shouldRestoreFocus && previousFocusRef.current && typeof previousFocusRef.current.focus === "function") {
         previousFocusRef.current.focus();
       }
     };

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 
 export interface SecurityPrOptions {
@@ -117,12 +118,22 @@ git push origin ${quoteArg(branchName)}
     } = options;
 
     const normalizedPath = filePath.replace(/\\/g, "/").replace(/^\/+/, "");
-    const branchName = (options.branchName || `veydris/security-fix-${Date.now().toString().slice(-6)}`).replace(/[\r\n]/g, "");
+    const branchName = (options.branchName || `veydris/security-fix-${randomUUID()}`).replace(/[\r\n]/g, "");
+    const mode: SecurityPrResult["mode"] = dryRun || !githubToken ? "DRY_RUN" : "LIVE";
+
+    if (branchName === baseBranch) {
+      return {
+        success: false,
+        mode,
+        branchName,
+        error: "The remediation branch must be different from the base branch.",
+      };
+    }
 
     if (!normalizedPath || normalizedPath.split("/").some((seg) => seg === ".." || seg === ".")) {
       return {
         success: false,
-        mode: dryRun || !githubToken ? "DRY_RUN" : "LIVE",
+        mode,
         branchName,
         error: `Invalid repository filePath '${filePath}'. Relative traversal segments are prohibited.`,
       };
@@ -176,7 +187,9 @@ git push origin ${quoteArg(branchName)}
         signal: AbortSignal.timeout(6000),
       });
 
-      if (!createRefRes.ok && createRefRes.status !== 422) {
+      // An existing branch belongs to another change. Never commit to it after
+      // a failed creation attempt, including GitHub's 422 validation response.
+      if (!createRefRes.ok) {
         await createRefRes.body?.cancel().catch(() => {});
         return {
           success: false,

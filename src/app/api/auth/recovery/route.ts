@@ -3,7 +3,7 @@ import { AUTH_CONSTANTS } from "@/constants";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
-import { attachSessionCookie } from "@/lib/auth/sessionCookie";
+import { attachSessionCookie, clearSessionCookie } from "@/lib/auth/sessionCookie";
 import {
   consumePasswordResetTokenAndSetPassword,
   findWorkspaceById,
@@ -98,6 +98,19 @@ export async function POST(req: Request) {
       severity: "WARNING",
       details: { email: updatedUser.email, purpose },
     });
+
+    // A password recovery link cannot replace an enrolled second factor.
+    // Only a first-time invitation without MFA can establish a session here.
+    if (purpose !== "INVITE" || updatedUser.totpEnabled) {
+      const response = NextResponse.json({
+        success: true,
+        requiresLogin: true,
+        email: updatedUser.email,
+        message: "Password updated. Sign in with your new password to continue.",
+      });
+      clearSessionCookie(response, req);
+      return response;
+    }
 
     const sessionToken = await createSignedSessionToken({
       uid: updatedUser.id,

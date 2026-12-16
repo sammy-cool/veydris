@@ -40,7 +40,11 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         setLogoutError(data?.error || `Sign out failed (HTTP ${res.status}).`);
         return;
       }
-      localStorage.removeItem("veydris_user");
+      try {
+        localStorage.removeItem("veydris_user");
+      } catch {
+        // The server has ended the session; optional storage must not block navigation.
+      }
       window.location.assign("/login");
     } catch {
       setLogoutError("Network error during sign out. Please retry.");

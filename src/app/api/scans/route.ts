@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { scanOrchestrator } from "@/lib/scanner/orchestrator";
+import { scanOrchestrator, ScanExecutionError } from "@/lib/scanner/orchestrator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody, clampPaginationLimit } from "@/lib/api/apiResponse";
@@ -66,22 +66,27 @@ async function executeScanJob(
   targetUrl: string,
   profile: ScanProfile,
   mockMode: boolean,
-  workspaceId = "ws_default"
+  workspaceId = "ws_default",
+  signal?: AbortSignal
 ) {
-  broadcastSystemEvent(
-    "SCAN_PROGRESS",
-    {
-      scanId: scanJobId,
-      targetId,
-      status: "RUNNING",
-      progress: 10,
-      message: "Security scanning initiated",
-    },
-    workspaceId
-  );
-
   try {
-    const result = await scanOrchestrator.runScan(targetUrl, profile, mockMode, workspaceId);
+    signal?.throwIfAborted();
+    await updateScanJobStatus(scanJobId, "RUNNING", { startedAt: new Date() });
+
+    broadcastSystemEvent(
+      "SCAN_PROGRESS",
+      {
+        scanId: scanJobId,
+        targetId,
+        status: "RUNNING",
+        progress: 10,
+        message: "Security scanning initiated",
+      },
+      workspaceId
+    );
+
+    const result = await scanOrchestrator.runScan(targetUrl, profile, mockMode, workspaceId, signal);
+    signal?.throwIfAborted();
 
     broadcastSystemEvent(
       "SCAN_PROGRESS",
@@ -99,6 +104,7 @@ async function executeScanJob(
     const sslProbe = mockMode
       ? { sslStatus: "Valid" as const }
       : await inspectTargetTlsAndHealth(targetUrl);
+    signal?.throwIfAborted();
 
     const { updatedScan, newScore } = await persistScanCompletion({
       scanJobId,
@@ -143,9 +149,16 @@ async function executeScanJob(
       newSecurityScore: newScore,
     };
   } catch (scanError: unknown) {
+    const causeMessage = scanError instanceof Error ? scanError.message : String(scanError);
+    const errorMessage = signal?.aborted
+      ? "Client aborted scan request before completion."
+      : causeMessage;
     await updateScanJobStatus(scanJobId, "FAILED", {
       completedAt: new Date(),
-      logs: [`[Orchestrator] Scan execution failed: ${(scanError as Error).message}`],
+      logs: [
+        ...(scanError instanceof ScanExecutionError ? scanError.logs : []),
+        `[Orchestrator] Scan execution failed: ${errorMessage}`,
+      ],
     });
 
     broadcastSystemEvent(
@@ -154,7 +167,7 @@ async function executeScanJob(
         scanId: scanJobId,
         targetId,
         status: "FAILED",
-        error: (scanError as Error).message,
+        error: errorMessage,
       },
       workspaceId
     );
@@ -227,8 +240,13 @@ async function runWaitScanResponse(params: {
     return NextResponse.json({ error: "Scan request aborted" }, { status: 499 });
   }
   try {
-    const scanResult = await executeScanJob(scanJobId, target.id, target.url, validProfile, mockMode, workspaceId);
+    const scanResult = await executeScanJob(scanJobId, target.id, target.url, validProfile, mockMode, workspaceId, signal);
     return NextResponse.json(scanResult, { status: 201 });
+  } catch (error) {
+    if (signal.aborted) {
+      return NextResponse.json({ error: "Scan request aborted" }, { status: 499 });
+    }
+    throw error;
   } finally {
     releaseScanSlot(scanJobId);
   }
@@ -277,14 +295,14 @@ export async function POST(req: Request) {
     }
     const target = resolved.target;
 
-    const scanJob = await createScanJobRecord(target.id, validProfile);
+    const scanJob = await createScanJobRecord(target.id, validProfile, "QUEUED");
     const waitParam = new URL(req.url).searchParams.get("wait");
     const shouldWait =
       waitParam === "true" ||
       (waitParam !== "false" && body.wait !== false && (body.wait === true || mockMode));
 
     if (shouldWait) {
-      return runWaitScanResponse({
+      return await runWaitScanResponse({
         scanJobId: scanJob.id,
         target,
         validProfile,
@@ -304,10 +322,6 @@ export async function POST(req: Request) {
       executeFn: (jobId, tId, tUrl, prof, mock) =>
         executeScanJob(jobId, tId, tUrl, prof, mock, rbac.auth.workspaceId),
     });
-
-    if (queueResult.status === "QUEUED") {
-      await updateScanJobStatus(scanJob.id, "QUEUED");
-    }
 
     return NextResponse.json(
       {

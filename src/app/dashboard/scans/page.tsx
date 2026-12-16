@@ -21,6 +21,7 @@ import { formatDuration, formatDate, copyTextToClipboard } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin } from "@/config/rbac";
 import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
+import { readScanStream, type ScanStreamEvent } from "@/components/scans/readScanStream";
 
 function getLogLineClasses(line: string): string {
   if (line.includes("CRITICAL") || line.includes("ERROR")) return "text-red-400 font-semibold";
@@ -36,14 +37,32 @@ function getConsoleLogClasses(line: string): string {
   return "text-slate-300";
 }
 
-type ScanStreamEvent =
-  | { type: "START" | "LOG"; message: string; progress?: number }
-  | {
-      type: "FINDING";
-      finding: { severity: string; title: string; affectedUrl: string };
-    }
-  | { type: "COMPLETE"; message: string; scanJob: ScanJobDto }
-  | { type: "ERROR"; message: string };
+function getScanSummary(scans: ScanJobDto[], isLoading: boolean, loadError: string | null, activeEngineCount: number | null) {
+  return {
+    count: isLoading || (loadError && scans.length === 0) ? "—" : scans.length,
+    averageDuration: scans.length > 0
+      ? `${Math.round(scans.reduce((total, scan) => total + scan.durationSec, 0) / scans.length)}s`
+      : "—",
+    engines: activeEngineCount === null ? "Status unavailable" : `${activeEngineCount} Active Engines`,
+  };
+}
+
+function getStreamPresentation(failed: boolean, progress: number) {
+  if (failed) {
+    return {
+      title: "Scan stream interrupted",
+      description: "Logs are preserved. Refresh scan history to check this run before starting another.",
+      indicatorClass: "bg-rose-400",
+      badge: "INTERRUPTED",
+    };
+  }
+  return {
+    title: `Live SSE Telemetry Stream: In Progress (${progress}%)`,
+    description: "Streaming live DAST probe traces line-by-line via Server-Sent Events",
+    indicatorClass: "bg-brand-400 animate-ping",
+    badge: "STREAMING LIVE",
+  };
+}
 
 function processScanStreamEvent(
   evt: ScanStreamEvent,
@@ -54,7 +73,7 @@ function processScanStreamEvent(
 ) {
   if (evt.type === "START" || evt.type === "LOG") {
     setLiveLogs((prev) => [...prev, evt.message]);
-    if (evt.progress) setLiveProgress(evt.progress);
+    if (typeof evt.progress === "number") setLiveProgress(evt.progress);
   } else if (evt.type === "FINDING") {
     setLiveLogs((prev) => [
       ...prev,
@@ -64,9 +83,7 @@ function processScanStreamEvent(
     setLiveProgress(100);
     setLiveLogs((prev) => [...prev, evt.message]);
     setSelectedScan(evt.scanJob);
-    fetchScans();
-  } else if (evt.type === "ERROR") {
-    setLiveLogs((prev) => [...prev, `[ERROR] ${evt.message}`]);
+    void fetchScans();
   }
 }
 
@@ -74,7 +91,8 @@ function renderScanTableRows(
   isLoading: boolean,
   scans: ScanJobDto[],
   selectedScan: ScanJobDto | null,
-  setSelectedScan: (scan: ScanJobDto) => void
+  setSelectedScan: (scan: ScanJobDto) => void,
+  loadError: string | null
 ) {
   if (isLoading) {
     return (
@@ -90,7 +108,7 @@ function renderScanTableRows(
     return (
       <tr>
         <td colSpan={7} className="py-8 text-center text-slate-500">
-          No scans executed. Launch a new scan to begin.
+          {loadError ? "Scan history is unavailable. Use Retry to load it." : "No scans executed. Launch a new scan to begin."}
         </td>
       </tr>
     );
@@ -157,16 +175,19 @@ export default function ScansPage() {
 
   // New Scan Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedTargetId, setSelectedTargetId] = useState("");
+  // null means the target list has not loaded; an empty string is an explicit custom endpoint.
+  const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
   const [customUrl, setCustomUrl] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
   const [isLiveProbe, setIsLiveProbe] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
+  const [streamFailed, setStreamFailed] = useState(false);
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
   const [liveProgress, setLiveProgress] = useState(0);
   const [copiedLogs, setCopiedLogs] = useState(false);
-  const [activeEngineCount, setActiveEngineCount] = useState<number>(8);
+  const [activeEngineCount, setActiveEngineCount] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
@@ -196,27 +217,29 @@ export default function ScansPage() {
       }
       const scansData = await scansRes.json().catch(() => null);
       const targetsData = await targetsRes.json().catch(() => null);
+      if (controller.signal.aborted) return;
 
-      if (!scansRes.ok || !targetsRes.ok) {
-        setScanError(scansData?.error || targetsData?.error || "Failed to load scan telemetry.");
+      const scansLoaded = scansRes.ok && Array.isArray(scansData);
+      const targetsLoaded = targetsRes.ok && Array.isArray(targetsData);
+      if (!scansLoaded || !targetsLoaded) {
+        setLoadError(scansData?.error || targetsData?.error || "Failed to load scan telemetry.");
+      } else {
+        setLoadError(null);
       }
-
-      const safeScans = scansRes.ok && Array.isArray(scansData) ? scansData : [];
-      const safeTargets = targetsRes.ok && Array.isArray(targetsData) ? targetsData : [];
-
-      setScans(safeScans);
-      setTargets(safeTargets);
-      if (safeTargets.length > 0) {
-        setSelectedTargetId((prev) => prev || safeTargets[0].id);
+      if (targetsLoaded) {
+        setTargets(targetsData);
+        setSelectedTargetId((prev) => {
+          if (prev === null) return targetsData[0]?.id || "";
+          return prev && !targetsData.some((target: TargetDto) => target.id === prev) ? "" : prev;
+        });
       }
-      if (safeScans.length > 0) {
-        setSelectedScan((prev) => prev || safeScans[0]);
+      if (scansLoaded) {
+        setScans(scansData);
+        setSelectedScan((prev) => scansData.find((scan: ScanJobDto) => scan.id === prev?.id) || scansData[0] || null);
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
-      setScanError("Network error while loading scans.");
-      setScans([]);
-      setTargets([]);
+      setLoadError("Network error while loading scans. Previously loaded records are still shown.");
     } finally {
       if (!controller.signal.aborted) {
         setIsLoading(false);
@@ -231,7 +254,7 @@ export default function ScansPage() {
       .then((data) => {
         if (data?.engines && typeof data.engines === "object") {
           const count = Object.values(data.engines).filter((v) => v === "active").length;
-          if (count > 0) setActiveEngineCount(count);
+          setActiveEngineCount(count);
         }
       })
       .catch(() => null);
@@ -251,39 +274,6 @@ export default function ScansPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const readScanSseStream = async (body: ReadableStream<Uint8Array> | null) => {
-    const reader = body?.getReader();
-    if (!reader) return;
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split("\n\n");
-      buffer = parts.pop() || "";
-      for (const part of parts) {
-        const trimmed = part.trim();
-        if (!trimmed.startsWith("data: ")) continue;
-        try {
-          const evt = JSON.parse(trimmed.slice(6));
-          if (evt.type === "ERROR") {
-            setScanError(evt.message || "Scan failed during execution.");
-          }
-          processScanStreamEvent(
-            evt,
-            setLiveLogs,
-            setLiveProgress,
-            setSelectedScan,
-            fetchScansAndTargets
-          );
-        } catch (parseErr) {
-          console.error("SSE parse error", parseErr);
-        }
-      }
-    }
-  };
-
   const handleLaunchScan = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
@@ -298,6 +288,7 @@ export default function ScansPage() {
     streamAbortRef.current = streamController;
 
     setIsScanning(true);
+    setStreamFailed(false);
     setIsModalOpen(false);
     setLiveProgress(5);
     const targetObj = targets.find((t) => t.id === selectedTargetId);
@@ -323,10 +314,13 @@ export default function ScansPage() {
       }
 
       setCustomUrl("");
-      await readScanSseStream(res.body);
+      await readScanStream(res.body, (event) => {
+        processScanStreamEvent(event, setLiveLogs, setLiveProgress, setSelectedScan, fetchScansAndTargets);
+      });
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
       const message = err instanceof Error ? err.message : "Unknown streaming error";
+      setStreamFailed(true);
       setScanError(message);
       setLiveLogs((prev) => [...prev, `[Fatal Error] ${message}`]);
     } finally {
@@ -336,10 +330,8 @@ export default function ScansPage() {
     }
   };
 
-  const avgDuration =
-    scans.length > 0
-      ? Math.round(scans.reduce((acc, s) => acc + s.durationSec, 0) / scans.length)
-      : null;
+  const summary = getScanSummary(scans, isLoading, loadError, activeEngineCount);
+  const streamPresentation = getStreamPresentation(streamFailed, liveProgress);
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -362,13 +354,21 @@ export default function ScansPage() {
             </Button>
           </div>
         )}
+        {loadError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
+            <span>{loadError}</span>
+            <Button size="sm" variant="outline" onClick={() => { void fetchScansAndTargets(); }} disabled={isLoading}>
+              Retry
+            </Button>
+          </div>
+        )}
         {/* Metric Cards Row */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <span className="text-xs text-slate-400">Total Scans Executed</span>
-                <div className="text-2xl font-bold text-white mt-1">{scans.length}</div>
+                <div className="text-2xl font-bold text-white mt-1">{summary.count}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
                 <Radio className="w-5 h-5" />
@@ -380,7 +380,7 @@ export default function ScansPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <span className="text-xs text-slate-400">Average Audit Duration</span>
-                <div className="text-2xl font-bold text-slate-200 mt-1">{avgDuration !== null ? `${avgDuration}s` : "—"}</div>
+                <div className="text-2xl font-bold text-slate-200 mt-1">{summary.averageDuration}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
                 <Clock className="w-5 h-5" />
@@ -392,7 +392,7 @@ export default function ScansPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <span className="text-xs text-slate-400">DAST &amp; OAST Orchestrator</span>
-                <div className="text-2xl font-bold text-emerald-400 mt-1">{activeEngineCount} Active Engines</div>
+                <div className="text-2xl font-bold text-emerald-400 mt-1">{summary.engines}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
                 <CheckCircle2 className="w-5 h-5" />
@@ -402,18 +402,18 @@ export default function ScansPage() {
         </div>
 
         {/* Live SSE Streaming Terminal (Active Run) */}
-        {isScanning && (
+        {(isScanning || streamFailed) && (
           <Card className="border-brand-500 shadow-lg shadow-brand-500/10">
             <CardHeader className="bg-navy-950/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-3 h-3 rounded-full bg-brand-400 animate-ping" />
+                <div className={`w-3 h-3 rounded-full ${streamPresentation.indicatorClass}`} />
                 <div>
                   <CardTitle className="text-sm font-mono text-white flex items-center gap-2">
                     <Terminal className="w-4 h-4 text-brand-400" />
-                    Live SSE Telemetry Stream: In Progress ({liveProgress}%)
+                    {streamPresentation.title}
                   </CardTitle>
                   <p className="text-[11px] text-slate-400 font-mono">
-                    Streaming live DAST probe traces line-by-line via Server-Sent Events
+                    {streamPresentation.description}
                   </p>
                 </div>
               </div>
@@ -428,7 +428,7 @@ export default function ScansPage() {
                   <span>{copiedLogs ? "Copied" : "Copy Logs"}</span>
                 </Button>
                 <span className="px-2.5 py-1 rounded text-[11px] font-mono bg-brand-500/20 text-brand-300 border border-brand-500/30 animate-pulse">
-                  STREAMING LIVE
+                  {streamPresentation.badge}
                 </span>
               </div>
             </CardHeader>
@@ -455,7 +455,7 @@ export default function ScansPage() {
         )}
 
         {/* Selected Scan Console (Historical or Completed) */}
-        {!isScanning && selectedScan && (
+        {!isScanning && !streamFailed && selectedScan && (
           <Card className="border-brand-500/30">
             <CardHeader className="bg-navy-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -539,7 +539,10 @@ export default function ScansPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {renderScanTableRows(isLoading, scans, selectedScan, setSelectedScan)}
+                {renderScanTableRows(isLoading, scans, selectedScan, (scan) => {
+                  setSelectedScan(scan);
+                  setStreamFailed(false);
+                }, loadError)}
               </tbody>
             </table>
           </CardContent>
@@ -566,7 +569,7 @@ export default function ScansPage() {
             <label htmlFor="scans-modal-target" className="text-xs font-medium text-slate-300">Monitored Target</label>
             <select
               id="scans-modal-target"
-              value={selectedTargetId}
+              value={selectedTargetId ?? ""}
               onChange={(e) => {
                 setSelectedTargetId(e.target.value);
                 setCustomUrl("");
@@ -603,6 +606,7 @@ export default function ScansPage() {
               <button
                 type="button"
                 onClick={() => setSelectedProfile("OWASP_TOP_10")}
+                aria-pressed={selectedProfile === "OWASP_TOP_10"}
                 className={`p-3 rounded-lg border text-left transition-all ${
                   selectedProfile === "OWASP_TOP_10"
                     ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
@@ -615,6 +619,7 @@ export default function ScansPage() {
               <button
                 type="button"
                 onClick={() => setSelectedProfile("FAST_RECON")}
+                aria-pressed={selectedProfile === "FAST_RECON"}
                 className={`p-3 rounded-lg border text-left transition-all ${
                   selectedProfile === "FAST_RECON"
                     ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
@@ -627,6 +632,7 @@ export default function ScansPage() {
               <button
                 type="button"
                 onClick={() => setSelectedProfile("FULL_DAST")}
+                aria-pressed={selectedProfile === "FULL_DAST"}
                 className={`p-3 rounded-lg border text-left transition-all ${
                   selectedProfile === "FULL_DAST"
                     ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
@@ -639,6 +645,7 @@ export default function ScansPage() {
               <button
                 type="button"
                 onClick={() => setSelectedProfile("SSL_AUDIT")}
+                aria-pressed={selectedProfile === "SSL_AUDIT"}
                 className={`p-3 rounded-lg border text-left transition-all ${
                   selectedProfile === "SSL_AUDIT"
                     ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
@@ -657,6 +664,7 @@ export default function ScansPage() {
               <button
                 type="button"
                 onClick={() => setIsLiveProbe(false)}
+                aria-pressed={!isLiveProbe}
                 className={`p-2.5 rounded-lg border text-left transition-all ${
                   !isLiveProbe
                     ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
@@ -669,6 +677,7 @@ export default function ScansPage() {
               <button
                 type="button"
                 onClick={() => setIsLiveProbe(true)}
+                aria-pressed={isLiveProbe}
                 className={`p-2.5 rounded-lg border text-left transition-all ${
                   isLiveProbe
                     ? "bg-emerald-500/10 border-emerald-500 text-emerald-300 font-semibold"

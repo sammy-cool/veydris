@@ -22,23 +22,23 @@ export const SECURITY_GLOSSARY = {
   },
   sast: {
     term: "SAST (Static Application Security Testing)",
-    shortDesc: "Analyzes TypeScript, JavaScript, Python, Go, Java, Bash, and Dockerfiles via real Compiler AST without executing code.",
-    whyItMatters: "Pinpoints exact vulnerable lines, hardcoded secrets (CWE-798), cognitive complexity, and insecure patterns.",
+    shortDesc: "Uses the TypeScript compiler AST for JavaScript and TypeScript, alongside pattern checks for supported file types, without executing the submitted code.",
+    whyItMatters: "Flags suspicious code and secrets for review. Rule matches do not prove exploitability or cover every vulnerability.",
   },
   sbom: {
     term: "CycloneDX SBOM & CISA KEV",
-    shortDesc: "Generates a complete Software Bill of Materials (v1.5) for npm, PyPI, and Go dependencies and flags known CVEs.",
-    whyItMatters: "Highlights actively exploited vulnerabilities listed in CISA KEV so you patch dangerous third-party packages fast.",
+    shortDesc: "Builds a CycloneDX v1.5 inventory from supported npm, Python, and Go manifests and checks available advisory data.",
+    whyItMatters: "Helps prioritize dependency updates. Results depend on the supplied dependency versions and the advisory data available to the scan.",
   },
   asm: {
     term: "Attack Surface Management (ASM)",
-    shortDesc: "Continuously discovers exposed domains, subdomains, open web ingress endpoints, and attack-path blast radiuses.",
-    whyItMatters: "Gives teams live visibility into every public entry point attackers can probe.",
+    shortDesc: "Tracks configured targets, discovered endpoints, and their recorded security findings.",
+    whyItMatters: "Helps teams review the assets they monitor. An inventory is limited by the targets and discovery checks that have run.",
   },
   nextjs: {
     term: "Next.js 15 App Router Stack",
     shortDesc: "Modern React 19 + Next.js 15 server/edge architecture paired with strict CSP, HSTS, and Prisma/Turso persistence.",
-    whyItMatters: "Delivers fast SSR/API performance, strong header hardening, and zero-cost open-source deployability.",
+    whyItMatters: "Provides the application and API runtime. Deployment performance and operating costs depend on your infrastructure.",
   },
   cvss: {
     term: "FIRST CVSS v3.1 Scoring",
@@ -48,22 +48,22 @@ export const SECURITY_GLOSSARY = {
   oast: {
     term: "OAST (Out-of-Band SSRF Canary)",
     shortDesc: "Injects unique correlation callback tokens into parameters to verify blind Server-Side Request Forgery safely.",
-    whyItMatters: "Confirms hidden internal network callbacks with near-zero false positives without paid third-party OAST servers.",
+    whyItMatters: "Correlates a callback with a scan token. Review the callback evidence and target context before confirming a vulnerability.",
   },
   bas: {
     term: "BAS & Traffic Stress Simulation",
     shortDesc: "Breach & Attack Simulation replays SQLi, XSS, brute-force, and L7 traffic bursts to verify WAF & rate-limit defenses.",
-    whyItMatters: "Proves whether your perimeter blocks real attacks and tracks SRE Error Budget burn rates.",
+    whyItMatters: "Measures responses to the configured test traffic. Status codes and simulated traffic alone cannot establish that an attack was prevented.",
   },
   waf: {
     term: "Virtual Patching (WAF Rules)",
-    shortDesc: "Auto-generates ready-to-deploy Nginx, ModSecurity OWASP CRS, and Cloudflare WAF rules from detected findings.",
-    whyItMatters: "Shields live endpoints in seconds while engineering teams deploy permanent code fixes.",
+    shortDesc: "Generates suggested Nginx, ModSecurity, and Cloudflare WAF rules from detected findings.",
+    whyItMatters: "Provides a starting point for mitigation. Review and test each rule against your application before deployment.",
   },
   compliance: {
     term: "Multi-Framework Compliance & SARIF",
     shortDesc: "Maps active vulnerabilities and controls to OWASP Top 10, SOC 2, ISO 27001, PCI-DSS v4.0, and HIPAA.",
-    whyItMatters: "Exports audit-ready JSON, CSV, printable HTML dossiers, and OASIS SARIF v2.1.0 for GitHub Code Scanning.",
+    whyItMatters: "Exports JSON, CSV, printable HTML, and SARIF for review. Finding mappings do not establish regulatory compliance or certification.",
   },
   defcon: {
     term: "SOC DEFCON Posture Tier",
@@ -71,9 +71,9 @@ export const SECURITY_GLOSSARY = {
     whyItMatters: "Summarizes urgency at a glance across all monitored targets or a specific selected asset.",
   },
   zeroCc: {
-    term: "100% Free & Zero Credit Card",
-    shortDesc: "Built completely with MIT/Apache-2.0 open-source tools, local SQLite WAL, or Turso libSQL Free Tier.",
-    whyItMatters: "Run on your laptop, Docker container, or free Render cloud pod with zero usage meters or billing lock-in.",
+    term: "Open Source & Self-Hosting",
+    shortDesc: "Veydris is MIT-licensed software that can run with local SQLite or configured remote libSQL storage.",
+    whyItMatters: "You choose the deployment. Hosting, storage, and optional services have their own costs, limits, and availability.",
   },
 } as const satisfies Record<string, GlossaryEntry>;
 
