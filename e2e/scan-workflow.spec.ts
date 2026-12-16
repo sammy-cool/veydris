@@ -59,7 +59,13 @@ test("custom scan destination survives a workspace update and interrupted logs r
   await expect(dialog.getByLabel("Custom Target URL")).toHaveValue("https://authorized-custom.test");
   await dialog.getByRole("button", { name: "Start Audit Run" }).click();
 
-  await expect(page.getByRole("alert")).toContainText("ended before completion");
+  const interruptionAlert = page.getByRole("main").getByRole("alert").filter({
+    hasText: "The scan connection ended before completion.",
+  });
+  await expect(interruptionAlert).toBeVisible();
+  await expect(interruptionAlert).toContainText(
+    "Refresh scan history to check the run before starting another scan."
+  );
   await expect(page.getByText("Scan stream interrupted", { exact: true })).toBeVisible();
   await expect(page.getByText("Headers inspected before connection closed", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy Logs" })).toBeVisible();

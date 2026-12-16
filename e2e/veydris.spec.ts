@@ -85,8 +85,10 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
   test("Public navigation supports keyboard access and valid link controls", async ({ page }) => {
     await page.goto("/");
+    // Wait for streamed landing content before sending a raw keyboard event.
+    await expect(page.getByRole("main")).toBeVisible();
     await page.keyboard.press("Tab");
-    const skip = page.getByRole("link", { name: "Skip to main content" });
+    const skip = page.getByRole("link", { name: "Skip to main content", exact: true });
     await expect(skip).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator("#main-content")).toBeFocused();
@@ -211,6 +213,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
   }) => {
     for (const route of ["/", "/login", "/register"]) {
       await page.goto(route, { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("main")).toBeVisible();
 
       const a11yAudit = await page.evaluate(() => {
         const positiveTabindex = document.querySelectorAll("[tabindex]:not([tabindex='0']):not([tabindex='-1'])").length;
@@ -257,6 +260,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await page.getByRole("button", { name: /SBOM & Supply Chain/i }).click();
 
     await expect(page).toHaveURL(/\/dashboard\/supply-chain/);
+    await expect(page.getByText(/SBOM & Supply Chain Security/i)).toBeVisible();
     await assertNoHorizontalOverflow(page, "/dashboard/supply-chain");
   });
 
