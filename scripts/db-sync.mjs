@@ -35,9 +35,9 @@ if (tursoUrl) {
   console.log(
     "[DB Sync] Turso libSQL detected — skipping local prisma/dev.db push and syncing idempotent schema directly to Turso Cloud."
   );
-  runStep(process.execPath, [seedScript, "--if-empty"]);
+  runStep(process.execPath, [seedScript, "--bootstrap"]);
 } else {
   console.log("[DB Sync] Local SQLite mode — synchronizing prisma/dev.db schema.");
   runStep(process.execPath, [prismaCli, "db", "push"]);
-  runStep(process.execPath, [seedScript, "--if-empty"]);
+  runStep(process.execPath, [seedScript, "--bootstrap"]);
 }

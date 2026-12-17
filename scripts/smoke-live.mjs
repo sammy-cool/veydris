@@ -1,23 +1,48 @@
 import { pathToFileURL } from "node:url";
 
+// Independent deployment contract: a successful response alone does not prove
+// that the intended public revision or its discovery pages were deployed.
+const publicPages = [
+  ["/", "Veydris"],
+  ["/docs", "Veydris documentation"],
+  ["/docs/self-hosting", "Self-host Veydris"],
+  ["/docs/security-scanning", "Security scanning with Veydris"],
+];
+
+function hasExpectedSitemap(xml, origin) {
+  if (!/<urlset(?:\s|>)/.test(xml)) return false;
+  const urls = Array.from(xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/g), (match) => match[1]);
+  const expected = new Set(publicPages.map(([path]) => new URL(path, origin).href));
+  return urls.length === expected.size && new Set(urls).size === expected.size && urls.every((url) => expected.has(url));
+}
+
 export async function smokeLive(base, request = fetch) {
   const origin = new URL(base);
   if (origin.protocol !== "https:" || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
     throw new Error("Provide an HTTPS origin without credentials, path, query or fragment");
   }
   const checks = [
-    ["/", 200, async (r) => (await r.text()).includes("Veydris")],
+    ...publicPages.map(([path, heading]) => [path, 200, async (r) => {
+      if (!r.headers.get("content-type")?.includes("text/html")) return false;
+      const html = await r.text();
+      return html.includes(heading);
+    }]),
     ["/api/health?strict=true", 200, async (r) => {
       const data = await r.json();
       return data.status === "healthy" && data.database?.status === "connected";
     }],
-    ["/robots.txt", 200, async (r) => (await r.text()).includes("Disallow: /dashboard")],
-    ["/sitemap.xml", 200, async (r) => (await r.text()).includes("<urlset")],
+    ["/robots.txt", 200, async (r) => {
+      const lines = (await r.text()).split(/\r?\n/).map((line) => line.trim());
+      return lines.includes("Disallow: /dashboard") &&
+        lines.includes(`Sitemap: ${new URL("/sitemap.xml", origin).href}`) &&
+        !lines.some((line) => /^Disallow:\s*\/docs(?:\/|$)/i.test(line));
+    }],
+    ["/sitemap.xml", 200, async (r) => hasExpectedSitemap(await r.text(), origin)],
     ["/dashboard", 307, async (r) => {
       const location = r.headers.get("location");
       if (!location) return false;
       const destination = new URL(location, origin);
-      return destination.origin === origin.origin && destination.pathname === "/login";
+      return destination.origin === origin.origin && destination.pathname === "/login" && destination.searchParams.get("from") === "/dashboard";
     }],
   ];
   const results = [];

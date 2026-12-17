@@ -12,7 +12,7 @@ export default defineConfig({
   schema: path.join(projectRoot, "prisma/schema.prisma"),
   migrations: {
     path: path.join(projectRoot, "prisma/migrations"),
-    seed: "node --env-file-if-exists=.env scripts/seed.mjs",
+    seed: "node --env-file-if-exists=.env scripts/seed.mjs --if-empty",
   },
   // Remote Turso DDL is synchronized by db:sync. Prisma CLI uses the local schema file.
   datasource: { url: getSqliteDatabaseUrl(process.env, projectRoot) },

@@ -12,7 +12,7 @@ export default function SelfHostingPage() {
         <h2>1. Run from a source checkout</h2>
         <p>Use the Node and npm versions specified in the repository. For the current baseline, use Node 24.24.0 and npm 11.21.3. The following commands assume a fresh local database and no remote database credentials.</p>
         <pre><code>{`git clone ${BRAND.githubRepoUrl}.git\ncd veydris\nnpm ci\nnpm run db:push\nnpx prisma generate\nnpm run dev`}</code></pre>
-        <p>Open <code>http://localhost:3000</code>. Demo seeding is optional and destructive to existing targets and related records; do not run it against a database you want to preserve. See the <a href={`${BRAND.githubRepoUrl}#quickstart-local-development`}>complete local setup guide</a>.</p>
+        <p>Open <code>http://localhost:3000</code>. Demo seeding is optional. The default demo seed checks for existing application data; an explicit demo reset deletes targets and related records. Use demo fixtures only in disposable local databases. See the <a href={`${BRAND.githubRepoUrl}#quickstart-local-development`}>complete local setup guide</a>.</p>
       </section>
       <section>
         <h2>2. Docker and persistent storage</h2>

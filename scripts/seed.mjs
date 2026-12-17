@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getDatabaseConnection, getTursoConfig } from "../src/lib/db/connection.mjs";
+import { selectSeedMode, hasExistingData } from "./seed-policy.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envFile = path.join(projectRoot, ".env");
@@ -12,10 +13,11 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
 const tursoUrl = getTursoConfig()?.url;
 
-// A cloud database must never receive destructive local demo fixtures.
-if (tursoUrl && (process.env.NODE_ENV !== "production" || process.argv.includes("--force-demo"))) {
-  throw new Error("Cloud database seeding requires NODE_ENV=production and forbids --force-demo.");
-}
+const seedMode = selectSeedMode({
+  args: process.argv.slice(2),
+  production: process.env.NODE_ENV === "production",
+  remote: Boolean(tursoUrl),
+});
 
 const connection = getDatabaseConnection(process.env, projectRoot);
 const prisma = new PrismaClient({
@@ -102,28 +104,24 @@ async function main() {
     },
   });
 
-  const isProduction = process.env.NODE_ENV === "production";
-  const forceDemo = process.argv.includes("--force-demo");
-
-  // Enterprise Security Directive: In production, never auto-seed dummy targets or default admin credentials
-  if (isProduction && !forceDemo) {
-    console.log("[Enterprise Security] NODE_ENV=production detected. Skipping automated dummy target & default credentials seeding.");
-    console.log("[Enterprise Security] Production databases start in a clean Zero-Trust state. Super-Admin registers securely via /register.");
+  if (seedMode === "bootstrap") {
+    console.log("Default workspace initialized; demo records and credentials were not created.");
     return;
   }
 
-  const existingCount = await prisma.target.count();
-  if (existingCount > 0 && process.argv.includes("--if-empty")) {
-    console.log(`Database already populated with ${existingCount} targets. Skipping auto-seed.`);
+  if (seedMode === "demo-if-empty" && await hasExistingData(prisma)) {
+    console.log("Existing application data found. Skipping demo seed.");
     return;
   }
 
-  // Clean existing records
-  await prisma.apiKey.deleteMany();
-  await prisma.vulnerability.deleteMany();
-  await prisma.scanJob.deleteMany();
-  await prisma.complianceAudit.deleteMany();
-  await prisma.target.deleteMany();
+  // Only an explicit, non-production local demo reset may delete records.
+  if (seedMode === "reset-demo") {
+    await prisma.apiKey.deleteMany();
+    await prisma.vulnerability.deleteMany();
+    await prisma.scanJob.deleteMany();
+    await prisma.complianceAudit.deleteMany();
+    await prisma.target.deleteMany();
+  }
 
   // Target 1: Production API
   const prodApi = await prisma.target.create({

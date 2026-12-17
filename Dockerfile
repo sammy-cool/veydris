@@ -48,7 +48,7 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/src/lib/db/connection.mjs ./src/lib/db/connection.mjs
-COPY --from=builder /app/scripts/seed.mjs /app/scripts/db-sync.mjs ./scripts/
+COPY --from=builder /app/scripts/seed.mjs /app/scripts/seed-policy.mjs /app/scripts/db-sync.mjs ./scripts/
 
 # Pre-create the mount point so a new named volume inherits writable ownership.
 RUN mkdir -p /app/data && chown -R nextjs:nodejs /app

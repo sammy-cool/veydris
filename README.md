@@ -141,7 +141,7 @@ npx prisma generate
 
 The Prisma CLI, generated client and libSQL adapter use the same pinned Prisma 7 version. Local `file:./dev.db` still resolves to `prisma/dev.db`; existing SQLite timestamps retain their epoch-millisecond format. Both the application and maintenance scripts share this connection configuration. Prisma CLI reads `.env`; the npm database scripts load it explicitly.
 
-Optional: `npm run db:seed` loads demo fixtures and known demo credentials. It deletes existing targets and related records; use only on a disposable local database. Ensure remote database variables are unset. Never use demo credentials on a public instance.
+Optional: `npm run db:seed` inserts demo fixtures and known demo credentials only when the checked local application tables are empty. `npm run db:seed:demo` explicitly deletes existing targets and related records before inserting fixtures; use it only on a disposable local database. Neither mode creates demo data in production; the destructive reset is rejected in production and on remote databases. Normal `setup` and `db:sync` only initialize schema/workspace state, not demo records. Never use demo credentials on a public instance.
 
 ### 3. Launch Development Server
 ```bash
@@ -162,7 +162,7 @@ Use the [Render Blueprint](render.yaml) or configure a web service manually. Rev
 - Build: `npm ci --include=dev && npm run build && npm run db:sync`
 - Start: `npm run start`
 - Health check: `/api/health`; use `/api/health?strict=true` to check database readiness as well.
-- After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks public landing, strict database readiness, crawler metadata and unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
+- After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks the homepage, all three public documentation pages, strict database readiness, the expected sitemap entries and robots directives, and the unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
 - Configure `SESSION_SECRET`, a separate `ENCRYPTION_KEY`, `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the hosting environment. Generate independent secrets with `openssl rand -hex 32`.
 - Set `ALLOW_PUBLIC_REGISTRATION=false` for invite-only deployment; enable public registration only after reviewing isolation and abuse controls.
 - Set `NEXT_PUBLIC_APP_URL` to your public origin. Set `NEXT_PUBLIC_SENTINEL_ENABLED=false` if you do not want the external browser telemetry integration.
