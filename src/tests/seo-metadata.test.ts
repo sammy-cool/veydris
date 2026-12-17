@@ -62,7 +62,7 @@ describe("Robots & Sitemap Metadata Generation", () => {
     const pages = [DocsPage, SelfHostingPage, SecurityScanningPage];
     const headings = ["Veydris documentation", "Self-host Veydris", "Security scanning with Veydris"];
     pages.forEach((Page, index) => {
-      const html = renderToStaticMarkup(createElement(DocsLayout, { children: createElement(Page) }));
+      const html = renderToStaticMarkup(createElement(DocsLayout, null, createElement(Page)));
       expect(html).toContain(`<h1>${headings[index]}</h1>`);
       expect(html).toContain('href="/docs/self-hosting"');
       expect(html).toContain('href="/docs/security-scanning"');
