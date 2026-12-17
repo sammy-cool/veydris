@@ -11,7 +11,7 @@ const PILLARS = [
   "AST SAST & Secrets",
   "CycloneDX SBOM & KEV",
   "BAS & WAF Patching",
-  "SOC 2 / ISO / HIPAA",
+  "Compliance mappings",
 ] as const;
 
 export function createBrandSocialCard(): ImageResponse {
@@ -72,7 +72,7 @@ export function createBrandSocialCard(): ImageResponse {
               fontWeight: 700,
             }}
           >
-            100% Free & Open Source • Zero CC
+            MIT licensed · Open source
           </div>
         </div>
 
@@ -87,11 +87,10 @@ export function createBrandSocialCard(): ImageResponse {
               color: "#ffffff",
             }}
           >
-            Autonomous AppSec, Code SAST &amp; Attack Surface Defense
+            Open-source AppSec &amp; Security Scanner
           </div>
           <div style={{ fontSize: "22px", lineHeight: 1.45, color: "#cbd5e1" }}>
-            Continuous DAST probing, TypeScript AST &amp; Secret scanning, polyglot CycloneDX SBOM auditing,
-            and compliance readiness in one isolated multi-tenant console.
+            DAST web scanning, AST code analysis, secret detection, dependency auditing and vulnerability triage in one self-hosted workspace.
           </div>
         </div>
 

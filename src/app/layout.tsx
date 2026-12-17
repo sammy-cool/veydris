@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { getTelemetryConfig } from "@/config/telemetry";
-import { BRAND } from "@/config/brand";
-import { APP_META } from "@/constants";
+import { PUBLIC_PAGES, publicMetadata, publicUrl, siteVerification } from "@/config/discovery";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -12,58 +11,10 @@ export const viewport: Viewport = {
   maximumScale: 5,
 };
 
-function resolveMetadataBase(): URL | undefined {
-  try {
-    return new URL(BRAND.productionUrl);
-  } catch {
-    return undefined;
-  }
-}
-
 export const metadata: Metadata = {
-  metadataBase: resolveMetadataBase(),
-  alternates: { canonical: "/" },
-  title: `${BRAND.name} | ${BRAND.tagline}`,
-  description:
-    "Open-source continuous dynamic security scanning (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat intelligence for security review.",
-  keywords: [
-    "security scanner",
-    "DAST",
-    "SAST",
-    "attack surface management",
-    "CVSS calculator",
-    "DevSecOps",
-    "vulnerability management",
-    "AST code analyzer",
-  ],
-  authors: [{ name: `${BRAND.name} Security Team` }],
-  openGraph: {
-    title: `${BRAND.name} — ${BRAND.tagline}`,
-    description:
-      "Enterprise vulnerability triage, AST-based SAST analysis, automated crawler spidering, and FIRST CVSS v3.1 risk computation.",
-    url: BRAND.productionUrl,
-    type: "website",
-    locale: "en_US",
-    siteName: `${BRAND.name} Security`,
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: `${BRAND.name} | DevSecOps & Attack Surface Intelligence`,
-    description:
-      "Continuous DAST scanning, AST SAST analysis, and CVSS v3.1 risk computation.",
-  },
-};
-
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: BRAND.name,
-  url: BRAND.productionUrl,
-  softwareVersion: APP_META.version,
-  applicationCategory: "SecurityApplication",
-  operatingSystem: "Cross-platform",
-  description:
-    "Autonomous DevSecOps & Attack Surface Management with AST-based SAST, DAST spidering, and FIRST CVSS v3.1 calculation.",
+  metadataBase: new URL(publicUrl("/")),
+  verification: siteVerification(process.env.GOOGLE_SITE_VERIFICATION, process.env.BING_SITE_VERIFICATION),
+  ...publicMetadata(PUBLIC_PAGES.home),
 };
 
 export default function RootLayout({
@@ -75,12 +26,6 @@ export default function RootLayout({
 
   return (
     <html lang="en" className="dark">
-      <head>
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-        />
-      </head>
       <body className="min-h-screen bg-navy-950 text-slate-100 antialiased selection:bg-brand-500 selection:text-white">
         {children}
         {telemetry.enabled && (

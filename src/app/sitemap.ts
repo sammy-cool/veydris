@@ -1,13 +1,6 @@
 import type { MetadataRoute } from "next";
-import { BRAND } from "@/config/brand";
+import { PUBLIC_PAGES, publicUrl } from "@/config/discovery";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = BRAND.productionUrl;
-
-  return [
-    {
-      url: baseUrl,
-      priority: 1.0,
-    },
-  ];
+  return Object.values(PUBLIC_PAGES).map((page) => ({ url: publicUrl(page.path) }));
 }

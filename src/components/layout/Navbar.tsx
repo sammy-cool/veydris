@@ -9,8 +9,8 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 const NAV_LINKS = [
   { href: "#features", label: "Platform Features" },
   { href: "#engine", label: "Scanning Engine" },
-  { href: "#pricing", label: "Self-Hosting" },
-  { href: "#faq", label: "FAQ" },
+  { href: "/docs/self-hosting", label: "Self-Hosting" },
+  { href: "/docs", label: "Docs" },
 ] as const;
 
 export function Navbar() {

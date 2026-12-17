@@ -7,6 +7,13 @@ import OpenGraphImage, { size as ogSize } from "@/app/opengraph-image";
 import TwitterImage, { size as twitterSize } from "@/app/twitter-image";
 import * as systemRepository from "@/lib/repositories/systemRepository";
 import { BRAND } from "@/config/brand";
+import { PUBLIC_PAGES, publicMetadata, publicUrl, homepageStructuredData, siteVerification } from "@/config/discovery";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import DocsPage, { metadata as docsMetadata } from "@/app/docs/page";
+import SelfHostingPage, { metadata as hostingMetadata } from "@/app/docs/self-hosting/page";
+import SecurityScanningPage, { metadata as scanningMetadata } from "@/app/docs/security-scanning/page";
+import DocsLayout from "@/app/docs/layout";
 import { vi } from "vitest";
 
 describe("Robots & Sitemap Metadata Generation", () => {
@@ -27,12 +34,41 @@ describe("Robots & Sitemap Metadata Generation", () => {
     const entries = sitemap();
     expect(Array.isArray(entries)).toBe(true);
     expect(entries.length).toBeGreaterThan(0);
-    expect(entries[0].priority).toBe(1.0);
+    expect(entries.map((entry) => entry.url)).toEqual(Object.values(PUBLIC_PAGES).map((page) => publicUrl(page.path)));
     expect(entries[0].lastModified).toBeUndefined();
     // Login & register emit noindex meta in their layouts, so they must not be submitted in sitemap.xml
     expect(entries.some((e) => e.url.includes("/login"))).toBe(false);
     expect(entries.some((e) => e.url.includes("/register"))).toBe(false);
     expect(entries.some((e) => e.url.includes("/dashboard"))).toBe(false);
+  });
+
+  it("uses unique public canonicals, titles and source-backed structured data", () => {
+    const metadata = [publicMetadata(PUBLIC_PAGES.home), docsMetadata, hostingMetadata, scanningMetadata];
+    expect(new Set(metadata.map((entry) => entry.title)).size).toBe(4);
+    expect(metadata.map((entry) => entry.alternates?.canonical)).toEqual(sitemap().map((entry) => entry.url));
+    const graph = homepageStructuredData("1.0.0")["@graph"];
+    expect(graph.map((entry) => entry["@type"])).toEqual(["WebSite", "SoftwareApplication"]);
+    expect(graph[1]).toMatchObject({ sameAs: BRAND.githubRepoUrl, license: "https://opensource.org/license/mit" });
+    expect(graph[1]).not.toHaveProperty("aggregateRating");
+  });
+
+  it("only emits configured webmaster verification values", () => {
+    expect(siteVerification()).toEqual({ google: undefined, other: undefined });
+    expect(siteVerification(" google-token ", " bing-token ")).toEqual({ google: "google-token", other: { "msvalidate.01": "bing-token" } });
+    expect(siteVerification(" ", " ")).toEqual({ google: undefined, other: undefined });
+  });
+
+  it("renders all public guides with meaningful content and navigation without an account", () => {
+    const pages = [DocsPage, SelfHostingPage, SecurityScanningPage];
+    const headings = ["Veydris documentation", "Self-host Veydris", "Security scanning with Veydris"];
+    pages.forEach((Page, index) => {
+      const html = renderToStaticMarkup(createElement(DocsLayout, { children: createElement(Page) }));
+      expect(html).toContain(`<h1>${headings[index]}</h1>`);
+      expect(html).toContain('href="/docs/self-hosting"');
+      expect(html).toContain('href="/docs/security-scanning"');
+      expect(html).toContain('id="main-content"');
+      expect(html).not.toContain('name="password"');
+    });
   });
 
   it("serves standard RFC 9116 security.txt vulnerability disclosure policy", async () => {

@@ -25,9 +25,9 @@ import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
 import { BRAND } from "@/config/brand";
 import { APP_META } from "@/constants";
+import { homepageStructuredData } from "@/config/discovery";
 
 export default function LandingPage() {
-  const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [activeHeroTab, setActiveHeroTab] = useState<HeroTabId>("dast");
   const [copiedClone, setCopiedClone] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
@@ -79,6 +79,10 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-navy-950 flex flex-col">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(homepageStructuredData(APP_META.version)).replace(/</g, "\\u003c") }}
+      />
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-navy-900 focus:px-4 focus:py-3 focus:text-white">
         Skip to main content
       </a>
@@ -109,14 +113,14 @@ export default function LandingPage() {
               </div>
 
               <h1 className="text-4xl sm:text-5xl lg:text-[2.75rem] xl:text-6xl font-semibold text-white tracking-tight leading-[1.1]">
-                Unified AppSec, Code SAST
+                Open-source AppSec
                 <span className="block text-brand-300">
-                  &amp; Attack Surface Defense
+                  &amp; Security Scanner
                 </span>
               </h1>
 
               <p className="text-base text-slate-300 leading-relaxed max-w-xl">
-                Scan authorized web apps, review code and dependencies, and manage security findings from one workspace.
+                Veydris brings dynamic web application security testing (DAST), static code analysis (SAST), dependency auditing and vulnerability triage into one self-hosted workspace.
               </p>
 
               {/* Clickable Claim Explainers (i) for Public Users & Teams */}
@@ -484,12 +488,12 @@ export default function LandingPage() {
                     <span>Custom security plugin extensions</span>
                   </div>
                 </div>
-                <a
-                  href={`${BRAND.githubRepoUrl}#hosted-deployment-render--turso`}
+                <Link
+                  href="/docs/self-hosting"
                   className={getButtonClassName({ variant: "secondary", className: "w-full" })}
                 >
                   Read Deployment Guide
-                </a>
+                </Link>
               </CardContent>
             </Card>
           </div>
@@ -505,30 +509,14 @@ export default function LandingPage() {
           </div>
 
           <div className="space-y-3">
-            {faqs.map((faq, idx) => (
-              <div
-                key={idx}
-                className="rounded-lg bg-navy-900 border border-navy-800 overflow-hidden transition-colors"
-              >
-                <button
-                  type="button"
-                  aria-expanded={activeFaq === idx}
-                  onClick={() => setActiveFaq(activeFaq === idx ? null : idx)}
-                  className="w-full p-4 min-h-[44px] text-left flex items-center justify-between text-sm font-medium text-white hover:bg-navy-850"
-                >
+            {faqs.map((faq) => (
+              <details key={faq.q} className="group rounded-lg bg-navy-900 border border-navy-800">
+                <summary className="p-4 min-h-[44px] cursor-pointer list-none flex items-center justify-between gap-3 text-sm font-medium text-white">
                   <span>{faq.q}</span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-slate-400 transition-transform ${
-                      activeFaq === idx ? "rotate-180 text-brand-400" : ""
-                    }`}
-                  />
-                </button>
-                {activeFaq === idx && (
-                  <div className="p-4 pt-0 text-xs text-slate-300 leading-relaxed border-t border-navy-850 bg-navy-950/40">
-                    {faq.a}
-                  </div>
-                )}
-              </div>
+                  <ChevronDown aria-hidden="true" className="w-4 h-4 shrink-0 text-slate-400 group-open:rotate-180" />
+                </summary>
+                <p className="px-4 pb-4 text-sm text-slate-300 leading-relaxed">{faq.a}</p>
+              </details>
             ))}
           </div>
         </div>
@@ -574,14 +562,14 @@ export default function LandingPage() {
               <Link href="/dashboard" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 Console
               </Link>
-              <Link href="/dashboard/vulnerabilities" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
-                Vulnerabilities
+              <Link href="/docs" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
+                Documentation
               </Link>
-              <Link href="/dashboard/targets" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
-                Targets
+              <Link href="/docs/security-scanning" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
+                Scanning guide
               </Link>
-              <Link href="/dashboard/compliance" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
-                Compliance
+              <Link href="/docs/self-hosting" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
+                Self-hosting guide
               </Link>
               <a href="/.well-known/security.txt" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 security.txt

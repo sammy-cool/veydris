@@ -1,9 +1,7 @@
 import type { MetadataRoute } from "next";
-import { BRAND } from "@/config/brand";
+import { publicUrl } from "@/config/discovery";
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = BRAND.productionUrl;
-
   return {
     rules: {
       userAgent: "*",
@@ -27,6 +25,6 @@ export default function robots(): MetadataRoute.Robots {
         "/dashboard/settings",
       ],
     },
-    sitemap: `${baseUrl}/sitemap.xml`,
+    sitemap: publicUrl("/sitemap.xml"),
   };
 }

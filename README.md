@@ -1,4 +1,4 @@
-# Veydris — Autonomous DevSecOps & Attack Surface Security Platform
+# Veydris — Open-source AppSec & Security Scanner
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -8,7 +8,7 @@
 
 **Veydris** is an open-source application security console for dynamic web scanning, static code analysis, dependency auditing and vulnerability triage. Self-host with SQLite or configure remote libSQL storage. External integrations and hosting may incur costs.
 
-[Live instance](https://veydris.onrender.com/) · [API documentation](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+[Live instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
 Only scan systems you own or have explicit permission to test. Findings and compliance mappings are review aids, not guarantees of security or certification. The hosted instance is not a substitute for an isolated test environment.
 
@@ -170,6 +170,10 @@ Use the [Render Blueprint](render.yaml) or configure a web service manually. Rev
 See [environment configuration](.env.example). Back up production data before schema synchronization. Free hosting may sleep or restart; continuous availability is not guaranteed.
 
 ---
+
+## Search discovery
+
+See [search and AI discovery](docs/SEARCH-DISCOVERY.md) for public documentation routes, webmaster ownership verification, sitemap submission and measurement.
 
 ## Verification & Quality Gates
 
