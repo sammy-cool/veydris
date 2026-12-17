@@ -101,7 +101,7 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {/* Left: Positioning, CTAs & Copyable Quickstart */}
-            <div className="lg:col-span-7 text-left space-y-5 min-w-0">
+            <div className="lg:col-span-6 text-left space-y-5 min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium max-w-full">
                 <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse shrink-0" />
                 <span className="truncate">{BRAND.name} v{APP_META.version} • Self-hosted application security • MIT licensed</span>
@@ -139,7 +139,7 @@ export default function LandingPage() {
                 </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center justify-start gap-3 pt-1">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-start gap-3 pt-1">
                 <Link
                   href="/register"
                   className={getButtonClassName({
@@ -200,9 +200,9 @@ export default function LandingPage() {
               </p>
             </div>
 
-            {/* Right: Interactive 3D Threat Shield Canvas */}
-            <div className="lg:col-span-5 min-w-0">
-              <WidgetErrorBoundary title="3D Threat Shield">
+            {/* Right: Security illustration and capability controls */}
+            <div className="lg:col-span-6 min-w-0">
+              <WidgetErrorBoundary title="Security capabilities">
                 <ThreatShield3D activeTab={activeHeroTab} onSelectTab={setActiveHeroTab} />
               </WidgetErrorBoundary>
             </div>
