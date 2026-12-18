@@ -1,10 +1,11 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
 import { safeParseJsonArray } from "@/lib/utils";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
-import { queuedScanClaimWhere, scanFailureWhere, type ScanStartScope } from "@/lib/scanner/scanStartPolicy";
+import { queuedScanClaimWhere, runningScanScopeWhere, scanFailureWhere, type ScanStartScope } from "@/lib/scanner/scanStartPolicy";
 
 export interface ScanFindingRecord {
   title: string;
@@ -149,6 +150,10 @@ export async function claimQueuedScan(scope: ScanStartScope): Promise<boolean> {
   return result.count === 1;
 }
 
+export async function isRunningScanInScope(scope: ScanStartScope): Promise<boolean> {
+  return !!await prisma.scanJob.findFirst({ where: runningScanScopeWhere(scope), select: { id: true } });
+}
+
 /** Do not overwrite a terminal job, or a running job this worker did not claim. */
 export async function failActiveScan(scope: ScanStartScope, claimed: boolean, logs: string[]): Promise<boolean> {
   const result = await prisma.scanJob.updateMany({
@@ -174,6 +179,15 @@ export async function updateScanJobStatus(
   });
 }
 
+async function claimScanCompletion(tx: Prisma.TransactionClient, scope: ScanStartScope, scanJobId: string, targetId: string) {
+  if (scope.scanJobId !== scanJobId || scope.targetId !== targetId) throw new Error("Scan completion scope mismatch.");
+  const claim = await tx.scanJob.updateMany({
+    where: runningScanScopeWhere(scope),
+    data: { status: "COMPLETED" },
+  });
+  if (claim.count !== 1) throw new Error("Scan completion rejected: active job scope changed.");
+}
+
 export async function persistScanCompletion(params: {
   scanJobId: string;
   targetId: string;
@@ -181,10 +195,15 @@ export async function persistScanCompletion(params: {
   durationSec: number;
   logs: string[];
   sslStatus: string;
+  completionScope?: ScanStartScope;
+  completionSignal?: AbortSignal;
 }) {
   const { scanJobId, targetId, findings, durationSec, logs, sslStatus } = params;
 
   const { updatedScan, newScore } = await prisma.$transaction(async (tx) => {
+    params.completionSignal?.throwIfAborted();
+    if (params.completionScope) await claimScanCompletion(tx, params.completionScope, scanJobId, targetId);
+
     const existingActive = await tx.vulnerability.findMany({
       where: {
         targetId,
@@ -307,6 +326,7 @@ export async function persistScanCompletion(params: {
       },
     });
 
+    params.completionSignal?.throwIfAborted();
     return { updatedScan: scanRecord, newScore: score };
   }, { timeout: 15000 });
 

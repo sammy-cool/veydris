@@ -70,8 +70,11 @@ async function executeScanJob(
   boundary: ScanExecutionBoundary,
   signal?: AbortSignal
 ) {
+  let guard: ReturnType<ScanExecutionBoundary["active"]> | undefined;
   try {
     await boundary.start(signal);
+    guard = boundary.active(signal);
+    await guard.check();
 
     broadcastSystemEvent(
       "SCAN_PROGRESS",
@@ -85,8 +88,8 @@ async function executeScanJob(
       workspaceId
     );
 
-    const result = await scanOrchestrator.runScan(targetUrl, profile, mockMode, workspaceId, signal);
-    signal?.throwIfAborted();
+    const result = await scanOrchestrator.runScan(targetUrl, profile, mockMode, workspaceId, guard.signal);
+    await guard.check();
 
     broadcastSystemEvent(
       "SCAN_PROGRESS",
@@ -104,7 +107,9 @@ async function executeScanJob(
     const sslProbe = mockMode
       ? { sslStatus: "Valid" as const }
       : await inspectTargetTlsAndHealth(targetUrl);
-    signal?.throwIfAborted();
+    await guard.check();
+    boundary.beginCompletion();
+    guard.signal.throwIfAborted();
 
     const { updatedScan, newScore } = await persistScanCompletion({
       scanJobId,
@@ -113,8 +118,11 @@ async function executeScanJob(
       durationSec,
       logs: result.logs,
       sslStatus: sslProbe.sslStatus,
+      completionScope: boundary.scope,
+      completionSignal: guard.signal,
     });
 
+    await guard.check();
     dispatchScanWebhookAlert(
       updatedScan.target.name,
       updatedScan.target.url,
@@ -170,6 +178,8 @@ async function executeScanJob(
     );
 
     throw scanError;
+  } finally {
+    guard?.stop();
   }
 }
 

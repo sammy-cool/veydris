@@ -1,0 +1,21 @@
+# Release assurance ledger
+
+This ledger tracks outstanding acceptance criteria after Patch 34. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
+
+| Priority | Boundary | Current implementation / remaining acceptance |
+| --- | --- | --- |
+| P0 | Public outbound execution | Unrestricted public live execution is not established safe. Before enabling it, enforce explicit target authorization, connection-bound destination validation and deny-by-default egress; review HTTP, DNS, TLS, WebSocket, webhook and other transports. |
+| P0 | Initial target registration | Review automatic probes before worker admission, including synthetic-mode requests. Synthetic evidence must not trigger live requests or be mixed with measured findings. |
+| P0 | Scheduled execution | Revalidate schedule authorization and target scope at execution, prevent stale/duplicate runs, and verify scheduler ownership and stop semantics. |
+| P0 | Active execution | Patch 34 adds bounded principal/scope checks and cooperative cancellation for request-originated jobs; verify actual Prisma/route behavior, all transport cancellation and race limits. |
+| P0 | Completion and isolation | Verify scoped transaction rollback and stale-job protection, cross-workspace read/write isolation, session/API key revocation and webhook delivery boundaries with actual database tests. |
+| P0 | Stream lifecycle | Verify workspace and scan-progress revocation, slow-reader disconnect, terminal-state reconciliation and reconnect behavior end to end. |
+| P0 | Release gate | Execute Node 24 dependency audit, lint, typecheck, Vitest, production build, Playwright, Docker and strict release coverage. No gate reductions or unverified release tag. |
+| P0 | Database reliability | Verify isolated test DBs, production remote DB connection, readiness, backup/restore and schema migration on disposable infrastructure. |
+| P1 | Benchmark validity | Use authorized actual k6/Prometheus evidence; verify summary, timeline, local watch, scenarios, comparison and infrastructure review. |
+| P1 | UX and accessibility | Consolidate workflows; verify responsive layouts, keyboard navigation, focus, screen reader states, loading/error/empty states, and supported browsers. |
+| P1 | Claims and documentation | Audit measured versus synthetic data, product security claims, evidence provenance, onboarding and limitations against deployed behavior. |
+| P1 | Observability and operations | Verify opt-in telemetry, incident handling, resource limits, service readiness, backup and recovery; document single-instance vs distributed constraints. |
+| P2 | Discovery and adoption | Verify sitemap, canonical metadata, actual indexing and discoverability; assess licensing, adoption and commercial readiness using evidence. |
+
+References: [Security policy](../SECURITY.md), [product evidence](PRODUCT-EVIDENCE.md), [EUREKA design standard](EUREKA-DESIGN-STANDARD.md).

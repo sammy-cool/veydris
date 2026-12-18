@@ -39,6 +39,11 @@ export function queuedScanClaimWhere(scope: ScanStartScope) {
   };
 }
 
+/** Active work and completion must still belong to the original target. */
+export function runningScanScopeWhere(scope: ScanStartScope) {
+  return { ...queuedScanClaimWhere(scope), status: "RUNNING" };
+}
+
 /** A rejected claim may fail only a still-queued job in its original workspace. */
 export function scanFailureWhere(scope: ScanStartScope, claimed: boolean) {
   return {

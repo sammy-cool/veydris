@@ -56,12 +56,16 @@ async function runStreamPluginStep(params: {
   emit: (data: Record<string, unknown>) => void;
   allFindings: ScanFindingInput[];
   allLogs: string[];
+  check: () => Promise<void>;
 }): Promise<void> {
-  const { plugin, ctx, startMessage, progress, emit, allFindings, allLogs } = params;
+  const { plugin, ctx, startMessage, progress, emit, allFindings, allLogs, check } = params;
+  await check();
   ctx.signal?.throwIfAborted();
   emit({ type: "LOG", message: startMessage, progress });
+  ctx.signal?.throwIfAborted();
   try {
     const res = await plugin.execute(ctx);
+    await check();
     ctx.signal?.throwIfAborted();
     allFindings.push(...res.findings);
     allLogs.push(...res.logs);
@@ -127,8 +131,9 @@ async function runProfileStreamPlugins(params: {
   emit: (data: Record<string, unknown>) => void;
   allFindings: ScanFindingInput[];
   allLogs: string[];
+  check: () => Promise<void>;
 }): Promise<void> {
-  const { safeProfile, ctx, emit, allFindings, allLogs } = params;
+  const { safeProfile, ctx, emit, allFindings, allLogs, check } = params;
 
   await runStreamPluginStep({
     plugin: new SecurityHeadersPlugin(),
@@ -138,6 +143,7 @@ async function runProfileStreamPlugins(params: {
     emit,
     allFindings,
     allLogs,
+    check,
   });
 
   if (safeProfile !== "SSL_AUDIT") {
@@ -149,6 +155,7 @@ async function runProfileStreamPlugins(params: {
       emit,
       allFindings,
       allLogs,
+      check,
     });
   }
 
@@ -174,6 +181,7 @@ async function runProfileStreamPlugins(params: {
       emit,
       allFindings,
       allLogs,
+      check,
     });
   }
 }
@@ -227,12 +235,24 @@ export async function POST(req: Request) {
     const signal = AbortSignal.any([req.signal, cancellation.signal]);
     let streamClosed = false;
 
-    const stream = new ReadableStream({
+    const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
+        let guard: ReturnType<ScanExecutionBoundary["active"]> | undefined;
+        function discardStream() {
+          if (streamClosed) return;
+          streamClosed = true;
+          controller.error(new Error("Scan progress stream closed"));
+        }
         function emit(data: Record<string, unknown>) {
-          if (streamClosed || signal.aborted) return;
+          if (streamClosed || signal.aborted || guard?.signal.aborted) return;
           try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+            const frame = encoder.encode(`data: ${JSON.stringify(data)}\n\n`);
+            if (frame.byteLength > (controller.desiredSize ?? 0)) {
+              discardStream();
+              cancellation.abort();
+              return;
+            }
+            controller.enqueue(frame);
           } catch {
             streamClosed = true;
             cancellation.abort();
@@ -261,6 +281,9 @@ export async function POST(req: Request) {
             return;
           }
           await boundary.start(signal);
+          guard = boundary.active(signal);
+          guard.signal.addEventListener("abort", discardStream, { once: true });
+          await guard.check();
           const startTime = Date.now();
 
           emit({
@@ -276,12 +299,13 @@ export async function POST(req: Request) {
             message: `[Spider] Crawling internal attack surface and form handlers...`,
             progress: 10,
           });
+          guard.signal.throwIfAborted();
           const crawlResult = await WebCrawlerSpider.crawl(resolvedTarget.url, {
             mockMode,
             maxPages: safeProfile === "FULL_DAST" ? 20 : 8,
-            signal,
+            signal: guard.signal,
           });
-          signal.throwIfAborted();
+          await guard.check();
           emit({
             type: "LOG",
             message: `[Spider] Discovered ${crawlResult.totalDiscovered} endpoints and ${crawlResult.formsFound} forms in ${crawlResult.durationMs}ms`,
@@ -290,7 +314,7 @@ export async function POST(req: Request) {
 
           const ctx: SecurityPluginContext = {
             targetUrl: resolvedTarget.url,
-            signal,
+            signal: guard.signal,
             workspaceId: resolvedTarget.workspaceId,
             timeoutMs: 6000,
             mockMode,
@@ -303,8 +327,8 @@ export async function POST(req: Request) {
             })),
           };
 
-          await runProfileStreamPlugins({ safeProfile, ctx, emit, allFindings, allLogs });
-          signal.throwIfAborted();
+          await runProfileStreamPlugins({ safeProfile, ctx, emit, allFindings, allLogs, check: guard.check });
+          await guard.check();
 
           emit({
             type: "LOG",
@@ -318,7 +342,9 @@ export async function POST(req: Request) {
           const sslProbe = mockMode
             ? { sslStatus: resolvedTarget.sslStatus || "Valid" }
             : await inspectTargetTlsAndHealth(resolvedTarget.url);
-          signal.throwIfAborted();
+          await guard.check();
+          boundary.beginCompletion();
+          guard.signal.throwIfAborted();
 
           const { updatedScan: completedScan, newScore } = await persistScanCompletion({
             scanJobId: scanJob.id,
@@ -327,8 +353,11 @@ export async function POST(req: Request) {
             durationSec,
             logs: allLogs,
             sslStatus: sslProbe.sslStatus,
+            completionScope: boundary.scope,
+            completionSignal: guard.signal,
           });
 
+          await guard.check();
           dispatchScanWebhookAlert(
             resolvedTarget.name,
             resolvedTarget.url,
@@ -367,6 +396,8 @@ export async function POST(req: Request) {
             message: `[Orchestrator] Failure: ${errMsg}`,
           });
         } finally {
+          guard?.signal.removeEventListener("abort", discardStream);
+          guard?.stop();
           if (slotAcquired && scanJob?.id) {
             releaseScanSlot(scanJob.id);
           }
@@ -384,12 +415,12 @@ export async function POST(req: Request) {
         streamClosed = true;
         cancellation.abort();
       },
-    });
+    }, { highWaterMark: 1_048_576, size: (frame) => frame.byteLength });
 
     return new Response(stream, {
       headers: {
         "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
+        "Cache-Control": "no-store, no-transform",
         "Connection": "keep-alive",
       },
     });

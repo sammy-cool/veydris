@@ -5,6 +5,7 @@ const principal = { authenticated: true, workspaceId: "ws_scan_test", source: "i
 const mocks = vi.hoisted(() => ({
   createScanJobRecord: vi.fn(),
   claimQueuedScan: vi.fn(),
+  isRunningScanInScope: vi.fn(),
   failActiveScan: vi.fn(),
   validateRequestAuth: vi.fn(),
   persistScanCompletion: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@/lib/repositories/targetRepository", () => ({ findTargetById: mocks.fi
 vi.mock("@/lib/repositories/scanRepository", () => ({
   createScanJobRecord: mocks.createScanJobRecord,
   claimQueuedScan: mocks.claimQueuedScan,
+  isRunningScanInScope: mocks.isRunningScanInScope,
   failActiveScan: mocks.failActiveScan,
   persistScanCompletion: mocks.persistScanCompletion,
   resolveOrCreateScanTarget: mocks.resolveOrCreateScanTarget,
@@ -102,6 +104,7 @@ describe("Scan execution reliability", () => {
       Object.assign(job, { status: "RUNNING", startedAt: new Date() });
       return true;
     });
+    mocks.isRunningScanInScope.mockReset().mockImplementation(async (scope) => jobs.get(scope.scanJobId)?.status === "RUNNING");
     mocks.failActiveScan.mockReset().mockImplementation(async (scope, claimed) => {
       const job = jobs.get(scope.scanJobId);
       if (!job || job.status !== (claimed ? "RUNNING" : "QUEUED")) return false;
@@ -237,6 +240,47 @@ describe("Scan execution reliability", () => {
     await vi.waitFor(() => expect(WebCrawlerSpider.crawl).toHaveBeenCalledOnce());
     await response.body!.cancel();
     crawl.resolve(crawlResult);
+    await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
+    expect(jobs.get("scan_1")?.status).toBe("FAILED");
+    expect(SecurityHeadersPlugin.prototype.execute).not.toHaveBeenCalled();
+    expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
+  });
+
+  it("rejects revoked credentials before persisting a running scan", async () => {
+    const crawl = deferred<typeof crawlResult>();
+    vi.mocked(WebCrawlerSpider.crawl).mockReturnValueOnce(crawl.promise);
+    const responsePromise = postScan(scanRequest());
+    await vi.waitFor(() => expect(WebCrawlerSpider.crawl).toHaveBeenCalledOnce());
+    mocks.validateRequestAuth.mockResolvedValue({ ...principal, authenticated: false });
+    crawl.resolve(crawlResult);
+    const response = await responsePromise;
+    expect(response.status).toBe(500);
+    expect(jobs.get("scan_1")?.status).toBe("FAILED");
+    expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
+    expect(mocks.webhook).not.toHaveBeenCalled();
+  });
+
+  it("does not disclose a completed result or send a webhook after revocation during persistence", async () => {
+    mocks.persistScanCompletion.mockImplementationOnce(async ({ scanJobId, findings, durationSec }) => {
+      const job = jobs.get(scanJobId)!;
+      job.status = "COMPLETED";
+      mocks.validateRequestAuth.mockResolvedValue({ ...principal, authenticated: false });
+      return { updatedScan: { ...job, target, findingsCount: findings.length, durationSec }, newScore: 100 };
+    });
+    const response = await postScan(scanRequest());
+    expect(response.status).toBe(500);
+    expect(jobs.get("scan_1")?.status).toBe("COMPLETED");
+    expect(mocks.webhook).not.toHaveBeenCalled();
+  });
+
+  it("discards the progress stream when active authorization is denied", async () => {
+    const crawl = deferred<typeof crawlResult>();
+    vi.mocked(WebCrawlerSpider.crawl).mockReturnValueOnce(crawl.promise);
+    const response = await postStreamScan(scanRequest("/api/scans/stream"));
+    await vi.waitFor(() => expect(WebCrawlerSpider.crawl).toHaveBeenCalledOnce());
+    mocks.validateRequestAuth.mockResolvedValue({ ...principal, authenticated: false });
+    crawl.resolve(crawlResult);
+    await expect(response.text()).rejects.toThrow("Scan progress stream closed");
     await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
     expect(jobs.get("scan_1")?.status).toBe("FAILED");
     expect(SecurityHeadersPlugin.prototype.execute).not.toHaveBeenCalled();

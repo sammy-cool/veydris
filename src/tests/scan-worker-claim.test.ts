@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db/prisma";
-import { claimQueuedScan, failActiveScan } from "@/lib/repositories/scanRepository";
+import { claimQueuedScan, failActiveScan, isRunningScanInScope, persistScanCompletion } from "@/lib/repositories/scanRepository";
 
 async function withQueuedJob(run: (scope: {
   scanJobId: string; targetId: string; targetUrl: string; workspaceId: string; profile: string;
@@ -32,6 +32,18 @@ describe("Persisted scan-worker claim", () => {
       expect(running.startedAt).toBeInstanceOf(Date);
       expect(await failActiveScan(scope, true, ["Fixture failure"])).toBe(true);
       expect(await claimQueuedScan(scope)).toBe(false);
+    });
+  });
+
+  it("rejects completion after a target changes without modifying stored findings", async () => {
+    await withQueuedJob(async (scope) => {
+      expect(await claimQueuedScan(scope)).toBe(true);
+      expect(await isRunningScanInScope(scope)).toBe(true);
+      await prisma.target.update({ where: { id: scope.targetId }, data: { url: `${scope.targetUrl}/changed` } });
+      expect(await isRunningScanInScope(scope)).toBe(false);
+      await expect(persistScanCompletion({ scanJobId: scope.scanJobId, targetId: scope.targetId,
+        findings: [], durationSec: 1, logs: [], sslStatus: "Valid", completionScope: scope })).rejects.toThrow("active job scope changed");
+      expect((await prisma.scanJob.findUniqueOrThrow({ where: { id: scope.scanJobId } })).status).toBe("RUNNING");
     });
   });
 
