@@ -26,11 +26,11 @@ function getPostureIconBoxClass(score: number): string {
 function getPostureGradeLabel(score: number): string {
   const grade = getScoreGrade(score);
   const labels: Record<string, string> = {
-    A: "Grade A • Low Enterprise Exposure",
-    B: "Grade B • Moderate Security Exposure",
-    C: "Grade C • Elevated Vulnerability Risk",
-    D: "Grade D • High Attack Surface Risk",
-    F: "Grade F • Critical Security Exposure",
+    A: "Grade A • Recorded findings",
+    B: "Grade B • Recorded findings",
+    C: "Grade C • Recorded findings",
+    D: "Grade D • Recorded findings",
+    F: "Grade F • Recorded findings",
   };
   return labels[grade] ?? labels.F;
 }
@@ -42,30 +42,23 @@ export function PostureMetricCard({
   stats: DashboardStatsDto | null;
   scopeLabel?: string;
 }) {
-  const hasTargets = (stats?.totalTargets ?? 0) > 0;
-  const score = stats?.securityPostureScore ?? 100;
-  const scoreColor = !hasTargets && stats ? "text-slate-300" : getPostureScoreColor(score);
-  const iconBoxClass = !hasTargets && stats
+  const score = stats?.securityPostureScore ?? null;
+  const scoreColor = score === null ? "text-slate-300" : getPostureScoreColor(score);
+  const iconBoxClass = score === null
     ? "bg-navy-800/80 border-navy-700 text-slate-300"
     : getPostureIconBoxClass(score);
-  let gradeLabel = "Calculating Posture...";
+  let gradeLabel = "Loading recorded posture...";
   if (stats) {
-    gradeLabel = hasTargets
-      ? getPostureGradeLabel(stats.securityPostureScore)
-      : "No targets scanned yet";
+    gradeLabel = score === null ? "Assessment incomplete" : getPostureGradeLabel(score);
   }
-
-  let displayedScore: string | number = "—";
-  if (stats && hasTargets) {
-    displayedScore = stats.securityPostureScore;
-  }
+  const displayedScore = score ?? "—";
 
   return (
     <Card>
       <CardContent className="p-5 flex items-center justify-between gap-2">
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-400">Security Posture Score</span>
+            <span className="text-xs font-medium text-slate-400">Finding-derived Posture</span>
             <InfoTooltip glossaryKey="cvss" />
           </div>
           <div className={`text-2xl font-bold flex items-baseline gap-1.5 ${scoreColor}`}>
@@ -73,7 +66,7 @@ export function PostureMetricCard({
             <span className="text-xs text-slate-400 font-normal">/ 100</span>
           </div>
           <div className={`text-[11px] font-medium truncate ${scoreColor}`}>
-            {scopeLabel && hasTargets ? `${gradeLabel} • ${scopeLabel}` : gradeLabel}
+            {scopeLabel && score !== null ? `${gradeLabel} • ${scopeLabel}` : gradeLabel}
           </div>
         </div>
         <div className={`w-10 h-10 rounded-lg flex items-center justify-center border shrink-0 ${iconBoxClass}`}>

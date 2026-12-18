@@ -1,11 +1,11 @@
 # Release assurance ledger
 
-This ledger tracks outstanding acceptance criteria after Patch 35. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
+This ledger tracks outstanding acceptance criteria after Patch 36. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
 
 | Priority | Boundary | Current implementation / remaining acceptance |
 | --- | --- | --- |
 | P0 | Public outbound execution | Unrestricted public live execution is not established safe. Before enabling it, enforce explicit target authorization, connection-bound destination validation and deny-by-default egress; review HTTP, DNS, TLS, WebSocket, webhook and other transports. |
-| P0 | Initial target registration | Review automatic probes before worker admission, including synthetic-mode requests. Synthetic evidence must not trigger live requests or be mixed with measured findings. |
+| P0 | Initial target registration | Patch 36 removes DNS/HTTP/TLS probes from normal and scan-time inventory creation; direct health refresh is paused. New targets are Unassessed; recorded inventory/report summaries exclude them. Verify integration and browser flows. Dashboard suppresses its posture index and derived trends for incomplete inventory and no longer claims secure assets from absent findings. Synthetic scan completion, historical provenance, other outbound operations, and historical trend accuracy remain separate blockers. |
 | P0 | Scheduled execution | Patch 35 removes automatic scan execution (including mock-mode persistence), preserves saved preferences and rejects enable/trigger requests. Before re-enabling, establish durable authorization, target scope, stale/duplicate-run protection and scheduler ownership/stop semantics; verify runtime. Existing webhook retry processing remains separate and unverified. |
 | P0 | Active execution | Patch 34 adds bounded principal/scope checks and cooperative cancellation for request-originated jobs; verify actual Prisma/route behavior, all transport cancellation and race limits. |
 | P0 | Completion and isolation | Verify scoped transaction rollback and stale-job protection, cross-workspace read/write isolation, session/API key revocation and webhook delivery boundaries with actual database tests. |

@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
+import { UNASSESSED_TARGET } from "@/lib/domain/targetAssessment";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
 
@@ -72,7 +73,7 @@ export async function findTargetScores(
     where: targetId
       ? { id: targetId, ...(workspaceId ? { workspaceId } : {}) }
       : { workspaceId: workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID },
-    select: { securityScore: true },
+    select: { securityScore: true, sslStatus: true },
   });
 }
 
@@ -140,7 +141,8 @@ export async function recalculateTargetSecurityScore(
         : Promise.resolve({ sslStatus: sslStatusOverride }),
     ]);
 
-    const newScore = calculateSecurityScore(
+    // Findings can still be recorded, but inventory alone does not establish posture.
+    const newScore = target?.sslStatus === UNASSESSED_TARGET.sslStatus ? UNASSESSED_TARGET.securityScore : calculateSecurityScore(
       targetVulns.map((v) => ({
         severity: v.severity as Severity,
         status: v.status as VulnerabilityStatus,

@@ -90,7 +90,7 @@ export async function GET() {
         },
         post: {
           summary: "Register New Target",
-          description: "Adds a new host or web application to the continuous scanning perimeter.",
+          description: "Registers inventory metadata without DNS or network probes. Unassessed targets have a compatibility score of 0, not a measured score.",
           tags: ["Attack Surface Management"],
           requestBody: {
             required: true,
@@ -115,10 +115,10 @@ export async function GET() {
           },
         },
         patch: {
-          summary: "Update Target Details",
-          description: "Updates target name, URL (SSRF-validated), or environment.",
+          summary: "Target Health Refresh (Paused)",
+          description: "Direct health refresh is paused pending target authorization and network isolation.",
           tags: ["Attack Surface Management"],
-          responses: { "200": { description: "Target updated" }, "404": { description: "Target not found" } },
+          responses: { "409": { description: "Health refresh paused" }, "404": { description: "Target not found" } },
         },
         delete: {
           summary: "Delete Monitored Target",
@@ -501,7 +501,7 @@ export async function GET() {
             name: { type: "string" },
             url: { type: "string" },
             environment: { type: "string" },
-            securityScore: { type: "integer", example: 88 },
+            securityScore: { type: "integer", example: 88, description: "Compatibility value 0 when sslStatus is Unassessed; not a measured score in that case." },
             sslStatus: { type: "string", example: "Valid" },
           },
         },

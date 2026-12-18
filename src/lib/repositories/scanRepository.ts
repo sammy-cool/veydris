@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
 import { safeParseJsonArray } from "@/lib/utils";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
-import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
+import { validateTargetRegistration } from "@/lib/security/ssrfValidator";
+import { UNASSESSED_TARGET } from "@/lib/domain/targetAssessment";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 import { queuedScanClaimWhere, runningScanScopeWhere, scanFailureWhere, type ScanStartScope } from "@/lib/scanner/scanStartPolicy";
 
@@ -90,31 +91,21 @@ export async function resolveOrCreateScanTarget(params: {
     return null;
   }
 
-  let formattedUrl = params.targetUrl.trim();
-  if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
-    formattedUrl = `https://${formattedUrl}`;
-  }
+  const registration = validateTargetRegistration(params.targetUrl);
+  if (!registration.valid) return null;
+  const formattedUrl = registration.url;
 
   const existing = await prisma.target.findFirst({ where: { workspaceId, url: formattedUrl } });
   if (existing) return existing;
-
-  const probe = await inspectTargetTlsAndHealth(formattedUrl);
-  let parsedHost = formattedUrl;
-  try {
-    parsedHost = new URL(formattedUrl).hostname || formattedUrl;
-  } catch {
-    // Keep raw formattedUrl if URL parsing fails
-  }
 
   try {
     return await prisma.target.create({
       data: {
         workspaceId,
-        name: parsedHost,
+        name: registration.hostname,
         url: formattedUrl,
         environment: "production",
-        securityScore: probe.securityScore,
-        sslStatus: probe.sslStatus,
+        ...UNASSESSED_TARGET,
       },
     });
   } catch (err: unknown) {

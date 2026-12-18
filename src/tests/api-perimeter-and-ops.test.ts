@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { resolveOrCreateScanTarget } from "@/lib/repositories/scanRepository";
+import { GET as getBadge } from "@/app/api/badge/route";
+import { GET as getStats } from "@/app/api/stats/route";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 import { prisma } from "@/lib/db/prisma";
 import { GET as auditLogsGet } from "@/app/api/audit-logs/route";
@@ -133,7 +137,7 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
     expect(validRes.status).toBe(200);
   });
 
-  it("handles full Target CRUD, 409 duplicate check, health re-probe & deletion on /api/targets", async () => {
+  it("handles full Target CRUD, 409 duplicate check, paused health refresh & deletion on /api/targets", async () => {
     const adminToken = await createSignedSessionToken({ email: "admin@veydris.test", role: "ADMIN" });
     const uniqueUrl = `https://target-${randomUUID()}.example.test`;
 
@@ -146,6 +150,7 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
     );
     expect(missingFields.status).toBe(400);
 
+    const lookupCount = vi.mocked(lookup).mock.calls.length;
     const createdRes = await targetsPost(
       new Request("http://localhost/api/targets", {
         method: "POST",
@@ -156,6 +161,15 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
     expect(createdRes.status).toBe(201);
     const created = await createdRes.json();
     createdTargetIds.push(created.id);
+    expect(created.sslStatus).toBe("Unassessed");
+    expect(created.securityScore).toBe(0);
+    expect(created.probeDetails).toBeUndefined();
+    expect(vi.mocked(lookup).mock.calls.length).toBe(lookupCount);
+    const headers = { Cookie: `veydris_session=${adminToken}` };
+    const badge = await getBadge(new Request(`http://localhost/api/badge?targetId=${created.id}`, { headers }));
+    expect(await badge.text()).toContain("Assessment Incomplete");
+    const stats = await getStats(new Request(`http://localhost/api/stats?targetId=${created.id}`, { headers }));
+    expect(await stats.json()).toMatchObject({ securityPostureScore: null, unassessedTargets: 1, postureTrends: [] });
 
     const dupRes = await targetsPost(
       new Request("http://localhost/api/targets", {
@@ -178,7 +192,15 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
         body: JSON.stringify({ id: created.id }),
       })
     );
-    expect(patchRes.status).toBe(200);
+    expect(patchRes.status).toBe(409);
+    expect((await patchRes.json()).status).toBe("PAUSED");
+    expect((await prisma.target.findUnique({ where: { id: created.id } }))?.sslStatus).toBe("Unassessed");
+    expect(vi.mocked(lookup).mock.calls.length).toBe(lookupCount);
+    const implicit = await resolveOrCreateScanTarget({ targetUrl: `https://implicit-${randomUUID()}.example.test`, workspaceId: created.workspaceId });
+    expect(implicit).not.toBeNull();
+    if (implicit) createdTargetIds.push(implicit.id);
+    expect(implicit).toMatchObject({ sslStatus: "Unassessed", securityScore: 0 });
+    expect(vi.mocked(lookup).mock.calls.length).toBe(lookupCount);
 
     const delRes = await targetsDelete(
       new Request(`http://localhost/api/targets?id=${created.id}`, {
@@ -187,7 +209,7 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
       })
     );
     expect(delRes.status).toBe(200);
-    createdTargetIds.pop();
+    createdTargetIds.splice(createdTargetIds.indexOf(created.id), 1);
   });
 
   it("handles GitHubPrBot LIVE mode via mocked GitHub REST API and reports API errors gracefully", async () => {

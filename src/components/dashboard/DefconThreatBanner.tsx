@@ -27,7 +27,7 @@ function computeThreatPosture(stats: DashboardStatsDto, targetLabel?: string): T
       code: "INIT",
       title: "Awaiting First Target (Onboarding)",
       tagClass: "bg-brand-500/20 text-brand-300 border border-brand-500/30",
-      description: "No web targets are registered in this workspace yet. Add an authorized URL or run Quick Scan to measure live DEFCON threat posture.",
+      description: "No web targets are registered in this workspace yet. Register an authorized URL to start your inventory.",
       actionHref: "/dashboard/targets",
       actionText: "Add First Target",
     };
@@ -67,12 +67,12 @@ function computeThreatPosture(stats: DashboardStatsDto, targetLabel?: string): T
     };
   }
   return {
-    bannerClass: "bg-emerald-950/30 border-emerald-500/30",
-    badgeClass: "bg-emerald-600 text-white border-emerald-400",
-    code: "DEF-5",
-    title: "DEFCON 5 (Hardened & Secure)",
-    tagClass: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30",
-    description: `All checked assets in ${scopeLabel} pass perimeter security standards with zero open critical/high findings.`,
+    bannerClass: "bg-navy-900 border-navy-700",
+    badgeClass: "bg-navy-800 text-slate-300 border-navy-700",
+    code: "REVIEW",
+    title: "Assessment review",
+    tagClass: "bg-navy-800 text-slate-300 border border-navy-700",
+    description: `No open medium, high or critical findings are recorded for ${scopeLabel}. This does not establish that the assets are secure or that assessment coverage is complete.`,
   };
 }
 

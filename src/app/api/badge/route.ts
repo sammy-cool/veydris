@@ -1,3 +1,4 @@
+import { summarizeRecordedPosture } from "@/lib/domain/targetAssessment";
 import { findTargetScores } from "@/lib/repositories/targetRepository";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { BRAND } from "@/config/brand";
@@ -85,9 +86,17 @@ export async function GET(req: Request) {
       });
     }
 
-    const avgScore = Math.round(
-      targets.reduce((sum, t) => sum + t.securityScore, 0) / targets.length
-    );
+    const summary = summarizeRecordedPosture(targets);
+    if (summary.average === null || summary.unassessed > 0) {
+      return new Response(renderSvgBadge(customLabel, "Assessment Incomplete", "#64748b"), {
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": cacheControl,
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    const avgScore = summary.average;
     const grade = getScoreGrade(avgScore);
     const defcon = getDefconTag(avgScore);
     const color = getBadgeColor(avgScore);

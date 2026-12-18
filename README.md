@@ -259,3 +259,7 @@ See [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md) for full 
 ## License
 
 MIT © [sammy-cool](https://github.com/sammy-cool)
+
+### Target inventory and assessment state
+
+Registering a target saves metadata only; it does not perform network probes or verify ownership. New targets are `Unassessed` (stored score 0 is a compatibility placeholder). Direct health refresh is paused pending verified target authorization and network isolation. See [release assurance](docs/RELEASE-ASSURANCE.md) for remaining evidence and network boundaries.

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createTargetSchema } from "@/schemas";
-import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
-import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
+import { validateTargetRegistration } from "@/lib/security/ssrfValidator";
+import { TARGET_HEALTH_PAUSED, UNASSESSED_TARGET } from "@/lib/domain/targetAssessment";
 import { enforceRbac } from "@/lib/auth/rbac";
 import {
   parseJsonBody,
@@ -19,7 +19,6 @@ import {
   findTargetById,
   findTargetByUrl,
   listTargetsWithSummary,
-  updateTargetHealthAndScore,
 } from "@/lib/repositories/targetRepository";
 
 export async function GET(req: Request) {
@@ -78,19 +77,11 @@ export async function POST(req: Request) {
     }
     const { name, url, environment } = parsed.data;
 
-    let formattedUrl = url.trim();
-    if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
-      formattedUrl = `https://${formattedUrl}`;
+    const registration = validateTargetRegistration(url);
+    if (!registration.valid) {
+      return NextResponse.json({ error: registration.error }, { status: 403 });
     }
-
-    const ssrfCheck = await validateSsrfTarget(formattedUrl);
-    const isDnsUnresolvable = !ssrfCheck.valid && Boolean(ssrfCheck.error?.startsWith("DNS resolution failed"));
-    if (!ssrfCheck.valid && !isDnsUnresolvable) {
-      return NextResponse.json(
-        { error: `SSRF Security Violation: ${ssrfCheck.error}` },
-        { status: 403 }
-      );
-    }
+    const formattedUrl = registration.url;
 
     const existing = await findTargetByUrl(formattedUrl, rbac.auth.workspaceId);
     if (existing) {
@@ -100,16 +91,12 @@ export async function POST(req: Request) {
       );
     }
 
-    const probe = isDnsUnresolvable
-      ? { securityScore: 50, sslStatus: "Unreachable" as const }
-      : await inspectTargetTlsAndHealth(formattedUrl);
     const target = await createTargetRecord({
       workspaceId: rbac.auth.workspaceId,
       name,
       url: formattedUrl,
       environment: environment || "production",
-      securityScore: probe.securityScore,
-      sslStatus: probe.sslStatus,
+      ...UNASSESSED_TARGET,
     });
 
     await recordAuditEvent({
@@ -119,7 +106,7 @@ export async function POST(req: Request) {
       targetId: target.id,
       targetName: target.name,
       severity: "INFO",
-      details: { url: target.url, environment: target.environment, score: target.securityScore },
+      details: { url: target.url, environment: target.environment, assessment: "Unassessed" },
     });
 
     broadcastSystemEvent(
@@ -128,12 +115,12 @@ export async function POST(req: Request) {
         action: "CREATED",
         targetId: target.id,
         name: target.name,
-        score: target.securityScore,
+        assessment: "Unassessed",
       },
       rbac.auth.workspaceId
     );
 
-    return NextResponse.json({ ...target, probeDetails: probe }, { status: 201 });
+    return NextResponse.json(target, { status: 201 });
   } catch (err) {
     if (isPrismaUniqueConstraintError(err)) {
       return NextResponse.json(
@@ -168,15 +155,7 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
     }
 
-    const probe = await inspectTargetTlsAndHealth(existing.url);
-    const updated = await updateTargetHealthAndScore(
-      id,
-      probe.sslStatus,
-      undefined,
-      rbac.auth.workspaceId
-    );
-
-    return NextResponse.json({ ...updated, probeDetails: probe });
+    return NextResponse.json({ error: TARGET_HEALTH_PAUSED, status: "PAUSED" }, { status: 409 });
   } catch {
     return NextResponse.json(
       { error: "Failed to update target health" },

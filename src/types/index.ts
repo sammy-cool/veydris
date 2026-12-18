@@ -16,7 +16,7 @@ export interface TargetDto {
   url: string;
   environment: Environment;
   securityScore: number;
-  sslStatus: "Valid" | "Expiring" | "Invalid" | "None" | "Unreachable";
+  sslStatus: "Valid" | "Expiring" | "Invalid" | "None" | "Unreachable" | "Unassessed";
   lastScannedAt: string | null;
   createdAt: string;
   _count?: {
@@ -99,7 +99,8 @@ export interface DashboardStatsDto {
   highVulnerabilities: number;
   mediumVulnerabilities: number;
   lowVulnerabilities: number;
-  securityPostureScore: number;
+  securityPostureScore: number | null;
+  unassessedTargets?: number;
   resolvedIssues: number;
   severityBreakdown: {
     critical: number;

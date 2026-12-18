@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { countTargets, findTargetById } from "@/lib/repositories/targetRepository";
+import { countTargets, findTargetById, findTargetScores } from "@/lib/repositories/targetRepository";
 import { listVulnerabilitiesForStats } from "@/lib/repositories/vulnerabilityRepository";
 import { listRecentScans } from "@/lib/repositories/scanRepository";
 import { getCodeAnalysisAggregateStats } from "@/lib/repositories/codeAnalysisRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { apiError } from "@/lib/api/apiResponse";
 import { safeParseJsonArray } from "@/lib/utils";
+import { summarizeRecordedPosture } from "@/lib/domain/targetAssessment";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
 
@@ -41,6 +42,8 @@ export async function GET(req: Request) {
     }
 
     const totalTargets = await countTargets(workspaceId);
+    const assessment = summarizeRecordedPosture(await findTargetScores(filterTargetId, workspaceId));
+    const postureComplete = assessment.count > 0 && assessment.unassessed === 0;
 
     const allVulns = await listVulnerabilitiesForStats(5000, workspaceId, filterTargetId);
 
@@ -141,7 +144,8 @@ export async function GET(req: Request) {
       highVulnerabilities: highCount,
       mediumVulnerabilities: mediumCount,
       lowVulnerabilities: lowCount,
-      securityPostureScore: postureScore,
+      securityPostureScore: postureComplete ? postureScore : null,
+      unassessedTargets: assessment.unassessed,
       resolvedIssues: resolvedCount,
       severityBreakdown: {
         critical: criticalCount,
@@ -150,7 +154,7 @@ export async function GET(req: Request) {
         low: lowCount,
         info: infoCount,
       },
-      postureTrends,
+      postureTrends: postureComplete ? postureTrends : [],
       codeQuality,
       scopedTarget,
       recentScans: recentScans.map((s) => ({

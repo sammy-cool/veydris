@@ -28,6 +28,7 @@ import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
 import { TargetDto, VulnerabilityDto } from "@/types";
 import { formatDate } from "@/lib/utils";
+import { hasRecordedPosture, summarizeRecordedPosture } from "@/lib/domain/targetAssessment";
 import { getScoreGrade } from "@/lib/domain/calculator";
 import { AttackPathGraph } from "@/components/attack-surface/AttackPathGraph";
 import { BRAND } from "@/config/brand";
@@ -56,6 +57,7 @@ function getScoreBarColor(score: number): string {
 function getSslStatusTextColor(sslStatus: string): string {
   if (sslStatus === "Valid") return "text-emerald-400";
   if (sslStatus === "Expiring") return "text-amber-400";
+  if (sslStatus === "Unassessed") return "text-slate-400";
   return "text-red-400";
 }
 
@@ -68,7 +70,7 @@ function getScoreTextColor(score: number): string {
 function getSslBadgeVariant(sslStatus: string): "success" | "warning" | "neutral" | "danger" {
   if (sslStatus === "Valid") return "success";
   if (sslStatus === "Expiring") return "warning";
-  if (sslStatus === "None") return "neutral";
+  if (sslStatus === "None" || sslStatus === "Unassessed") return "neutral";
   return "danger";
 }
 
@@ -89,8 +91,6 @@ function renderTableContent(
   canOperate: boolean,
   canAdmin: boolean,
   scanningTargetId: string | null,
-  recheckingTargetId: string | null,
-  handleRecheckHealth: (id: string) => void,
   handleOpenSubdomainDiscovery: (target: TargetDto) => void,
   handleQuickScan: (id: string) => void,
   handleDownloadWafBundle: (target: TargetDto) => void,
@@ -113,9 +113,9 @@ function renderTableContent(
             <div className="w-12 h-12 rounded-xl bg-navy-800 border border-navy-700 flex items-center justify-center text-brand-400 shadow-inner">
               <Globe className="w-6 h-6" />
             </div>
-            <div className="text-sm font-bold text-white">No Monitored Targets Configured</div>
+            <div className="text-sm font-bold text-white">No Targets Registered</div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Your workspace is clean and isolated. Click &quot;Add Target Domain&quot; to register your web app or API endpoint and start automated scanning.
+              Click &quot;Add Target Domain&quot; to register your web app or API endpoint without starting a network scan.
             </p>
           </div>
         </td>
@@ -145,9 +145,9 @@ function renderTableContent(
         </span>
       </td>
       <td className="py-3.5 px-5 font-bold">
-        <span className={getScoreTextColor(target.securityScore)}>
-          {target.securityScore} / 100
-        </span>
+        {hasRecordedPosture(target) ? (
+          <span className={getScoreTextColor(target.securityScore)}>{target.securityScore} / 100</span>
+        ) : <span className="text-slate-400">Not assessed</span>}
       </td>
       <td className="py-3.5 px-5">
         {target.codeAnalyses && target.codeAnalyses.length > 0 ? (
@@ -182,22 +182,6 @@ function renderTableContent(
           <Badge variant={getSslBadgeVariant(target.sslStatus)}>
             {target.sslStatus}
           </Badge>
-          {canOperate && (
-            <button
-              type="button"
-              onClick={() => handleRecheckHealth(target.id)}
-              disabled={recheckingTargetId === target.id}
-              title="Re-probe SSL & live endpoint health"
-              aria-label={`Re-probe SSL health for ${target.name}`}
-              className="text-slate-500 hover:text-brand-300 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
-            >
-              <RefreshCw
-                className={`w-3 h-3 ${
-                  recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""
-                }`}
-              />
-            </button>
-          )}
         </div>
       </td>
       <td className="py-3.5 px-5 font-semibold text-white">
@@ -384,7 +368,6 @@ export default function TargetsPage() {
   const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [scanningTargetId, setScanningTargetId] = useState<string | null>(null);
-  const [recheckingTargetId, setRecheckingTargetId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"table" | "matrix" | "topology">("table");
 
   // Add Target Modal State
@@ -576,28 +559,6 @@ export default function TargetsPage() {
     }
   };
 
-  const handleRecheckHealth = async (id: string) => {
-    setTargetError(null);
-    try {
-      setRecheckingTargetId(id);
-      const res = await fetch("/api/targets", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok) {
-        await fetchTargets();
-      } else {
-        setTargetError(data?.error || `Failed to re-probe SSL health (HTTP ${res.status}).`);
-      }
-    } catch (err) {
-      setTargetError(err instanceof Error ? err.message : "Network error re-probing target.");
-    } finally {
-      setRecheckingTargetId(null);
-    }
-  };
-
   const handleDownloadWafBundle = async (target: TargetDto) => {
     setTargetError(null);
     try {
@@ -646,10 +607,8 @@ export default function TargetsPage() {
     }
   };
 
-  const avgScore =
-    targets.length > 0
-      ? Math.round(targets.reduce((acc, t) => acc + t.securityScore, 0) / targets.length)
-      : null;
+  const posture = summarizeRecordedPosture(targets);
+  const avgScore = posture.average;
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -663,7 +622,7 @@ export default function TargetsPage() {
       <div className="p-4 sm:p-6 space-y-6 flex-1">
         <div className="p-3 rounded-xl bg-navy-900/90 border border-brand-500/20 text-xs text-slate-300 flex items-center justify-between gap-2">
           <span>
-            <strong className="text-white">Authorized Assets Scope:</strong> Register only domains, staging apps, and APIs you own or hold written authorization to monitor.
+            <strong className="text-white">Inventory only:</strong> Register only assets you are authorized to assess. Registration makes no network request; direct health refresh is paused. Recorded posture excludes {posture.unassessed} unassessed target(s).
           </span>
         </div>
         {targetError && (
@@ -679,7 +638,7 @@ export default function TargetsPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-400">Total Monitored Targets</span>
+                <span className="text-xs text-slate-400">Registered Targets</span>
                 <div className="text-2xl font-bold text-white mt-1">{targets.length}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
@@ -691,9 +650,9 @@ export default function TargetsPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-400">Average Security Posture</span>
+                <span className="text-xs text-slate-400">Average Recorded Posture</span>
                 <div className={`text-2xl font-bold mt-1 ${avgScore !== null ? "text-emerald-400" : "text-slate-300"}`}>
-                  {avgScore !== null ? `${avgScore}/100` : "—/100"}
+                  {avgScore !== null ? `${avgScore}/100` : "Not assessed"}
                 </div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
@@ -706,13 +665,11 @@ export default function TargetsPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-slate-400">Perimeter TLS Cipher Health</span>
+                  <span className="text-xs text-slate-400">Recorded TLS Status</span>
                   <InfoTooltip glossaryKey="dast" />
                 </div>
                 <div className="text-2xl font-bold text-blue-400 mt-1">
-                  {targets.length === 0
-                    ? "—"
-                    : `${Math.round((targets.filter((t) => t.sslStatus === "Valid").length / targets.length) * 100)}% Valid`}
+                  {posture.validTlsPercent === null ? "Not assessed" : `${posture.validTlsPercent}% Valid`}
                 </div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center text-blue-400">
@@ -794,14 +751,13 @@ export default function TargetsPage() {
           ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {targets.map((target) => {
-              const grade = getScoreGrade(target.securityScore);
+              const recorded = hasRecordedPosture(target);
+              const grade = recorded ? getScoreGrade(target.securityScore) : "—";
               const isHttps = target.url.startsWith("https://");
               return (
                 <Card
                   key={target.id}
-                  className={`border transition-all hover:border-brand-500/40 ${getTargetCardScoreStyle(
-                    target.securityScore
-                  )}`}
+                  className={`border transition-all hover:border-brand-500/40 ${recorded ? getTargetCardScoreStyle(target.securityScore) : "border-navy-800"}`}
                 >
                   <CardHeader className="pb-3 border-b border-navy-800/60 flex items-start justify-between">
                     <div className="space-y-1 min-w-0 pr-2">
@@ -828,9 +784,7 @@ export default function TargetsPage() {
                       </a>
                     </div>
                     <div
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center font-black text-sm border shrink-0 ${getGradeBadgeStyle(
-                        grade
-                      )}`}
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center font-black text-sm border shrink-0 ${recorded ? getGradeBadgeStyle(grade) : "border-navy-700 text-slate-400"}`}
                     >
                       {grade}
                     </div>
@@ -840,14 +794,14 @@ export default function TargetsPage() {
                     <div className="space-y-1">
                       <div className="flex justify-between text-xs">
                         <span className="text-slate-400">Security Score</span>
-                        <span className="font-bold text-white">{target.securityScore}/100</span>
+                        <span className="font-bold text-white">{recorded ? `${target.securityScore}/100` : "Not assessed"}</span>
                       </div>
-                      <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden border border-navy-800">
+                      {recorded && <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden border border-navy-800">
                         <div
                           className={`h-full transition-all ${getScoreBarColor(target.securityScore)}`}
                           style={{ width: `${target.securityScore}%` }}
                         />
-                      </div>
+                      </div>}
                     </div>
 
                     {/* Threat Vectors & Status */}
@@ -881,16 +835,6 @@ export default function TargetsPage() {
                       <div className="flex items-center gap-1.5">
                         {canOperate && (
                           <>
-                            <button
-                              type="button"
-                              onClick={() => handleRecheckHealth(target.id)}
-                              disabled={recheckingTargetId === target.id}
-                              aria-label={`Re-probe TLS health for ${target.name}`}
-                              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1.5 flex items-center justify-center text-slate-400 hover:text-white rounded hover:bg-navy-800"
-                              title="Re-probe TLS Health"
-                            >
-                              <RefreshCw className={`w-3.5 h-3.5 ${recheckingTargetId === target.id ? "animate-spin text-brand-400" : ""}`} />
-                            </button>
                             <Button
                               size="sm"
                               variant="ghost"
@@ -947,8 +891,6 @@ export default function TargetsPage() {
                   canOperate,
                   canAdmin,
                   scanningTargetId,
-                  recheckingTargetId,
-                  handleRecheckHealth,
                   handleOpenSubdomainDiscovery,
                   handleQuickScan,
                   handleDownloadWafBundle,
@@ -1000,7 +942,7 @@ export default function TargetsPage() {
 
           <div className="p-2.5 rounded-lg bg-navy-950/80 border border-navy-800 text-[11px] text-slate-400 flex items-center gap-2">
             <Lock className="w-3.5 h-3.5 text-brand-400 flex-shrink-0" />
-            <span>SSL certificate validity, expiration, and reachability are automatically probed live over the network upon registration.</span>
+            <span>Registration saves inventory metadata only. Certificate validity, reachability and security posture remain unassessed.</span>
           </div>
 
           <div className="space-y-1.5">

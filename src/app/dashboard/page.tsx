@@ -411,8 +411,8 @@ export default function DashboardOverviewPage() {
                   <TrendingUp className="w-3 h-3" />
                   <span>
                     {stats && stats.totalTargets > 0
-                      ? "Active perimeter telemetry"
-                      : "Add target to start monitoring"}
+                      ? "Registered assets"
+                      : "Register an authorized asset"}
                   </span>
                 </div>
               </div>
@@ -460,7 +460,7 @@ export default function DashboardOverviewPage() {
                   {stats ? stats.resolvedIssues : "—"}
                 </div>
                 <div className="text-[11px] text-brand-400 font-medium">
-                  Verified with HTTP PoC
+                  Marked resolved in records
                 </div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
@@ -647,7 +647,7 @@ function PostureTrendCard({ stats }: { stats: DashboardStatsDto | null }) {
       <CardHeader>
         <div>
           <CardTitle>Security Posture Trends</CardTitle>
-          <p className="text-xs text-slate-400 mt-0.5">30-day risk evolution and remediation progress</p>
+          <p className="text-xs text-slate-400 mt-0.5">Finding-derived estimates; not historical measured scores</p>
         </div>
         <Badge variant="INFO">30 Days</Badge>
       </CardHeader>
@@ -657,7 +657,7 @@ function PostureTrendCard({ stats }: { stats: DashboardStatsDto | null }) {
             <div className="h-full w-full rounded-lg bg-navy-950/60 border border-navy-850 animate-pulse" />
           )}
           {stats && stats.postureTrends.length === 0 && (
-            <p className="text-xs text-slate-400">Run your first scan to populate 30-day posture history.</p>
+            <p className="text-xs text-slate-400">No complete recorded posture is available for this scope.</p>
           )}
           {stats && stats.postureTrends.length > 0 && (
             <WidgetErrorBoundary title="Posture Trend Chart">

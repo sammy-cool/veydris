@@ -19,6 +19,7 @@ import { BRAND } from "@/config/brand";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { hasRecordedPosture, summarizeRecordedPosture } from "@/lib/domain/targetAssessment";
 import { getScoreGrade } from "@/lib/domain/calculator";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 
@@ -89,7 +90,8 @@ function getScoreColorClass(score: number): string {
   return "text-red-400";
 }
 
-function getSslBadgeVariant(sslStatus: string): "success" | "warning" | "danger" {
+function getSslBadgeVariant(sslStatus: string): "success" | "warning" | "danger" | "neutral" {
+  if (sslStatus === "Unassessed") return "neutral";
   if (sslStatus === "Valid") return "success";
   if (sslStatus === "Expiring") return "warning";
   return "danger";
@@ -105,22 +107,21 @@ function computeReportPosture(
   scopedTargets: ReportTargetItem[],
   summary: ReportResponse["summary"] | undefined
 ) {
-  const hasTargets = scopedTargets.length > 0;
-  const avgScore = hasTargets
-    ? Math.round(scopedTargets.reduce((acc, t) => acc + (t.securityScore || 0), 0) / scopedTargets.length)
-    : 0;
+  const posture = summarizeRecordedPosture(scopedTargets);
+  const hasTargets = posture.count > 0;
+  const avgScore = posture.average ?? 0;
   const grade = hasTargets ? getScoreGrade(avgScore) : "—";
   const defconLevel = hasTargets
     ? getDefconLevel(avgScore)
-    : { level: "STANDBY", status: "No Targets Audited", color: "text-slate-300 border-navy-700 bg-navy-900" };
-  const validSslCount = scopedTargets.filter((t) => t.sslStatus === "Valid").length;
-  const tlsValidPct = hasTargets ? Math.round((validSslCount / scopedTargets.length) * 100) : 0;
+    : { level: "STANDBY", status: "No Recorded Posture", color: "text-slate-300 border-navy-700 bg-navy-900" };
+  const validSslCount = posture.validTls;
+  const tlsValidPct = posture.validTlsPercent ?? 0;
   const totalVulns = summary?.totalVulnerabilities ?? 0;
   const remediationRate =
     totalVulns > 0 && summary
       ? Math.round(((summary.resolvedVulnerabilities ?? 0) / totalVulns) * 100)
       : 0;
-  return { hasTargets, avgScore, grade, defconLevel, validSslCount, tlsValidPct, remediationRate };
+  return { hasTargets, avgScore, grade, defconLevel, validSslCount, tlsValidPct, remediationRate, recordedCount: posture.count };
 }
 
 export default function ReportsPage() {
@@ -320,6 +321,7 @@ export default function ReportsPage() {
     defconLevel,
     validSslCount,
     tlsValidPct,
+    recordedCount,
     remediationRate,
   } = computeReportPosture(scopedTargets, report?.summary);
 
@@ -361,7 +363,7 @@ export default function ReportsPage() {
             </div>
           </div>
           <div className="mt-3 grid grid-cols-4 gap-2 text-xs border border-slate-300 p-2.5 rounded bg-slate-50">
-            <div><span className="font-bold text-slate-800">Overall Grade:</span> Grade {grade} ({avgScore}/100)</div>
+            <div><span className="font-bold text-slate-800">Overall Grade:</span> {hasTargets ? `Grade ${grade} (${avgScore}/100)` : "Not assessed"}</div>
             <div><span className="font-bold text-slate-800">Perimeter Scope:</span> {report?.summary?.totalTargets ?? 0} Targets</div>
             <div><span className="font-bold text-slate-800">Active Findings:</span> {report?.summary?.activeVulnerabilities ?? 0}</div>
             <div><span className="font-bold text-slate-800">Remediation Rate:</span> {remediationRate}%</div>
@@ -598,16 +600,16 @@ export default function ReportsPage() {
                 <p>
                   {hasTargets ? (
                     <>
-                      During the continuous testing window, {BRAND.name} Autonomous Security Platform conducted non-disruptive dynamic probes across <strong>{report?.summary?.totalTargets ?? 0} monitored target domains</strong>. The global perimeter posture score stands at <strong>{avgScore}/100 (Letter Grade {grade})</strong>, reflecting rigorous adherence to secure transmission baselines and perimeter hygiene.
+                      Recorded posture for <strong>{recordedCount} of {scopedTargets.length} registered targets</strong> averages <strong>{avgScore}/100 (Grade {grade})</strong>. This is a stored score, not evidence of complete or independently verified security coverage.
                     </>
                   ) : (
                     <>
-                      No monitored targets are currently registered in this workspace. Register your first domain or API in Targets &amp; ASM to generate an empirical posture index, compliance rollup, and executive dossier.
+                      No recorded target posture is available in this scope. Registration alone does not assess security.
                     </>
                   )}
                 </p>
                 <p>
-                  A cumulative total of <strong>{report?.summary?.totalVulnerabilities ?? 0} findings</strong> were evaluated. Through automated regression verification and targeted remediation patch deployments, <strong>{report?.summary?.resolvedVulnerabilities ?? 0} issues have been successfully remediated and verified live</strong>, yielding an overall resolution efficacy rate of <strong>{remediationRate}%</strong>.
+                  A cumulative total of <strong>{report?.summary?.totalVulnerabilities ?? 0} findings</strong> were evaluated. <strong>{report?.summary?.resolvedVulnerabilities ?? 0} issues are marked resolved</strong>, yielding a recorded resolution rate of <strong>{remediationRate}%</strong>.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
@@ -622,17 +624,15 @@ export default function ReportsPage() {
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
                     <span className="text-slate-400 font-medium">Remediation Velocity</span>
                     <div className="text-lg font-bold text-emerald-400">{remediationRate}% Resolved</div>
-                    <span className="text-[10px] text-slate-500">Live verified via regression probes</span>
+                    <span className="text-[10px] text-slate-500">Based on recorded finding status</span>
                   </div>
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
                     <span className="text-slate-400 font-medium">Perimeter Resilience</span>
                     <div className={`text-lg font-bold ${tlsValidPct === 100 || scopedTargets.length === 0 ? "text-blue-400" : "text-amber-400"}`}>
-                      {scopedTargets.length === 0 ? "No Targets" : `${tlsValidPct}% TLS Valid`}
+                      {!hasTargets ? "Not assessed" : `${tlsValidPct}% TLS Valid`}
                     </div>
                     <span className="text-[10px] text-slate-500">
-                      {scopedTargets.length === 0
-                        ? "Add targets to evaluate TLS"
-                        : `${validSslCount}/${scopedTargets.length} targets with valid TLS`}
+                      {!hasTargets ? "No recorded TLS observations" : `${validSslCount}/${recordedCount} recorded targets with valid TLS`}
                     </span>
                   </div>
                 </div>
@@ -734,9 +734,9 @@ export default function ReportsPage() {
                           </span>
                         </td>
                         <td className="py-3.5 px-5 font-bold">
-                          <span className={getScoreColorClass(target.securityScore)}>
+                          {hasRecordedPosture(target) ? <span className={getScoreColorClass(target.securityScore)}>
                             {target.securityScore} / 100 ({getScoreGrade(target.securityScore)})
-                          </span>
+                          </span> : <span className="text-slate-400">Not assessed</span>}
                         </td>
                         <td className="py-3.5 px-5">
                           <Badge variant={getSslBadgeVariant(target.sslStatus)}>

@@ -187,6 +187,30 @@ async function resolveAndValidateDns(hostname: string): Promise<SsrfValidationRe
   }
 }
 
+/** Inventory registration is deliberately network-free. It does not establish ownership or reachability. */
+export function validateTargetRegistration(urlStr: string):
+  { valid: true; url: string; hostname: string } | { valid: false; error: string } {
+  try {
+    const trimmed = urlStr.trim();
+    const normalized = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { valid: false, error: "Only http and https protocols are permitted." };
+    }
+    if (parsed.username || parsed.password || /[\\\s]/.test(trimmed)) {
+      return { valid: false, error: "Credentials, whitespace and backslashes are not permitted in target URLs." };
+    }
+    const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
+    if (isBlockedHostname(hostname) || (net.isIP(hostname) !== 0 && isPrivateOrReservedIp(hostname))) {
+      return { valid: false, error: "Private or reserved target destinations are prohibited." };
+    }
+    // Keep the existing inventory URL identity for ordinary host/path input.
+    return { valid: true, url: normalized, hostname };
+  } catch {
+    return { valid: false, error: "Invalid target URL." };
+  }
+}
+
 /**
  * Validates a target URL against SSRF attacks before making network requests.
  */

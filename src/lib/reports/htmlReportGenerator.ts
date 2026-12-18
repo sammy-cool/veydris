@@ -1,3 +1,5 @@
+import { hasRecordedPosture } from "@/lib/domain/targetAssessment";
+
 export interface ReportDataPayload {
   generatedAt: string;
   platform: string;
@@ -311,7 +313,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
             <td><strong>${escapeHtml(t.name)}</strong></td>
             <td><code style="font-size:11px;">${escapeHtml(t.url)}</code></td>
             <td><span style="text-transform:capitalize;">${escapeHtml(t.environment)}</span></td>
-            <td><strong style="color:${getScoreColor(t.securityScore)};">${t.securityScore}/100</strong></td>
+            <td><strong style="color:${getScoreColor(t.securityScore)};">${hasRecordedPosture(t) ? `${t.securityScore}/100` : "Not assessed"}</strong></td>
             <td>${escapeHtml(t.sslStatus)}</td>
             <td>${t.vulnerabilities.length} findings</td>
           </tr>
