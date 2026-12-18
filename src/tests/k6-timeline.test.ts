@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseK6Timeline } from "@/lib/stress/k6Timeline";
+import { parseK6Timeline, readLiveK6Snapshot, watchK6Recording } from "@/lib/stress/k6Timeline";
 
 function point(metric: string, time: string, value: number) {
   return JSON.stringify({ type: "Point", metric, data: { time, value } });
@@ -21,5 +21,23 @@ describe("Recorded k6 performance timeline", () => {
     expect(() => parseK6Timeline("{}", 10)).toThrow();
     expect(() => parseK6Timeline(point("http_req_failed", first, 0.1), 10)).toThrow();
     expect(() => parseK6Timeline(point("vus", first, 10), 10)).toThrow();
+  });
+});
+
+describe("Local recording refresh", () => {
+  it("only consumes complete lines and waits for supported samples", async () => {
+    const line = point("http_reqs", first, 1);
+    const snapshot = await readLiveK6Snapshot(new Blob([line, "\n", line]), 10);
+    expect(snapshot.timeline?.windows[0].requests).toBe(1);
+    expect(snapshot.pendingBytes).toBe(line.length);
+    expect((await readLiveK6Snapshot(new Blob([line]), 10)).timeline).toBeNull();
+    await expect(readLiveK6Snapshot(new Blob(["{\n"]), 10)).rejects.toThrow("Invalid JSON");
+  });
+
+  it("stops rather than retrying a permission failure", async () => {
+    const update = await new Promise<string>((resolve) => {
+      watchK6Recording({ async getFile() { throw new DOMException("denied", "NotAllowedError"); } }, 10, (event) => resolve(event.kind));
+    });
+    expect(update).toBe("stopped");
   });
 });

@@ -119,16 +119,16 @@ function collect(text: string, size: number) {
     append(samples, point);
     buckets.set(key, samples);
   }
-  if (!buckets.size) throw new Error("No supported k6 metric samples found.");
   return { buckets, first, last };
 }
 
 /** Import a bounded snapshot. Empty windows mean no samples, not zero traffic. */
-export function parseK6Timeline(text: string, windowSeconds: TimelineWindowSeconds): K6Timeline {
+function parseSnapshot(text: string, windowSeconds: TimelineWindowSeconds): K6Timeline | null {
   if (!TIMELINE_WINDOWS.includes(windowSeconds)) throw new Error("Choose a supported window duration.");
   if (new TextEncoder().encode(text).byteLength > MAX_K6_TIMELINE_BYTES) throw new Error("Timeline exceeds the 5 MiB import limit.");
   const size = windowSeconds * 1000;
   const { buckets, first, last } = collect(text, size);
+  if (!buckets.size) return null;
   const start = Math.floor(first / size) * size;
   const end = Math.floor(last / size) * size;
   const length = (end - start) / size + 1;
@@ -138,4 +138,88 @@ export function parseK6Timeline(text: string, windowSeconds: TimelineWindowSecon
     return summarize(key, size, buckets.get(key) ?? emptySamples());
   });
   return { windowSeconds, firstSample: new Date(first).toISOString(), lastSample: new Date(last).toISOString(), windows };
+}
+
+/** Completed-file import still rejects recordings with no supported samples. */
+export function parseK6Timeline(text: string, windowSeconds: TimelineWindowSeconds): K6Timeline {
+  const timeline = parseSnapshot(text, windowSeconds);
+  if (!timeline) throw new Error("No supported k6 metric samples found.");
+  return timeline;
+}
+
+export interface LiveK6Snapshot {
+  timeline: K6Timeline | null;
+  readAt: string;
+  bytes: number;
+  pendingBytes: number;
+}
+
+/** Read only newline-terminated records: a writer may be halfway through a UTF-8 character. */
+export async function readLiveK6Snapshot(file: Blob, windowSeconds: TimelineWindowSeconds): Promise<LiveK6Snapshot> {
+  if (file.size > MAX_K6_TIMELINE_BYTES) throw new Error("Recording exceeds 5 MiB. Stop watching and use a bounded excerpt.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length > MAX_K6_TIMELINE_BYTES) throw new Error("Recording exceeds 5 MiB.");
+  const boundary = bytes.lastIndexOf(10) + 1;
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, boundary));
+  return { timeline: parseSnapshot(text, windowSeconds), readAt: new Date().toISOString(), bytes: bytes.length, pendingBytes: bytes.length - boundary };
+}
+
+export type LiveK6Update =
+  | { kind: "snapshot"; snapshot: LiveK6Snapshot }
+  | { kind: "retry"; message: string }
+  | { kind: "stopped"; message: string };
+
+export interface K6FileSource { getFile(): Promise<Blob> }
+export const LIVE_K6_POLL_MS = 5000;
+const MAX_READ_RETRIES = 3;
+
+function isReadRace(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "NotReadableError";
+}
+
+/** Single in-flight read, explicit cancellation, and bounded retries for concurrent writes. */
+export function watchK6Recording(source: K6FileSource, seconds: TimelineWindowSeconds, onUpdate: (update: LiveK6Update) => void, intervalMs = LIVE_K6_POLL_MS): () => void {
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastBytes = 0;
+  let retries = 0;
+
+  function stop() {
+    active = false;
+    clearTimeout(timer);
+  }
+
+  function readFailed(cause: unknown) {
+    if (isReadRace(cause) && retries < MAX_READ_RETRIES) {
+      retries += 1;
+      onUpdate({ kind: "retry", message: "Recording changed during the read. Last snapshot may be stale; retrying." });
+      return;
+    }
+    stop();
+    onUpdate({ kind: "stopped", message: "Unable to refresh the recording. Check file access, complete JSON records and the 5 MiB / window limits, then select it again." });
+  }
+
+  async function poll() {
+    try {
+      const file = await source.getFile();
+      if (!active) return;
+      if (file.size < lastBytes) {
+        stop();
+        onUpdate({ kind: "stopped", message: "The recording shrank. Select the new recording explicitly; previous evidence is not current." });
+        return;
+      }
+      const snapshot = await readLiveK6Snapshot(file, seconds);
+      if (!active) return;
+      lastBytes = snapshot.bytes;
+      retries = 0;
+      onUpdate({ kind: "snapshot", snapshot });
+    } catch (cause) {
+      if (!active) return;
+      readFailed(cause);
+    }
+    if (active) timer = setTimeout(() => { void poll(); }, intervalMs);
+  }
+
+  void poll();
+  return stop;
 }
