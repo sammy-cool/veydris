@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { LaunchScenarioAssessment } from "@/components/stress/LaunchScenarioAssessment";
 import { K6EvidenceImport } from "@/components/stress/K6EvidenceImport";
+import { K6TimelineReview } from "@/components/stress/K6TimelineReview";
 import { Button } from "@/components/ui/Button";
 import { evaluateLaunch, planLaunch, type LaunchPlan, type RunObservation } from "@/lib/stress/launchReadiness";
 
@@ -120,6 +121,7 @@ export function LaunchReadinessPlanner() {
           <p className="text-xs text-slate-400">References: <a className="text-brand-300 underline" href="https://grafana.com/docs/k6/latest/using-k6/thresholds/">k6 thresholds</a> · <a className="text-brand-300 underline" href="https://grafana.com/docs/k6/latest/testing-guides/load-testing-websites/">Website load testing</a> · <a className="text-brand-300 underline" href="https://sre.google/workbook/alerting-on-slos/">Google SRE on SLOs</a>.</p>
         </section>
         <LaunchScenarioAssessment plan={plan} />
+        <K6TimelineReview />
       </CardContent>
     </Card>
   );
