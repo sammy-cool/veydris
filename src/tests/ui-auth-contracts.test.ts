@@ -130,6 +130,33 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
     expect(getData.enabled).toBe(false);
   });
 
+  it("rejects scheduled execution without changing saved preferences", async () => {
+    const token = await createSignedSessionToken({
+      email: "admin-schedule-paused@veydris.local",
+      role: "ADMIN",
+      wid: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+    });
+    const headers = { "Content-Type": "application/json", cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${token}` };
+    const getRequest = () => new Request("http://localhost:3000/api/settings/schedule", { headers });
+    await scheduleGet(getRequest());
+    const where = { workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID };
+    const before = await prisma.scanSchedule.findUnique({ where });
+    for (const body of [{ frequency: "daily", enabled: true }, { enabled: false, triggerNow: true }, { frequency: "manual", triggerNow: true }]) {
+      const response = await schedulePost(new Request("http://localhost:3000/api/settings/schedule", {
+        method: "POST", headers, body: JSON.stringify(body),
+      }));
+      expect(response.status).toBe(409);
+      expect((await response.json()).code).toBe("SCHEDULE_EXECUTION_PAUSED");
+    }
+    const malformed = await schedulePost(new Request("http://localhost:3000/api/settings/schedule", {
+      method: "POST", headers, body: JSON.stringify({ enabled: false, triggerNow: "true" }),
+    }));
+    expect(malformed.status).toBe(400);
+    expect(await prisma.scanSchedule.findUnique({ where })).toEqual(before);
+    const response = await scheduleGet(getRequest());
+    expect(await response.json()).toMatchObject({ enabled: false, executionAvailable: false, reason: "SCHEDULE_EXECUTION_PAUSED" });
+  });
+
   it("returns workspace claims in /api/auth/recovery session response for invited/reset users", async () => {
     const email = `recovery-ws-${Date.now()}@example.com`;
     const workspace = await prisma.workspace.create({

@@ -60,12 +60,6 @@ interface ApiKeyItem {
   lastUsed: string;
 }
 
-function getCronScheduleString(scanSchedule: string): string {
-  if (scanSchedule === "6h") return "0 */6 * * *";
-  if (scanSchedule === "weekly") return "0 0 * * 0";
-  return "0 0 * * *"; // daily
-}
-
 function getCiPlatformFileName(platform: string): string {
   if (platform === "github") return ".github/workflows/veydris-dast-gate.yml";
   if (platform === "gitlab") return ".gitlab-ci.yml";
@@ -157,15 +151,6 @@ curl -s -X POST "${instanceUrl}/api/scans?wait=true" \\
   -H "Content-Type: application/json" \\
   -d '{"targetUrl": "${BRAND.productionUrl}", "profile": "${ciProfile}", "mockMode": false}' \\
   | jq '{status: .status, score: .newSecurityScore, findings: .findingsCount}'
-`;
-}
-
-function buildCronSnippet(scanSchedule: string, instanceUrl = BRAND.productionUrl): string {
-  const cronTime = getCronScheduleString(scanSchedule);
-
-  return `# Crontab Configuration (Run via crontab -e on Linux / Docker Host)
-# Autonomous Veydris Security Audit (${scanSchedule} schedule)
-${cronTime} curl -s -X POST "${instanceUrl}/api/scans" -H "Authorization: Bearer <VEYDRIS_API_KEY>" -H "Content-Type: application/json" -d '{"targetUrl":"${BRAND.productionUrl}","profile":"FULL_DAST"}' > /dev/null 2>&1
 `;
 }
 
@@ -762,7 +747,6 @@ export default function SettingsPage() {
   // Scheduled Audit State
   const [scanSchedule, setScanSchedule] = useState("manual");
   const [scheduleSaved, setScheduleSaved] = useState(false);
-  const [copiedCron, setCopiedCron] = useState(false);
 
   // SonarQube & SonarCloud Integration State
   const [sonarServerUrl, setSonarServerUrl] = useState("https://sonarcloud.io");
@@ -1032,7 +1016,7 @@ export default function SettingsPage() {
         return;
       }
       if (data?.frequency) {
-        setScanSchedule(data.frequency);
+        setScanSchedule(data.configuredEnabled ? data.configuredFrequency : "manual");
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
@@ -1134,7 +1118,6 @@ export default function SettingsPage() {
   };
 
   const getCiSnippet = () => buildCiSnippet(selectedCiPlatform, ciProfile, ciFailOn, instanceOrigin);
-  const getCronSnippet = () => buildCronSnippet(scanSchedule, instanceOrigin);
 
   const handleAddTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1869,71 +1852,26 @@ export default function SettingsPage() {
           />
         )}
 
-        {/* Scheduled Headless Continuous Audits */}
+        {/* Scheduled execution is intentionally paused; retain saved preferences. */}
         <Card>
           <CardHeader>
             <div>
               <CardTitle className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-emerald-400" />
-                Scheduled Continuous Auditing &amp; Cron Engine
+                <Calendar className="w-4 h-4 text-slate-400" />
+                Scheduled scans
               </CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">
-                Automatically trigger autonomous vulnerability re-probes without manual intervention.
+                Automatic execution is paused until durable target authorization and network safety are verified.
               </p>
             </div>
-            {scheduleSaved && (
-              <Badge variant="success">Schedule Saved!</Badge>
-            )}
+            <Badge variant="neutral">Paused</Badge>
           </CardHeader>
-          <CardContent className="p-5 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Automated Audit Frequency</label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { key: "manual", label: "Manual Only" },
-                    { key: "6h", label: "Every 6 Hours" },
-                    { key: "daily", label: "Daily (00:00)" },
-                    { key: "weekly", label: "Weekly (Sun)" },
-                  ].map((freq) => (
-                    <button
-                      key={freq.key}
-                      type="button"
-                      disabled={!canOperate}
-                      onClick={() => handleSaveSchedule(freq.key)}
-                      className={`py-2 px-2.5 rounded-lg text-xs font-medium border text-center transition-all ${
-                        scanSchedule === freq.key
-                          ? "bg-brand-600 border-brand-500 text-white font-semibold shadow-sm"
-                          : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                      } ${!canOperate ? "opacity-60 cursor-not-allowed" : ""}`}
-                    >
-                      {freq.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-slate-300">Linux / Docker Crontab One-Liner</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void copyTextToClipboard(getCronSnippet());
-                      setCopiedCron(true);
-                      setTimeout(() => setCopiedCron(false), 2000);
-                    }}
-                    className="text-[11px] text-brand-400 hover:text-brand-300 flex items-center gap-1"
-                  >
-                    {copiedCron ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedCron ? "Copied Crontab!" : "Copy Crontab"}</span>
-                  </button>
-                </div>
-                <pre className="p-2.5 rounded-lg bg-navy-950 border border-navy-800 text-[11px] font-mono text-emerald-300 overflow-x-auto whitespace-pre leading-relaxed">
-                  {getCronSnippet()}
-                </pre>
-              </div>
-            </div>
+          <CardContent className="p-5 space-y-3">
+            <p className="text-sm text-slate-300">Saved preference: {scanSchedule === "manual" ? "Manual only" : scanSchedule}. No automatic scan will run from this preference.</p>
+            <Button variant="outline" disabled={!canOperate || scanSchedule === "manual"} onClick={() => handleSaveSchedule("manual")}>
+              Set manual only
+            </Button>
+            {scheduleSaved && <p role="status" className="text-sm text-emerald-400">Manual-only preference saved.</p>}
           </CardContent>
         </Card>
 

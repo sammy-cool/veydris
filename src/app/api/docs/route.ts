@@ -415,8 +415,8 @@ export async function GET() {
         post: { summary: "Create, Toggle, or Delete Custom Rule", description: "Mutates custom scanner policies (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Updated custom rules" } } },
       },
       "/api/settings/schedule": {
-        get: { summary: "Get Continuous Scan Schedule", description: "Returns workspace cron cadence (manual, 6h, daily, weekly) and due target count.", tags: ["Settings & Administration"], responses: { "200": { description: "Schedule configuration" } } },
-        post: { summary: "Update Schedule & Trigger Due Scans", description: "Configures automated scanning cadence or triggers an immediate pass via triggerNow: true.", tags: ["Settings & Administration"], responses: { "200": { description: "Saved schedule" } } },
+        get: { summary: "Get Continuous Scan Schedule", description: "Returns saved workspace preference and effective paused execution state.", tags: ["Settings & Administration"], responses: { "200": { description: "Schedule configuration" } } },
+        post: { summary: "Disable Schedule", description: "Saves a disabled schedule. Automatic enablement and immediate triggers return 409 while execution is paused.", tags: ["Settings & Administration"], responses: { "200": { description: "Saved disabled schedule" }, "409": { description: "Scheduled execution paused" } } },
       },
       "/api/settings/team": {
         get: { summary: "List Workspace Team Members", description: "Returns workspace members, roles, suspension status, and 2FA enrollment.", tags: ["Settings & Administration"], responses: { "200": { description: "Members array" } } },

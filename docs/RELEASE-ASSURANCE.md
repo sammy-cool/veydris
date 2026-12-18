@@ -1,12 +1,12 @@
 # Release assurance ledger
 
-This ledger tracks outstanding acceptance criteria after Patch 34. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
+This ledger tracks outstanding acceptance criteria after Patch 35. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
 
 | Priority | Boundary | Current implementation / remaining acceptance |
 | --- | --- | --- |
 | P0 | Public outbound execution | Unrestricted public live execution is not established safe. Before enabling it, enforce explicit target authorization, connection-bound destination validation and deny-by-default egress; review HTTP, DNS, TLS, WebSocket, webhook and other transports. |
 | P0 | Initial target registration | Review automatic probes before worker admission, including synthetic-mode requests. Synthetic evidence must not trigger live requests or be mixed with measured findings. |
-| P0 | Scheduled execution | Revalidate schedule authorization and target scope at execution, prevent stale/duplicate runs, and verify scheduler ownership and stop semantics. |
+| P0 | Scheduled execution | Patch 35 removes automatic scan execution (including mock-mode persistence), preserves saved preferences and rejects enable/trigger requests. Before re-enabling, establish durable authorization, target scope, stale/duplicate-run protection and scheduler ownership/stop semantics; verify runtime. Existing webhook retry processing remains separate and unverified. |
 | P0 | Active execution | Patch 34 adds bounded principal/scope checks and cooperative cancellation for request-originated jobs; verify actual Prisma/route behavior, all transport cancellation and race limits. |
 | P0 | Completion and isolation | Verify scoped transaction rollback and stale-job protection, cross-workspace read/write isolation, session/API key revocation and webhook delivery boundaries with actual database tests. |
 | P0 | Stream lifecycle | Verify workspace and scan-progress revocation, slow-reader disconnect, terminal-state reconciliation and reconnect behavior end to end. |

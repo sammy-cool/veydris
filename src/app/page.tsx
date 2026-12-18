@@ -439,7 +439,7 @@ export default function LandingPage() {
                 <div className="space-y-3 text-xs text-slate-300">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Scheduled scans while your instance is running</span>
+                    <span>Manual scan workflow; automatic schedules paused</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />

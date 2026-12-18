@@ -105,9 +105,9 @@ describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
     expect(res.targetsScanned).toEqual([]);
   });
 
-  it("should trigger automated scan when target is due and schedule is enabled", async () => {
+  it("should preserve enabled schedules without creating jobs or mutating target posture while paused", async () => {
     await prisma.scanSchedule.deleteMany();
-    await prisma.scanSchedule.create({
+    const schedule = await prisma.scanSchedule.create({
       data: {
         frequency: "daily",
         enabled: true,
@@ -126,12 +126,16 @@ describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
     });
 
     try {
-      const res = await triggerScheduledAuditsIfDue({ mockMode: true });
-      expect(res.scansTriggered).toBeGreaterThanOrEqual(1);
-      expect(res.targetsScanned).toContain(target.name);
-
+      const res = await triggerScheduledAuditsIfDue();
+      expect(res.scansTriggered).toBe(0);
+      expect(res.executionAvailable).toBe(false);
+      expect(res.targetsScanned).toEqual([]);
       const updated = await prisma.target.findUnique({ where: { id: target.id } });
-      expect(updated?.lastScannedAt).not.toBeNull();
+      expect(updated?.lastScannedAt).toBeNull();
+      expect(updated?.securityScore).toBe(target.securityScore);
+      expect(await prisma.scanJob.count({ where: { targetId: target.id } })).toBe(0);
+      expect(await prisma.vulnerability.count({ where: { targetId: target.id } })).toBe(0);
+      expect(await prisma.scanSchedule.findUnique({ where: { id: schedule.id } })).toEqual(schedule);
     } finally {
       await prisma.scanJob.deleteMany({ where: { targetId: target.id } });
       await prisma.vulnerability.deleteMany({ where: { targetId: target.id } });

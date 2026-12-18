@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
-import { triggerScheduledAuditsIfDue } from "@/lib/scheduler/cronEngine";
+import {
+  describePausedSchedule,
+  isScheduleExecutionRequested,
+  SCHEDULE_PAUSED_CODE,
+  SCHEDULE_PAUSED_MESSAGE,
+} from "@/lib/scheduler/schedulePolicy";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 import {
   getOrCreateScanSchedule,
   upsertScanScheduleAtomic,
-  countTargetsDueBefore,
 } from "@/lib/repositories/settingsRepository";
 
 const frequencySchema = z.enum(["manual", "6h", "daily", "weekly"]);
@@ -20,23 +24,7 @@ export async function GET(req: Request) {
 
     const schedule = await getOrCreateScanSchedule(rbac.auth.workspaceId);
 
-    // Check count of targets due
-    const windowHoursMap: Record<string, number> = {
-      "6h": 6,
-      daily: 24,
-      weekly: 168,
-    };
-    const maxHours = windowHoursMap[schedule.frequency] || 24;
-    const cutoffTime = new Date(Date.now() - maxHours * 3600 * 1000);
-
-    const targetsDueCount = await countTargetsDueBefore(cutoffTime, rbac.auth.workspaceId);
-
-    return NextResponse.json({
-      frequency: schedule.enabled ? schedule.frequency : "manual",
-      enabled: schedule.enabled,
-      lastRunAt: schedule.lastRunAt?.toISOString() || null,
-      targetsDueCount,
-    });
+    return NextResponse.json(describePausedSchedule(schedule));
   } catch {
     return NextResponse.json({ error: "Failed to load scan schedule" }, { status: 500 });
   }
@@ -72,26 +60,25 @@ export async function POST(req: Request) {
     if (typeof enabled !== "boolean") {
       return NextResponse.json({ error: "'enabled' must be a boolean." }, { status: 400 });
     }
-    let safeEnabled = enabled;
-    if (isManualMode) {
-      safeEnabled = false;
+    if (typeof triggerNow !== "boolean") {
+      return NextResponse.json({ error: "'triggerNow' must be a boolean." }, { status: 400 });
+    }
+    if (isScheduleExecutionRequested(enabled, isManualMode, triggerNow)) {
+      return NextResponse.json({ error: SCHEDULE_PAUSED_MESSAGE, code: SCHEDULE_PAUSED_CODE }, { status: 409 });
     }
 
     const schedule = await upsertScanScheduleAtomic({
       workspaceId: rbac.auth.workspaceId,
       frequency: safeFrequency,
-      enabled: safeEnabled,
+      enabled: false,
     });
-
-    let auditExecution = null;
-    if (triggerNow === true) {
-      auditExecution = await triggerScheduledAuditsIfDue({ workspaceId: rbac.auth.workspaceId });
-    }
 
     return NextResponse.json({
       success: true,
       schedule,
-      auditExecution,
+      auditExecution: null,
+      executionAvailable: false,
+      reason: SCHEDULE_PAUSED_CODE,
     });
   } catch {
     return NextResponse.json({ error: "Failed to update scan schedule" }, { status: 500 });

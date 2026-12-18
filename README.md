@@ -233,7 +233,7 @@ src/
 │   ├── repositories/     # Clean Architecture Prisma data-access & score recalculation repositories
 │   ├── reports/          # Multi-framework compliance dossiers (SARIF, HTML, Markdown)
 │   ├── scanner/          # DAST crawler, Nuclei YAML, OWASP, TLS, SSRF OAST, CORS PoC, CycloneDX SBOM
-│   ├── scheduler/        # Continuous scheduled scan daemon & log retention pruner
+│   ├── scheduler/        # Webhook retry daemon & log retention pruner (scheduled scans paused)
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
