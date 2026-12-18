@@ -59,8 +59,6 @@ function getMitreStatusBadge(status: "PROTECTED" | "PARTIALLY_SHIELDED" | "EXPOS
 }
 
 export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreatScorecardCardProps) {
-  const isSecure = scorecard.securityPostureGrade === "SECURE_HARDENED";
-
   return (
     <Card className="border-brand-500/40 bg-navy-900/70">
       <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -70,7 +68,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
             <CardTitle>Cyber Attack &amp; Threat Defense Scorecard (BAS)</CardTitle>
           </div>
           <p className="text-xs text-slate-400">
-            Automated Breach &amp; Attack Simulation verifying WAF rule efficacy against active exploits
+            Illustrative outcome categories; this scorecard does not establish actual defense effectiveness.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -78,9 +76,9 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
             variant={scorecard.telemetryMode === "LIVE_WIRE" ? "success" : "primary"}
             className="text-[11px]"
           >
-            {scorecard.telemetryMode === "LIVE_WIRE" ? "LIVE WIRE TELEMETRY" : "CALIBRATED MODEL"}
+            {scorecard.telemetryMode === "LIVE_WIRE" ? "LIVE WIRE TELEMETRY" : "ILLUSTRATIVE MODEL"}
           </Badge>
-          <span className="text-xs text-slate-400">Perimeter Posture:</span>
+          <span className="text-xs text-slate-400">Model outcome:</span>
           <span
             className={`text-xs font-bold px-2.5 py-1 rounded-md border ${getPostureBadge(
               scorecard.securityPostureGrade
@@ -99,7 +97,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
               {scorecard.deflectionRatePct}%
             </div>
             <span className="text-[10px] text-slate-500">
-              {isSecure ? "All attack vectors neutralized" : "Perimeter gaps detected"}
+              Model-assigned ratio, not a verified block rate
             </span>
           </div>
 
@@ -132,7 +130,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span className="text-emerald-400">0 Leaks</span>
+                  <span className="text-emerald-400">0 modelled bypasses</span>
                 </>
               )}
             </div>
@@ -144,7 +142,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
         <div className="space-y-2">
           <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
             <Lock className="w-3.5 h-3.5 text-brand-400" />
-            <span>MITRE ATT&amp;CK Enterprise Defense Mapping</span>
+            <span>Illustrative MITRE ATT&amp;CK references (not coverage verification)</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {scorecard.mitreCoverage.map((m) => (

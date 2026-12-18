@@ -15,6 +15,10 @@ export default function DocsPage() {
         <p><Link href={PUBLIC_PAGES.scanning.path}>Run a security assessment</Link> to understand the differences between DAST, SAST and SBOM auditing, review evidence, and track remediation.</p>
       </section>
       <section>
+        <h2>Launch readiness and performance</h2>
+        <p>The console includes a planner that translates expected traffic into a request-rate target and evaluates supplied test measurements against your chosen latency, success and duration criteria. Start with an authorized staging test. See <a href="https://grafana.com/docs/k6/latest/testing-guides/load-testing-websites/">k6 website load-testing guidance</a> and the <a href={`${BRAND.githubRepoUrl}/blob/main/docs/PRODUCT-EVIDENCE.md`}>measurement and evidence guide</a>. Offline threat-model results are illustrative, not measurements of your website.</p>
+      </section>
+      <section>
         <h2>API and automation</h2>
         <p>The REST API uses session authentication or supported API keys. Use the <a href="/api/docs">OpenAPI JSON specification</a> for endpoint contracts. The CLI supports code analysis and dynamic scans from a local checkout. The <a href={`${BRAND.githubRepoUrl}#drop-in-github-code-scanning-sarif-v210`}>repository guide</a> documents SARIF exports for CI.</p>
       </section>

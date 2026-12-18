@@ -141,6 +141,7 @@ describe("API Route Integration, RBAC, Validation & Security Matrix", () => {
     );
     expect(r1.status).toBe(200);
     const baseline = await r1.json();
+    expect(baseline.evidenceMode).toBe("MODELLED");
 
     // Step 2: Canary A/B comparison using current rps + latency fields!
     const r2 = await POST(
@@ -174,6 +175,17 @@ describe("API Route Integration, RBAC, Validation & Security Matrix", () => {
       })
     );
     expect(r413.status).toBe(413);
+  });
+
+  it("rejects active stress execution before contacting the target", async () => {
+    const opTok = await createSignedSessionToken({ email: "op@veydris.test", role: "OPERATOR" });
+    const { POST } = await import("@/app/api/stress-test/route");
+    const response = await POST(new Request("http://localhost/api/stress-test", {
+      method: "POST", headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
+      body: JSON.stringify({ targetUrl: "https://example.test", mockMode: false }),
+    }));
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toContain("Active traffic execution is unavailable");
   });
 
   it("covers GET/POST /api/targets/subdomains, TOTP replay eviction, and 2FA status permissions", async () => {

@@ -13,11 +13,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Download,
-  ChevronDown,
-  ChevronUp,
-  Cpu,
   TrendingUp,
-  Sliders,
   Globe,
   Flame,
   GitCompare,
@@ -46,29 +42,28 @@ import {
   GeoRegion,
 } from "@/lib/stress/types";
 import { exportResilienceDossierMarkdown } from "@/lib/stress/dossierExport";
-import { ErrorBudgetCard } from "@/components/stress/ErrorBudgetCard";
-import { AutoscalingCooldownCard } from "@/components/stress/AutoscalingCooldownCard";
 import { CanaryComparisonCard } from "@/components/stress/CanaryComparisonCard";
 import { TelemetryLogsViewer } from "@/components/stress/TelemetryLogsViewer";
+import { LaunchReadinessPlanner } from "@/components/stress/LaunchReadinessPlanner";
 import { CyberThreatScorecardCard } from "@/components/stress/CyberThreatScorecardCard";
 
 function getDefenseStatus(waf403: number, rateLimitEnforced: boolean) {
   if (waf403 > 0) {
     return {
-      text: "WAF Bot Shield Active",
+      text: "Modelled 403 outcome",
       classes: "text-sm font-bold text-emerald-400 flex items-center gap-1.5",
       isSafe: true,
     };
   }
   if (rateLimitEnforced) {
     return {
-      text: "WAF Defending (429 Active)",
+      text: "Modelled 429 outcome",
       classes: "text-sm font-bold text-emerald-400 flex items-center gap-1.5",
       isSafe: true,
     };
   }
   return {
-    text: "Unrestricted (High Risk)",
+    text: "No modelled limiting signal",
     classes: "text-sm font-bold text-amber-400 flex items-center gap-1.5",
     isSafe: false,
   };
@@ -86,24 +81,6 @@ function getProbeStatusClass(code: number): string {
   return "text-amber-400";
 }
 
-function getCapacityGradeBadge(grade: string) {
-  switch (grade) {
-    case "A+":
-      return "bg-emerald-500/20 text-emerald-400 border-emerald-500/40";
-    case "A":
-      return "bg-brand-500/20 text-brand-400 border-brand-500/40";
-    case "B":
-      return "bg-sky-500/20 text-sky-400 border-sky-500/40";
-    case "C":
-      return "bg-amber-500/20 text-amber-400 border-amber-500/40";
-    case "D":
-      return "bg-orange-500/20 text-orange-400 border-orange-500/40";
-    case "F":
-    default:
-      return "bg-rose-500/20 text-rose-400 border-rose-500/40";
-  }
-}
-
 const TRAFFIC_PATTERNS: {
   id: TrafficPattern;
   name: string;
@@ -119,8 +96,8 @@ const TRAFFIC_PATTERNS: {
   {
     id: "SPIKE_BURST",
     name: "Spike Surge",
-    tagline: "3x Surge at midpoint",
-    description: "Evaluates buffer resilience and autoscaling recovery during sudden peak bursts.",
+    tagline: "Higher modelled load at midpoint",
+    description: "Illustrates a burst-shaped model; does not measure scaling or recovery.",
   },
   {
     id: "STEP_RAMP_UP",
@@ -145,50 +122,50 @@ const ATTACK_VECTORS: {
   {
     id: "SQLI_INJECTION_FLOOD",
     name: "SQLi Injection Storm",
-    tagline: "Live SQL injection probes",
-    description: "Multi-vector SQL syntax injections (Union, Blind Time-Delay, Error-based) to verify WAF filtering & ORM safety.",
+    tagline: "Illustrative injection scenario",
+    description: "Modelled injection outcomes; no input validation or WAF verification.",
   },
   {
     id: "XSS_POLYGLOT_STORM",
     name: "XSS & Polyglot Flood",
     tagline: "Context escape & script tags",
-    description: "Dispatches script tags, SVG onload, and polyglot context-escapes to test CSP policies and input sanitizers.",
+    description: "Illustrative script-injection scenario; no browser or CSP verification.",
   },
   {
     id: "BRUTE_FORCE_CREDENTIAL_STUFFING",
     name: "Credential Stuffing & Brute Force",
     tagline: "High-velocity auth attacks",
-    description: "Rapid dictionary brute force with rotating scanner User-Agents (Hydra, sqlmap) to trigger 429 rate limiters.",
+    description: "Modelled authentication-abuse outcomes; no authentication requests.",
   },
   {
     id: "PORT_SCAN_RECON_FLOOD",
     name: "Port Scan Recon Sweep",
     tagline: "TCP discovery & service probe",
-    description: "Reconnaissance scan across web, database, and admin ports (8080, 5432, 6379) to uncover exposed perimeter assets.",
+    description: "Illustrative discovery scenario; no ports are contacted.",
   },
   {
     id: "CACHE_BUST_ORIGIN",
     name: "Cache-Busting Origin Penetration",
-    tagline: "Bypasses CDN Edge cache",
-    description: "Injects high-entropy query parameters (?_cb=uuid) and Pragma headers to force origin penetration.",
+    tagline: "Cache scenario (model)",
+    description: "Hypothetical cache-related load; no cache behavior measured.",
   },
   {
     id: "SLOWLORIS_CONNECTION_DRAIN",
     name: "Slowloris Connection Drain",
     tagline: "Thread & TCP socket exhaustion",
-    description: "Slow-drip partial headers and delayed bodies to exhaust server connection pools and worker threads.",
+    description: "Illustrative slow-connection scenario; no sockets opened.",
   },
   {
     id: "HTTP2_RAPID_RESET_EMULATION",
     name: "HTTP/2 Rapid Reset Emulation",
     tagline: "CVE-2023-44487 stream reset",
-    description: "Emulates high-velocity stream multiplexing and RST_STREAM resets to overwhelm protocol state engines.",
+    description: "Illustrative protocol scenario; no HTTP/2 frames are sent.",
   },
   {
     id: "STANDARD_FLOOD",
     name: "Standard L7 Volumetric",
     tagline: "High-frequency concurrency",
-    description: "Standard HTTP requests distributed evenly across concurrent worker routines.",
+    description: "Synthetic request counts under an assumed worker profile.",
   },
 ];
 
@@ -197,16 +174,16 @@ const GEO_REGIONS: {
   name: string;
   rtt: string;
 }[] = [
-  { id: "GLOBAL_MIX", name: "Global Mesh (Weighted)", rtt: "~65ms avg" },
+  { id: "GLOBAL_MIX", name: "Global Mesh (Weighted)", rtt: "Synthetic offsets" },
   { id: "US_EAST", name: "US East (N. Virginia)", rtt: "22ms RTT" },
   { id: "EU_WEST", name: "EU West (Frankfurt)", rtt: "82ms RTT" },
   { id: "AP_SOUTH", name: "AP South (Mumbai)", rtt: "152ms RTT" },
 ];
 
 const TARGET_SLAS = [
-  { value: 99.0, label: "99.0% SLA (Standard Non-Critical)" },
-  { value: 99.9, label: "99.9% SLA (Three Nines - Production Tier)" },
-  { value: 99.99, label: "99.99% SLA (Four Nines - High Availability)" },
+  { value: 99.0, label: "99.0% model target" },
+  { value: 99.9, label: "99.9% model target" },
+  { value: 99.99, label: "99.99% model target" },
 ];
 
 function StressTestContent() {
@@ -226,12 +203,7 @@ function StressTestContent() {
   const [geoRegion, setGeoRegion] = useState<GeoRegion>("GLOBAL_MIX");
   const [targetSla, setTargetSla] = useState(99.9);
   const [baselineResult, setBaselineResult] = useState<StressTestResult | null>(null);
-  const [isLiveTraffic, setIsLiveTraffic] = useState(true);
-  const [wafEvasion, setWafEvasion] = useState(true);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [httpMethod, setHttpMethod] = useState<"GET" | "POST" | "HEAD">("GET");
-  const [customHeaders, setCustomHeaders] = useState("");
-  const [customPayload, setCustomPayload] = useState("");
+  const [wafEvasion, setWafEvasion] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [result, setResult] = useState<StressTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -277,17 +249,6 @@ function StressTestContent() {
       return;
     }
 
-    let parsedHeaders: Record<string, string> | undefined = undefined;
-    if (customHeaders.trim()) {
-      try {
-        parsedHeaders = JSON.parse(customHeaders);
-      } catch {
-        setError("Invalid JSON format in Custom Headers. Please provide valid JSON.");
-        setIsRunning(false);
-        return;
-      }
-    }
-
     try {
       const res = await fetch("/api/stress-test", {
         method: "POST",
@@ -300,10 +261,7 @@ function StressTestContent() {
           attackVector,
           geoRegion,
           targetSla,
-          httpMethod,
-          headers: parsedHeaders,
-          payload: customPayload.trim() || undefined,
-          mockMode: !isLiveTraffic,
+          mockMode: true,
           wafEvasion,
           baselineResult: baselineResult || undefined,
         }),
@@ -350,25 +308,26 @@ function StressTestContent() {
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
-        title="Cyber Attack & Threat Simulation Engine (BAS & Chaos)"
-        description="Autonomous Breach & Attack Simulation (BAS) engine: Live SQL Injection, XSS Polyglot storms, Brute Force attacks, and Port Recon to test WAF rules and perimeter resilience"
+        title="Launch readiness & traffic simulation"
+        description="Plan expected demand, evaluate real test observations and explore a separate offline threat model."
         glossaryKey="bas"
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
         <div className="p-3 rounded-xl bg-amber-950/25 border border-amber-500/25 text-xs text-slate-300">
-          <strong className="text-amber-300">Authorized Target Safety Notice:</strong> Live traffic bursts are server-capped (max 100 concurrent workers / 60s) and SSRF-filtered. Execute only against endpoints you own or hold permission to test.
+          <strong className="text-amber-300">Evidence boundary:</strong> The planner evaluates data you supply. The separate threat model generates illustrative data only. Active network traffic execution is unavailable through this console.
         </div>
+        <LaunchReadinessPlanner />
         {/* Simulation Configuration Card */}
         <Card className="border-brand-500/20">
           <CardHeader>
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Zap className="w-4 h-4 text-brand-400" />
-                Cyber Threat Vector &amp; Adversary Emulation Parameters
+                Offline threat-model demonstration
               </CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">
-                Simulate active exploits (SQLi, XSS, Brute Force, Port Sweeps) or volumetric DoS floods to validate WAF defenses and incident detection.
+                Explore illustrative scenarios. These values are generated by a model, not observed target behavior.
               </p>
             </div>
             <Badge variant="INFO">Breach &amp; Attack Simulation (BAS)</Badge>
@@ -500,7 +459,7 @@ function StressTestContent() {
               <div className="space-y-2">
                 <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
                   <Flame className="w-3.5 h-3.5 text-orange-400" />
-                  Layer 7 DDoS &amp; Origin Penetration Vector
+                  Illustrative scenario
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   {ATTACK_VECTORS.map((v) => {
@@ -553,7 +512,7 @@ function StressTestContent() {
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-emerald-400" />
-                    Target SLO / SLA Threshold (Google SRE Model)
+                    Example model success objective
                   </label>
                   <select
                     value={targetSla}
@@ -569,113 +528,17 @@ function StressTestContent() {
                 </div>
               </div>
 
-              {/* Traffic Mode Selector */}
-              <div className="space-y-1.5 pt-1">
-                <label className="text-xs font-medium text-slate-300">Execution Mode</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsLiveTraffic(false)}
-                    className={`p-2.5 rounded-lg border text-left transition-all ${
-                      !isLiveTraffic
-                        ? "bg-brand-600/15 border-brand-500 text-white font-semibold"
-                        : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    <div className="text-xs">Calibrated Heuristic Simulation</div>
-                    <div className="text-[10px] text-slate-400 font-normal">Calculates percentile curves & rate limits offline</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsLiveTraffic(true)}
-                    className={`p-2.5 rounded-lg border text-left transition-all ${
-                      isLiveTraffic
-                        ? "bg-emerald-500/15 border-emerald-500 text-emerald-300 font-semibold"
-                        : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    <div className="text-xs">Live HTTP Concurrency Flood</div>
-                    <div className="text-[10px] text-slate-400 font-normal">Dispatches real concurrent HTTP requests over the network</div>
-                  </button>
-                </div>
-              </div>
-
-              {/* Advanced HTTP Accordion Toggle */}
-              <div className="border border-navy-800 rounded-lg overflow-hidden bg-navy-950/60">
-                <button
-                  type="button"
-                  onClick={() => setShowAdvanced(!showAdvanced)}
-                  className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-slate-300 hover:text-white transition-colors"
-                >
-                  <div className="flex items-center gap-2">
-                    <Sliders className="w-3.5 h-3.5 text-brand-400" />
-                    <span>Advanced HTTP Method &amp; Custom Payload Parameters</span>
-                  </div>
-                  {showAdvanced ? (
-                    <ChevronUp className="w-4 h-4 text-slate-400" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-400" />
-                  )}
-                </button>
-
-                {showAdvanced && (
-                  <div className="p-4 border-t border-navy-800 space-y-4 bg-navy-950">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div>
-                        <label className="text-[11px] font-medium text-slate-400 block mb-1">
-                          HTTP Method
-                        </label>
-                        <select
-                          value={httpMethod}
-                          onChange={(e) => setHttpMethod(e.target.value as "GET" | "POST" | "HEAD")}
-                          className="w-full h-9 px-3 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
-                        >
-                          <option value="GET">GET</option>
-                          <option value="POST">POST</option>
-                          <option value="HEAD">HEAD</option>
-                        </select>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="text-[11px] font-medium text-slate-400 block mb-1">
-                          Custom Headers (JSON Object)
-                        </label>
-                        <input
-                          type="text"
-                          value={customHeaders}
-                          onChange={(e) => setCustomHeaders(e.target.value)}
-                          placeholder='{"Authorization": "Bearer token", "X-Custom": "val"}'
-                          className="w-full h-9 px-3 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-                        />
-                      </div>
-                    </div>
-
-                    {httpMethod === "POST" && (
-                      <div>
-                        <label className="text-[11px] font-medium text-slate-400 block mb-1">
-                          Request Body Payload (JSON / Text)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={customPayload}
-                          onChange={(e) => setCustomPayload(e.target.value)}
-                          placeholder='{"action": "stress_probe", "timestamp": 123}'
-                          className="w-full p-2.5 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <p className="text-sm text-slate-300">Illustrative offline simulation — model values only; no HTTP requests are sent to the target.</p>
 
               {/* WAF Evasion & Payload Encoding Mutation Toggle */}
               <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-between gap-4">
                 <div className="space-y-0.5">
                   <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-brand-400" />
-                    <span>WAF Evasion &amp; Payload Encoding Mutations</span>
+                    <span>Include additional model outcomes</span>
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    Probes perimeter inspection resilience against double-encoding (%2527), mixed-casing (uNiOn), loopback IP spoofing, and Unicode bypasses.
+                    Include illustrative outcomes in the model; this does not evaluate actual perimeter controls.
                   </p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -692,7 +555,7 @@ function StressTestContent() {
 
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-navy-800">
                 <span className="text-xs text-slate-400">
-                  Estimated Load: ~<strong className="text-white">{concurrency * 8 * durationSec}</strong> HTTP probes
+                  Model inputs: {concurrency} workers · {durationSec}s simulated window
                   {!canOperate && " • AUDITOR (Read-Only)"}
                 </span>
                 <Button
@@ -733,11 +596,12 @@ function StressTestContent() {
         {/* Live Simulation Results Section */}
         {result && result.totalRequests !== undefined && result.latency && (
           <div className="space-y-6">
+            <p className="rounded-lg border border-amber-500/30 bg-amber-950/25 p-4 text-sm text-amber-200">Model output only — not live telemetry, measured capacity, confirmed defense, or a launch decision. Use the planner above with real observations.</p>
             {/* Canary A/B Actions & Comparison */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-navy-950 border border-navy-800">
               <div className="flex items-center gap-2">
                 <GitCompare className="w-4 h-4 text-indigo-400" />
-                <span className="text-xs font-semibold text-white">Canary A/B Regression Testing</span>
+                <span className="text-xs font-semibold text-white">Illustrative model comparison</span>
                 {baselineResult ? (
                   <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-mono">
                     Baseline Active ({baselineResult.id.slice(-6)}) • {baselineResult.rps} RPS
@@ -807,7 +671,7 @@ function StressTestContent() {
                       {result.rps ?? 0} <span className="text-xs text-slate-400 font-normal">req/sec</span>
                     </div>
                     <div className="text-[11px] text-emerald-400 font-medium">
-                      Continuous worker stream
+                      Modelled worker stream
                     </div>
                   </div>
                   <div className="w-10 h-10 rounded-lg bg-brand-500/10 flex items-center justify-center text-brand-400">
@@ -819,7 +683,7 @@ function StressTestContent() {
               <Card>
                 <CardContent className="p-5 flex items-center justify-between">
                   <div>
-                    <span className="text-xs text-slate-400">P95 Latency Threshold</span>
+                    <span className="text-xs text-slate-400">Modelled P95 latency</span>
                     <div className="text-2xl font-bold text-amber-400 mt-1">
                       {result.latency?.p95 ?? 0}ms
                     </div>
@@ -836,7 +700,7 @@ function StressTestContent() {
               <Card>
                 <CardContent className="p-5 flex items-center justify-between">
                   <div>
-                    <span className="text-xs text-slate-400">Rate Limiting &amp; Defense</span>
+                    <span className="text-xs text-slate-400">Modelled status outcomes</span>
                     <div className="mt-1">
                       {(() => {
                         const defense = getDefenseStatus(result.statusCodes?.wafMitigated403 ?? 0, Boolean(result.rateLimitEnforced));
@@ -875,126 +739,9 @@ function StressTestContent() {
               />
             )}
 
-            {/* SRE Capacity & Root-Cause Diagnostics Card */}
-            {result.diagnostics && (
-              <Card className="border-brand-500/30 bg-navy-900/60">
-                <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <Cpu className="w-4 h-4 text-brand-400" />
-                      <CardTitle>Autonomous SRE Capacity &amp; Threat Intelligence</CardTitle>
-                    </div>
-                    <p className="text-xs text-slate-400">
-                      Root-cause bottleneck isolation, breaking point discovery, and MTTR resilience evaluation.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-400">Capacity Grade:</span>
-                      <span
-                        className={`text-sm font-extrabold px-3 py-1 rounded-md border ${getCapacityGradeBadge(
-                          result.diagnostics.capacityGrade
-                        )}`}
-                      >
-                        Grade {result.diagnostics.capacityGrade}
-                      </span>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDownloadDossier}
-                      className="gap-1.5 text-xs border-brand-500/40 text-brand-300 hover:text-white"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download Audit Dossier (.md)</span>
-                    </Button>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-5 space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
-                    <div>
-                      <span className="text-[11px] text-slate-400">MTTR Resilience Score</span>
-                      <div className="text-lg font-bold text-white mt-0.5">
-                        {result.diagnostics.mttrResilienceScore} / 100
-                      </div>
-                      <span className="text-[10px] text-slate-500">Volumetric tolerance rating</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-slate-400">Recommended Max Stable RPS</span>
-                      <div className="text-lg font-bold text-emerald-400 mt-0.5">
-                        {result.diagnostics.maxStableRps} req/sec
-                      </div>
-                      <span className="text-[10px] text-slate-500">Safe continuous ceiling</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-slate-400">Knee-of-Curve Breaking Point</span>
-                      <div className="text-lg font-bold text-amber-400 mt-0.5">
-                        {result.diagnostics.kneeOfCurveRps
-                          ? `${result.diagnostics.kneeOfCurveRps} req/sec`
-                          : "Not Exceeded (Stable)"}
-                      </div>
-                      <span className="text-[10px] text-slate-500">Latency spike inflection point</span>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-slate-300 leading-relaxed italic border-l-2 border-brand-500 pl-3">
-                    &quot;{result.diagnostics.summary}&quot;
-                  </p>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                    {/* Detected Bottlenecks */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Identified SRE Bottlenecks ({result.diagnostics.bottlenecksDetected.length})</span>
-                      </div>
-                      {result.diagnostics.bottlenecksDetected.length === 0 ? (
-                        <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 text-[11px] text-emerald-400">
-                          ✓ No critical infrastructure bottlenecks observed during this simulation window.
-                        </div>
-                      ) : (
-                        <div className="space-y-1.5">
-                          {result.diagnostics.bottlenecksDetected.map((b, i) => (
-                            <div
-                              key={i}
-                              className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-start gap-2"
-                            >
-                              <span className="text-amber-400 font-bold">•</span>
-                              <span>{b}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* SRE Actionable Recommendations */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Actionable SRE &amp; DevOps Recommendations</span>
-                      </div>
-                      <div className="space-y-1.5">
-                        {result.diagnostics.recommendations.map((rec, i) => (
-                          <div
-                            key={i}
-                            className="p-2.5 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 flex items-start gap-2"
-                          >
-                            <span className="text-brand-400 font-bold">✓</span>
-                            <span>{rec}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Google SRE Error Budget Burn & Financial Risk Card */}
-            {result.errorBudget && <ErrorBudgetCard errorBudget={result.errorBudget} />}
-
-            {/* Autoscaling Cooldown & MTTR Stress Resilience Card */}
-            {result.cooldownMetrics && <AutoscalingCooldownCard metrics={result.cooldownMetrics} />}
+            <Button type="button" variant="outline" onClick={handleDownloadDossier} className="gap-2">
+              <Download className="w-4 h-4" /> Download model report (.md)
+            </Button>
 
             {/* Edge Defense Verification Banner */}
             {result.defenseDetails && (
@@ -1002,7 +749,7 @@ function StressTestContent() {
                 <ShieldCheck className="w-5 h-5 text-brand-400 flex-shrink-0 mt-0.5" />
                 <div>
                   <div className="text-xs font-semibold text-brand-300">
-                    Perimeter Defense Verification: {result.defenseType || "Edge WAF Active"}
+                    Illustrative perimeter outcome: {result.defenseType || "Edge WAF Active"}
                   </div>
                   <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
                     {result.defenseDetails}

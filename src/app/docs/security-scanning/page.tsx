@@ -24,6 +24,11 @@ export default function SecurityScanningPage() {
         <p>The supply-chain console accepts supported manifests for npm, Python and Go, produces CycloneDX SBOMs, and can match dependency information against advisory sources including OSV and CISA KEV where configured or available. Inventory completeness and advisory freshness affect the results.</p>
       </section>
       <section>
+        <h2>Versioned references and limitations</h2>
+        <p>The scanner retains legacy OWASP Top 10:2021 category labels. The <a href="https://top10.owasp.org/2025/0x00_2025-Introduction/">current OWASP Top 10:2025</a> reorganizes these categories, including software supply chain failures and injection. Do not interpret legacy IDs as a complete 2025 assessment. Review the implementation and validate findings separately.</p>
+        <p>Dependency results depend on manifest completeness and advisory source availability. Review the <a href="https://google.github.io/osv.dev/api/">OSV API documentation</a> and the <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">CISA KEV catalog</a> for their scope.</p>
+      </section>
+      <section>
         <h2>From finding to verified remediation</h2>
         <ol>
           <li>Review the evidence and affected target or source location.</li>

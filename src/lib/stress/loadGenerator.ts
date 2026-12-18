@@ -569,6 +569,7 @@ export class LoadGenerator {
     const threatScorecard = calculateThreatScorecard(threatAudits);
 
     const result: StressTestResult = {
+      evidenceMode: "LEGACY_MIXED",
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
       concurrency,
@@ -604,7 +605,7 @@ export class LoadGenerator {
   }
 
   /**
-   * Deterministic calibrated model for offline evaluation, tests, and preview demonstrations.
+   * Illustrative stochastic model for offline evaluation, tests, and preview demonstrations.
    */
   private simulateCalibratedStress(
     config: StressTestConfig,
@@ -691,6 +692,7 @@ export class LoadGenerator {
     const threatScorecard = calculateThreatScorecard(threatAudits);
 
     const result: StressTestResult = {
+      evidenceMode: "MODELLED",
       id: `stress_${Date.now()}`,
       targetUrl: config.targetUrl,
       concurrency,

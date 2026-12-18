@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { loadGenerator } from "@/lib/stress/loadGenerator";
-import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { checkRateLimit, getClientIp } from "@/lib/security/rateLimiter";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
@@ -109,14 +108,13 @@ export async function POST(req: Request) {
       normalizedTarget = `https://${normalizedTarget}`;
     }
 
+    // A saved target or workspace role does not establish permission to generate active traffic.
+    // Keep public API execution model-only until destination and workload isolation are verified.
     if (!mockMode) {
-      const ssrfCheck = await validateSsrfTarget(normalizedTarget);
-      if (!ssrfCheck.valid) {
-        return NextResponse.json(
-          { error: `SSRF Security Violation: ${ssrfCheck.error}` },
-          { status: 403 }
-        );
-      }
+      return NextResponse.json(
+        { error: "Active traffic execution is unavailable. Use the launch readiness planner with observations from an authorized test." },
+        { status: 403 }
+      );
     }
 
     const safeConcurrency = Math.min(100, Math.max(1, parseInt(String(concurrency), 10) || 20));
@@ -147,12 +145,12 @@ export async function POST(req: Request) {
       httpMethod: safeMethod,
       headers: sanitizeStressHeaders(headers),
       payload: typeof payload === "string" ? payload : undefined,
-      mockMode,
+      mockMode: true,
       wafEvasion,
       baselineResult: sanitizeBaselineResult(baselineResult),
     });
 
-    return NextResponse.json(result);
+    return NextResponse.json({ ...result, evidenceMode: "MODELLED" });
   } catch {
     return NextResponse.json(
       { error: "Stress test execution failed" },

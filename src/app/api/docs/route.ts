@@ -206,8 +206,8 @@ export async function GET() {
       },
       "/api/stress-test": {
         post: {
-          summary: "Launch Multi-Threaded Stress Test",
-          description: "Executes concurrent HTTP sockets across Node worker threads and computes accurate P50/P90/P95 latencies.",
+          summary: "Generate Offline Traffic Model",
+          description: "Produces illustrative traffic-model metrics. Does not contact the target; active execution is unavailable. Use supplied observations in the launch readiness planner for evidence-based evaluation.",
           tags: ["Traffic & Reliability"],
           requestBody: {
             required: true,
@@ -226,7 +226,8 @@ export async function GET() {
             },
           },
           responses: {
-            "200": { description: "Latency percentiles, error rates, and throughput metrics" },
+            "200": { description: "Modelled latency, error and throughput values (evidenceMode: MODELLED)" },
+            "403": { description: "Active traffic execution unavailable or insufficient permissions" },
           },
         },
       },

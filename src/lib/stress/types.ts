@@ -168,6 +168,7 @@ export interface StatusBreakdown {
 }
 
 export interface StressTestResult {
+  evidenceMode?: "MODELLED" | "LEGACY_MIXED";
   id: string;
   targetUrl: string;
   concurrency: number;

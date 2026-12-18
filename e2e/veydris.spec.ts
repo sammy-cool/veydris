@@ -164,7 +164,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await registerAndAuthenticateWorkspaceAdmin(page, "bas");
 
     await page.goto("/dashboard/stress-test", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText(/Cyber Attack & Threat Simulation Engine/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Launch readiness & traffic simulation/i })).toBeVisible();
 
     // Never let a UI regression turn this test into an external load test.
     await page.route("**/api/stress-test", async (route) => {
@@ -178,7 +178,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
     await page.locator("select").first().selectOption("CUSTOM");
     await page.locator('input[type="url"]').fill("https://simulation.veydris.test");
-    await page.getByRole("button", { name: /Calibrated Heuristic Simulation/i }).click();
+    await expect(page.getByText(/Illustrative offline simulation — model values only/i)).toBeVisible();
     await page.getByRole("button", { name: /SQLi Injection Storm/i }).click();
     const simulationRequest = page.waitForRequest((request) =>
       new URL(request.url()).pathname === "/api/stress-test" && request.method() === "POST"

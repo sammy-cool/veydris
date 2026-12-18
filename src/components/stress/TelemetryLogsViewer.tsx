@@ -79,10 +79,10 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Terminal className="w-4 h-4 text-brand-400" />
-            <CardTitle>Live Telemetry Event Stream ({logs.length}s window)</CardTitle>
+            <CardTitle>Generated model log ({logs.length}s window)</CardTitle>
           </div>
           <p className="text-xs text-slate-400">
-            High-frequency second-by-second dispatch telemetry with geo tags and burn rate indicators
+            Synthetic time buckets and derived values; not a recording of network activity.
           </p>
         </div>
         <div className="flex items-center gap-2">

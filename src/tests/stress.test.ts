@@ -167,10 +167,11 @@ describe("Stress Engine: Executive Resilience Dossier Export", () => {
     expect(markdown).toContain("# Executive SRE Resilience & Stress Dossier");
     expect(markdown).toContain("https://api.enterprise.test/v1");
     expect(markdown).toContain("STEP_RAMP_UP");
-    expect(markdown).toContain("SOC 2 Type II");
-    expect(markdown).toContain("PCI-DSS v4.0");
-    expect(markdown).toContain("ISO/IEC 27001:2022");
-    expect(markdown).toContain("Capacity Grade");
+    expect(markdown).toContain("Unknown provenance");
+    expect(markdown).toContain("not verified capacity");
+    expect(markdown).not.toContain("Financial Risk Rating");
+    expect(markdown).not.toContain("Compliance Verification Reference");
+    expect(markdown).not.toContain("Recommended Max Stable RPS");
   });
 });
 

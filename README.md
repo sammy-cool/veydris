@@ -31,7 +31,7 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 ### 1. Dynamic Application Security Testing (DAST) & Spidering
 - **Intelligent Web Crawler / Spider**: Recursively extracts `<a href>`, `<form action method>`, and `<script src>` links to uncover unlinked assets, dynamic routes, and hidden API endpoints.
 - **Nuclei-Compatible Template Engine**: Parses and evaluates YAML-based security inspection templates to probe endpoints without modifying application core code.
-- **OWASP Top 10 Probes**: Automated checks for missing security headers (HSTS, CSP, X-Frame-Options), CORS misconfigurations, SQL injection, open redirects, sensitive exposures (`.env`, `/.git/HEAD`, `/wp-config.php.bak`), and TLS cipher health.
+- **Selected OWASP-related heuristic probes (legacy 2021 labels)**: Automated checks for missing security headers (HSTS, CSP, X-Frame-Options), CORS misconfigurations, SQL injection, open redirects, sensitive exposures (`.env`, `/.git/HEAD`, `/wp-config.php.bak`), and TLS cipher health.
 - **Out-of-Band SSRF Canary Probing**: Generates unique OAST verification tokens (`SsrfOastCanaryPlugin`) for callback-verified detection of asynchronous or blind internal network request leakage with minimal false positives.
 - **CORS Misconfiguration & PoC Generator**: Audits arbitrary origin reflection and credential exposure (`CorsExploitPocPlugin`), synthesizing executable HTML exploit proof-of-concept reports.
 
@@ -49,7 +49,7 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 - **GitHub Pull Requests**: Creates a branch and PR from the explicit repository path and complete replacement file content supplied by the user. The UI starts in dry-run mode. A live request requires a GitHub token with the necessary repository permissions.
 - **Review Before Dispatch**: Test the full replacement in the target project. Veydris does not execute a repository sandbox or prove that the proposed change remediates the finding.
 
-### 3b. Polyglot SBOM & Supply Chain Security (OWASP A06)
+### 3b. Polyglot SBOM & Supply Chain Security (legacy OWASP 2021 A06 mapping)
 - **CycloneDX v1.5 SBOM Generator**: Extracts dependencies across **Node.js (`package.json`/`package-lock.json` → `pkg:npm/...`)**, **Python (`requirements.txt` → `pkg:pypi/...`)**, and **Go (`go.mod` → `pkg:golang/...`)** and exports valid `.cdx.json` SBOMs.
 - **CVE, CISA KEV & Advisory Auditing**: Audits dependencies against the offline CVE matrix + optional live **OSV.dev** batch lookup (`/api/supply-chain`), flags **CISA Known Exploited Vulnerabilities (KEV)**, and supports 1-click backlog promotion.
 
@@ -58,21 +58,15 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 - **Critical Pivot Point Highlighting**: Visual indicators pinpointing lateral movement pathways, unshielded ingress nodes, and high-risk network blast radiuses.
 
 ### 5. Multi-Framework Compliance Matrix Dashboard
-- **Real-Time Readiness Meters**: Live compliance percentages across SOC 2 Type II, ISO/IEC 27001:2022, PCI-DSS v4.0, and HIPAA Security Rule (45 CFR §164.312).
-- **Control Gap Isolation**: Pinpoints exact failing regulatory controls (`CC6.6`, `CC6.8`, `A.8.8`, `Req 6.2.4`, `§164.312(a)(1)`) directly mapped to active vulnerabilities.
+- **Finding-based review indicators**: Heuristic mappings of findings to a subset of controls across SOC 2 Type II, ISO/IEC 27001:2022, PCI-DSS v4.0, and HIPAA Security Rule (45 CFR §164.312).
+- **Control review suggestions**: Highlights candidate controls for manual review (`CC6.6`, `CC6.8`, `A.8.8`, `Req 6.2.4`, `§164.312(a)(1)`) based on linked findings; an absent finding does not establish control effectiveness.
 - **Exportable Audit Dossiers**: Exportable in SARIF v2.1.0, JSON, CSV, print-ready HTML (`/api/reports?format=html`), and Executive Markdown.
 
-### 6. Cyber Attack & Threat Simulation Engine (BAS & Chaos)
-- **Breach & Attack Simulation (BAS)**: Emulates real-world adversarial attacks against targets to validate edge defenses, WAF rules, and rate limiters before adversaries exploit them.
-- **Multi-Vector SQL Injection Storm**: Injects Union-based (`' UNION SELECT null, @@version--`), Boolean-blind (`' OR 1=1--`), and Time-based sleep payloads (`' OR SLEEP(5)--`) mapped to CWE-89 and MITRE ATT&CK T1190.
-- **XSS & Polyglot Storm**: Deploys Stored/Reflected/DOM XSS vectors, SVG onload handlers, and context-escaping polyglots (`javascript:/*-->...</svg/onload=1>`) mapped to CWE-79 and MITRE ATT&CK T1190.
-- **Brute Force & Credential Stuffing**: Simulates high-frequency authentication abuse with rotating scanner User-Agents (`Hydra`, `sqlmap`, `requests`) mapped to CWE-307 and MITRE ATT&CK T1110.
-- **Port Scan & Service Discovery Sweeps**: Probes standard and administrative network ports (80, 443, 8080, 8443, 3000, 5432, 6379, 27017) mapped to MITRE ATT&CK T1046.
-- **Cyber Threat Posture Scorecard**: Real-time evaluation of Threat Deflection Ratio (%), Deflected vs Bypassed payload counts, Security Posture Grade (`SECURE_HARDENED`, `ADEQUATE`, `PERIMETER_AT_RISK`, `HIGHLY_VULNERABLE`), and MITRE ATT&CK Enterprise Matrix coverage.
-- **Layer 7 DDoS Attack Vectors**: Evaluates perimeter resilience using `CACHE_BUST_ORIGIN` (bypasses CDN cache via high-entropy query/headers), `SLOWLORIS_CONNECTION_DRAIN` (TCP socket exhaustion), and `HTTP2_RAPID_RESET_EMULATION` (CVE-2023-44487 stream reset storms).
-- **Google SRE Error Budget Burn Rate**: Evaluates real-time consumption velocity against 99.0%, 99.9%, and 99.99% SLAs, warning on 14.4x critical tiers with time-to-budget-exhaustion forecasting.
-- **Canary A/B Regression Benchmarking**: Mark any run as Baseline Run A and benchmark subsequent Canary code versions with side-by-side RPS, P95, and error-rate delta analytics.
-- **Simulated Geo-Latency & Telemetry**: Adds synthetic latency offsets for selected regions and exports run telemetry. These offsets are not measurements from agents deployed in those regions.
+### 6. Launch readiness & traffic simulation
+- **Launch readiness planner:** Estimate demand from expected peak visits and in-scope requests per visit, then compare a user-supplied test observation with chosen throughput, latency, success and duration targets. Unknown or dropped work is not treated as a pass. Export the inputs and decision as JSON.
+- **Offline threat model:** Illustrative scenarios, synthetic latency offsets and model-assigned outcomes are explicitly separated from test evidence. The console and `/api/stress-test` do not execute active traffic; active requests are rejected until workload isolation and target authorization are independently verified.
+- **Real measurements:** Use results from an authorized test environment with [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/) or equivalent tooling. Veydris evaluates supplied observations; it does not verify their provenance or establish maximum capacity, autoscaling behavior, actual regional latency or an SLA from one run.
+- See [Product evidence and measurement guide](docs/PRODUCT-EVIDENCE.md) for the model, official references and interpretation limits.
 
 ### 7. Hardened Security, Governance & Production Infrastructure
 - **Cryptographic HMAC-SHA256 Session Auth**: Tamper-proof session tokens with secret signing, expiry validation, and route-level Role-Based Access Control (`ADMIN`, `OPERATOR`, `AUDITOR`).
