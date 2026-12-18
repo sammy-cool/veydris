@@ -2145,9 +2145,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx prisma generate
-      - run: npm run db:push
-      - run: node scripts/seed.mjs --if-empty
       - run: npm run test:coverage
       - name: SonarQube Scan
         if: github.event_name == 'push' && vars.SONAR_HOST_URL != ''

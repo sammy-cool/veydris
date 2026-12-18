@@ -135,7 +135,7 @@ npx prisma generate
 
 The Prisma CLI, generated client and libSQL adapter use the same pinned Prisma 7 version. Local `file:./dev.db` still resolves to `prisma/dev.db`; existing SQLite timestamps retain their epoch-millisecond format. Both the application and maintenance scripts share this connection configuration. Prisma CLI reads `.env`; the npm database scripts load it explicitly.
 
-Optional: `npm run db:seed` inserts demo fixtures and known demo credentials only when the checked local application tables are empty. `npm run db:seed:demo` explicitly deletes existing targets and related records before inserting fixtures; use it only on a disposable local database. Neither mode creates demo data in production; the destructive reset is rejected in production and on remote databases. Normal `setup` and `db:sync` only initialize schema/workspace state, not demo records. Never use demo credentials on a public instance.
+`npm run db:seed` bootstraps the default workspace without demo records; `setup` and `db:sync` also provision schema state. Synthetic database fixtures are restricted to the temporary verification databases created by the test wrapper. Destructive demo resets and application-level snapshot restore are paused in all environments; the legacy `ALLOW_DB_RESEED` flag cannot enable them. Use simulation mode for sample observations without persisting findings. The workspace record export is bounded, unencrypted, and checksummed, not an authenticated or complete database backup. Use a tested database-level backup and recovery process; keep exports private. Existing historical records are not automatically reclassified.
 
 ### 3. Launch Development Server
 ```bash

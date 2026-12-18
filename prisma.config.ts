@@ -14,7 +14,7 @@ export default defineConfig({
   schema: path.join(projectRoot, "prisma/schema.prisma"),
   migrations: {
     path: path.join(projectRoot, "prisma/migrations"),
-    seed: "node --env-file-if-exists=.env scripts/seed.mjs --if-empty",
+    seed: "node --env-file-if-exists=.env scripts/seed.mjs --bootstrap",
   },
   // Remote schema synchronization belongs to db:sync, not local Prisma DB commands.
   datasource: { url: getPrismaCliDatabaseUrl(process.env, projectRoot) },

@@ -17,7 +17,7 @@ describe("Database Backup & Disaster Recovery Engine", () => {
     expect(res.status).toBe(401);
   });
 
-  it("exports complete disaster recovery JSON bundle with SHA-256 checksum", async () => {
+  it("exports bounded workspace records with an unkeyed SHA-256 checksum", async () => {
     const req = new Request("http://localhost:3000/api/backup", {
       headers: { cookie: `veydris_session=${adminToken}` },
     });
@@ -30,19 +30,27 @@ describe("Database Backup & Disaster Recovery Engine", () => {
     const bundle = await res.json();
     expect(bundle.platform).toBe(`${BRAND.name} Security Operations`);
     expect(bundle.schemaVersion).toBe(2);
+    expect(bundle.scope).toBe("bounded-record-export");
+    expect(bundle.provenance).toBe("unverified-stored-records");
+    expect(bundle.data).not.toHaveProperty("webhookConfig");
     expect(bundle.checksum).toBeDefined();
     expect(bundle.counts).toBeDefined();
     expect(bundle.counts.targets).toBeGreaterThan(0);
     expect(bundle.data).toBeDefined();
     expect(Array.isArray(bundle.data.targets)).toBe(true);
     expect(Array.isArray(bundle.data.vulnerabilities)).toBe(true);
+    const review = await POST(new Request("http://localhost:3000/api/backup", {
+      method: "POST", headers: { cookie: `veydris_session=${adminToken}` }, body: JSON.stringify(bundle),
+    }));
+    expect(review.status).toBe(200);
+    expect((await review.json()).checksumMatched).toBe(true);
   });
 
   it("validates backup bundle structure and schemaVersion on POST", async () => {
     const validPayload = {
       platform: "Veydris Security Operations",
       schemaVersion: 2,
-      counts: { targets: 1 },
+      counts: { targets: 0 },
       data: { targets: [] },
     };
 
@@ -52,14 +60,16 @@ describe("Database Backup & Disaster Recovery Engine", () => {
         "Content-Type": "application/json",
         cookie: `veydris_session=${adminToken}`,
       },
-      body: JSON.stringify(validPayload),
+      body: JSON.stringify({ ...validPayload, checksum: crypto.createHash("sha256").update(JSON.stringify(validPayload)).digest("hex") }),
     });
 
     const res = await POST(req);
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.success).toBe(true);
-    expect(data.message).toContain("validated successfully");
+    expect(data.checksumMatched).toBe(true);
+    expect(data.authenticity).toBe("unverified");
+    expect(data.restored).toBe(false);
   });
 
   it("rejects malformed backup bundle missing data field", async () => {
@@ -78,7 +88,7 @@ describe("Database Backup & Disaster Recovery Engine", () => {
     expect(res.status).toBe(400);
   });
 
-  it("safely restores targets and custom rules when action is restore", async () => {
+  it("rejects restore without writing targets or custom rules", async () => {
     const restorePayload = {
       platform: "Veydris Security Operations",
       schemaVersion: 2,
@@ -128,12 +138,12 @@ describe("Database Backup & Disaster Recovery Engine", () => {
       body: JSON.stringify({ ...restorePayload, checksum }),
     });
 
+    const { prisma } = await import("@/lib/db/prisma");
+    const targetBefore = await prisma.target.findMany({ where: { url: "https://test-restore.example.com" } });
+    const ruleBefore = await prisma.customRule.findMany({ where: { id: "test-rule-restore-1" } });
     const res = await POST(req);
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.success).toBe(true);
-    expect(data.restored).toBe(true);
-    expect(data.counts.targets).toBe(1);
-    expect(data.counts.customRules).toBe(1);
+    expect(res.status).toBe(409);
+    expect(await prisma.target.findMany({ where: { url: "https://test-restore.example.com" } })).toEqual(targetBefore);
+    expect(await prisma.customRule.findMany({ where: { id: "test-rule-restore-1" } })).toEqual(ruleBefore);
   }, 15000);
 });

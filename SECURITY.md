@@ -67,4 +67,8 @@ Patch 36 registers inventory metadata without DNS, HTTP or TLS probes in both ex
 
 ### Simulation evidence boundary
 
-Request-originated `mockMode: true` scan completion records a `SIMULATED` job with zero persisted findings, no target score/TLS/timestamp update and no scan webhook. Responses separate `sampleFindings` from `findings`; sample observations are not proof of a vulnerability. Existing records are not reclassified. Demo seeding, backup restore, manual findings and legacy data still require provenance review; this change does not establish measured-only workspace posture or authorize live network execution.
+Request-originated `mockMode: true` scan completion records a `SIMULATED` job with zero persisted findings, no target score/TLS/timestamp update and no scan webhook. Responses separate `sampleFindings` from `findings`; sample observations are not proof of a vulnerability. Existing records are not reclassified. Historical demo/imported data, manual findings and legacy data still require provenance review; this change does not establish measured-only workspace posture or authorize live network execution.
+
+### Workspace data and snapshots
+
+Application-level destructive demo reset and snapshot restore are paused. Synthetic database fixtures require isolated verification configuration; historical data may contain unclassified demo or imported records. JSON record exports are bounded, unencrypted and use an unkeyed SHA-256 checksum, not a digital signature or source-authentication mechanism. They omit webhook configuration and are not complete or consistent database backups. Keep exports private and test database-provider backup and recovery independently. See [release assurance](docs/RELEASE-ASSURANCE.md).

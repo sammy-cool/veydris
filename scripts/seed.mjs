@@ -10,7 +10,8 @@ import { assertVerificationEnvironment } from "./verification-environment.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envFile = path.join(projectRoot, ".env");
-if (process.env.VEYDRIS_VERIFICATION_DIR) assertVerificationEnvironment();
+const verificationDirectory = process.env.VEYDRIS_VERIFICATION_DIR;
+if (verificationDirectory) assertVerificationEnvironment();
 else if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
 const tursoUrl = getTursoConfig()?.url;
@@ -19,6 +20,7 @@ const seedMode = selectSeedMode({
   args: process.argv.slice(2),
   production: process.env.NODE_ENV === "production",
   remote: Boolean(tursoUrl),
+  isolatedVerification: Boolean(verificationDirectory) && process.env.NODE_ENV === "test",
 });
 
 const connection = getDatabaseConnection(process.env, projectRoot);
@@ -114,15 +116,6 @@ async function main() {
   if (seedMode === "demo-if-empty" && await hasExistingData(prisma)) {
     console.log("Existing application data found. Skipping demo seed.");
     return;
-  }
-
-  // Only an explicit, non-production local demo reset may delete records.
-  if (seedMode === "reset-demo") {
-    await prisma.apiKey.deleteMany();
-    await prisma.vulnerability.deleteMany();
-    await prisma.scanJob.deleteMany();
-    await prisma.complianceAudit.deleteMany();
-    await prisma.target.deleteMany();
   }
 
   // Target 1: Production API

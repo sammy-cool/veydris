@@ -5,18 +5,21 @@ import { selectSeedMode, hasExistingData } from "./seed-policy.mjs";
 const local = { production: false, remote: false };
 const mode = (args, config = local) => selectSeedMode({ args, ...config });
 
-test("default bootstrap never selects demo reset", () => {
+test("bootstrap does not insert demo data and all destructive modes are denied", () => {
   assert.equal(mode([]), "bootstrap");
   assert.equal(mode(["--bootstrap"]), "bootstrap");
-  assert.equal(mode(["--if-empty"]), "demo-if-empty");
-  assert.equal(mode(["--force-demo"]), "reset-demo");
+  assert.throws(() => mode(["--if-empty"]), /isolated verification/);
+  assert.throws(() => mode(["--force-demo"]), /forbidden/);
 });
 
-test("production and remote databases never permit explicit demo resets", () => {
+test("demo fixtures require an isolated local verification database", () => {
+  const isolated = { ...local, isolatedVerification: true };
+  assert.equal(mode(["--if-empty"], isolated), "demo-if-empty");
+  assert.throws(() => mode(["--force-demo"], isolated), /forbidden/);
   for (const remote of [false, true]) {
-    const config = { production: true, remote };
+    const config = { production: true, remote, isolatedVerification: true };
     assert.equal(mode([], config), "bootstrap");
-    assert.equal(mode(["--if-empty"], config), "bootstrap");
+    assert.throws(() => mode(["--if-empty"], config), /isolated verification/);
     assert.throws(() => mode(["--force-demo"], config), /forbidden/);
   }
   assert.throws(() => mode([], { production: false, remote: true }), /requires NODE_ENV/);

@@ -44,7 +44,7 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
     expect(json.tokenId).toBe("valid_oast_tok_123");
   });
 
-  it("enforces POST /api/seed RBAC and handles repository failures", async () => {
+  it("enforces POST /api/seed RBAC and rejects authenticated reset", async () => {
     const opTok = await createSignedSessionToken({ email: "op@veydris.test", role: "OPERATOR" });
     const admTok = await createSignedSessionToken({ email: "adm@veydris.test", role: "ADMIN" });
     const { POST } = await import("@/app/api/seed/route");
@@ -52,19 +52,14 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
     const r403Op = await POST(new Request("http://localhost/api/seed", { method: "POST", headers: { Cookie: authCookie(opTok) } }));
     expect(r403Op.status).toBe(403);
 
-    vi.resetModules();
-    vi.doMock("@/lib/repositories/systemRepository", () => ({
-      resetAndSeedDemoDatabaseAtomic: vi.fn().mockRejectedValueOnce(new Error("SQLite read-only")),
-    }));
-    const modFail = await import("@/app/api/seed/route");
-    const r500 = await modFail.POST(new Request("http://localhost/api/seed", { method: "POST", headers: { Cookie: authCookie(admTok) } }));
-    expect(r500.status).toBe(500);
+    const denied = await POST(new Request("http://localhost/api/seed", { method: "POST", headers: { Cookie: authCookie(admTok) } }));
+    expect(denied.status).toBe(409);
   });
 
   it("keeps production reseeding locked for a valid persisted admin session", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("SESSION_SECRET", randomBytes(32).toString("hex"));
-    vi.stubEnv("ALLOW_DB_RESEED", "false");
+    vi.stubEnv("ALLOW_DB_RESEED", "true");
 
     const workspaceId = `ws_seed_lock_${randomUUID()}`;
     await prisma.workspace.create({
@@ -81,9 +76,8 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
           role: "ADMIN",
         },
       });
-      const repository = await import("@/lib/repositories/systemRepository");
-      const reseed = vi.spyOn(repository, "resetAndSeedDemoDatabaseAtomic")
-        .mockRejectedValue(new Error("Production reseed must not be called"));
+      const target = await prisma.target.create({ data: { workspaceId, name: "Preserve target", url: "https://preserve.example.test" } });
+      const key = await prisma.apiKey.create({ data: { workspaceId, name: "Preserve key", prefix: "test", keyHash: randomBytes(32).toString("hex") } });
       const { POST } = await import("@/app/api/seed/route");
       const incompleteToken = await createSignedSessionToken({ email: admin.email, role: admin.role });
       const incompleteResponse = await POST(new Request("http://localhost/api/seed", {
@@ -103,12 +97,12 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
         method: "POST",
         headers: { Cookie: authCookie(token) },
       }));
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({
-        error: "Database re-seed is disabled in production unless ALLOW_DB_RESEED=true.",
-      });
-      expect(reseed).not.toHaveBeenCalled();
+      expect(response.status).toBe(409);
+      expect(await prisma.target.findUnique({ where: { id: target.id } })).toEqual(target);
+      expect(await prisma.apiKey.findUnique({ where: { id: key.id } })).toEqual(key);
     } finally {
+      await prisma.target.deleteMany({ where: { workspaceId } });
+      await prisma.apiKey.deleteMany({ where: { workspaceId } });
       await prisma.user.deleteMany({ where: { workspaceId } });
       await prisma.workspace.delete({ where: { id: workspaceId } });
     }

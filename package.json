@@ -41,8 +41,7 @@
     "scan:self": "node bin/veydris.mjs sast --dir src --format table --fail-on BLOCKER",
     "db:sync": "node --env-file-if-exists=.env scripts/db-sync.mjs",
     "db:push": "prisma db push",
-    "db:seed": "node --env-file-if-exists=.env scripts/seed.mjs --if-empty",
-    "db:seed:demo": "node --env-file-if-exists=.env scripts/seed.mjs --force-demo",
+    "db:seed": "node --env-file-if-exists=.env scripts/seed.mjs --bootstrap",
     "keepalive:local": "bash scripts/keepalive-local.sh",
     "keepalive:local:daemon": "bash scripts/keepalive-local.sh --loop",
     "test:smoke": "node --test \"scripts/*.test.mjs\""

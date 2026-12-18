@@ -280,12 +280,10 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
     }
   });
 
-  it("executes systemRepository backup restore conflict handling, seed re-population, and latency probe timeout", async () => {
+  it("executes workspace-scoped record export and latency probe timeout", async () => {
     const {
       getDatabaseDriverLabel,
       probeDatabaseLatencyMs,
-      resetAndSeedDemoDatabaseAtomic,
-      restoreSystemBackupAtomic,
       exportSystemBackupSnapshot,
     } = await import("@/lib/repositories/systemRepository");
 
@@ -316,32 +314,13 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
     });
 
     try {
-      // Populate ws1 via resetAndSeedDemoDatabaseAtomic
-      await resetAndSeedDemoDatabaseAtomic(ws1);
+      const first = await prisma.target.create({ data: { workspaceId: ws1, name: "First workspace fixture", url: "https://first.example.test" } });
+      const second = await prisma.target.create({ data: { workspaceId: ws2, name: "Second workspace fixture", url: "https://second.example.test" } });
       const snap1 = await exportSystemBackupSnapshot(ws1);
-      expect(snap1.targets.length).toBeGreaterThan(0);
-
-      // Restore ws1 snapshot twice + verify idempotent update & cross-workspace rule conflict suffix in ws2
-      const firstRestore = await restoreSystemBackupAtomic(
-        snap1.targets.map((t) => ({ name: t.name, url: t.url, environment: t.environment })),
-        [{ id: "shared_rule_1", name: "R1", pattern: "server", remediation: "Strip" }],
-        ws1
-      );
-      expect(firstRestore.restoredTargets).toBe(snap1.targets.length);
-
-      const secondRestoreSameWs = await restoreSystemBackupAtomic(
-        snap1.targets.map((t) => ({ name: `${t.name} Updated`, url: t.url })),
-        [{ id: "shared_rule_1", name: "R1 Updated", pattern: "x-powered-by" }],
-        ws1
-      );
-      expect(secondRestoreSameWs.restoredRules).toBe(1);
-
-      const crossWsRestore = await restoreSystemBackupAtomic(
-        undefined,
-        [{ id: "shared_rule_1", name: "R1 Copy", pattern: "server" }],
-        ws2
-      );
-      expect(crossWsRestore.restoredRules).toBe(1);
+      const snap2 = await exportSystemBackupSnapshot(ws2);
+      expect(snap1.targets.map(t => t.id)).toEqual([first.id]);
+      expect(snap2.targets.map(t => t.id)).toEqual([second.id]);
+      expect(snap1).not.toHaveProperty("webhookConfig");
     } finally {
       await prisma.customRule.deleteMany({ where: { workspaceId: { in: [ws1, ws2] } } }).catch(() => {});
       await prisma.complianceAudit.deleteMany({ where: { target: { workspaceId: { in: [ws1, ws2] } } } }).catch(() => {});

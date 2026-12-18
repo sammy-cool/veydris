@@ -437,11 +437,11 @@ export async function GET() {
         post: { summary: "Send Test Alert Webhook Ping", description: "Dispatches a test alert payload to validate Slack/Discord/HTTP webhook delivery (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook test ping outcome" } } },
       },
       "/api/backup": {
-        get: { summary: "Export Workspace Disaster Recovery Bundle", description: "Exports SHA-256 signed JSON snapshot of targets, scans, findings, rules, and audit logs (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Signed JSON backup file" } } },
-        post: { summary: "Validate or Restore Backup Bundle", description: "Verifies SHA-256 checksum and SSRF rules before transactional workspace restore (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Backup validated or restored" } } },
+        get: { summary: "Export Workspace Records", description: "Bounded JSON snapshot of stored records with an unkeyed SHA-256 checksum, not a complete database backup or signature (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Record snapshot" }, "413": { description: "Snapshot too large" } } },
+        post: { summary: "Inspect Record Snapshot", description: "Read-only schema v2 envelope, checksum and record-section count inspection. No authenticity or recovery guarantee (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Snapshot inspected; no records changed" }, "400": { description: "Invalid snapshot" }, "408": { description: "Read deadline exceeded" }, "409": { description: "Restore paused" }, "413": { description: "Snapshot too large" } } },
       },
       "/api/seed": {
-        post: { summary: "Reset & Re-Seed Demo Workspace", description: "Atomically restores starter perimeter targets and sample findings when permitted (ADMIN).", tags: ["System"], responses: { "200": { description: "Workspace re-seeded" }, "403": { description: "Disabled in production unless ALLOW_DB_RESEED=true" } } },
+        post: { summary: "Workspace Demo Reset (Paused)", description: "Destructive workspace reset is unavailable in every environment (ADMIN).", tags: ["System"], responses: { "409": { description: "Reset paused; records preserved" }, "403": { description: "Forbidden" } } },
       },
       "/api/oast/callback": {
         get: { summary: "Out-of-Band SSRF Canary Collector", description: "Records blind SSRF HTTP interaction tokens for DAST verification.", tags: ["DAST Scanner"], responses: { "200": { description: "Interaction recorded" }, "400": { description: "Invalid token" } } },

@@ -34,6 +34,7 @@ import { CustomSecurityRule } from "@/lib/scanner/customRulesDefaults";
 import { copyTextToClipboard } from "@/lib/utils";
 import { isAdminRole, isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { MAX_BACKUP_BYTES, inspectBackupSnapshot } from "@/lib/backup/snapshotIntegrity";
 
 type RbacRole = "ADMIN" | "OPERATOR" | "AUDITOR";
 
@@ -683,7 +684,6 @@ export default function SettingsPage() {
   const [inviteModalError, setInviteModalError] = useState<string | null>(null);
   const [ruleModalError, setRuleModalError] = useState<string | null>(null);
   const [keyPendingDelete, setKeyPendingDelete] = useState<string | null>(null);
-  const [confirmReseedOpen, setConfirmReseedOpen] = useState(false);
   const [mfaStatus, setMfaStatus] = useState<"ACTIVE" | "INACTIVE">("INACTIVE");
   const [mfaMessage, setMfaMessage] = useState<string | null>(null);
   const [enrolling2fa, setEnrolling2fa] = useState(false);
@@ -693,15 +693,13 @@ export default function SettingsPage() {
   const [remainingRecoveryCodes, setRemainingRecoveryCodes] = useState<number | null>(null);
   const [revokingAllSessions, setRevokingAllSessions] = useState(false);
 
-  // Backup Restore State
-  const [restoring, setRestoring] = useState(false);
-  const [restoreResult, setRestoreResult] = useState<string | null>(null);
+  // Snapshot inspection state
+  const [inspecting, setInspecting] = useState(false);
+  const [inspectionResult, setInspectionResult] = useState<string | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [webhookResult, setWebhookResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [seeding, setSeeding] = useState(false);
-  const [seedResult, setSeedResult] = useState<string | null>(null);
 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [isTeamLoading, setIsTeamLoading] = useState(true);
@@ -1369,32 +1367,21 @@ export default function SettingsPage() {
     }
   };
 
-  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleInspectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setRestoring(true);
-    setRestoreResult(null);
+    setInspecting(true);
+    setInspectionResult(null);
     try {
-      const text = await file.text();
-      const backupJson = JSON.parse(text);
-      const res = await fetch("/api/backup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "restore", ...backupJson }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success) {
-        setRestoreResult(data.message || "Database successfully restored from backup snapshot.");
-        await fetchKeys();
-        await fetchRules();
-      } else {
-        const errMsg = data?.error || `Failed to restore backup (HTTP ${res.status}).`;
-        setRestoreResult(`Error: ${errMsg}`);
-      }
+      if (file.size > MAX_BACKUP_BYTES) throw new Error("Snapshot exceeds 5 MiB.");
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      const review = await inspectBackupSnapshot(JSON.parse(text));
+      const sections = Object.entries(review.counts).map(([name, count]) => `${name}: ${count}`).join(", ");
+      setInspectionResult(`Checksum matched. ${sections}. No data changed. Source authenticity and recovery readiness are unverified.`);
     } catch (err: unknown) {
-      setRestoreResult(`Error: ${err instanceof Error ? err.message : "Failed to parse backup JSON file."}`);
+      setInspectionResult(`Error: ${err instanceof Error ? err.message : "Failed to inspect snapshot."}`);
     } finally {
-      setRestoring(false);
+      setInspecting(false);
       e.target.value = "";
     }
   };
@@ -1475,26 +1462,6 @@ export default function SettingsPage() {
     } finally {
       setTestingWebhook(false);
       scheduleResetTimer(() => setWebhookResult(null), 6000);
-    }
-  };
-
-  const handleReseed = async () => {
-    setConfirmReseedOpen(false);
-    setSeeding(true);
-    setSeedResult(null);
-    try {
-      const res = await fetch("/api/seed", { method: "POST" });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success) {
-        setSeedResult(`Database successfully restored! (Targets: ${data.targetsCount}, Scans: ${data.scansCount}, Findings: ${data.findingsCount})`);
-      } else {
-        const errMsg = data?.error || `Failed to reset database (HTTP ${res.status}).`;
-        setSeedResult(`Error: ${errMsg}`);
-      }
-    } catch (err: unknown) {
-      setSeedResult(`Error: ${err instanceof Error ? err.message : "Unknown error"}`);
-    } finally {
-      setSeeding(false);
     }
   };
 
@@ -2335,12 +2302,9 @@ export default function SettingsPage() {
         {/* Database & Demo Telemetry Operations (ADMIN Only) */}
         {isAdmin && (
           <DatabaseMaintenanceCard
-            restoring={restoring}
-            restoreResult={restoreResult}
-            seeding={seeding}
-            seedResult={seedResult}
-            onRestoreFile={handleRestoreFile}
-            onOpenConfirmReseed={() => setConfirmReseedOpen(true)}
+            inspecting={inspecting}
+            inspectionResult={inspectionResult}
+            onInspectFile={handleInspectFile}
           />
         )}
 
@@ -2365,26 +2329,6 @@ export default function SettingsPage() {
           </div>
         </Modal>
 
-        <Modal
-          isOpen={confirmReseedOpen}
-          onClose={() => setConfirmReseedOpen(false)}
-          title="Reset & Re-seed Telemetry Database"
-          description="Cleans existing scan history and restores baseline demonstration records in SQLite."
-        >
-          <div className="space-y-4">
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Are you sure you want to reset and re-seed the database with baseline telemetry?
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmReseedOpen(false)}>
-                Cancel
-              </Button>
-              <Button variant="danger" size="sm" isLoading={seeding} onClick={handleReseed}>
-                Confirm Re-seed
-              </Button>
-            </div>
-          </div>
-        </Modal>
       </div>
     </div>
   );
@@ -2487,19 +2431,13 @@ function WebhookSettingsCard({
 }
 
 function DatabaseMaintenanceCard({
-  restoring,
-  restoreResult,
-  seeding,
-  seedResult,
-  onRestoreFile,
-  onOpenConfirmReseed,
+  inspecting,
+  inspectionResult,
+  onInspectFile,
 }: {
-  restoring: boolean;
-  restoreResult: string | null;
-  seeding: boolean;
-  seedResult: string | null;
-  onRestoreFile: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
-  onOpenConfirmReseed: () => void;
+  inspecting: boolean;
+  inspectionResult: string | null;
+  onInspectFile: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
 }) {
   return (
     <Card className="border-navy-700 bg-navy-900/90">
@@ -2507,23 +2445,23 @@ function DatabaseMaintenanceCard({
         <div>
           <CardTitle className="flex items-center gap-2 text-white">
             <Database className="w-4 h-4 text-brand-400" />
-            Workspace Database Telemetry &amp; Maintenance
+            Workspace Records &amp; Recovery
           </CardTitle>
           <p className="text-xs text-slate-400 mt-0.5">
-            Manage persistent SQLite / Turso workspace state, backups, and telemetry retention.
+            Export and inspect stored records. Database-level recovery is a separate operation.
           </p>
         </div>
-        <Badge variant="warning">Zero CC / Persistent DB</Badge>
+        <Badge variant="warning">Read-only tools</Badge>
       </CardHeader>
       <CardContent className="p-5 space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-white flex items-center gap-2">
               <Download className="w-3.5 h-3.5 text-emerald-400" />
-              Disaster Recovery &amp; Database Backup Snapshot
+              Export Workspace Records
             </div>
             <p className="text-xs text-slate-400 max-w-lg">
-              Exports a non-blocking JSON disaster recovery snapshot of all targets, vulnerabilities, custom rules, audit trails, and configurations with cryptographic SHA-256 verification checksum.
+              Exports a bounded JSON record snapshot with a SHA-256 checksum. This is not a full database backup or an authenticated signature. Keep the unencrypted file private.
             </p>
           </div>
           <Button
@@ -2535,7 +2473,7 @@ function DatabaseMaintenanceCard({
             className="whitespace-nowrap gap-1.5"
           >
             <Download className="w-3.5 h-3.5 text-emerald-400" />
-            Download Backup (.json)
+            Download Records (.json)
           </Button>
         </div>
 
@@ -2543,81 +2481,50 @@ function DatabaseMaintenanceCard({
           <div className="space-y-1">
             <div className="text-xs font-semibold text-white flex items-center gap-2">
               <Upload className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Restore Database Backup</span>
+              <span>Inspect Record Snapshot</span>
             </div>
             <p className="text-xs text-slate-400 max-w-lg">
-              Upload a previously exported Veydris JSON backup snapshot to restore targets and custom rules with cryptographic verification.
+              Check a schema v2 snapshot (up to 5 MiB) locally in your browser. No upload or data changes. Checksum and section counts do not establish authenticity.
             </p>
           </div>
           <label className="inline-flex items-center justify-center min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 cursor-pointer transition-colors whitespace-nowrap gap-1.5 focus-within:ring-2 focus-within:ring-brand-500">
-            <Upload className={`w-3.5 h-3.5 text-cyan-400 ${restoring ? "animate-spin" : ""}`} />
-            <span>{restoring ? "Restoring..." : "Upload & Restore"}</span>
+            <Upload className={`w-3.5 h-3.5 text-cyan-400 ${inspecting ? "animate-spin" : ""}`} />
+            <span>{inspecting ? "Checking..." : "Choose JSON file"}</span>
             <input
               type="file"
-              aria-label="Upload JSON backup snapshot"
+              aria-label="Choose JSON record snapshot to inspect"
               accept=".json,application/json"
               className="sr-only"
-              disabled={restoring}
-              onChange={onRestoreFile}
+              disabled={inspecting}
+              onChange={onInspectFile}
             />
           </label>
         </div>
 
-        {restoreResult && (
-          <div
+        {inspectionResult && (
+          <div role="status" aria-live="polite"
             className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
-              restoreResult.startsWith("Error")
+              inspectionResult.startsWith("Error")
                 ? "bg-red-950/40 text-red-300 border border-red-500/30"
                 : "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
             }`}
           >
-            {restoreResult.startsWith("Error") ? (
+            {inspectionResult.startsWith("Error") ? (
               <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
             ) : (
               <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
             )}
-            <span>{restoreResult}</span>
+            <span>{inspectionResult}</span>
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-white flex items-center gap-2">
-              <RotateCcw className="w-3.5 h-3.5 text-brand-400" />
-              Reset &amp; Re-seed Baseline Telemetry
-            </div>
-            <p className="text-xs text-slate-400 max-w-lg">
-              Cleans current workspace scan records and reloads OWASP Top 10 findings, production targets, and compliance scorecards into persistent database storage.
-            </p>
+        <div className="rounded-lg bg-navy-950 border border-navy-800 p-4 space-y-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-white">
+            <ShieldCheck className="w-4 h-4 text-brand-400" />
+            Workspace reset and restore paused
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={seeding}
-            onClick={onOpenConfirmReseed}
-            className="whitespace-nowrap"
-          >
-            <RotateCcw className={`w-3.5 h-3.5 mr-1.5 ${seeding ? "animate-spin" : ""}`} />
-            {seeding ? "Re-seeding..." : "Re-seed Demo Data"}
-          </Button>
+          <p className="text-xs text-slate-400">Existing records and credentials are preserved. Demo fixtures are restricted to isolated verification databases. Use your database provider's tested backup and recovery process for operational recovery.</p>
         </div>
-
-        {seedResult && (
-          <div
-            className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
-              seedResult.startsWith("Error")
-                ? "bg-red-950/40 text-red-300 border border-red-500/30"
-                : "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
-            }`}
-          >
-            {seedResult.startsWith("Error") ? (
-              <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-            )}
-            <span>{seedResult}</span>
-          </div>
-        )}
       </CardContent>
     </Card>
   );
