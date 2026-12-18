@@ -3,10 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "prisma/config";
 import { getSqliteDatabaseUrl } from "./src/lib/db/connection.mjs";
+import { assertVerificationEnvironment } from "./scripts/verification-environment.mjs";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const envFile = path.join(projectRoot, ".env");
-if (existsSync(envFile)) process.loadEnvFile(envFile);
+if (process.env.VEYDRIS_VERIFICATION_DIR) assertVerificationEnvironment();
+else if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 export default defineConfig({
   schema: path.join(projectRoot, "prisma/schema.prisma"),

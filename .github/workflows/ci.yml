@@ -32,12 +32,6 @@ jobs:
       - name: Dependency vulnerability audit
         run: npm run audit:dependencies
 
-      - name: Generate Prisma Client & Database
-        run: |
-          npx prisma generate
-          npx prisma db push
-          node scripts/seed.mjs --if-empty
-
       - name: Native smoke and CLI tests
         run: npm run test:smoke
 
@@ -95,7 +89,5 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx --no-install prisma generate
-      - run: npm run db:push
       - run: npm run test:smoke
       - run: npm test -- src/tests/prisma-migration.test.ts src/tests/db-and-repositories-deep.test.ts src/tests/turso-adapter.test.ts

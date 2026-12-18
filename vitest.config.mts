@@ -1,10 +1,9 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 
-const databaseUrl = process.env.DATABASE_URL?.trim();
-if (process.env.TURSO_DATABASE_URL?.trim() || (databaseUrl && !databaseUrl.startsWith("file:"))) {
-  throw new Error("Veydris tests require disposable local SQLite. Unset TURSO_DATABASE_URL and use a local file: DATABASE_URL.");
-}
+import { assertVerificationEnvironment } from "./scripts/verification-environment.mjs";
+
+assertVerificationEnvironment();
 
 export default defineConfig({
   // Next preserves JSX for its compiler; Vitest must transform it for execution and coverage.

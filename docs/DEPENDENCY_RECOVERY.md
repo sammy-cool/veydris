@@ -65,19 +65,14 @@ Do not install a random WASM fallback, suppress peer checks, delete the lockfile
 
 ## Verify against a disposable local database
 
-The following block is for **Git Bash**, as used in the reported log. It overrides remote database settings in a subshell and keeps them out of subsequent terminal commands. The SQLite file `prisma/verification-recovery.db` is reserved for these tests; choose a different unused filename if that file already holds data you need.
+The verification scripts create and remove their own temporary SQLite databases, independently of your configured development or production database. Do not run `db:push` as a verification prerequisite.
 
 ```bash
-(
-  export TURSO_DATABASE_URL='' TURSO_AUTH_TOKEN='' TURSO_TOKEN=''
-  export DATABASE_URL='file:./verification-recovery.db'
-  npm run db:push &&
-  npx --no-install playwright install chromium &&
-  npm run verify:all
-)
+npx --no-install playwright install chromium &&
+npm run verify:all
 ```
 
-Prisma 7 does not generate its client automatically during `db push`. The `verify` script now runs `prisma generate` before the tests; standalone test commands still need an already generated client. `db:push` above creates the local test schema explicitly. No demo seeding is required.
+Prisma 7 does not generate its client automatically during `db push`; each isolated application verification stage runs `prisma generate` separately. Test stages populate demo fixtures only in their temporary databases.
 
 The normal verification pipeline reports coverage. The separate `npm run test:coverage:release` command enforces all four 100% thresholds; do not equate a green normal verification run with 100% coverage. Browser installation, actual E2E results and SonarQube Server results must also be reported separately.
 

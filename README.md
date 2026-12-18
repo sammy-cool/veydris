@@ -171,20 +171,20 @@ See [search and AI discovery](docs/SEARCH-DISCOVERY.md) for public documentation
 
 ## Verification & Quality Gates
 
-Use a disposable local SQLite database initialized as shown above. Install the browser once, then run the complete verification pipeline:
+Install the browser once, then run the complete verification pipeline. No development database initialization is needed for verification:
 
 ```bash
 npx playwright install chromium
 npm run verify:all
 ```
 
-`verify:all` first checks that the test toolchain loads and generates Prisma Client, then runs the native Node smoke-script tests, Vitest with application coverage, TypeScript, lint, the self-SAST scan, a production-mode verification build and Playwright. Database schema initialization remains explicit. The verification build disables external browser telemetry. The ordinary `npm run build` used for deployment keeps your configured telemetry setting. Neither build synchronizes the database.
+`verify:all` audits dependencies, checks that the test toolchain loads, and runs native smoke tests, Vitest coverage, TypeScript, lint, self-SAST, a production-mode verification build and Playwright. The unit, coverage, verification build and browser stages each generate Prisma Client and initialize a separate temporary SQLite schema; test stages also insert demo fixtures. The ordinary `npm run build` keeps deployment configuration and does not synchronize the database.
 
 Run `npm run doctor` to check the installed test toolchain without opening the application database. It prints the complete native-loader error chain when a platform binding cannot load. See [Dependency recovery](docs/DEPENDENCY_RECOVERY.md) for Windows installation errors and lockfile recovery.
 
 Verification writes to the normal `.next` directory. Run a fresh `npm run build` with your deployment environment before serving a release; changing a `NEXT_PUBLIC_*` variable only at server startup cannot change the compiled browser bundle. The Render and Docker build paths already rebuild it.
 
-Unit tests reject inherited remote database settings. The verification build and Playwright server select local SQLite explicitly; prepare a disposable local database before running them. Native CLI smoke tests create and remove their own temporary databases.
+Use the npm verification scripts rather than invoking Vitest or Playwright directly. They replace inherited database settings, disable remote database and telemetry configuration, and use generated test secrets. Each stage removes only its own temporary database directory after its child process exits. An interrupted or forcibly terminated process can leave temporary files; inspect the OS temporary directory for `veydris-verify-*` folders only after confirming no verification process is active. This protects against accidental database selection, not arbitrary test code or all outbound network access. Native CLI smoke tests create and remove their own temporary databases.
 
 To run a stage separately, use `test:smoke`, `test:coverage`, `typecheck`, `lint`, `scan:self`, `build:verification` or `test:e2e`. Run `build:verification` before a standalone browser-test run. Playwright requires port 3100 to be free and starts its own server against the current build. CI also runs `npm audit` against the current advisory database; run that command locally when checking dependency changes.
 
@@ -194,7 +194,7 @@ To run a stage separately, use `test:smoke`, `test:coverage`, `typecheck`, `lint
 - `npm run test:coverage:release` requires 100% lines, statements, branches and functions in that scope. The tagged GitHub Release workflow blocks publication if this check fails. Ordinary CI reports coverage without claiming the target has been reached.
 - To enable SonarQube Server analysis on main-branch pushes, create project `veydris-core` on a reachable server, set repository variable `SONAR_HOST_URL` and repository secret `SONAR_TOKEN`. Configure the server quality profile and quality gate. Analysis waits for the gate result; without the URL it is skipped. SonarJS lint is not a substitute for server analysis.
 
-Database synchronization is an explicit operation (`npm run db:sync`). For local development, initialize a disposable local database with `npm run db:push` and `npx prisma generate` before running the verification pipeline. Render runs synchronization after a successful build; check that the service uses the updated Blueprint build command. Cloud synchronization requires `NODE_ENV=production` and does not allow demo fixtures. Back up production data before schema changes.
+Database synchronization is an explicit operation (`npm run db:sync`). For local development, initialize the application database explicitly with `npm run db:push` and `npx prisma generate`; verification does not require this. Render runs synchronization after a successful build; check that the service uses the updated Blueprint build command. Cloud synchronization requires `NODE_ENV=production` and does not allow demo fixtures. Back up production data before schema changes.
 
 ### Drop-In GitHub Code Scanning (SARIF v2.1.0)
 Veydris includes a ready-to-use workflow at [`.github/workflows/veydris-scan.yml`](.github/workflows/veydris-scan.yml) that runs AST SAST, Hardcoded Secret Detection (`CWE-798`), and Supply Chain SBOM CVE auditing on every Pull Request and uploads **SARIF v2.1.0** directly to GitHub's **Security → Code Scanning Alerts** tab:

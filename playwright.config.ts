@@ -1,10 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
+import { assertVerificationEnvironment } from "./scripts/verification-environment.mjs";
+
+assertVerificationEnvironment();
 
 const PORT = 3100;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
-const E2E_SESSION_SECRET =
-  process.env.SESSION_SECRET || "veydris_playwright_e2e_session_secret_2026_32bytes";
-process.env.SESSION_SECRET = E2E_SESSION_SECRET;
+const E2E_SESSION_SECRET = process.env.SESSION_SECRET!;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -50,9 +51,7 @@ export default defineConfig({
       TURSO_DATABASE_URL: "",
       TURSO_AUTH_TOKEN: "",
       TURSO_TOKEN: "",
-      DATABASE_URL: process.env.DATABASE_URL?.startsWith("file:")
-        ? process.env.DATABASE_URL
-        : "file:./dev.db",
+      DATABASE_URL: process.env.DATABASE_URL!,
       SESSION_SECRET: E2E_SESSION_SECRET,
     },
   },

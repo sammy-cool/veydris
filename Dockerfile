@@ -9,6 +9,7 @@ WORKDIR /app
 COPY package*.json ./
 COPY prisma ./prisma/
 COPY prisma.config.ts ./prisma.config.ts
+COPY scripts/verification-environment.mjs ./scripts/verification-environment.mjs
 COPY src/lib/db/connection.mjs ./src/lib/db/connection.mjs
 
 RUN npm ci
@@ -49,7 +50,7 @@ COPY --from=builder /app/next.config.mjs ./next.config.mjs
 COPY --from=builder /app/src/config/telemetry-policy.mjs ./src/config/telemetry-policy.mjs
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/src/lib/db/connection.mjs ./src/lib/db/connection.mjs
-COPY --from=builder /app/scripts/seed.mjs /app/scripts/seed-policy.mjs /app/scripts/db-sync.mjs ./scripts/
+COPY --from=builder /app/scripts/seed.mjs /app/scripts/seed-policy.mjs /app/scripts/db-sync.mjs /app/scripts/verification-environment.mjs ./scripts/
 
 # Pre-create the mount point so a new named volume inherits writable ownership.
 RUN mkdir -p /app/data && chown -R nextjs:nodejs /app

@@ -20,7 +20,7 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
     process.env = {
       ...originalEnv,
       TURSO_DATABASE_URL: "",
-      DATABASE_URL: "file:./dev.db",
+      DATABASE_URL: originalEnv.DATABASE_URL,
       TURSO_AUTH_TOKEN: "",
       TURSO_TOKEN: "",
     };
@@ -103,7 +103,7 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
         $queryRawUnsafe: vi.fn().mockRejectedValue(new Error("SQLite read-only")),
       };
       process.env.TURSO_DATABASE_URL = "";
-      process.env.DATABASE_URL = "file:./dev.db";
+      process.env.DATABASE_URL = originalEnv.DATABASE_URL;
       await expect(dbMod.ensureSqlitePragmas()).resolves.toBeUndefined();
     } finally {
       vi.doUnmock("@prisma/adapter-libsql");
@@ -121,7 +121,7 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
     process.env = {
       ...originalEnv,
       TURSO_DATABASE_URL: "",
-      DATABASE_URL: "file:./dev.db",
+      DATABASE_URL: originalEnv.DATABASE_URL,
     };
     const g = globalThis as unknown as {
       prisma?: unknown;

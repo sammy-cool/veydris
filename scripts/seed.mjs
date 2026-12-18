@@ -6,10 +6,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getDatabaseConnection, getTursoConfig } from "../src/lib/db/connection.mjs";
 import { selectSeedMode, hasExistingData } from "./seed-policy.mjs";
+import { assertVerificationEnvironment } from "./verification-environment.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envFile = path.join(projectRoot, ".env");
-if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+if (process.env.VEYDRIS_VERIFICATION_DIR) assertVerificationEnvironment();
+else if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
 const tursoUrl = getTursoConfig()?.url;
 

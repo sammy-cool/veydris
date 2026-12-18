@@ -19,10 +19,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run audit:dependencies
-      - run: |
-          npx prisma generate
-          npx prisma db push
-          node scripts/seed.mjs --if-empty
       - name: Native smoke and CLI tests
         run: npm run test:smoke
       - run: npm run test:coverage:release
