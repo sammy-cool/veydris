@@ -4,6 +4,7 @@ import { safeParseJsonArray } from "@/lib/utils";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
+import { queuedScanClaimWhere, scanFailureWhere, type ScanStartScope } from "@/lib/scanner/scanStartPolicy";
 
 export interface ScanFindingRecord {
   title: string;
@@ -137,6 +138,24 @@ export async function createScanJobRecord(
       startedAt: status === "RUNNING" ? new Date() : null,
     },
   });
+}
+
+/** Claim a queued request only while its original target, profile and scope match. */
+export async function claimQueuedScan(scope: ScanStartScope): Promise<boolean> {
+  const result = await prisma.scanJob.updateMany({
+    where: queuedScanClaimWhere(scope),
+    data: { status: "RUNNING", startedAt: new Date() },
+  });
+  return result.count === 1;
+}
+
+/** Do not overwrite a terminal job, or a running job this worker did not claim. */
+export async function failActiveScan(scope: ScanStartScope, claimed: boolean, logs: string[]): Promise<boolean> {
+  const result = await prisma.scanJob.updateMany({
+    where: scanFailureWhere(scope, claimed),
+    data: { status: "FAILED", completedAt: new Date(), logs: JSON.stringify(logs) },
+  });
+  return result.count === 1;
 }
 
 export async function updateScanJobStatus(

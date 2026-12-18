@@ -160,7 +160,7 @@ export async function GET() {
           },
           responses: {
             "201": { description: "Synchronous scan execution completed" },
-            "202": { description: "Scan job queued or running asynchronously in background with queue position" },
+            "202": { description: "Scan accepted for asynchronous execution; QUEUED is the admission snapshot, not proof of execution" },
             "401": { description: "Unauthorized: Valid session or API bearer token required" },
             "429": { description: "Rate limit exceeded" },
           },

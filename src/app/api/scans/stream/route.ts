@@ -21,8 +21,9 @@ import {
   createScanJobRecord,
   persistScanCompletion,
   resolveOrCreateScanTarget,
-  updateScanJobStatus,
 } from "@/lib/repositories/scanRepository";
+
+import { captureScanCredentials, createScanExecutionBoundary, type ScanExecutionBoundary } from "@/lib/scanner/scanExecutionBoundary";
 
 const VALID_STREAM_PROFILES: readonly ScanProfile[] = [
   "FAST_RECON",
@@ -38,13 +39,10 @@ function jsonStreamError(error: string, status: number, extraHeaders?: Record<st
   });
 }
 
-async function recordStreamFailure(scanJobId: string | undefined, logs: string[], errorMessage: string): Promise<void> {
-  if (!scanJobId) return;
+async function recordStreamFailure(boundary: ScanExecutionBoundary | undefined, logs: string[], errorMessage: string): Promise<void> {
+  if (!boundary) return;
   try {
-    await updateScanJobStatus(scanJobId, "FAILED", {
-      completedAt: new Date(),
-      logs: [...logs, `[Orchestrator] Scan execution failed: ${errorMessage}`],
-    });
+    await boundary.fail([...logs, `[Orchestrator] Scan execution failed: ${errorMessage}`]);
   } catch {
     // Release the worker and close the stream even if failure persistence is unavailable.
   }
@@ -224,6 +222,7 @@ export async function POST(req: Request) {
 
     const encoder = new TextEncoder();
     const resolvedTarget = resolved.target;
+    const credentials = captureScanCredentials(req);
     const cancellation = new AbortController();
     const signal = AbortSignal.any([req.signal, cancellation.signal]);
     let streamClosed = false;
@@ -242,10 +241,27 @@ export async function POST(req: Request) {
 
         let scanJob: { id: string } | null = null;
         let slotAcquired = false;
+        let boundary: ScanExecutionBoundary | undefined;
         const allLogs: string[] = [];
         try {
           signal.throwIfAborted();
           const allFindings: ScanFindingInput[] = [];
+
+          scanJob = await createScanJobRecord(resolvedTarget.id, safeProfile, "QUEUED");
+          boundary = createScanExecutionBoundary(credentials, rbac.auth, {
+            scanJobId: scanJob.id,
+            targetId: resolvedTarget.id,
+            targetUrl: resolvedTarget.url,
+            workspaceId: rbac.auth.workspaceId,
+            profile: safeProfile,
+          });
+          slotAcquired = await acquireScanSlotWithWait(scanJob.id, signal);
+          if (!slotAcquired) {
+            await boundary.fail(["[Orchestrator] Client aborted stream before scan slot opened."]).catch(() => null);
+            return;
+          }
+          await boundary.start(signal);
+          const startTime = Date.now();
 
           emit({
             type: "START",
@@ -254,18 +270,6 @@ export async function POST(req: Request) {
             targetName: resolvedTarget.name,
           });
 
-          scanJob = await createScanJobRecord(resolvedTarget.id, safeProfile, "QUEUED");
-          slotAcquired = await acquireScanSlotWithWait(scanJob.id, signal);
-          if (!slotAcquired) {
-            await updateScanJobStatus(scanJob.id, "FAILED", {
-              completedAt: new Date(),
-              logs: ["[Orchestrator] Client aborted stream before scan slot opened."],
-            }).catch(() => null);
-            return;
-          }
-          signal.throwIfAborted();
-          const startTime = Date.now();
-          await updateScanJobStatus(scanJob.id, "RUNNING", { startedAt: new Date(startTime) });
 
           emit({
             type: "LOG",
@@ -356,7 +360,7 @@ export async function POST(req: Request) {
           const errMsg = signal.aborted
             ? "Client aborted scan stream before completion."
             : causeMessage;
-          await recordStreamFailure(scanJob?.id, allLogs, errMsg);
+          await recordStreamFailure(boundary, allLogs, errMsg);
 
           emit({
             type: "ERROR",

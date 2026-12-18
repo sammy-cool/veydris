@@ -91,18 +91,7 @@ function processNextInQueue(): void {
 
   queueGlobal.__veydris_scan_queue_active.add(nextTask.scanJobId);
 
-  broadcastSystemEvent(
-    "SCAN_PROGRESS",
-    {
-      scanId: nextTask.scanJobId,
-      targetId: nextTask.targetId,
-      status: "RUNNING",
-      progress: 5,
-      message: "Capacity available. Starting queued audit run...",
-    },
-    nextTask.workspaceId
-  );
-
+  // The worker publishes RUNNING only after its execution-boundary check.
   try {
     Promise.resolve(
       nextTask.executeFn(

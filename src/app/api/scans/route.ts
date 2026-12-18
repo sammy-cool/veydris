@@ -18,9 +18,9 @@ import {
   persistScanCompletion,
   queryScans,
   resolveOrCreateScanTarget,
-  updateScanJobStatus,
 } from "@/lib/repositories/scanRepository";
 import { ScanProfile } from "@/types";
+import { captureScanCredentials, createScanExecutionBoundary, type ScanExecutionBoundary } from "@/lib/scanner/scanExecutionBoundary";
 
 export async function GET(req: Request) {
   try {
@@ -66,12 +66,12 @@ async function executeScanJob(
   targetUrl: string,
   profile: ScanProfile,
   mockMode: boolean,
-  workspaceId = "ws_default",
+  workspaceId: string,
+  boundary: ScanExecutionBoundary,
   signal?: AbortSignal
 ) {
   try {
-    signal?.throwIfAborted();
-    await updateScanJobStatus(scanJobId, "RUNNING", { startedAt: new Date() });
+    await boundary.start(signal);
 
     broadcastSystemEvent(
       "SCAN_PROGRESS",
@@ -153,15 +153,12 @@ async function executeScanJob(
     const errorMessage = signal?.aborted
       ? "Client aborted scan request before completion."
       : causeMessage;
-    await updateScanJobStatus(scanJobId, "FAILED", {
-      completedAt: new Date(),
-      logs: [
-        ...(scanError instanceof ScanExecutionError ? scanError.logs : []),
-        `[Orchestrator] Scan execution failed: ${errorMessage}`,
-      ],
-    });
+    const failed = await boundary.fail([
+      ...(scanError instanceof ScanExecutionError ? scanError.logs : []),
+      `[Orchestrator] Scan execution failed: ${errorMessage}`,
+    ]);
 
-    broadcastSystemEvent(
+    if (failed) broadcastSystemEvent(
       "SCAN_PROGRESS",
       {
         scanId: scanJobId,
@@ -229,18 +226,16 @@ async function runWaitScanResponse(params: {
   mockMode: boolean;
   workspaceId: string;
   signal: AbortSignal;
+  boundary: ScanExecutionBoundary;
 }): Promise<NextResponse> {
-  const { scanJobId, target, validProfile, mockMode, workspaceId, signal } = params;
+  const { scanJobId, target, validProfile, mockMode, workspaceId, signal, boundary } = params;
   const acquired = await acquireScanSlotWithWait(scanJobId, signal);
   if (!acquired) {
-    await updateScanJobStatus(scanJobId, "FAILED", {
-      completedAt: new Date(),
-      logs: ["[Orchestrator] Client aborted request while waiting for scan worker slot."],
-    }).catch(() => null);
+    await boundary.fail(["[Orchestrator] Client aborted request while waiting for scan worker slot."]).catch(() => null);
     return NextResponse.json({ error: "Scan request aborted" }, { status: 499 });
   }
   try {
-    const scanResult = await executeScanJob(scanJobId, target.id, target.url, validProfile, mockMode, workspaceId, signal);
+    const scanResult = await executeScanJob(scanJobId, target.id, target.url, validProfile, mockMode, workspaceId, boundary, signal);
     return NextResponse.json(scanResult, { status: 201 });
   } catch (error) {
     if (signal.aborted) {
@@ -296,6 +291,13 @@ export async function POST(req: Request) {
     const target = resolved.target;
 
     const scanJob = await createScanJobRecord(target.id, validProfile, "QUEUED");
+    const boundary = createScanExecutionBoundary(captureScanCredentials(req), rbac.auth, {
+      scanJobId: scanJob.id,
+      targetId: target.id,
+      targetUrl: target.url,
+      workspaceId: rbac.auth.workspaceId,
+      profile: validProfile,
+    });
     const waitParam = new URL(req.url).searchParams.get("wait");
     const shouldWait =
       waitParam === "true" ||
@@ -309,6 +311,7 @@ export async function POST(req: Request) {
         mockMode,
         workspaceId: rbac.auth.workspaceId,
         signal: req.signal,
+        boundary,
       });
     }
 
@@ -320,7 +323,7 @@ export async function POST(req: Request) {
       profile: validProfile,
       mockMode,
       executeFn: (jobId, tId, tUrl, prof, mock) =>
-        executeScanJob(jobId, tId, tUrl, prof, mock, rbac.auth.workspaceId),
+        executeScanJob(jobId, tId, tUrl, prof, mock, rbac.auth.workspaceId, boundary),
     });
 
     return NextResponse.json(
@@ -330,12 +333,12 @@ export async function POST(req: Request) {
         targetName: target.name,
         targetUrl: target.url,
         profile: scanJob.profile,
-        status: queueResult.status,
+        status: "QUEUED",
         queuePosition: queueResult.queuePosition,
         message:
           queueResult.status === "QUEUED"
-            ? `Scan queued (Position ${queueResult.queuePosition}) to protect server memory bounds. Execution will start automatically.`
-            : "Scan job queued and executing asynchronously in background",
+            ? `Scan queued (Position ${queueResult.queuePosition}). Execution requires a fresh authorization and target-state check.`
+            : "Scan accepted for asynchronous execution, subject to worker authorization and target-state checks.",
       },
       { status: 202 }
     );

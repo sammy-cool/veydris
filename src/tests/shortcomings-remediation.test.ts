@@ -273,8 +273,8 @@ describe("Empirical Remediation Verification: All 17 Shortcomings", () => {
       const asyncRes = await scansPost(asyncReq);
       expect(asyncRes.status).toBe(202);
       const asyncData = await asyncRes.json();
-      expect(asyncData.status).toBe("RUNNING");
-      expect(asyncData.message).toContain("asynchronously");
+      expect(asyncData.status).toBe("QUEUED");
+      expect(asyncData.message).toContain("authorization");
     });
   });
 });

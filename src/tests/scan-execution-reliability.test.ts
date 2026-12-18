@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const principal = { authenticated: true, workspaceId: "ws_scan_test", source: "internal_session", userId: "user_scan_test", userEmail: "scan@example.test", userRole: "OPERATOR" };
+
 const mocks = vi.hoisted(() => ({
   createScanJobRecord: vi.fn(),
-  updateScanJobStatus: vi.fn(),
+  claimQueuedScan: vi.fn(),
+  failActiveScan: vi.fn(),
+  validateRequestAuth: vi.fn(),
   persistScanCompletion: vi.fn(),
   resolveOrCreateScanTarget: vi.fn(),
   findTargetById: vi.fn(),
@@ -13,8 +17,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/auth/rbac", () => ({
-  enforceRbac: vi.fn().mockResolvedValue({ allowed: true, auth: { workspaceId: "ws_scan_test" } }),
+  enforceRbac: vi.fn(async () => ({ allowed: true, auth: principal })),
 }));
+vi.mock("@/lib/auth/apiKeyValidator", () => ({ validateRequestAuth: mocks.validateRequestAuth }));
 vi.mock("@/config/env", () => ({ getEnv: () => ({ MAX_CONCURRENT_SCANS: 1 }) }));
 vi.mock("@/lib/security/rateLimiter", () => ({
   checkRateLimit: () => ({ allowed: true }),
@@ -28,7 +33,8 @@ vi.mock("@/lib/notifications/webhookDispatcher", () => ({ dispatchScanWebhookAle
 vi.mock("@/lib/repositories/targetRepository", () => ({ findTargetById: mocks.findTargetById }));
 vi.mock("@/lib/repositories/scanRepository", () => ({
   createScanJobRecord: mocks.createScanJobRecord,
-  updateScanJobStatus: mocks.updateScanJobStatus,
+  claimQueuedScan: mocks.claimQueuedScan,
+  failActiveScan: mocks.failActiveScan,
   persistScanCompletion: mocks.persistScanCompletion,
   resolveOrCreateScanTarget: mocks.resolveOrCreateScanTarget,
   queryScans: vi.fn(),
@@ -89,10 +95,18 @@ describe("Scan execution reliability", () => {
       jobs.set(job.id, job);
       return job;
     });
-    mocks.updateScanJobStatus.mockImplementation(async (id, status, extra = {}) => {
-      const job = jobs.get(id)!;
-      Object.assign(job, { status }, extra);
-      return job;
+    mocks.validateRequestAuth.mockReset().mockResolvedValue(principal);
+    mocks.claimQueuedScan.mockReset().mockImplementation(async (scope) => {
+      const job = jobs.get(scope.scanJobId);
+      if (!job || job.status !== "QUEUED" || job.targetId !== scope.targetId || job.profile !== scope.profile) return false;
+      Object.assign(job, { status: "RUNNING", startedAt: new Date() });
+      return true;
+    });
+    mocks.failActiveScan.mockReset().mockImplementation(async (scope, claimed) => {
+      const job = jobs.get(scope.scanJobId);
+      if (!job || job.status !== (claimed ? "RUNNING" : "QUEUED")) return false;
+      Object.assign(job, { status: "FAILED", completedAt: new Date() });
+      return true;
     });
     mocks.persistScanCompletion.mockImplementation(async ({ scanJobId, findings, durationSec }) => {
       const job = jobs.get(scanJobId)!;
@@ -128,7 +142,7 @@ describe("Scan execution reliability", () => {
     expect(jobs.get(accepted.id)?.startedAt).toBeInstanceOf(Date);
     header.resolve(emptyPluginResult);
     await vi.waitFor(() => expect(jobs.get(accepted.id)?.status).toBe("COMPLETED"));
-    expect(mocks.updateScanJobStatus.mock.calls.some(([, status]) => status === "QUEUED")).toBe(false);
+    expect(mocks.claimQueuedScan).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
   });
 
@@ -142,21 +156,49 @@ describe("Scan execution reliability", () => {
     expect(getScanQueueState().activeCount).toBe(0);
   });
 
-  it("cannot overwrite a fast worker completion with a delayed QUEUED status write", async () => {
+  it("preserves a fast worker completion after asynchronous acceptance", async () => {
     await acquireScanSlotWithWait("occupied");
-    const delayedQueuedWrite = deferred<void>();
-    mocks.updateScanJobStatus.mockImplementation(async (id, status, extra = {}) => {
-      if (status === "QUEUED") await delayedQueuedWrite.promise;
-      return Object.assign(jobs.get(id)!, { status }, extra);
-    });
-
-    const accepted = postScan(scanRequest("/api/scans?wait=false"));
-    await vi.waitFor(() => expect(getScanQueueState().queuedCount).toBe(1));
+    const response = await postScan(scanRequest("/api/scans?wait=false"));
+    const { id, status } = await response.json();
+    expect(status).toBe("QUEUED");
     releaseScanSlot("occupied");
-    await vi.waitFor(() => expect(mocks.persistScanCompletion).toHaveBeenCalledOnce());
-    delayedQueuedWrite.resolve();
-    expect((await accepted).status).toBe(202);
-    expect(jobs.get("scan_1")?.status).toBe("COMPLETED");
+    await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
+    expect(jobs.get(id)?.status).toBe("COMPLETED");
+    expect(mocks.failActiveScan).not.toHaveBeenCalled();
+  });
+
+  it("rejects revoked credentials at the queued worker boundary without running probes", async () => {
+    await acquireScanSlotWithWait("occupied");
+    const response = await postScan(scanRequest("/api/scans?wait=false"));
+    const { id } = await response.json();
+    mocks.validateRequestAuth.mockResolvedValue({ ...principal, authenticated: false });
+    releaseScanSlot("occupied");
+    await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
+    expect(jobs.get(id)?.status).toBe("FAILED");
+    expect(mocks.claimQueuedScan).not.toHaveBeenCalled();
+    expect(WebCrawlerSpider.crawl).not.toHaveBeenCalled();
+    expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
+  });
+
+  it("does not restart or overwrite an already finalized queued job", async () => {
+    await acquireScanSlotWithWait("occupied");
+    const response = await postScan(scanRequest("/api/scans?wait=false"));
+    const { id } = await response.json();
+    jobs.get(id)!.status = "COMPLETED";
+    releaseScanSlot("occupied");
+    await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
+    expect(jobs.get(id)?.status).toBe("COMPLETED");
+    expect(WebCrawlerSpider.crawl).not.toHaveBeenCalled();
+  });
+
+  it("does not start streamed probes when the worker credential changes workspace", async () => {
+    mocks.validateRequestAuth.mockResolvedValue({ ...principal, workspaceId: "other-workspace" });
+    const response = await postStreamScan(scanRequest("/api/scans/stream"));
+    const messages = await response.text();
+    expect(messages).toContain('"type":"ERROR"');
+    expect(messages).not.toContain('"type":"START"');
+    expect(jobs.get("scan_1")?.status).toBe("FAILED");
+    expect(WebCrawlerSpider.crawl).not.toHaveBeenCalled();
     expect(getScanQueueState().activeCount).toBe(0);
   });
 
