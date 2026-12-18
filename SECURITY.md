@@ -34,3 +34,9 @@ The shared HTTP scanner wrapper uses a deadline from destination preflight throu
 These controls do not establish complete scanner isolation. DNS preflight is not bound to the actual connection, underlying DNS work may continue after cancellation, and other outbound transports require separate review. Do not enable untrusted-user live scanning in a publicly accessible deployment until connection-time destination enforcement, explicit target authorization and deny-by-default network egress controls are implemented and verified. Use synthetic demonstrations or an isolated, authorized test environment in the meantime.
 
 References: [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html) and [AbortSignal API](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal).
+
+## Persisted authorization scope
+
+Outside the test environment, signed sessions require a user ID, workspace ID, session ID and non-negative integer token version. Protected API requests and session-status reads check current persisted identity, workspace membership, revocation and role. Invalid stored roles or missing workspace identifiers do not grant access. A workspace change requires a fresh login; global logout is conditionally scoped to the current workspace and token version. Explicit malformed Authorization headers do not fall back to cookie credentials in the API authentication gate. Stateless test fixtures remain test-only.
+
+These checks protect credential scope, not target ownership on the public Internet. They do not establish complete tenant isolation, ongoing authorization of already-open event streams, or authorization of delayed scan jobs. See [OWASP Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [OWASP Multi-Tenant Security](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html).

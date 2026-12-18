@@ -3,12 +3,13 @@ import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
 import { logger } from "@/lib/logger";
 import { verifySignedSessionToken } from "./sessionToken";
+import { resolveApiKeyScope, resolveSessionScope, type PrincipalRole } from "./principalPolicy";
 import {
   findActiveUserSessionState,
   isSessionJtiRevoked,
 } from "@/lib/repositories/userRepository";
 
-export type AuthRole = "ADMIN" | "OPERATOR" | "AUDITOR";
+export type AuthRole = PrincipalRole;
 
 export interface AuthValidationResult {
   authenticated: boolean;
@@ -19,14 +20,6 @@ export interface AuthValidationResult {
   userRole?: AuthRole;
   userEmail?: string;
   source: "api_key" | "internal_session" | "unauthenticated";
-}
-
-function normalizeAuthRole(raw?: string | null, fallback: AuthRole = "AUDITOR"): AuthRole {
-  const upper = raw?.toUpperCase();
-  if (upper === "ADMIN" || upper === "OPERATOR" || upper === "AUDITOR") {
-    return upper;
-  }
-  return fallback;
 }
 
 function extractSessionCookieToken(req: Request): string | null {
@@ -59,47 +52,26 @@ async function validateSessionCookieAuth(req: Request): Promise<AuthValidationRe
     return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
   }
 
-  let effectiveRole: AuthRole = sessionUser.role;
-  let effectiveEmail = sessionUser.email;
-  let resolvedUserId: string | undefined = sessionUser.uid;
-  let resolvedWorkspaceId: string = sessionUser.wid || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
-
+  const allowTestFixture = process.env.NODE_ENV === "test";
+  let dbUser: Awaited<ReturnType<typeof findActiveUserSessionState>> = null;
   try {
-    const dbUser = await findActiveUserSessionState({
+    dbUser = await findActiveUserSessionState({
       uid: sessionUser.uid,
       email: sessionUser.email,
     });
-
-    if (sessionUser.uid && !dbUser) {
-      return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
-    }
-
-    if (dbUser) {
-      if (dbUser.disabled) {
-        return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
-      }
-      if (typeof sessionUser.tv === "number" && dbUser.tokenVersion !== sessionUser.tv) {
-        return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
-      }
-      resolvedUserId = dbUser.id;
-      resolvedWorkspaceId = dbUser.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
-      effectiveEmail = dbUser.email;
-      effectiveRole = normalizeAuthRole(dbUser.role);
-    }
   } catch (err) {
     logger.warn("Session DB user lookup failed", { error: err });
-    // Only allow stateless tokens without uid in isolated unit tests
-    if (sessionUser.uid || process.env.NODE_ENV !== "test") {
-      return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
-    }
   }
-
+  const scope = resolveSessionScope(sessionUser, dbUser, allowTestFixture, AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID);
+  if (!scope) {
+    return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
+  }
   return {
     authenticated: true,
-    workspaceId: resolvedWorkspaceId,
-    userId: resolvedUserId,
-    userRole: effectiveRole,
-    userEmail: effectiveEmail,
+    workspaceId: scope.workspaceId,
+    userId: dbUser?.id,
+    userRole: scope.role,
+    userEmail: dbUser?.email ?? sessionUser.email,
     source: "internal_session",
   };
 }
@@ -111,11 +83,11 @@ async function validateSessionCookieAuth(req: Request): Promise<AuthValidationRe
 export async function validateRequestAuth(req: Request): Promise<AuthValidationResult> {
   const authHeader = req.headers.get("authorization");
 
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+  if (authHeader === null) {
     return validateSessionCookieAuth(req);
   }
 
-  const token = authHeader.replace("Bearer ", "").trim();
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   if (!token) {
     return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
   }
@@ -128,6 +100,10 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
     });
 
     if (matchedKey) {
+      const scope = resolveApiKeyScope(matchedKey);
+      if (!scope) {
+        return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
+      }
       if (matchedKey.expiresAt && matchedKey.expiresAt.getTime() <= Date.now()) {
         return { authenticated: false, workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID, source: "unauthenticated" };
       }
@@ -142,10 +118,10 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
 
       return {
         authenticated: true,
-        workspaceId: matchedKey.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+        workspaceId: scope.workspaceId,
         keyId: matchedKey.id,
         keyName: matchedKey.name,
-        userRole: normalizeAuthRole(matchedKey.role, "OPERATOR"),
+        userRole: scope.role,
         source: "api_key",
       };
     }

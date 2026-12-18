@@ -12,6 +12,7 @@ import {
 } from "@/lib/repositories/userRepository";
 import { AUTH_CONSTANTS } from "@/constants";
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
+import { resolveSessionScope, isScopeIdentifier } from "@/lib/auth/principalPolicy";
 import { attachSessionCookie, clearSessionCookie } from "@/lib/auth/sessionCookie";
 import { verifyPassword } from "@/lib/auth/password";
 import { verifyAndConsumeTotpToken } from "@/lib/auth/totp";
@@ -293,12 +294,8 @@ export async function GET(req: Request) {
       uid: result.user.uid,
       email: result.user.email,
     });
-    const isRevokedOrDisabled =
-      ((Boolean(result.user.uid) || process.env.NODE_ENV === "production") && !dbUser) ||
-      Boolean(dbUser?.disabled) ||
-      (dbUser !== null && typeof result.user.tv === "number" && dbUser.tokenVersion !== result.user.tv);
-
-    if (isRevokedOrDisabled) {
+    const scope = resolveSessionScope(result.user, dbUser, process.env.NODE_ENV === "test", AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID);
+    if (!scope) {
       return unauthenticatedSessionResponse(req, true, publicRegistrationEnabled, bootstrapMode);
     }
 
@@ -311,14 +308,15 @@ export async function GET(req: Request) {
         ? {
             email: dbUser.email,
             name: dbUser.name,
-            role: dbUser.role,
-            workspaceId: dbUser.workspaceId,
+            role: scope.role,
+            workspaceId: scope.workspaceId,
             workspaceName: workspace?.name || "Security Workspace",
             plan: workspace?.plan || "FREE",
           }
         : {
             ...result.user,
-            workspaceId: result.user.wid || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
+            role: scope.role,
+            workspaceId: scope.workspaceId,
             workspaceName: "Security Workspace",
             plan: "FREE",
           },
@@ -339,12 +337,12 @@ async function revokeLogoutSessions(
   }
 
   if (revokeAllDevices) {
-    const { uid, jti, tv } = result.user;
+    const { uid, wid, jti, tv } = result.user;
     try {
       if (
-        !uid || !jti || typeof tv !== "number" || !Number.isSafeInteger(tv) || tv < 0 ||
+        !uid || !isScopeIdentifier(wid) || !jti || typeof tv !== "number" || !Number.isSafeInteger(tv) || tv < 0 ||
         (await isSessionJtiRevoked(jti)) ||
-        !(await revokeAllUserSessionsIfCurrent(uid, tv))
+        !(await revokeAllUserSessionsIfCurrent(uid, tv, wid))
       ) {
         return logoutErrorResponse(req, "A current session is required to log out all devices.", 401);
       }

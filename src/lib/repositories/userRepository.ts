@@ -116,10 +116,11 @@ export async function incrementUserTokenVersion(userId: string): Promise<number>
 
 export async function revokeAllUserSessionsIfCurrent(
   userId: string,
-  tokenVersion: number
+  tokenVersion: number,
+  workspaceId: string
 ): Promise<boolean> {
   const updated = await prisma.user.updateMany({
-    where: { id: userId, tokenVersion, disabled: false },
+    where: { id: userId, workspaceId, tokenVersion, disabled: false },
     data: { tokenVersion: { increment: 1 } },
   });
   return updated.count === 1;

@@ -8,6 +8,8 @@ import {
   POST as sessionPost,
 } from "@/app/api/auth/session/route";
 import { AUTH_CONSTANTS } from "@/constants";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { GET as targetsGet, DELETE as targetsDelete } from "@/app/api/targets/route";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { computeTotpToken, generateTotpSecret } from "@/lib/auth/totp";
@@ -260,5 +262,59 @@ describe("Global logout requires a current session", () => {
     ]);
     expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).tokenVersion).toBe(user.tokenVersion + 1);
+  });
+});
+
+
+describe("Persisted principal scope", () => {
+  it("rejects an old workspace session across API authentication, session status and global logout", async () => {
+    const { user } = await createUser();
+    const { user: other } = await createUser();
+    const oldToken = await createSession(user);
+    const moved = await prisma.user.update({ where: { id: user.id }, data: { workspaceId: other.workspaceId } });
+    expect((await validateRequestAuth(request("/api/targets", "GET", undefined, oldToken))).authenticated).toBe(false);
+    expect((await sessionGet(request("/api/auth/session", "GET", undefined, oldToken))).status).toBe(401);
+    expect((await sessionDelete(request("/api/auth/session?all=true", "DELETE", undefined, oldToken))).status).toBe(401);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).tokenVersion).toBe(user.tokenVersion);
+    const fresh = await createSession(moved);
+    expect(await validateRequestAuth(request("/api/targets", "GET", undefined, fresh))).toMatchObject({
+      authenticated: true, workspaceId: other.workspaceId,
+    });
+  });
+
+  it("rejects malformed persisted API-key scope and prevents cross-workspace target reads and deletes", async () => {
+    const { user } = await createUser();
+    const { user: other } = await createUser();
+    const token = crypto.randomUUID();
+    const key = await prisma.apiKey.create({ data: {
+      name: "Scope regression fixture", prefix: "test", keyHash: crypto.createHash("sha256").update(token).digest("hex"),
+      workspaceId: user.workspaceId, role: "ADMIN",
+    } });
+    const headers = { Authorization: `Bearer ${token}` };
+    try {
+      const foreign = await prisma.target.create({ data: { workspaceId: other.workspaceId, name: "Foreign fixture", url: "https://foreign.example.test" } });
+      const own = await prisma.target.create({ data: { workspaceId: user.workspaceId, name: "Own fixture", url: "https://own.example.test" } });
+      const res = await targetsGet(new Request("http://localhost/api/targets", { headers }));
+      expect(res.status).toBe(200);
+      expect((await res.json()).map((item: { id: string }) => item.id)).toEqual([own.id]);
+      expect((await targetsDelete(new Request(`http://localhost/api/targets?id=${foreign.id}`, { method: "DELETE", headers }))).status).toBe(404);
+      expect(await prisma.target.findUnique({ where: { id: foreign.id } })).not.toBeNull();
+      await prisma.apiKey.update({ where: { id: key.id }, data: { role: "UNKNOWN" } });
+      expect((await targetsGet(new Request("http://localhost/api/targets", { headers }))).status).toBe(401);
+      await prisma.apiKey.update({ where: { id: key.id }, data: { role: "ADMIN", workspaceId: "" } });
+      expect((await targetsGet(new Request("http://localhost/api/targets", { headers }))).status).toBe(401);
+    } finally {
+      await prisma.apiKey.deleteMany({ where: { id: key.id } });
+      await prisma.target.deleteMany({ where: { workspaceId: { in: [user.workspaceId, other.workspaceId] } } });
+    }
+  });
+
+  it("does not silently fall back to a cookie when explicit Authorization is malformed", async () => {
+    const { user } = await createUser();
+    const token = await createSession(user);
+    const req = new Request("http://localhost/api/targets", { headers: {
+      cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${token}`, Authorization: "Basic invalid",
+    } });
+    expect((await validateRequestAuth(req)).authenticated).toBe(false);
   });
 });

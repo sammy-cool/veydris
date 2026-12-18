@@ -1,5 +1,6 @@
 import { BRAND } from "@/config/brand";
 import { AUTH_CONSTANTS } from "@/constants";
+import { hasPersistentSessionClaims } from "./principalPolicy";
 
 const globalForSession = globalThis as unknown as {
   __veydrisEphemeralSessionSecret?: string;
@@ -93,12 +94,7 @@ function parseValidatedPayload(b64: string): SessionVerificationResult {
   ) {
     return { valid: false, error: "Malformed session claims" };
   }
-  if (process.env.NODE_ENV === "production" && (
-    typeof data.uid !== "string" || !data.uid ||
-    typeof data.wid !== "string" || !data.wid ||
-    typeof data.jti !== "string" || !data.jti ||
-    typeof data.tv !== "number" || !Number.isSafeInteger(data.tv) || data.tv < 0
-  )) {
+  if (process.env.NODE_ENV !== "test" && !hasPersistentSessionClaims(data)) {
     return { valid: false, error: "Missing persistent session claims" };
   }
   if (typeof data.exp !== "number" || !Number.isFinite(data.exp) || Date.now() >= data.exp) {
