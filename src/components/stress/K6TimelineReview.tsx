@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { InfrastructureReview } from "@/components/stress/InfrastructureReview";
 import { useK6RecordingWatch } from "@/components/stress/useK6RecordingWatch";
 import { MAX_K6_TIMELINE_BYTES, TIMELINE_WINDOWS, parseK6Timeline, type K6Timeline, type TimelineWindowSeconds } from "@/lib/stress/k6Timeline";
 
@@ -115,6 +116,7 @@ export function K6TimelineReview() {
       {timeline && <>
         <p className="text-sm text-slate-200">{timeline.windows.length} windows · First sample {timeline.firstSample} · Last sample {timeline.lastSample}</p>
         <TimelineTable timeline={timeline} />
+        {recording && !live.snapshot && <InfrastructureReview timeline={recording} />}
         <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={exportTimeline}>Export window evidence (JSON)</Button><Button type="button" variant="outline" onClick={clear}>Clear recording</Button></div>
       </>}
       {!timeline && live.snapshot && <Button type="button" variant="outline" onClick={clear}>Clear recording</Button>}
