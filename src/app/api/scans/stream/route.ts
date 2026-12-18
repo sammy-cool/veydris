@@ -10,6 +10,7 @@ import { SsrfOastCanaryPlugin } from "@/lib/scanner/plugins/ssrfOast";
 import { CorsExploitPocPlugin } from "@/lib/scanner/plugins/corsPoc";
 import { WebCrawlerSpider } from "@/lib/scanner/spider";
 import { dispatchScanWebhookAlert } from "@/lib/notifications/webhookDispatcher";
+import { labelScanStreamEvent, scanResultEvidence, scanOutputLogs } from "@/lib/scanner/scanEvidence";
 import { ScanProfile } from "@/types";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { parseJsonBody } from "@/lib/api/apiResponse";
@@ -246,7 +247,7 @@ export async function POST(req: Request) {
         function emit(data: Record<string, unknown>) {
           if (streamClosed || signal.aborted || guard?.signal.aborted) return;
           try {
-            const frame = encoder.encode(`data: ${JSON.stringify(data)}\n\n`);
+            const frame = encoder.encode(`data: ${JSON.stringify(labelScanStreamEvent(mockMode, data))}\n\n`);
             if (frame.byteLength > (controller.desiredSize ?? 0)) {
               discardStream();
               cancellation.abort();
@@ -332,7 +333,7 @@ export async function POST(req: Request) {
 
           emit({
             type: "LOG",
-            message: `[Orchestrator] Saving ${allFindings.length} findings...`,
+            message: mockMode ? "Recording simulation history only..." : `[Orchestrator] Saving ${allFindings.length} findings...`,
             progress: 95,
           });
 
@@ -340,7 +341,7 @@ export async function POST(req: Request) {
           allLogs.push(`[Orchestrator] Scan execution finished with ${allFindings.length} findings in ${durationSec}s`);
 
           const sslProbe = mockMode
-            ? { sslStatus: resolvedTarget.sslStatus || "Valid" }
+            ? { sslStatus: "Unknown" }
             : await inspectTargetTlsAndHealth(resolvedTarget.url);
           await guard.check();
           boundary.beginCompletion();
@@ -353,12 +354,13 @@ export async function POST(req: Request) {
             durationSec,
             logs: allLogs,
             sslStatus: sslProbe.sslStatus,
+            mockMode,
             completionScope: boundary.scope,
             completionSignal: guard.signal,
           });
 
           await guard.check();
-          dispatchScanWebhookAlert(
+          if (!mockMode && newScore !== null) dispatchScanWebhookAlert(
             resolvedTarget.name,
             resolvedTarget.url,
             allFindings,
@@ -369,7 +371,7 @@ export async function POST(req: Request) {
           emit({
             type: "COMPLETE",
             progress: 100,
-            message: `[Orchestrator] Audit complete! Monitored posture score: ${newScore}/100`,
+            message: mockMode ? "Simulation complete. No findings or posture changes stored." : `[Orchestrator] Audit complete! Monitored posture score: ${newScore}/100`,
             scanJob: {
               id: completedScan.id,
               targetId: completedScan.targetId,
@@ -379,9 +381,8 @@ export async function POST(req: Request) {
               status: completedScan.status,
               findingsCount: completedScan.findingsCount,
               durationSec: completedScan.durationSec,
-              logs: allLogs,
-              findings: allFindings,
-              newSecurityScore: newScore,
+              logs: scanOutputLogs(mockMode, allLogs),
+              ...scanResultEvidence(mockMode, allFindings, newScore),
             },
           });
         } catch (err: unknown) {
@@ -389,7 +390,7 @@ export async function POST(req: Request) {
           const errMsg = signal.aborted
             ? "Client aborted scan stream before completion."
             : causeMessage;
-          await recordStreamFailure(boundary, allLogs, errMsg);
+          await recordStreamFailure(boundary, scanOutputLogs(mockMode, allLogs), errMsg);
 
           emit({
             type: "ERROR",

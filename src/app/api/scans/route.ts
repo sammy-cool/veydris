@@ -19,6 +19,7 @@ import {
   queryScans,
   resolveOrCreateScanTarget,
 } from "@/lib/repositories/scanRepository";
+import { scanEvidenceMode, scanResultEvidence, scanOutputLogs } from "@/lib/scanner/scanEvidence";
 import { ScanProfile } from "@/types";
 import { captureScanCredentials, createScanExecutionBoundary, type ScanExecutionBoundary } from "@/lib/scanner/scanExecutionBoundary";
 
@@ -83,7 +84,8 @@ async function executeScanJob(
         targetId,
         status: "RUNNING",
         progress: 10,
-        message: "Security scanning initiated",
+        evidenceMode: scanEvidenceMode(mockMode),
+        message: mockMode ? "Sample simulation initiated" : "Security scanning initiated",
       },
       workspaceId
     );
@@ -98,14 +100,15 @@ async function executeScanJob(
         targetId,
         status: "RUNNING",
         progress: 80,
-        message: "Probes completed, indexing findings",
+        evidenceMode: scanEvidenceMode(mockMode),
+        message: mockMode ? "Sample simulation finished; recording history only" : "Probes completed, indexing findings",
       },
       workspaceId
     );
 
     const durationSec = Math.max(1, Math.round(result.totalDurationMs / 1000));
     const sslProbe = mockMode
-      ? { sslStatus: "Valid" as const }
+      ? { sslStatus: "Unknown" as const }
       : await inspectTargetTlsAndHealth(targetUrl);
     await guard.check();
     boundary.beginCompletion();
@@ -118,12 +121,13 @@ async function executeScanJob(
       durationSec,
       logs: result.logs,
       sslStatus: sslProbe.sslStatus,
+      mockMode,
       completionScope: boundary.scope,
       completionSignal: guard.signal,
     });
 
     await guard.check();
-    dispatchScanWebhookAlert(
+    if (!mockMode && newScore !== null) dispatchScanWebhookAlert(
       updatedScan.target.name,
       updatedScan.target.url,
       result.findings,
@@ -136,8 +140,9 @@ async function executeScanJob(
       {
         scanId: scanJobId,
         targetId,
-        status: "COMPLETED",
-        findingsCount: result.findings.length,
+        status: updatedScan.status,
+        evidenceMode: scanEvidenceMode(mockMode),
+        findingsCount: updatedScan.findingsCount,
         newSecurityScore: newScore,
       },
       workspaceId
@@ -152,9 +157,8 @@ async function executeScanJob(
       status: updatedScan.status,
       findingsCount: updatedScan.findingsCount,
       durationSec: updatedScan.durationSec,
-      logs: result.logs,
-      findings: result.findings,
-      newSecurityScore: newScore,
+      logs: scanOutputLogs(mockMode, result.logs),
+      ...scanResultEvidence(mockMode, result.findings, newScore),
     };
   } catch (scanError: unknown) {
     const causeMessage = scanError instanceof Error ? scanError.message : String(scanError);
@@ -162,7 +166,7 @@ async function executeScanJob(
       ? "Client aborted scan request before completion."
       : causeMessage;
     const failed = await boundary.fail([
-      ...(scanError instanceof ScanExecutionError ? scanError.logs : []),
+      ...scanOutputLogs(mockMode, scanError instanceof ScanExecutionError ? scanError.logs : []),
       `[Orchestrator] Scan execution failed: ${errorMessage}`,
     ]);
 
@@ -172,6 +176,7 @@ async function executeScanJob(
         scanId: scanJobId,
         targetId,
         status: "FAILED",
+        evidenceMode: scanEvidenceMode(mockMode),
         error: errorMessage,
       },
       workspaceId
@@ -344,6 +349,7 @@ export async function POST(req: Request) {
         targetUrl: target.url,
         profile: scanJob.profile,
         status: "QUEUED",
+        evidenceMode: scanEvidenceMode(mockMode),
         queuePosition: queueResult.queuePosition,
         message:
           queueResult.status === "QUEUED"

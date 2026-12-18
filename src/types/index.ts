@@ -4,7 +4,7 @@ export type VulnerabilityStatus = "OPEN" | "IN_REVIEW" | "RESOLVED" | "FALSE_POS
 
 export type ScanProfile = "FAST_RECON" | "OWASP_TOP_10" | "FULL_DAST" | "SSL_AUDIT";
 
-export type ScanStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+export type ScanStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "SIMULATED" | "FAILED";
 
 export type Environment = "production" | "staging" | "development";
 

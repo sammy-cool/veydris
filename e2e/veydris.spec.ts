@@ -335,7 +335,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     expect(navLabels).toBeGreaterThanOrEqual(1);
     expect(mainCount).toBe(1);
 
-    // Seed mock scan in isolated workspace and open Remediation Studio Auto-Fix + Escape close
+    // Verify simulation isolation, then create a clearly identified manual test fixture for remediation UI.
     const scanRes = await page.evaluate(async () => {
       const r = await fetch("/api/scans", {
         method: "POST",
@@ -345,6 +345,16 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
       return { status: r.status, data: await r.json() };
     });
     expect(scanRes.status).toBe(201);
+    expect(scanRes.data).toMatchObject({ status: "SIMULATED", findings: [], findingsCount: 0, newSecurityScore: null });
+    const list = await page.request.get(`/api/vulnerabilities?targetId=${encodeURIComponent(scanRes.data.targetId)}`);
+    expect(list.status()).toBe(200);
+    expect(await list.json()).toEqual([]);
+    const fixture = await page.request.post("/api/vulnerabilities", { data: {
+      targetId: scanRes.data.targetId, title: "E2E manual remediation fixture",
+      severity: "HIGH", cvssScore: 7, cweId: "CWE-89", description: "Synthetic manual test fixture, not a scan observation.",
+      affectedUrl: "https://scan.veydris.test", httpMethod: "GET",
+    } });
+    expect(fixture.status()).toBe(201);
 
     await page.goto("/dashboard/vulnerabilities", { waitUntil: "domcontentloaded" });
     const autoFix = page.getByRole("button", { name: /Auto-Fix/i }).first();

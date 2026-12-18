@@ -42,8 +42,34 @@ describe("Persisted scan-worker claim", () => {
       await prisma.target.update({ where: { id: scope.targetId }, data: { url: `${scope.targetUrl}/changed` } });
       expect(await isRunningScanInScope(scope)).toBe(false);
       await expect(persistScanCompletion({ scanJobId: scope.scanJobId, targetId: scope.targetId,
-        findings: [], durationSec: 1, logs: [], sslStatus: "Valid", completionScope: scope })).rejects.toThrow("active job scope changed");
+        findings: [], durationSec: 1, logs: [], sslStatus: "Valid", mockMode: false, completionScope: scope })).rejects.toThrow("active job scope changed");
       expect((await prisma.scanJob.findUniqueOrThrow({ where: { id: scope.scanJobId } })).status).toBe("RUNNING");
+    });
+  });
+
+  it("records a simulation without creating or modifying findings, posture or TLS state", async () => {
+    await withQueuedJob(async (scope) => {
+      const before = await prisma.target.findUniqueOrThrow({ where: { id: scope.targetId } });
+      const fixture = await prisma.vulnerability.create({ data: {
+        targetId: scope.targetId, title: "Existing fixture", severity: "HIGH", cvssScore: 7,
+        affectedUrl: scope.targetUrl, httpMethod: "GET", description: "Existing test evidence",
+      } });
+      expect(await claimQueuedScan(scope)).toBe(true);
+      const result = await persistScanCompletion({
+        scanJobId: scope.scanJobId, targetId: scope.targetId, mockMode: true,
+        completionScope: scope, durationSec: 1, sslStatus: "Valid", logs: ["Sample observation"],
+        findings: [{ title: fixture.title, severity: "CRITICAL", cvssScore: 10,
+          affectedUrl: scope.targetUrl, httpMethod: "GET", description: "Synthetic replacement" },
+          { title: "New sample", severity: "HIGH", cvssScore: 8,
+            affectedUrl: scope.targetUrl, httpMethod: "GET", description: "Synthetic new finding" }],
+      });
+      expect(result.updatedScan.status).toBe("SIMULATED");
+      expect(result.updatedScan.findingsCount).toBe(0);
+      expect(result.newScore).toBeNull();
+      expect(result.updatedScan.logs).toContain("Sample results only");
+      expect(await prisma.target.findUniqueOrThrow({ where: { id: scope.targetId } })).toEqual(before);
+      expect(await prisma.vulnerability.findMany({ where: { targetId: scope.targetId } })).toEqual([fixture]);
+      expect(await failActiveScan(scope, true, ["Late failure"])).toBe(false);
     });
   });
 

@@ -145,6 +145,8 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
     await reader.cancel();
     expect(collected).toContain('"START"');
     expect(collected).toContain('"COMPLETE"');
+    expect(collected).toContain('"status":"SIMULATED"');
+    expect(collected).toContain('"newSecurityScore":null');
   });
 
   it("handles /api/code-analysis POST, GET filtering, and DELETE RBAC lifecycle", async () => {

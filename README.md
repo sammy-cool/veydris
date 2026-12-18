@@ -263,3 +263,5 @@ MIT © [sammy-cool](https://github.com/sammy-cool)
 ### Target inventory and assessment state
 
 Registering a target saves metadata only; it does not perform network probes or verify ownership. New targets are `Unassessed` (stored score 0 is a compatibility placeholder). Direct health refresh is paused pending verified target authorization and network isolation. See [release assurance](docs/RELEASE-ASSURANCE.md) for remaining evidence and network boundaries.
+
+**Scan simulation evidence:** `mockMode: true` records sample-only history (`SIMULATED`), returns `sampleFindings` separately from `findings`, and does not update stored vulnerabilities, TLS state, assessment time or posture. It does not dispatch a scan webhook. Existing and seeded records may contain historical or demonstration evidence; do not treat them as measured-only security assessments.

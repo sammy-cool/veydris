@@ -42,17 +42,17 @@ function renderRecentScanRows(recentScans: ScanJobDto[], isLoading: boolean) {
         </Badge>
       </td>
       <td className="py-3.5 px-5">
-        <span className="font-semibold text-white">{scan.findingsCount}</span> findings
+        {scan.status === "SIMULATED" ? "Sample only" : `${scan.findingsCount} findings`}
       </td>
       <td className="py-3.5 px-5 font-mono text-slate-400">{formatDuration(scan.durationSec)}</td>
       <td className="py-3.5 px-5 text-slate-400">{formatDate(scan.completedAt || scan.createdAt)}</td>
       <td className="py-3.5 px-5 text-right">
-        <Link
+        {scan.status !== "SIMULATED" && <Link
           href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(scan.targetId)}`}
           className="inline-flex items-center justify-center min-h-[44px] sm:min-h-0 sm:h-8 px-2.5 text-[11px] font-medium rounded-lg border border-navy-700 text-slate-300 hover:bg-navy-800 hover:text-white transition-colors"
         >
           Triage Findings
-        </Link>
+        </Link>}
       </td>
     </tr>
   ));

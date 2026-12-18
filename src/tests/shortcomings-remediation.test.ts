@@ -253,7 +253,8 @@ describe("Empirical Remediation Verification: All 17 Shortcomings", () => {
       const syncRes = await scansPost(syncReq);
       expect(syncRes.status).toBe(201);
       const syncData = await syncRes.json();
-      expect(syncData.status).toBe("COMPLETED");
+      expect(syncData.status).toBe("SIMULATED");
+      expect(syncData.newSecurityScore).toBeNull();
 
       // Asynchronous without wait
       const asyncReq = new Request("http://localhost:3000/api/scans", {

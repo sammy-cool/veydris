@@ -111,11 +111,11 @@ describe("Scan execution reliability", () => {
       Object.assign(job, { status: "FAILED", completedAt: new Date() });
       return true;
     });
-    mocks.persistScanCompletion.mockImplementation(async ({ scanJobId, findings, durationSec }) => {
+    mocks.persistScanCompletion.mockImplementation(async ({ scanJobId, findings, durationSec, mockMode }) => {
       const job = jobs.get(scanJobId)!;
-      job.status = "COMPLETED";
+      job.status = mockMode ? "SIMULATED" : "COMPLETED";
       job.completedAt = new Date();
-      return { updatedScan: { ...job, target, findingsCount: findings.length, durationSec }, newScore: 100 };
+      return { updatedScan: { ...job, target, findingsCount: mockMode ? 0 : findings.length, durationSec, logs: "[]" }, newScore: mockMode ? null : 100 };
     });
     vi.spyOn(WebCrawlerSpider, "crawl").mockResolvedValue(crawlResult);
     for (const Plugin of [SecurityHeadersPlugin, DnsSecurityPlugin, ExposureScannerPlugin, OwaspTop10Plugin, WebSocketSecurityPlugin, SsrfOastCanaryPlugin, CorsExploitPocPlugin, CustomRulesScannerPlugin]) {
@@ -144,7 +144,7 @@ describe("Scan execution reliability", () => {
     await vi.waitFor(() => expect(jobs.get(accepted.id)?.status).toBe("RUNNING"));
     expect(jobs.get(accepted.id)?.startedAt).toBeInstanceOf(Date);
     header.resolve(emptyPluginResult);
-    await vi.waitFor(() => expect(jobs.get(accepted.id)?.status).toBe("COMPLETED"));
+    await vi.waitFor(() => expect(jobs.get(accepted.id)?.status).toBe("SIMULATED"));
     expect(mocks.claimQueuedScan).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
   });
@@ -166,7 +166,7 @@ describe("Scan execution reliability", () => {
     expect(status).toBe("QUEUED");
     releaseScanSlot("occupied");
     await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
-    expect(jobs.get(id)?.status).toBe("COMPLETED");
+    expect(jobs.get(id)?.status).toBe("SIMULATED");
     expect(mocks.failActiveScan).not.toHaveBeenCalled();
   });
 
@@ -192,6 +192,19 @@ describe("Scan execution reliability", () => {
     await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
     expect(jobs.get(id)?.status).toBe("COMPLETED");
     expect(WebCrawlerSpider.crawl).not.toHaveBeenCalled();
+  });
+
+  it("labels simulation results and never dispatches scan webhooks in either request mode", async () => {
+    const response = await postScan(scanRequest());
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ status: "SIMULATED", evidenceMode: "SIMULATED", findings: [], newSecurityScore: null });
+    const stream = await postStreamScan(scanRequest("/api/scans/stream"));
+    const messages = await stream.text();
+    expect(messages).toContain('"status":"SIMULATED"');
+    expect(messages).toContain('"evidenceMode":"SIMULATED"');
+    expect(messages).toContain('"newSecurityScore":null');
+    expect(mocks.persistScanCompletion).toHaveBeenCalledWith(expect.objectContaining({ mockMode: true }));
+    expect(mocks.webhook).not.toHaveBeenCalled();
   });
 
   it("does not start streamed probes when the worker credential changes workspace", async () => {
@@ -267,7 +280,7 @@ describe("Scan execution reliability", () => {
       mocks.validateRequestAuth.mockResolvedValue({ ...principal, authenticated: false });
       return { updatedScan: { ...job, target, findingsCount: findings.length, durationSec }, newScore: 100 };
     });
-    const response = await postScan(scanRequest());
+    const response = await postScan(scanRequest(undefined, { mockMode: false }));
     expect(response.status).toBe(500);
     expect(jobs.get("scan_1")?.status).toBe("COMPLETED");
     expect(mocks.webhook).not.toHaveBeenCalled();

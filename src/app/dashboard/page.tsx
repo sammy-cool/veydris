@@ -817,7 +817,7 @@ function LaunchAuditModal({
               }`}
             >
               <div>Simulation Mode</div>
-              <div className="text-[10px] text-slate-400 font-normal">Fast calibrated heuristics</div>
+              <div className="text-[10px] text-slate-400 font-normal">Sample only — no posture changes</div>
             </button>
             <button
               type="button"

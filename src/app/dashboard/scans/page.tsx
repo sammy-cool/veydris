@@ -47,7 +47,7 @@ function getScanSummary(scans: ScanJobDto[], isLoading: boolean, loadError: stri
   };
 }
 
-function getStreamPresentation(failed: boolean, progress: number) {
+function getStreamPresentation(failed: boolean, progress: number, simulation: boolean) {
   if (failed) {
     return {
       title: "Scan stream interrupted",
@@ -56,6 +56,12 @@ function getStreamPresentation(failed: boolean, progress: number) {
       badge: "INTERRUPTED",
     };
   }
+  if (simulation) return {
+    title: `Simulation progress (${progress}%)`,
+    description: "Sample data only. No measured findings or posture changes are stored.",
+    indicatorClass: "bg-brand-400",
+    badge: "SIMULATION",
+  };
   return {
     title: `Live SSE Telemetry Stream: In Progress (${progress}%)`,
     description: "Streaming live DAST probe traces line-by-line via Server-Sent Events",
@@ -77,7 +83,7 @@ function processScanStreamEvent(
   } else if (evt.type === "FINDING") {
     setLiveLogs((prev) => [
       ...prev,
-      `[Finding Discovered] [${evt.finding.severity}] ${evt.finding.title} (${evt.finding.affectedUrl})`,
+      `[${evt.evidenceMode === "SIMULATED" ? "Sample finding" : "Finding Discovered"}] [${evt.finding.severity}] ${evt.finding.title} (${evt.finding.affectedUrl})`,
     ]);
   } else if (evt.type === "COMPLETE") {
     setLiveProgress(100);
@@ -134,7 +140,7 @@ function renderScanTableRows(
         </Badge>
       </td>
       <td className="py-3.5 px-5 font-bold text-white">
-        {scan.findingsCount} findings
+        {scan.status === "SIMULATED" ? "Sample only" : `${scan.findingsCount} findings`}
       </td>
       <td className="py-3.5 px-5 font-mono text-slate-400">
         {formatDuration(scan.durationSec)}
@@ -180,6 +186,7 @@ export default function ScansPage() {
   const [customUrl, setCustomUrl] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
   const [isLiveProbe, setIsLiveProbe] = useState(true);
+  const [streamSimulation, setStreamSimulation] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [streamFailed, setStreamFailed] = useState(false);
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
@@ -287,6 +294,7 @@ export default function ScansPage() {
     const streamController = new AbortController();
     streamAbortRef.current = streamController;
 
+    setStreamSimulation(!isLiveProbe);
     setIsScanning(true);
     setStreamFailed(false);
     setIsModalOpen(false);
@@ -331,7 +339,7 @@ export default function ScansPage() {
   };
 
   const summary = getScanSummary(scans, isLoading, loadError, activeEngineCount);
-  const streamPresentation = getStreamPresentation(streamFailed, liveProgress);
+  const streamPresentation = getStreamPresentation(streamFailed, liveProgress, streamSimulation);
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -367,7 +375,7 @@ export default function ScansPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-400">Total Scans Executed</span>
+                <span className="text-xs text-slate-400">Scan history entries</span>
                 <div className="text-2xl font-bold text-white mt-1">{summary.count}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
@@ -465,7 +473,7 @@ export default function ScansPage() {
                     Scan Log Telemetry: {selectedScan.targetName} ({selectedScan.profile})
                   </CardTitle>
                   <p className="text-[11px] text-slate-400 font-mono">
-                    ID: {selectedScan.id} • Duration: {formatDuration(selectedScan.durationSec)} • Findings: {selectedScan.findingsCount}
+                    ID: {selectedScan.id} • Duration: {formatDuration(selectedScan.durationSec)} • {selectedScan.status === "SIMULATED" ? "Sample only" : `Findings: ${selectedScan.findingsCount}`}
                   </p>
                 </div>
               </div>
@@ -672,7 +680,7 @@ export default function ScansPage() {
                 }`}
               >
                 <div>Simulation Mode</div>
-                <div className="text-[10px] text-slate-400 font-normal">Fast calibrated heuristics</div>
+                <div className="text-[10px] text-slate-400 font-normal">Sample only — no posture changes</div>
               </button>
               <button
                 type="button"

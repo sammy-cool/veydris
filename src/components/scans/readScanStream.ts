@@ -2,7 +2,7 @@ import type { ScanJobDto } from "@/types";
 
 export type ScanStreamEvent =
   | { type: "START" | "LOG"; message: string; progress?: number }
-  | { type: "FINDING"; finding: { severity: string; title: string; affectedUrl: string } }
+  | { type: "FINDING"; evidenceMode?: "SIMULATED" | "NETWORK_RUN"; finding: { severity: string; title: string; affectedUrl: string } }
   | { type: "COMPLETE"; message: string; scanJob: ScanJobDto }
   | { type: "ERROR"; message: string };
 
@@ -27,7 +27,7 @@ function parseScanMessage(message: string): ScanStreamEvent | null {
   if (event.type === "ERROR") {
     throw new Error(event.message || "Scan failed during execution.");
   }
-  if (event.type === "COMPLETE" && (!event.scanJob?.id || event.scanJob.status !== "COMPLETED")) {
+  if (event.type === "COMPLETE" && (!event.scanJob?.id || !["COMPLETED", "SIMULATED"].includes(event.scanJob.status))) {
     throw new Error("The scan stream did not confirm a completed scan record.");
   }
   return event;

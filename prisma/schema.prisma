@@ -62,7 +62,7 @@ model ScanJob {
   targetId        String
   target          Target          @relation(fields: [targetId], references: [id], onDelete: Cascade)
   profile         String          @default("OWASP_TOP_10") // FAST_RECON, OWASP_TOP_10, FULL_DAST, SSL_AUDIT
-  status          String          @default("QUEUED") // QUEUED, RUNNING, COMPLETED, FAILED
+  status          String          @default("QUEUED") // QUEUED, RUNNING, COMPLETED, SIMULATED, FAILED
   findingsCount   Int             @default(0)
   durationSec     Int             @default(0)
   logs            String          @default("[]") // JSON string of scan execution events

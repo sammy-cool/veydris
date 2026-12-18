@@ -7,6 +7,7 @@ import { validateTargetRegistration } from "@/lib/security/ssrfValidator";
 import { UNASSESSED_TARGET } from "@/lib/domain/targetAssessment";
 import { ScanProfile, Severity, VulnerabilityStatus } from "@/types";
 import { queuedScanClaimWhere, runningScanScopeWhere, scanFailureWhere, type ScanStartScope } from "@/lib/scanner/scanStartPolicy";
+import { scanEvidenceMode, simulationCompletionData } from "@/lib/scanner/scanEvidence";
 
 export interface ScanFindingRecord {
   title: string;
@@ -170,11 +171,11 @@ export async function updateScanJobStatus(
   });
 }
 
-async function claimScanCompletion(tx: Prisma.TransactionClient, scope: ScanStartScope, scanJobId: string, targetId: string) {
+async function claimScanCompletion(tx: Prisma.TransactionClient, scope: ScanStartScope, scanJobId: string, targetId: string, status: "SIMULATED" | "COMPLETED") {
   if (scope.scanJobId !== scanJobId || scope.targetId !== targetId) throw new Error("Scan completion scope mismatch.");
   const claim = await tx.scanJob.updateMany({
     where: runningScanScopeWhere(scope),
-    data: { status: "COMPLETED" },
+    data: { status },
   });
   if (claim.count !== 1) throw new Error("Scan completion rejected: active job scope changed.");
 }
@@ -186,14 +187,26 @@ export async function persistScanCompletion(params: {
   durationSec: number;
   logs: string[];
   sslStatus: string;
-  completionScope?: ScanStartScope;
+  mockMode: boolean;
+  completionScope: ScanStartScope;
   completionSignal?: AbortSignal;
 }) {
   const { scanJobId, targetId, findings, durationSec, logs, sslStatus } = params;
 
+  const evidenceMode = scanEvidenceMode(params.mockMode);
   const { updatedScan, newScore } = await prisma.$transaction(async (tx) => {
     params.completionSignal?.throwIfAborted();
-    if (params.completionScope) await claimScanCompletion(tx, params.completionScope, scanJobId, targetId);
+    if (evidenceMode === "SIMULATED") {
+      await claimScanCompletion(tx, params.completionScope, scanJobId, targetId, "SIMULATED");
+      const updatedScan = await tx.scanJob.update({
+        where: { id: scanJobId },
+        data: simulationCompletionData(durationSec, logs),
+        include: { target: { select: { name: true, url: true } } },
+      });
+      params.completionSignal?.throwIfAborted();
+      return { updatedScan, newScore: null };
+    }
+    await claimScanCompletion(tx, params.completionScope, scanJobId, targetId, "COMPLETED");
 
     const existingActive = await tx.vulnerability.findMany({
       where: {

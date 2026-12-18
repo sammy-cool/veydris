@@ -152,7 +152,7 @@ export async function GET() {
                     targetUrl: { type: "string", example: "https://api.example.com", description: "Target URL to scan (auto-registers target if omitted targetId)" },
                     profile: { type: "string", enum: [...SCANNER_CONSTANTS.SCAN_PROFILES], example: "OWASP_TOP_10" },
                     wait: { type: "boolean", default: false, description: "Wait synchronously for completion (or pass ?wait=true)" },
-                    mockMode: { type: "boolean", default: false },
+                    mockMode: { type: "boolean", default: false, description: "Sample-only simulation. Terminal status SIMULATED; sampleFindings are separate from findings. No posture or vulnerability updates or scan webhook." },
                   },
                 },
               },
