@@ -24,13 +24,15 @@ export interface BackupCustomRuleInput {
 }
 
 export async function probeDatabaseLatencyMs(timeoutMs = 2500): Promise<number> {
-  await ensureSqlitePragmas();
   const startTime = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
     await Promise.race([
-      prisma.$queryRaw`SELECT 1`,
+      (async () => {
+        await ensureSqlitePragmas();
+        await prisma.$queryRaw`SELECT 1 FROM "Workspace" LIMIT 1`;
+      })(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           reject(new Error(`Database probe timed out after ${timeoutMs}ms`));

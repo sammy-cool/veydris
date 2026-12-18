@@ -2,31 +2,51 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+const remoteProtocols = new Set(["libsql:", "https:", "http:", "wss:", "ws:"]);
+
+/** @param {string} value */
+function parseRemoteUrl(value) {
+  try {
+    const url = new URL(value);
+    if (remoteProtocols.has(url.protocol) && url.hostname &&
+        value.startsWith(`${url.protocol}//`) && !value.startsWith(`${url.protocol}///`) &&
+        !/[\s\\]/.test(value) && !url.username && !url.password &&
+        !url.search && !url.hash) return url;
+  } catch {
+    // Never include a configured URL (which may contain credentials) in errors.
+  }
+  throw new Error("Invalid remote database URL. Use libsql:// or a supported HTTP/WebSocket endpoint without credentials, query or fragment.");
+}
+
 /** @param {Partial<NodeJS.ProcessEnv>} [env] */
 export function getTursoConfig(env = process.env) {
-  const rawTurso = env.TURSO_DATABASE_URL?.trim();
-  const rawDb = env.DATABASE_URL?.trim();
-  const tursoUrl =
-    rawTurso ||
-    (rawDb && (rawDb.startsWith("libsql://") || rawDb.startsWith("https://"))
-      ? rawDb
-      : undefined);
-
-  if (!tursoUrl) return null;
-
-  try {
-    const parsed = new URL(tursoUrl);
-    if (!["libsql:", "https:", "http:", "wss:", "ws:"].includes(parsed.protocol)) {
-      console.warn("[DB] Ignoring invalid Turso URL scheme:", parsed.protocol);
-      return null;
-    }
-  } catch {
-    console.warn("[DB] Ignoring malformed Turso URL value.");
+  const remote = env.TURSO_DATABASE_URL?.trim();
+  const database = env.DATABASE_URL?.trim();
+  const authToken = env.TURSO_AUTH_TOKEN?.trim() || env.TURSO_TOKEN?.trim();
+  // A non-file DATABASE_URL expresses remote intent, even if malformed.
+  const url = remote || (database && !database.startsWith("file:") ? database : undefined);
+  if (!url) {
+    if (authToken) throw new Error("Remote database token supplied without a remote database URL.");
     return null;
   }
+  const parsed = parseRemoteUrl(url);
+  if (env.NODE_ENV === "production") {
+    if (parsed.protocol === "http:" || parsed.protocol === "ws:") {
+      throw new Error("Production remote database connections require TLS.");
+    }
+    if (!authToken) throw new Error("Production remote database requires TURSO_AUTH_TOKEN (or TURSO_TOKEN).");
+  }
+  return { url, authToken: authToken || undefined };
+}
 
-  const authToken = (env.TURSO_AUTH_TOKEN || env.TURSO_TOKEN)?.trim();
-  return { url: tursoUrl, authToken: authToken || undefined };
+/** @param {Partial<NodeJS.ProcessEnv>} env */
+function assertLocalConfiguration(env) {
+  if (env.VEYDRIS_REQUIRE_REMOTE_DB === "true") {
+    throw new Error("This deployment requires a remote database URL and credentials.");
+  }
+  if (env.NODE_ENV === "production" && !env.DATABASE_URL?.trim()) {
+    throw new Error("Production database must be explicitly configured with DATABASE_URL or TURSO_DATABASE_URL.");
+  }
 }
 
 /**
@@ -34,8 +54,12 @@ export function getTursoConfig(env = process.env) {
  * @param {string} projectRoot
  */
 function getSqliteDatabasePath(env, projectRoot) {
-  const configured = env.DATABASE_URL?.trim();
-  const databaseUrl = configured?.startsWith("file:") ? configured : "file:./dev.db";
+  assertLocalConfiguration(env);
+  const databaseUrl = env.DATABASE_URL?.trim() || "file:./dev.db";
+  if (!databaseUrl.startsWith("file:") || !databaseUrl.slice(5).trim() ||
+      databaseUrl === "file::memory:" || databaseUrl.includes("?") || databaseUrl.includes("#")) {
+    throw new Error("Invalid SQLite database URL. Configure a file: path without query or fragment.");
+  }
 
   if (databaseUrl.startsWith("file://")) return fileURLToPath(databaseUrl);
 
@@ -53,7 +77,20 @@ export function getSqliteDatabaseUrl(
   env = process.env,
   projectRoot = env.VEYDRIS_PROJECT_ROOT?.trim() || process.cwd(),
 ) {
+  if (getTursoConfig(env)) throw new Error("Local Prisma database commands cannot target remote storage. Use npm run db:sync.");
   return `file:${getSqliteDatabasePath(env, projectRoot)}`;
+}
+
+/**
+ * Prisma generate does not require a datasource. An empty URL prevents ordinary
+ * Prisma database commands from silently opening local storage in remote mode.
+ * @param {Partial<NodeJS.ProcessEnv>} [env]
+ * @param {string} [projectRoot]
+ */
+export function getPrismaCliDatabaseUrl(env = process.env, projectRoot = env.VEYDRIS_PROJECT_ROOT?.trim() || process.cwd()) {
+  if (getTursoConfig(env)) return "";
+  if (env.VEYDRIS_REQUIRE_REMOTE_DB === "true" || (env.NODE_ENV === "production" && !env.DATABASE_URL?.trim())) return "";
+  return getSqliteDatabaseUrl(env, projectRoot);
 }
 
 /**

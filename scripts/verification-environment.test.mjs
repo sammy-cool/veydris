@@ -10,6 +10,7 @@ import { assertVerificationEnvironment, withVerificationDatabase } from "./verif
 import { getSqliteDatabaseUrl, getDatabaseConnection, toLibSqlFileUrl } from "../src/lib/db/connection.mjs";
 
 const deployment = {
+  VEYDRIS_REQUIRE_REMOTE_DB: "true",
   DATABASE_URL: "file:./dev.db", TURSO_DATABASE_URL: "libsql://database.example.test",
   TURSO_AUTH_TOKEN: "example-token", TURSO_TOKEN: "legacy-token", SESSION_SECRET: "example-session",
   ENCRYPTION_KEY: "example-encryption", NEXT_PUBLIC_SENTINEL_ENABLED: "true",
@@ -21,6 +22,7 @@ test("verification replaces inherited database and application settings without 
   withVerificationDatabase((env) => {
     assertVerificationEnvironment(env);
     assert.equal(env.TURSO_DATABASE_URL, "");
+    assert.equal(env.VEYDRIS_REQUIRE_REMOTE_DB, "false");
     assert.equal(env.TURSO_AUTH_TOKEN, "");
     assert.equal(env.TURSO_TOKEN, "");
     assert.equal(env.NEXT_PUBLIC_SENTINEL_ENABLED, "false");
@@ -40,7 +42,7 @@ test("verification replaces inherited database and application settings without 
 test("direct runner and mismatched or remote configuration are rejected", () => {
   assert.throws(() => assertVerificationEnvironment(deployment), /isolated verification database/);
   withVerificationDatabase((env) => {
-    for (const invalid of [{ DATABASE_URL: "file:./dev.db" }, { TURSO_DATABASE_URL: deployment.TURSO_DATABASE_URL }, { TURSO_AUTH_TOKEN: "token" }, { VEYDRIS_VERIFICATION_DIR: process.cwd() }]) {
+    for (const invalid of [{ DATABASE_URL: "file:./dev.db" }, { TURSO_DATABASE_URL: deployment.TURSO_DATABASE_URL }, { TURSO_AUTH_TOKEN: "token" }, { VEYDRIS_REQUIRE_REMOTE_DB: "true" }, { VEYDRIS_VERIFICATION_DIR: process.cwd() }]) {
       assert.throws(() => assertVerificationEnvironment({ ...env, ...invalid }), /isolated verification database/);
     }
   });

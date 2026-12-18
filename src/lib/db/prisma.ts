@@ -76,8 +76,8 @@ export async function ensureTursoSchema(): Promise<void> {
         }
 
         globalForPrisma.tursoSchemaInitialized = true;
-      } catch (err: unknown) {
-        console.warn("[DB] Turso schema sync notice:", (err as Error).message);
+      } catch {
+        throw new Error("Remote database schema initialization failed.");
       } finally {
         g.tursoSchemaPromise = undefined;
       }

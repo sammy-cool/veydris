@@ -5,7 +5,7 @@ import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
 import { promisify } from "node:util";
-import { getDatabaseConnection, getSqliteDatabaseUrl, toLibSqlFileUrl } from "@/lib/db/connection.mjs";
+import { getDatabaseConnection, getPrismaCliDatabaseUrl, getSqliteDatabaseUrl, toLibSqlFileUrl } from "@/lib/db/connection.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -16,7 +16,8 @@ describe("Prisma 7 database compatibility", () => {
     const defaultUrl = `file:${path.join(projectRoot, "prisma", "dev.db")}`;
     expect(getSqliteDatabaseUrl({}, projectRoot)).toBe(defaultUrl);
     expect(getSqliteDatabaseUrl({ DATABASE_URL: "file:./dev.db" }, projectRoot)).toBe(defaultUrl);
-    expect(getSqliteDatabaseUrl({ DATABASE_URL: "libsql://example.turso.io" }, projectRoot)).toBe(defaultUrl);
+    expect(() => getSqliteDatabaseUrl({ DATABASE_URL: "libsql://example.turso.io" }, projectRoot)).toThrow(/remote storage/);
+    expect(getPrismaCliDatabaseUrl({ DATABASE_URL: "libsql://example.turso.io" }, projectRoot)).toBe("");
     const absolutePath = path.join(projectRoot, "custom database.db");
     const absoluteUrl = pathToFileURL(absolutePath).href;
     expect(getSqliteDatabaseUrl({ DATABASE_URL: absoluteUrl }, projectRoot)).toBe(`file:${absolutePath}`);

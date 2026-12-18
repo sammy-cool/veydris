@@ -28,13 +28,13 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
     expect(dbMod.getTursoConfig()).toBeNull();
     expect(dbMod.isTursoActive()).toBe(false);
 
-    // Invalid protocol scheme warning
+    // Invalid remote configuration fails closed
     process.env.TURSO_DATABASE_URL = "postgres://host/db";
-    expect(dbMod.getTursoConfig()).toBeNull();
+    expect(() => dbMod.getTursoConfig()).toThrow(/Invalid remote database URL/);
 
     // Malformed URL catch
     process.env.TURSO_DATABASE_URL = "https://[invalid";
-    expect(dbMod.getTursoConfig()).toBeNull();
+    expect(() => dbMod.getTursoConfig()).toThrow(/Invalid remote database URL/);
 
     // Legacy DATABASE_URL with libsql:// + TURSO_TOKEN fallback
     process.env.TURSO_DATABASE_URL = "";
@@ -97,13 +97,18 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
       g.tursoSchemaInitialized = false;
       g.sqlitePragmasInitialized = false;
       execMock.mockRejectedValueOnce(new Error("Remote transient error"));
+      await expect(dbMod.ensureTursoSchema()).rejects.toThrow(/schema initialization failed/);
+      expect(g.tursoSchemaInitialized).toBe(false);
       await expect(dbMod.ensureTursoSchema()).resolves.toBeUndefined();
+      expect(g.tursoSchemaInitialized).toBe(true);
 
       g.prisma = {
         $queryRawUnsafe: vi.fn().mockRejectedValue(new Error("SQLite read-only")),
       };
       process.env.TURSO_DATABASE_URL = "";
       process.env.DATABASE_URL = originalEnv.DATABASE_URL;
+      process.env.TURSO_AUTH_TOKEN = "";
+      process.env.TURSO_TOKEN = "";
       await expect(dbMod.ensureSqlitePragmas()).resolves.toBeUndefined();
     } finally {
       vi.doUnmock("@prisma/adapter-libsql");
@@ -287,6 +292,12 @@ describe("DB Prisma Adapter & Repository Deep Resilience (100% Path Verification
     expect(["SQLite (WAL mode)", "Turso (libSQL Cloud)"]).toContain(getDatabaseDriverLabel());
     const lat = await probeDatabaseLatencyMs(2500);
     expect(lat).toBeGreaterThanOrEqual(0);
+
+    // Reachability alone is insufficient when the application schema is missing.
+    const missingSchema = vi.spyOn(prisma, "$queryRaw").mockRejectedValueOnce(new Error("no such table: Workspace"));
+    await expect(probeDatabaseLatencyMs(2500)).rejects.toThrow(/Workspace/);
+    expect(missingSchema).toHaveBeenCalledWith(expect.arrayContaining(['SELECT 1 FROM "Workspace" LIMIT 1']));
+    missingSchema.mockRestore();
 
     // Timeout branch on probeDatabaseLatencyMs
     vi.spyOn(prisma, "$queryRaw").mockImplementationOnce(

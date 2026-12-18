@@ -77,6 +77,18 @@ describe("Scan startup recovery", () => {
     expect(jobs.get("finishing")?.status).toBe("COMPLETED");
   });
 
+  it("rejects invalid database configuration before starting daemons", async () => {
+    vi.stubEnv("TURSO_DATABASE_URL", "invalid-remote-url");
+    try {
+      await expect(bootstrapNodeRuntime()).rejects.toThrow(/Invalid remote database URL/);
+      expect(mocks.ensureTursoSchema).not.toHaveBeenCalled();
+      expect(mocks.startScheduler).not.toHaveBeenCalled();
+      expect(mocks.startHeartbeat).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("finishes startup reconciliation before starting scan-producing daemons", async () => {
     let finishRecovery!: (jobs: Job[]) => void;
     mocks.findMany.mockReturnValueOnce(new Promise<Job[]>((resolve) => { finishRecovery = resolve; }));

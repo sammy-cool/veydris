@@ -27,6 +27,8 @@ services:
       # Recommended: Separate AES-256-GCM at-rest key for 2FA & Sonar secrets (`openssl rand -hex 32`)
       - key: ENCRYPTION_KEY
         sync: false
+      - key: VEYDRIS_REQUIRE_REMOTE_DB
+        value: "true"
       # Required for persistent cloud storage: Turso libSQL endpoint (`libsql://...turso.io`)
       - key: TURSO_DATABASE_URL
         sync: false

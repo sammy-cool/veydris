@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "prisma/config";
-import { getSqliteDatabaseUrl } from "./src/lib/db/connection.mjs";
+import { getPrismaCliDatabaseUrl } from "./src/lib/db/connection.mjs";
 import { assertVerificationEnvironment } from "./scripts/verification-environment.mjs";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +16,6 @@ export default defineConfig({
     path: path.join(projectRoot, "prisma/migrations"),
     seed: "node --env-file-if-exists=.env scripts/seed.mjs --if-empty",
   },
-  // Remote Turso DDL is synchronized by db:sync. Prisma CLI uses the local schema file.
-  datasource: { url: getSqliteDatabaseUrl(process.env, projectRoot) },
+  // Remote schema synchronization belongs to db:sync, not local Prisma DB commands.
+  datasource: { url: getPrismaCliDatabaseUrl(process.env, projectRoot) },
 });

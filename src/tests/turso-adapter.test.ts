@@ -7,6 +7,7 @@ import { PrismaLibSql } from "@prisma/adapter-libsql";
 describe("Turso libSQL Cloud Database Adapter", () => {
   const origTursoUrl = process.env.TURSO_DATABASE_URL;
   const origTursoToken = process.env.TURSO_AUTH_TOKEN;
+  const origLegacyToken = process.env.TURSO_TOKEN;
   const origDbUrl = process.env.DATABASE_URL;
 
   afterEach(() => {
@@ -15,6 +16,9 @@ describe("Turso libSQL Cloud Database Adapter", () => {
 
     if (origTursoToken !== undefined) process.env.TURSO_AUTH_TOKEN = origTursoToken;
     else delete process.env.TURSO_AUTH_TOKEN;
+
+    if (origLegacyToken !== undefined) process.env.TURSO_TOKEN = origLegacyToken;
+    else delete process.env.TURSO_TOKEN;
 
     if (origDbUrl !== undefined) process.env.DATABASE_URL = origDbUrl;
     else delete process.env.DATABASE_URL;

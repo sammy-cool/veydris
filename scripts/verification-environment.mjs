@@ -17,6 +17,7 @@ export function verificationEnvironment(directory, inherited = process.env) {
     TURSO_DATABASE_URL: "",
     TURSO_AUTH_TOKEN: "",
     TURSO_TOKEN: "",
+    VEYDRIS_REQUIRE_REMOTE_DB: "false",
     NODE_ENV: "test",
     SESSION_SECRET: randomBytes(32).toString("hex"),
     ENCRYPTION_KEY: randomBytes(32).toString("hex"),
@@ -46,7 +47,7 @@ export function assertVerificationEnvironment(env = process.env) {
   if (!directory || !path.isAbsolute(directory) || !path.basename(directory).startsWith(prefix) ||
       path.dirname(directory) !== realpathSync(os.tmpdir()) ||
       env.DATABASE_URL !== databaseUrl(directory) ||
-      env.TURSO_DATABASE_URL || env.TURSO_AUTH_TOKEN || env.TURSO_TOKEN) {
+      env.TURSO_DATABASE_URL || env.TURSO_AUTH_TOKEN || env.TURSO_TOKEN || env.VEYDRIS_REQUIRE_REMOTE_DB === "true") {
     throw new Error("Use npm test, npm run test:coverage or npm run test:e2e to provision an isolated verification database.");
   }
   if (realpathSync(directory) !== directory) {

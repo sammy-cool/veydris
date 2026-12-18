@@ -1,5 +1,6 @@
 import { logger } from "@/lib/logger";
 import { getEnvAudit } from "@/config/env";
+import { getDatabaseConnection } from "@/lib/db/connection.mjs";
 
 async function auditStartupEnvironment(): Promise<void> {
   try {
@@ -65,6 +66,8 @@ async function initLifecycleHooks(startedAt: Date): Promise<void> {
 export async function bootstrapNodeRuntime(): Promise<void> {
   const startedAt = new Date();
   await auditStartupEnvironment();
+  // Configuration errors are fatal, not transient database outages.
+  getDatabaseConnection();
   await initLifecycleHooks(startedAt);
   await initBackgroundDaemons();
 }

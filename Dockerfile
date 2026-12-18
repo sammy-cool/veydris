@@ -25,7 +25,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
 RUN npx prisma generate
-RUN npx next build
+RUN DATABASE_URL=file:./dev.db npx next build
 
 # Production image, copy all the files and run next
 FROM base AS runner
@@ -62,4 +62,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["sh", "-c", "case \"${TURSO_DATABASE_URL:-$DATABASE_URL}\" in libsql://*|https://*) ;; *) npx prisma db push ;; esac && exec npx next start"]
+CMD ["sh", "-c", "node scripts/db-sync.mjs && exec node node_modules/next/dist/bin/next start"]

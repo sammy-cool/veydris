@@ -66,12 +66,12 @@ export const ENV_MANIFEST: readonly EnvManifestEntry[] = [
     tier: "optional",
     purpose: "Dedicated AES-256-GCM at-rest encryption key (Recommended in Render/Prod)",
   },
-  // Required on Render for persistent storage; unset locally falls back to SQLite file:./dev.db
+  // Required on the remote-only Render blueprint; local development defaults to SQLite.
   {
     key: "TURSO_DATABASE_URL",
     aliases: ["DATABASE_URL"],
     tier: "optional",
-    purpose: "Turso libSQL cloud URL (Add on Render; falls back to local SQLite WAL)",
+    purpose: "Turso libSQL cloud URL (explicit local SQLite configuration for self-hosting)",
   },
   // Required whenever TURSO_DATABASE_URL is set (legacy TURSO_TOKEN alias also supported)
   {
