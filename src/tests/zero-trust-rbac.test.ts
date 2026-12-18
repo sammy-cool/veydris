@@ -228,8 +228,8 @@ describe("Live Wire BAS Probes, CSP Headers & Telemetry Configuration", () => {
     try {
       delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
       const telemetry = getTelemetryConfig();
-      expect(telemetry.enabled).toBe(true);
-      expect(telemetry.serviceName).toBe("veydris");
+      expect(telemetry.enabled).toBe(false);
+      expect(telemetry.origin).toBe("");
 
       process.env.NEXT_PUBLIC_SENTINEL_ENABLED = "false";
       expect(getTelemetryConfig().enabled).toBe(false);

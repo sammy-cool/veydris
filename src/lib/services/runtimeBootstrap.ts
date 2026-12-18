@@ -13,7 +13,7 @@ async function auditStartupEnvironment(): Promise<void> {
     }
     if (audit.missingOptional.length > 0) {
       logger.info(
-        `[EnvAudit] ${audit.configuredCount}/${audit.totalVars} env vars configured. Optional using defaults: ${audit.missingOptional.join(", ")}`
+        `[EnvAudit] ${audit.configuredCount}/${audit.totalVars} env vars configured. Optional not supplied: ${audit.missingOptional.join(", ")}`
       );
     }
   } catch (err) {

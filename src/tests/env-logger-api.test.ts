@@ -139,7 +139,9 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
       expect(audit.missingOptional).not.toContain("DATABASE_URL");
       expect(audit.missingOptional).not.toContain("APP_URL");
       expect(audit.missingOptional).not.toContain("NEXT_PUBLIC_APP_URL");
-      expect(audit.missingOptional).not.toContain("NEXT_PUBLIC_SENTINEL_PROJECT_ID");
+      expect(audit.missingOptional.includes("NEXT_PUBLIC_SENTINEL_PROJECT_ID")).toBe(
+        !process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID?.trim()
+      );
       expect(JSON.stringify(audit)).not.toContain("dev_2026");
     } finally {
       if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret;

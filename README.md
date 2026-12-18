@@ -159,7 +159,7 @@ Use the [Render Blueprint](render.yaml) or configure a web service manually. Rev
 - After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks the homepage, all three public documentation pages, strict database readiness, the expected sitemap entries and robots directives, and the unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
 - Configure `SESSION_SECRET`, a separate `ENCRYPTION_KEY`, `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the hosting environment. Generate independent secrets with `openssl rand -hex 32`.
 - Set `ALLOW_PUBLIC_REGISTRATION=false` for invite-only deployment; enable public registration only after reviewing isolation and abuse controls.
-- Set `NEXT_PUBLIC_APP_URL` to your public origin. Set `NEXT_PUBLIC_SENTINEL_ENABLED=false` if you do not want the external browser telemetry integration.
+- Set `NEXT_PUBLIC_APP_URL` to your public origin. Browser telemetry is off by default. To opt in, configure `NEXT_PUBLIC_SENTINEL_ENABLED=true`, your approved HTTPS SDK URL, project ID and browser-public ingest key before building; rebuild after changes. See `.env.example`.
 
 See [environment configuration](.env.example). Back up production data before schema synchronization. Free hosting may sleep or restart; continuous availability is not guaranteed.
 

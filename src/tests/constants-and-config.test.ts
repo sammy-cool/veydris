@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import pkg from "../../package.json";
 import {
   APP_META,
@@ -11,6 +11,7 @@ import {
   SCORE_GRADE_THRESHOLDS,
 } from "@/constants";
 import { BRAND, getTelemetryConfig } from "@/config";
+import { resolveTelemetryConfig } from "@/config/telemetry-policy.mjs";
 
 describe("Centralized Constants (@/constants) & Config (@/config)", () => {
   it("keeps APP_META.version synchronized with package.json", () => {
@@ -50,35 +51,39 @@ describe("Centralized Constants (@/constants) & Config (@/config)", () => {
   it("exposes centralized BRAND & Telemetry config via @/config barrel", () => {
     expect(BRAND.name).toBe("Veydris");
     expect(BRAND.logoPath).toBe("/icon.svg");
-    const telemetry = getTelemetryConfig();
-    expect(telemetry.serviceName).toBe("veydris");
-    expect(telemetry.origin).toBe("https://sentinel-e73v.onrender.com");
-
-    const origProj = process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID;
-    const origKey = process.env.NEXT_PUBLIC_SENTINEL_KEY;
-    const origEnabled = process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
+    vi.stubEnv("NEXT_PUBLIC_SENTINEL_ENABLED", "");
+    vi.stubEnv("NEXT_PUBLIC_SENTINEL_URL", "https://telemetry.example.test/sdk.js");
+    vi.stubEnv("NEXT_PUBLIC_SENTINEL_PROJECT_ID", "example-project");
+    vi.stubEnv("NEXT_PUBLIC_SENTINEL_KEY", "example-public-key");
+    vi.stubEnv("NEXT_PUBLIC_SENTINEL_SERVICE", "");
     try {
-      delete process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID;
-      delete process.env.NEXT_PUBLIC_SENTINEL_KEY;
-      delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
-      const defaultTelemetry = getTelemetryConfig();
-      expect(defaultTelemetry.enabled).toBe(true);
-      expect(defaultTelemetry.projectId).toBe("proj-1794784202511");
-      expect(defaultTelemetry.publicKey).toBe("snt_production_4807349d568a41");
-
-      process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID = "proj-test";
-      process.env.NEXT_PUBLIC_SENTINEL_KEY = "snt_live_test";
-      expect(getTelemetryConfig().enabled).toBe(true);
-
-      process.env.NEXT_PUBLIC_SENTINEL_ENABLED = "false";
+      expect(getTelemetryConfig().enabled).toBe(false);
+      expect(getTelemetryConfig().origin).toBe("");
+      vi.stubEnv("NEXT_PUBLIC_SENTINEL_ENABLED", "true");
+      const telemetry = getTelemetryConfig();
+      expect(telemetry.enabled).toBe(true);
+      expect(telemetry.serviceName).toBe("veydris");
+      expect(telemetry.origin).toBe("https://telemetry.example.test");
+      vi.stubEnv("NEXT_PUBLIC_SENTINEL_ENABLED", "false");
       expect(getTelemetryConfig().enabled).toBe(false);
     } finally {
-      if (origProj === undefined) delete process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID;
-      else process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID = origProj;
-      if (origKey === undefined) delete process.env.NEXT_PUBLIC_SENTINEL_KEY;
-      else process.env.NEXT_PUBLIC_SENTINEL_KEY = origKey;
-      if (origEnabled === undefined) delete process.env.NEXT_PUBLIC_SENTINEL_ENABLED;
-      else process.env.NEXT_PUBLIC_SENTINEL_ENABLED = origEnabled;
+      vi.unstubAllEnvs();
     }
   });
+
+  it("fails closed for incomplete or unsafe telemetry configuration", () => {
+    const settings = {
+      NEXT_PUBLIC_SENTINEL_ENABLED: "true",
+      NEXT_PUBLIC_SENTINEL_URL: "https://telemetry.example.test/sdk.js",
+      NEXT_PUBLIC_SENTINEL_PROJECT_ID: "example-project",
+      NEXT_PUBLIC_SENTINEL_KEY: "example-public-key",
+    };
+    expect(resolveTelemetryConfig({ ...settings, NEXT_PUBLIC_SENTINEL_KEY: " " }).enabled).toBe(false);
+    expect(resolveTelemetryConfig({ ...settings, NEXT_PUBLIC_SENTINEL_PROJECT_ID: "" }).enabled).toBe(false);
+    for (const url of ["", "invalid", "http://example.test/sdk.js", "https://name:pass@example.test/sdk.js", "https://example.test/sdk.js#fragment"]) {
+      expect(resolveTelemetryConfig({ ...settings, NEXT_PUBLIC_SENTINEL_URL: url }).enabled).toBe(false);
+    }
+    expect(resolveTelemetryConfig({ ...settings, NEXT_PUBLIC_SENTINEL_SERVICE: " staging " }).serviceName).toBe("staging");
+  });
+
 });

@@ -30,7 +30,7 @@ jobs:
         run: npm ci
 
       - name: Dependency vulnerability audit
-        run: npm audit
+        run: npm run audit:dependencies
 
       - name: Generate Prisma Client & Database
         run: |

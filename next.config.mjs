@@ -1,17 +1,9 @@
+import { resolveTelemetryConfig } from "./src/config/telemetry-policy.mjs";
+
 /** @type {import('next').NextConfig} */
 const isProd = process.env.NODE_ENV === 'production';
 
-const sentinelUrl = process.env.NEXT_PUBLIC_SENTINEL_URL?.trim() || 'https://sentinel-e73v.onrender.com/sdk/sentinel.js';
-const sentinelProjectId = process.env.NEXT_PUBLIC_SENTINEL_PROJECT_ID?.trim() || 'proj-1794784202511';
-const sentinelKey = process.env.NEXT_PUBLIC_SENTINEL_KEY?.trim() || 'snt_production_4807349d568a41';
-let sentinelOrigin = '';
-try {
-  if (process.env.NEXT_PUBLIC_SENTINEL_ENABLED !== 'false' && sentinelUrl && sentinelProjectId && sentinelKey) {
-    sentinelOrigin = new URL(sentinelUrl).origin;
-  }
-} catch {
-  sentinelOrigin = '';
-}
+const sentinelOrigin = resolveTelemetryConfig(process.env).origin;
 
 const scriptSrcDirectives = [
   "'self'",

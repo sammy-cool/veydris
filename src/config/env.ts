@@ -105,36 +105,33 @@ export const ENV_MANIFEST: readonly EnvManifestEntry[] = [
     tier: "optional",
     purpose: "Max concurrent DAST scan slots (Optional; defaults to 2)",
   },
-  // Optional telemetry controls: production defaults already built into src/config/telemetry.ts
+  // Optional telemetry: explicitly opt in and supply the deployment-specific values.
   {
     key: "NEXT_PUBLIC_SENTINEL_ENABLED",
     hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Enable/disable Sentinel browser telemetry SDK ('false' to opt out; built-in default)",
+    purpose: "Opt in to Sentinel browser telemetry ('true'; default off)",
   },
   {
     key: "NEXT_PUBLIC_SENTINEL_URL",
-    hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Sentinel telemetry SDK script URL (Built-in default; override only for custom instance)",
+    purpose: "HTTPS Sentinel SDK script URL (required when telemetry is enabled)",
   },
   {
     key: "NEXT_PUBLIC_SENTINEL_PROJECT_ID",
-    hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Sentinel telemetry project identifier (Built-in default; no manual Render var needed)",
+    purpose: "Sentinel telemetry project identifier (required when enabled)",
   },
   {
     key: "NEXT_PUBLIC_SENTINEL_KEY",
-    hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Sentinel telemetry public ingest key (Built-in default; no manual Render var needed)",
+    purpose: "Sentinel browser-public ingest key (required when enabled)",
   },
   {
     key: "NEXT_PUBLIC_SENTINEL_SERVICE",
     hasBuiltinDefault: true,
     tier: "optional",
-    purpose: "Sentinel telemetry service tag (Built-in default 'veydris')",
+    purpose: "Sentinel telemetry service tag (defaults to 'veydris')",
   },
   // Optional fail-fast startup gate (defaults to warning log so pod boots cleanly unless set "true")
   {
