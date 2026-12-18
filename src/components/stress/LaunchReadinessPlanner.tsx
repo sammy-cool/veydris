@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
+import { K6EvidenceImport } from "@/components/stress/K6EvidenceImport";
 import { Button } from "@/components/ui/Button";
 import { evaluateLaunch, planLaunch, type LaunchPlan, type RunObservation } from "@/lib/stress/launchReadiness";
 
@@ -93,8 +94,9 @@ export function LaunchReadinessPlanner() {
           </div>
           {demand ? <div className="rounded-lg border border-navy-700 p-4 text-sm text-slate-200"><strong>Forecast peak: {format(demand.peakRps)} requests/s</strong><p>Planning target with headroom: {format(demand.designRps)} requests/s.</p><p className="mt-1 text-xs text-slate-400">Formula: visits/minute × requests/visit ÷ 60 × multiplier. This is demand, not proven server capacity.</p></div> : <p className="text-sm text-slate-400">Enter positive demand, latency and duration, a multiplier of at least 1, and success target up to 100%.</p>}
         </section>
+        <K6EvidenceImport plan={plan} />
         <section aria-label="Measured observations" className="space-y-3 border-t border-navy-800 pt-5">
-          <h3 className="font-semibold text-white">2. Enter an authorized test observation</h3>
+          <h3 className="font-semibold text-white">3. Enter an authorized test observation manually</h3>
           <p className="text-sm text-slate-400">Use a report from your approved staging test or monitoring tool. Keep separate reports for normal traffic, expected peak, short bursts, prolonged load and recovery. Do not include credentials or private report URLs.</p>
           <label className="flex flex-col gap-1 text-sm text-slate-200">Evidence reference (tool, scenario, revision, environment and date)
             <input value={source} onChange={(event) => setSource(event.target.value)} maxLength={300} className="min-h-11 rounded-lg border border-navy-700 bg-navy-950 px-3 text-white focus-visible:ring-2 focus-visible:ring-brand-400" />
@@ -106,7 +108,7 @@ export function LaunchReadinessPlanner() {
           <label className="flex min-h-11 items-start gap-2 text-sm text-slate-200"><input type="checkbox" className="mt-1" checked={representative} onChange={(event) => setRepresentative(event.target.checked)} />I reviewed the workload, metric scope, tested revision and environment against this plan.</label>
         </section>
         <section aria-label="Readiness decision" className="space-y-3 border-t border-navy-800 pt-5">
-          <h3 className="font-semibold text-white">3. Evaluate the evidence</h3>
+          <h3 className="font-semibold text-white">4. Evaluate the manual evidence</h3>
           {result ? <>
             <p className="text-lg font-semibold text-white">{verdictLabel(result.verdict)}</p>
             <p className="text-sm text-slate-300">Completed: {format(result.throughput)} requests/s · Success: {format(result.successPct)}% · P95: {format(run.p95Ms)} ms</p>

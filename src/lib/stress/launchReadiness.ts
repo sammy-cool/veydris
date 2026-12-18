@@ -16,6 +16,7 @@ export interface RunObservation {
   p95Ms: number;
   droppedWork: "none" | "some" | "unknown";
   representative: boolean;
+  businessChecks?: "passed" | "failed" | "unknown";
 }
 
 export function planLaunch(plan: LaunchPlan) {
@@ -27,6 +28,12 @@ export function planLaunch(plan: LaunchPlan) {
   const designRps = peakRps * headroomMultiplier;
   if (!Number.isFinite(designRps) || designRps <= 0) return null;
   return { peakRps, designRps };
+}
+
+function businessCheckPassed(status: RunObservation["businessChecks"]): boolean | null {
+  if (status === "passed") return true;
+  if (status === "failed") return false;
+  return null;
 }
 
 export function evaluateLaunch(plan: LaunchPlan, run: RunObservation) {
@@ -46,6 +53,9 @@ export function evaluateLaunch(plan: LaunchPlan, run: RunObservation) {
     { name: "No dropped or unsent work", passed: run.droppedWork === "unknown" ? null : run.droppedWork === "none", next: "Check load-generator reporting for work that never started or was dropped." },
     { name: "Representative environment and workload", passed: run.representative ? true : null, next: "Confirm the tested revision, environment, user journey and metric scope match the plan." },
   ];
+  if (run.businessChecks !== undefined) {
+    checks.push({ name: "Reported application checks", passed: businessCheckPassed(run.businessChecks), next: "Review application-level check failures and confirm representative user journeys are covered." });
+  }
   let verdict: "NOT_MET" | "INCOMPLETE" | "MET_FOR_RUN" = "MET_FOR_RUN";
   if (checks.some((check) => check.passed === null)) verdict = "INCOMPLETE";
   if (checks.some((check) => check.passed === false)) verdict = "NOT_MET";
