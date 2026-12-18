@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { K6RegressionComparison } from "@/components/stress/K6RegressionComparison";
 import { MAX_K6_SUMMARY_BYTES, parseK6Summary, type ImportedK6Summary } from "@/lib/stress/k6Summary";
 import { evaluateLaunch, type LaunchPlan } from "@/lib/stress/launchReadiness";
 
@@ -72,7 +73,7 @@ export function K6EvidenceImport({ plan }: Readonly<{ plan: LaunchPlan }>) {
     <section aria-label="Import k6 observations" className="space-y-3 border-t border-navy-800 pt-5">
       <h3 className="font-semibold text-white">2. Import a measured HTTP test (optional)</h3>
       <p className="text-sm text-slate-400">Import a k6 machine-readable summary (schema 1.0.0). The file stays in this browser. No traffic is sent and the report is not independently authenticated.</p>
-      <label className="flex flex-col gap-2 text-sm text-slate-200">Choose a k6 summary JSON file (up to 1 MiB)
+      <label className="flex flex-col gap-2 text-sm text-slate-200">Choose the current k6 summary JSON file (up to 1 MiB)
         <input type="file" accept=".json,application/json" disabled={loading} className="block min-h-11 w-full min-w-0 rounded-lg border border-navy-700 p-2 focus-visible:ring-2 focus-visible:ring-brand-400" onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
@@ -102,6 +103,7 @@ export function K6EvidenceImport({ plan }: Readonly<{ plan: LaunchPlan }>) {
           <ul className="space-y-2">{result.checks.map((check) => <li key={check.name}><span>{check.name}: </span><strong className={check.passed === true ? "text-emerald-400" : "text-amber-300"}>{checkLabel(check.passed)}</strong>{check.passed !== true && <p className="text-xs text-slate-400">{check.next}</p>}</li>)}</ul>
           <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal text-left" onClick={exportResult}>Export imported observation and decision (JSON)</Button>
         </div> : <p className="text-slate-400">Complete the demand assumptions and tested scope to evaluate this report.</p>}
+        <K6RegressionComparison candidate={summary} candidateScope={scope} plan={plan} candidateReviewed={reviewed} />
         <Button type="button" variant="ghost" onClick={() => { setSummary(null); setScope(""); setReviewedPlan(""); }}>Remove imported report</Button>
       </div>}
       <p className="text-xs text-slate-400">See <a className="text-brand-300 underline" href="https://grafana.com/docs/k6/latest/results-output/end-of-test/custom-summary/">k6 custom summaries</a> and <a className="text-brand-300 underline" href="https://github.com/grafana/k6-summary">official summary schemas</a>. An imported report is separate from the manual observation below.</p>
