@@ -225,6 +225,10 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
     );
 
     expect(triggerCount).toBe(3);
+    listeners.get("connected")?.(new MessageEvent("connected"));
+    expect(triggerCount).toBe(3);
+    listeners.get("connected")?.(new MessageEvent("connected"));
+    expect(triggerCount).toBe(4);
     unsubscribe();
     expect(closed).toBe(true);
 

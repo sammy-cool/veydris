@@ -1,77 +1,36 @@
-import { systemEventBus, SystemEvent } from "@/lib/events/systemEventBus";
+import { systemEventBus } from "@/lib/events/systemEventBus";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
+import { createAuthorizedEventStream } from "@/lib/events/authorizedEventStream";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Real-Time System Event Stream:
- * Provides continuous Server-Sent Events (SSE) updates to dashboards
- * for live targets posture, vulnerability remediation, and audit activity.
- */
+/** Workspace-scoped SSE; revalidate the original principal before each delivery. */
 export async function GET(req: Request) {
   const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR", "AUDITOR"]);
-  if (!rbac.allowed) {
-    return rbac.errorResponse!;
-  }
+  if (!rbac.allowed) return rbac.errorResponse!;
 
-  const encoder = new TextEncoder();
-  let cleanupStream: (() => void) | null = null;
-
-  const stream = new ReadableStream({
-    start(controller) {
-      let closed = false;
-      const cleanup = () => {
-        if (closed) return;
-        closed = true;
-        clearInterval(heartbeat);
-        systemEventBus.off("system_event", onEvent);
-        req.signal.removeEventListener("abort", cleanup);
-        try {
-          controller.close();
-        } catch {
-          // Stream controller may already be closed
-        }
-      };
-      cleanupStream = cleanup;
-
-      controller.enqueue(
-        encoder.encode(`event: connected\ndata: ${JSON.stringify({ status: "connected", timestamp: new Date().toISOString() })}\n\n`)
-      );
-
-      const onEvent = (event: SystemEvent) => {
-        if (event.workspaceId !== rbac.auth.workspaceId) {
-          return;
-        }
-        try {
-          controller.enqueue(
-            encoder.encode(`event: ${event.type.toLowerCase()}\ndata: ${JSON.stringify(event)}\n\n`)
-          );
-        } catch {
-          cleanup();
-        }
-      };
-
-      systemEventBus.on("system_event", onEvent);
-
-      const heartbeat = setInterval(() => {
-        try {
-          controller.enqueue(encoder.encode(`: ping\n\n`));
-        } catch {
-          cleanup();
-        }
-      }, 20000);
-
-      req.signal.addEventListener("abort", cleanup);
+  const initial = rbac.auth;
+  const stream = createAuthorizedEventStream({
+    workspaceId: initial.workspaceId,
+    signal: req.signal,
+    authorize: async () => {
+      const current = await validateRequestAuth(req, { recordUsage: false });
+      return current.authenticated && current.workspaceId === initial.workspaceId &&
+        current.source === initial.source && current.userRole === initial.userRole &&
+        current.userId === initial.userId && current.userEmail === initial.userEmail &&
+        current.keyId === initial.keyId;
     },
-    cancel() {
-      cleanupStream?.();
+    subscribe: (listener) => {
+      systemEventBus.on("system_event", listener);
+      return () => { systemEventBus.off("system_event", listener); };
     },
   });
 
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "private, no-store, no-transform",
       Connection: "keep-alive",
     },
   });

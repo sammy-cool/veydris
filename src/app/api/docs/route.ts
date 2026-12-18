@@ -350,7 +350,7 @@ export async function GET() {
       "/api/events": {
         get: {
           summary: "Real-Time System Event Bus (SSE)",
-          description: "Subscribes to workspace-scoped Server-Sent Events stream for instant scan logs, alerts, and audit notifications.",
+          description: "Subscribes to workspace-scoped Server-Sent Events for scan progress, alerts, and audit notifications. The original principal is revalidated before events and idle heartbeats. Slow consumers or authorization failures close the stream; reconnect and fetch current state.",
           tags: ["System"],
           responses: {
             "200": { description: "SSE stream (text/event-stream)" },

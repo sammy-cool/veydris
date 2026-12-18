@@ -28,6 +28,13 @@ export function subscribeWorkspaceEvents(
       }
     };
 
+    // A reconnect can follow dropped frames; refresh from authoritative API state.
+    let connected = false;
+    eventSource.addEventListener("connected", () => {
+      if (connected) onRelevantEvent();
+      connected = true;
+    });
+
     // Listen to both unnamed 'message' frames and backend's named 'event: <type>' frames
     eventSource.onmessage = handler;
     for (const type of eventTypes) {

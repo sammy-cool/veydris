@@ -80,7 +80,10 @@ async function validateSessionCookieAuth(req: Request): Promise<AuthValidationRe
  * Validates Bearer API keys (scoped role + expiry + workspace enforced) or HMAC-SHA256 session cookies
  * (with DB session revocation + tokenVersion + live RBAC role enforcement).
  */
-export async function validateRequestAuth(req: Request): Promise<AuthValidationResult> {
+export async function validateRequestAuth(
+  req: Request,
+  options: { recordUsage?: boolean } = {}
+): Promise<AuthValidationResult> {
   const authHeader = req.headers.get("authorization");
 
   if (authHeader === null) {
@@ -109,12 +112,14 @@ export async function validateRequestAuth(req: Request): Promise<AuthValidationR
       }
 
       // Asynchronously bump last used timestamp (updateMany avoids P2025 stderr noise if deleted concurrently)
-      prisma.apiKey
-        .updateMany({
-          where: { id: matchedKey.id },
-          data: { lastUsedAt: new Date() },
-        })
-        .catch(() => null);
+      if (options.recordUsage !== false) {
+        prisma.apiKey
+          .updateMany({
+            where: { id: matchedKey.id },
+            data: { lastUsedAt: new Date() },
+          })
+          .catch(() => null);
+      }
 
       return {
         authenticated: true,

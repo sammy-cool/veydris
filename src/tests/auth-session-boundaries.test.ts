@@ -10,6 +10,8 @@ import {
 import { AUTH_CONSTANTS } from "@/constants";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { GET as targetsGet, DELETE as targetsDelete } from "@/app/api/targets/route";
+import { GET as eventsGet } from "@/app/api/events/route";
+import { broadcastSystemEvent, systemEventBus } from "@/lib/events/systemEventBus";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { computeTotpToken, generateTotpSecret } from "@/lib/auth/totp";
@@ -316,5 +318,54 @@ describe("Persisted principal scope", () => {
       cookie: `${AUTH_CONSTANTS.SESSION_COOKIE_NAME}=${token}`, Authorization: "Basic invalid",
     } });
     expect((await validateRequestAuth(req)).authenticated).toBe(false);
+  });
+});
+
+
+describe("Workspace event-stream lifetime", () => {
+  it("stops delivering events after individual session revocation", async () => {
+    const { user } = await createUser();
+    const token = await createSession(user);
+    const listenersBefore = systemEventBus.listenerCount("system_event");
+    const response = await eventsGet(request("/api/events", "GET", undefined, token));
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    try {
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("event: connected");
+      broadcastSystemEvent("TARGET_UPDATED", { targetId: "before-revocation" }, user.workspaceId);
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("before-revocation");
+      expect((await sessionDelete(request("/api/auth/session", "DELETE", undefined, token))).status).toBe(200);
+      broadcastSystemEvent("TARGET_UPDATED", { targetId: "after-revocation" }, user.workspaceId);
+      await expect(reader.read()).rejects.toThrow("Workspace event stream closed");
+      expect(systemEventBus.listenerCount("system_event")).toBe(listenersBefore);
+      expect((await eventsGet(request("/api/events", "GET", undefined, token))).status).toBe(401);
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+  });
+
+  it("stops delivering events after the API key is deleted", async () => {
+    const { user } = await createUser();
+    const token = crypto.randomUUID();
+    const key = await prisma.apiKey.create({ data: {
+      name: "Event stream regression fixture", prefix: "test", keyHash: crypto.createHash("sha256").update(token).digest("hex"),
+      workspaceId: user.workspaceId, role: "AUDITOR",
+    } });
+    const req = new Request("http://localhost/api/events", { headers: { Authorization: `Bearer ${token}` } });
+    const listenersBefore = systemEventBus.listenerCount("system_event");
+    const response = await eventsGet(req);
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    try {
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("event: connected");
+      await prisma.apiKey.delete({ where: { id: key.id } });
+      broadcastSystemEvent("TARGET_UPDATED", { targetId: "after-key-deletion" }, user.workspaceId);
+      await expect(reader.read()).rejects.toThrow("Workspace event stream closed");
+      expect(systemEventBus.listenerCount("system_event")).toBe(listenersBefore);
+      expect((await eventsGet(req)).status).toBe(401);
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      await prisma.apiKey.deleteMany({ where: { id: key.id } });
+    }
   });
 });
