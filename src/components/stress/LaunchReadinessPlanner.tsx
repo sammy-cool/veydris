@@ -5,6 +5,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { LaunchScenarioAssessment } from "@/components/stress/LaunchScenarioAssessment";
 import { K6EvidenceImport } from "@/components/stress/K6EvidenceImport";
 import { K6TimelineReview } from "@/components/stress/K6TimelineReview";
+import { EngineeringReview } from "@/components/stress/EngineeringReview";
 import { Button } from "@/components/ui/Button";
 import { evaluateLaunch, planLaunch, type LaunchPlan, type RunObservation } from "@/lib/stress/launchReadiness";
 
@@ -88,6 +89,7 @@ export function LaunchReadinessPlanner() {
     <Card>
       <CardHeader><div><CardTitle>Launch readiness planner</CardTitle><p className="mt-1 text-sm text-slate-400">Turn expected demand and actual test observations into explicit acceptance criteria. No network traffic is generated here.</p></div></CardHeader>
       <CardContent className="space-y-6 p-4 sm:p-5">
+        <EngineeringReview plan={plan}>
         <section aria-label="Demand assumptions" className="space-y-3">
           <h3 className="font-semibold text-white">1. Define what launch success means</h3>
           <p className="text-sm text-slate-400">The prefilled multiplier and thresholds are editable examples, not industry requirements.</p>
@@ -122,6 +124,7 @@ export function LaunchReadinessPlanner() {
         </section>
         <LaunchScenarioAssessment plan={plan} />
         <K6TimelineReview />
+        </EngineeringReview>
       </CardContent>
     </Card>
   );

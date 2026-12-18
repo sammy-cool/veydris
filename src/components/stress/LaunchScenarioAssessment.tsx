@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { CaptureReviewEvidence } from "@/components/stress/EngineeringReview";
+import { scenarioReviewStatus } from "@/lib/stress/engineeringReview";
 import { Button } from "@/components/ui/Button";
 import { evaluateScenarioAssessment, LAUNCH_SCENARIOS, planLaunch, type LaunchPlan, type LaunchScenario, type ScenarioEvidence, type ScenarioEvidenceSet } from "@/lib/stress/launchReadiness";
 import { MAX_K6_SUMMARY_BYTES, parseK6Summary } from "@/lib/stress/k6Summary";
@@ -168,6 +170,7 @@ export function LaunchScenarioAssessment({ plan }: Readonly<{ plan: LaunchPlan }
     </div>
     {result.scenarios.map((row) => <ScenarioRow key={row.scenario} row={row} draft={drafts[row.scenario]} plan={plan} scope={scope} update={(changes) => updateScenario(row.scenario, changes)} />)}
     <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal text-left" onClick={() => downloadAssessment({ schema: "veydris.scenario-assessment.v1", provenance: "USER_IMPORTED_UNVERIFIED_SUMMARIES", evaluatedAt: new Date().toISOString(), scope, plan, evidence, result })}>Export scenario assessment (JSON)</Button>
+    <CaptureReviewEvidence item={{ area: "scenarios", sourceScope: scope, status: scenarioReviewStatus(result.verdict), explanation: `${result.met} met; ${result.failed} not met; ${result.incomplete} incomplete.`, evidence: { plan, evidence, result } }} />
     <p className="text-xs text-slate-400">Files stay in this browser. No traffic is generated. No pooled percentiles, recovery-time estimate, proven capacity or release approval. Original reports and time-series must be retained separately. Missing numeric input exports as null. See <a className="text-brand-300 underline" href="https://grafana.com/docs/k6/latest/testing-guides/api-load-testing/">k6 test types</a> and <a className="text-brand-300 underline" href="https://grafana.com/docs/k6/latest/using-k6/thresholds/">thresholds</a>.</p>
   </section>;
 }

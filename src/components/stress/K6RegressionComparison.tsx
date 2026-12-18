@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { CaptureReviewEvidence } from "@/components/stress/EngineeringReview";
+import { regressionReviewStatus } from "@/lib/stress/engineeringReview";
 import { Button } from "@/components/ui/Button";
 import { MAX_K6_SUMMARY_BYTES, parseK6Summary, type ImportedK6Summary } from "@/lib/stress/k6Summary";
 import { comparePerformance, type ComparisonBudget } from "@/lib/stress/performanceComparison";
@@ -110,6 +112,7 @@ export function K6RegressionComparison({ candidate, candidateScope, plan, candid
           <p>Candidate launch objectives: <strong>{candidateLabel(candidateDecision?.verdict)}</strong></p>
           <p className="text-slate-400">A within-budget comparison is not proof of improvement, maximum capacity, statistical significance or release readiness. Repeat equivalent runs and investigate variation.</p>
           <Button type="button" variant="outline" disabled={result.verdict === "INCOMPLETE"} className="h-auto min-h-11 whitespace-normal" onClick={exportComparison}>Export comparison (JSON)</Button>
+          <CaptureReviewEvidence item={{ area: "regression", sourceScope: candidateScope, status: regressionReviewStatus(result.verdict, candidateDecision?.verdict), explanation: `${label(result.verdict)}. Candidate: ${candidateLabel(candidateDecision?.verdict)}.`, evidence: { baseline, candidate, baselineScope, candidateScope, plan, comparable, budget, result, baselineDecision, candidateDecision } }} />
         </div>}
         <Button type="button" variant="ghost" onClick={() => { setBaseline(null); setBaselineScope(""); setConfirmation(""); }}>Remove baseline</Button>
       </>}

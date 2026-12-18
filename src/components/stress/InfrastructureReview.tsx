@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { CaptureReviewEvidence } from "@/components/stress/EngineeringReview";
+import { infrastructureReviewStatus } from "@/lib/stress/engineeringReview";
 import { Button } from "@/components/ui/Button";
 import { alignResourceEvidence, MAX_RESOURCE_BYTES, parseResourceSeries, RESOURCE_METRICS, validLimit, type ResourceMetric, type ResourceSeries } from "@/lib/stress/infrastructureEvidence";
 import type { K6Timeline } from "@/lib/stress/k6Timeline";
@@ -109,6 +111,7 @@ export function InfrastructureReview({ timeline }: Readonly<{ timeline: K6Timeli
         </div>
         <p className="text-sm text-slate-400">Use overlapping breaches to prioritize investigation of traces, queues, query plans, resource limits and generator health. They do not establish a bottleneck or justify a replica count. No breach in the reported samples does not prove headroom.</p>
         <Button type="button" variant="outline" onClick={exportReport}>Export infrastructure observation (JSON)</Button>
+        <CaptureReviewEvidence matchScope={false} item={{ area: "infrastructure", sourceScope: scope, status: infrastructureReviewStatus(result), explanation: "Reported windows evaluated against the selected limits; no causal or capacity verdict.", evidence: { ...result, unit: config.unit, firstSample: timeline.firstSample, lastSample: timeline.lastSample, windowSeconds: timeline.windowSeconds } }} />
       </>}
       {series && <Button type="button" variant="outline" onClick={clear}>Clear resource report</Button>}
       <p className="text-xs text-slate-400">References: <a className="text-brand-300 underline" href="https://prometheus.io/docs/prometheus/latest/querying/api/">Prometheus HTTP API</a> · <a className="text-brand-300 underline" href="https://sre.google/sre-book/monitoring-distributed-systems/">Google SRE monitoring guidance</a>. Evaluation timestamps can represent lookback or range aggregations, not instantaneous raw scrapes.</p>
