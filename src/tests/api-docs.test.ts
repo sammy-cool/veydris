@@ -17,6 +17,7 @@ describe("OpenAPI 3.0 Specification Engine", () => {
     // Verify key security & ASM endpoints are documented
     expect(spec.paths["/api/health"]).toBeDefined();
     expect(spec.paths["/api/targets"]).toBeDefined();
+    expect(spec.paths["/api/targets/control"].post.security).toEqual([{ cookieAuth: [] }]);
     expect(spec.paths["/api/scans"]).toBeDefined();
     expect(spec.paths["/api/code-analysis"]).toBeDefined();
     expect(spec.paths["/api/stress-test"]).toBeDefined();

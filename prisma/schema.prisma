@@ -51,10 +51,28 @@ model Target {
   vulnerabilities Vulnerability[]
   complianceAudits ComplianceAudit[]
   codeAnalyses    CodeAnalysis[]
+  controlChallenge TargetControlChallenge?
 
   @@unique([workspaceId, url])
   @@index([workspaceId])
   @@index([workspaceId, lastScannedAt])
+}
+
+// DNS control observation only; never an execution grant.
+model TargetControlChallenge {
+  targetId    String   @id
+  target      Target   @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  workspaceId String
+  url         String
+  environment String
+  hostname    String
+  nonce       String
+  issuedAt    DateTime
+  expiresAt   DateTime
+  observedAt  DateTime?
+  revokedAt   DateTime?
+
+  @@index([workspaceId])
 }
 
 model ScanJob {

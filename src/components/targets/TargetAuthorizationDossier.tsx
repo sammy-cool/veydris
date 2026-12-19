@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { buildTargetAuthorizationDossier, matchesCurrentDossierScope, type DossierScope } from "@/lib/domain/targetAuthorizationDossier";
+import { TargetControlChallenge } from "./TargetControlChallenge";
 import type { TargetDto } from "@/types";
 
 const fieldClass = "min-h-11 w-full min-w-0 rounded-lg border border-navy-700 bg-navy-950 px-3 text-sm text-white focus-visible:ring-2 focus-visible:ring-brand-400";
@@ -69,12 +70,13 @@ export function TargetAuthorizationDossier({ targets, workspaceId }: Readonly<{ 
   const target = scopedTargets.find((item) => item.id === selectedId);
   return <Card><CardContent className="space-y-3">
     <h2 className="font-semibold text-white">Target authorization planning</h2>
-    <p className="text-sm text-slate-400">Prepare a scope-bound review packet for independent ownership and consent review. This tool makes no target requests, stores no approval on the server and cannot unlock live scanning.</p>
+    <p className="text-sm text-slate-400">Prepare a scope-bound review packet for independent ownership and consent review. The local draft makes no target requests, stores no approval on the server and cannot unlock live scanning. The separate DNS challenge records limited hostname-control evidence.</p>
     <label className="flex flex-col gap-1 text-sm text-slate-200">Registered target<select className={fieldClass} value={target?.id ?? ""} onChange={(event) => setSelectedId(event.target.value)}>
       <option value="">Choose a target</option>
       {scopedTargets.map((item) => <option key={item.id} value={item.id}>{item.name} — {item.url}</option>)}
     </select></label>
     {target && <DossierForm key={JSON.stringify([workspaceId, target.id, target.url, target.environment])} scope={{ workspaceId, targetId: target.id, url: target.url, environment: target.environment }} />}
+    {target && <TargetControlChallenge key={JSON.stringify([workspaceId, target.id, target.url, target.environment])} targetId={target.id} />}
     <p className="text-xs text-slate-400">Keep the original authorization record separately. Do not export a URL containing a secret path segment. Drafts are not persisted, signed, verified or revocable within Veydris.</p>
   </CardContent></Card>;
 }

@@ -128,6 +128,27 @@ export async function GET() {
           responses: { "200": { description: "Target deleted" }, "404": { description: "Target not found" } },
         },
       },
+      "/api/targets/control": {
+        get: {
+          summary: "Read a target DNS control challenge",
+          description: "Current persisted administrator session only. Historical DNS control evidence is not an execution grant.",
+          tags: ["Attack Surface Management"],
+          security: [{ cookieAuth: [] }],
+          parameters: [{ name: "targetId", in: "query", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Current challenge state or NOT_ISSUED; private/no-store" }, "403": { description: "Administrator session required" }, "404": { description: "Target not found" } },
+        },
+        post: {
+          summary: "Issue, check or revoke a target DNS control challenge",
+          description: "Same-origin administrator session only. DNS checks default off and require an exact deployment allowlist entry. No execution authorization is granted.",
+          tags: ["Attack Surface Management"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            { name: "targetId", in: "query", required: true, schema: { type: "string" } },
+            { name: "action", in: "query", required: true, schema: { type: "string", enum: ["issue", "check", "revoke"] } },
+          ],
+          responses: { "200": { description: "Observation or revocation recorded" }, "201": { description: "Challenge issued" }, "400": { description: "Invalid input" }, "403": { description: "Session or origin rejected" }, "404": { description: "Target not found" }, "409": { description: "Challenge unavailable, stale, not observed or DNS check disabled" }, "429": { description: "Rate limit" }, "503": { description: "DNS observation unavailable" } },
+        },
+      },
       "/api/scans": {
         get: {
           summary: "List Recent Scan Jobs",
