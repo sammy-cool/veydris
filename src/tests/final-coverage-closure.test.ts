@@ -108,77 +108,16 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
     }
   });
 
-  it("exercises POST /api/sonar/sync validation, 404, missing config, SSRF block, and sync success", async () => {
-    const ts = Date.now();
-    const wsId = `ws_sync_${ts}`;
-    await prisma.workspace.create({ data: { id: wsId, slug: wsId, name: "Sync WS", plan: "FREE" } });
-    const t = await prisma.target.create({
-      data: { workspaceId: wsId, name: "Sync App", url: "https://example.com", environment: "production" },
-    });
-    const opTok = await createSignedSessionToken({ wid: wsId, email: `op-${ts}@veydris.test`, role: "OPERATOR" });
-
-    try {
-      vi.resetModules();
-      vi.doMock("@/lib/security/ssrfValidator", () => ({
-        validateSsrfTarget: vi.fn(async (url: string) =>
-          url.includes("127.0.0.1") ? { valid: false, error: "Blocked private IP" } : { valid: true }
-        ),
-      }));
-      vi.doMock("@/lib/sonar/sonarClient", () => ({
-        SonarQubeClient: {
-          syncProjectToTarget: vi.fn().mockResolvedValue({ ok: true, bugs: 0, vulnerabilities: 1 }),
-        },
-      }));
-      const { POST } = await import("@/app/api/sonar/sync/route");
-
-      const r400 = await POST(
-        new NextRequest("http://localhost/api/sonar/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
-          body: JSON.stringify({ targetId: t.id }),
-        })
-      );
-      expect(r400.status).toBe(400);
-
-      const r404 = await POST(
-        new NextRequest("http://localhost/api/sonar/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
-          body: JSON.stringify({ targetId: "missing", projectKey: "demo" }),
-        })
-      );
-      expect(r404.status).toBe(404);
-
-      const rNoCfg = await POST(
-        new NextRequest("http://localhost/api/sonar/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
-          body: JSON.stringify({ targetId: t.id, projectKey: "demo" }),
-        })
-      );
-      expect(rNoCfg.status).toBe(400);
-
-      const rSsrf = await POST(
-        new NextRequest("http://localhost/api/sonar/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
-          body: JSON.stringify({ targetId: t.id, projectKey: "demo", serverUrl: "http://127.0.0.1:9000" }),
-        })
-      );
-      expect(rSsrf.status).toBe(403);
-
-      const rOk = await POST(
-        new NextRequest("http://localhost/api/sonar/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
-          body: JSON.stringify({ targetId: t.id, projectKey: "demo", serverUrl: "https://sonar.example.com", token: "tok" }),
-        })
-      );
-      expect(rOk.status).toBe(200);
-    } finally {
-      await prisma.target.deleteMany({ where: { workspaceId: wsId } }).catch(() => {});
-      await prisma.workspace.delete({ where: { id: wsId } }).catch(() => {});
-    }
+  it("rejects Sonar sync for authenticated operators before network or target lookup", async () => {
+    const token = await createSignedSessionToken({ email: "op-sonar@veydris.test", role: "OPERATOR" });
+    const { POST } = await import("@/app/api/sonar/sync/route");
+    const fetchSpy = vi.spyOn(global, "fetch");
+    const res = await POST(new Request("http://localhost/api/sonar/sync", {
+      method: "POST", headers: { Cookie: authCookie(token) }, body: "not-json",
+    }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("SONAR_INTEGRATION_PAUSED");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("executes CustomRulesScannerPlugin against live/mock HTTP rules (header, body regex, status_code_equals)", async () => {
@@ -290,157 +229,38 @@ describe("Final Endpoint, Plugin & Lifecycle Coverage Closure", () => {
     expect((await verifySignedSessionToken("garbage-format")).valid).toBe(false);
   });
 
-  it("exercises GET & POST /api/targets/subdomains RBAC, validation, targetId lookup & catch paths", async () => {
-    vi.doMock("@/lib/scanner/subdomainEnumerator", async () => {
-      const actual = await vi.importActual<typeof import("@/lib/scanner/subdomainEnumerator")>(
-        "@/lib/scanner/subdomainEnumerator"
-      );
-      return {
-        ...actual,
-        enumerateSubdomains: vi.fn(async (apex: string) => [
-          { fqdn: `api.${apex}`, ip: "93.184.216.34", source: "DNS" },
-        ]),
-      };
-    });
-
+  it("preserves subdomain RBAC and rejects authenticated discovery", async () => {
     const opTok = await createSignedSessionToken({ email: "op-sub@veydris.test", role: "OPERATOR" });
     const audTok = await createSignedSessionToken({ email: "aud-sub@veydris.test", role: "AUDITOR" });
     const { GET, POST } = await import("@/app/api/targets/subdomains/route");
-
-    expect((await GET(new Request("http://localhost/api/targets/subdomains"))).status).toBe(401);
-    expect(
-      (
-        await GET(
-          new Request("http://localhost/api/targets/subdomains", { headers: { Cookie: authCookie(audTok) } })
-        )
-      ).status
-    ).toBe(400);
-
-    const rGet = await GET(
-      new Request("http://localhost/api/targets/subdomains?domain=https://app.example.co.uk/login", {
-        headers: { Cookie: authCookie(audTok) },
-      })
-    );
-    expect(rGet.status).toBe(200);
-    const getJson = await rGet.json();
-    expect(getJson.apexDomain).toBe("example.co.uk");
-    expect(getJson.totalDiscovered).toBe(1);
-
-    const r403 = await POST(
-      new Request("http://localhost/api/targets/subdomains", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: authCookie(audTok) },
-        body: JSON.stringify({ domain: "example.com" }),
-      })
-    );
-    expect(r403.status).toBe(403);
-
-    const r404 = await POST(
-      new Request("http://localhost/api/targets/subdomains", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
-        body: JSON.stringify({ targetId: "non-existent-target-sub" }),
-      })
-    );
-    expect(r404.status).toBe(404);
-
-    const r400Post = await POST(
-      new Request("http://localhost/api/targets/subdomains", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
-        body: JSON.stringify({}),
-      })
-    );
-    expect(r400Post.status).toBe(400);
-
-    const rPost = await POST(
-      new Request("http://localhost/api/targets/subdomains", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: authCookie(opTok) },
-        body: JSON.stringify({ domain: "staging.example.com" }),
-      })
-    );
-    expect(rPost.status).toBe(200);
+    const url = "http://localhost/api/targets/subdomains";
+    expect((await GET(new Request(url))).status).toBe(401);
+    expect((await GET(new Request(url, { headers: { Cookie: authCookie(audTok) } }))).status).toBe(409);
+    expect((await POST(new Request(url, { method: "POST", headers: { Cookie: authCookie(audTok) } }))).status).toBe(403);
+    const result = await POST(new Request(url, { method: "POST", headers: { Cookie: authCookie(opTok) }, body: "not-json" }));
+    expect(result.status).toBe(409);
+    expect((await result.json()).code).toBe("SUBDOMAIN_DISCOVERY_PAUSED");
   });
 
-  it("exercises GET/POST/PUT /api/settings/sonar SSRF guards, secret encryption & connection test", async () => {
-    // Keep the real SSRF checks while making public-host DNS deterministic.
-    vi.doMock("node:dns/promises", () => ({
-      lookup: vi.fn().mockResolvedValue([{ address: "93.184.216.34", family: 4 }]),
-    }));
-    vi.stubEnv("ENCRYPTION_KEY", randomBytes(32).toString("hex"));
-    vi.doMock("@/lib/sonar/sonarClient", () => ({
-      SonarQubeClient: {
-        testConnection: vi.fn().mockResolvedValue({ success: true, version: "10.6.0", latencyMs: 12 }),
-      },
-    }));
-
-    const wsId = `ws_sonar_${randomUUID()}`;
-    await prisma.workspace.create({ data: { id: wsId, slug: wsId, name: "Sonar Test WS", plan: "FREE" } });
+  it("redacts saved Sonar settings and rejects changes or connection tests", async () => {
+    const wsId = `ws_sonar_paused_${randomUUID()}`;
+    await prisma.workspace.create({ data: { id: wsId, slug: wsId, name: "Sonar WS", plan: "FREE" } });
+    const record = await prisma.sonarConfig.create({ data: { workspaceId: wsId, serverUrl: "https://sonar.example.test", token: "legacy-secret", autoSync: true } });
     try {
-      const admTok = await createSignedSessionToken({ email: "adm@sonar.test", role: "ADMIN", wid: wsId });
-      const opTok = await createSignedSessionToken({ email: "op@sonar.test", role: "OPERATOR", wid: wsId });
-
+      const admin = await createSignedSessionToken({ wid: wsId, email: "admin-sonar@veydris.test", role: "ADMIN" });
+      const operator = await createSignedSessionToken({ wid: wsId, email: "operator-sonar@veydris.test", role: "OPERATOR" });
       const { GET, POST, PUT } = await import("@/app/api/settings/sonar/route");
-
-      expect((await GET(new Request("http://localhost/api/settings/sonar", { headers: { Cookie: authCookie(opTok) } }))).status).toBe(403);
-      expect((await PUT(new NextRequest("http://localhost/api/settings/sonar", { method: "PUT", headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) }, body: JSON.stringify({}) }))).status).toBe(400);
-
-      expect(
-        (
-          await POST(
-            new NextRequest("http://localhost/api/settings/sonar", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
-              body: JSON.stringify({ serverUrl: "" }),
-            })
-          )
-        ).status
-      ).toBe(400);
-
-      expect(
-        (
-          await POST(
-            new NextRequest("http://localhost/api/settings/sonar", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
-              body: JSON.stringify({ serverUrl: "http://169.254.169.254/latest" }),
-            })
-          )
-        ).status
-      ).toBe(403);
-
-      const rSave = await POST(
-        new NextRequest("http://localhost/api/settings/sonar", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
-          body: JSON.stringify({
-            serverUrl: "https://sonar.example.test",
-            token: "squ_test_secret_token",
-            organization: "veydris-org",
-            autoSync: true,
-          }),
-        })
-      );
-      expect(rSave.status).toBe(200);
-      expect((await rSave.json()).config.hasToken).toBe(true);
-      const stored = await prisma.sonarConfig.findUnique({ where: { workspaceId: wsId } });
-      expect(stored?.token).toMatch(/^enc:v1:/);
-      expect(stored?.token).not.toContain("squ_test_secret_token");
-
-      const rGet = await GET(new Request("http://localhost/api/settings/sonar", { headers: { Cookie: authCookie(admTok) } }));
-      expect(rGet.status).toBe(200);
-      expect((await rGet.json()).config.organization).toBe("veydris-org");
-
-      const rPut = await PUT(
-        new NextRequest("http://localhost/api/settings/sonar", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json", Cookie: authCookie(admTok) },
-          body: JSON.stringify({}),
-        })
-      );
-      expect(rPut.status).toBe(200);
-      expect((await rPut.json()).success).toBe(true);
+      const url = "http://localhost/api/settings/sonar";
+      expect((await GET(new Request(url, { headers: { Cookie: authCookie(operator) } }))).status).toBe(403);
+      const response = await GET(new Request(url, { headers: { Cookie: authCookie(admin) } }));
+      expect(response.status).toBe(200);
+      const config = (await response.json()).config;
+      expect(config).toEqual({ hasServer: true, hasToken: true, configuredAutoSync: true, autoSync: false, connectionAvailable: false });
+      for (const [method, handler] of [["POST", POST], ["PUT", PUT]] as const) {
+        const res = await handler(new Request(url, { method, headers: { Cookie: authCookie(admin) }, body: "not-json" }));
+        expect(res.status).toBe(409);
+      }
+      expect(await prisma.sonarConfig.findUnique({ where: { workspaceId: wsId } })).toEqual(record);
     } finally {
       await prisma.sonarConfig.deleteMany({ where: { workspaceId: wsId } });
       await prisma.workspace.delete({ where: { id: wsId } });

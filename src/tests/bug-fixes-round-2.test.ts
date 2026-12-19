@@ -95,7 +95,7 @@ describe("Verification of 7 Deep Codebase Bug Fixes", () => {
     expect(result.concurrency).toBeLessThanOrEqual(100);
   });
 
-  it("Bug 7: Sonar webhook rejects unsigned / invalid secrets when token configured", async () => {
+  it("Bug 7: Sonar webhook rejects all deliveries while paused", async () => {
     // Configure Sonar token cleanly for default workspace
     await prisma.sonarConfig.deleteMany({ where: { workspaceId: "ws_default" } });
     await prisma.sonarConfig.create({
@@ -116,7 +116,7 @@ describe("Verification of 7 Deep Codebase Bug Fixes", () => {
     });
 
     const unauthRes = await sonarWebhookPost(unauthReq);
-    expect(unauthRes.status).toBe(401);
+    expect(unauthRes.status).toBe(409);
 
     // Clean up sonar config
     await prisma.sonarConfig.deleteMany({ where: { workspaceId: "ws_default" } });

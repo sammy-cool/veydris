@@ -197,7 +197,7 @@ describe("API Route Integration, RBAC, Validation & Security Matrix", () => {
         headers: { Cookie: authCookie(opTok) },
       })
     );
-    expect(missDomain.status).toBe(400);
+    expect(missDomain.status).toBe(409);
 
     const postNoTarget = await subMod.POST(
       new Request("http://localhost/api/targets/subdomains", {
@@ -206,7 +206,7 @@ describe("API Route Integration, RBAC, Validation & Security Matrix", () => {
         body: JSON.stringify({ targetId: "missing_target_id" }),
       })
     );
-    expect(postNoTarget.status).toBe(404);
+    expect(postNoTarget.status).toBe(409);
 
     // TOTP replay protection & valid step
     const secret = generateTotpSecret();

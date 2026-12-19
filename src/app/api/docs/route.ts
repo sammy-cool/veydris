@@ -373,8 +373,8 @@ export async function GET() {
         post: { summary: "Complete Password Reset or Team Invite", description: "Redeems a single-use recovery token, updates password, and issues a fresh session.", tags: ["Authentication & RBAC"], responses: { "200": { description: "Password updated and signed in" }, "400": { description: "Invalid password or token" } } },
       },
       "/api/targets/subdomains": {
-        get: { summary: "Enumerate Target Subdomains (GET)", description: "Discovers live DNS A/AAAA/CNAME subdomains via ?domain= with wildcard and SSRF filtering.", tags: ["Attack Surface Management"], responses: { "200": { description: "Discovered subdomains list" }, "429": { description: "Rate limit exceeded" } } },
-        post: { summary: "Enumerate Target Subdomains (POST)", description: "Runs DNS and HTTP probing for sub-assets belonging to a domain or registered targetId.", tags: ["Attack Surface Management"], responses: { "200": { description: "Discovered subdomains list" }, "404": { description: "Target not found" } } },
+        get: { summary: "Subdomain discovery (paused)", description: "No DNS or HTTP discovery is performed.", tags: ["Attack Surface Management"], responses: { "409": { description: "Discovery paused" } } },
+        post: { summary: "Subdomain discovery (paused)", description: "No target lookup or external discovery is performed.", tags: ["Attack Surface Management"], responses: { "409": { description: "Discovery paused" } } },
       },
       "/api/scans/stream": {
         post: { summary: "Streaming sample scan simulation (SSE)", description: "Requires explicit mockMode: true. Streams sample observations; live network execution is paused.", tags: ["DAST Scanner"], responses: { "200": { description: "SSE scan progress and completion stream" }, "403": { description: "Live scan paused or insufficient RBAC role" } } },
@@ -401,10 +401,10 @@ export async function GET() {
         post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Audits up to 50 repository files in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: { "201": { description: "Project-wide batch report" } } },
       },
       "/api/sonar/sync": {
-        post: { summary: "Sync External SonarQube Project", description: "Pulls issues and quality gates from an external SonarQube server with SSRF protection.", tags: ["SAST & Code Quality"], responses: { "200": { description: "Synchronized Sonar analysis result" } } },
+        post: { summary: "External Sonar synchronization (paused)", description: "No external connection or analysis write.", tags: ["SAST & Code Quality"], responses: { "409": { description: "Integration paused" } } },
       },
       "/api/sonar/webhook": {
-        post: { summary: "Ingest SonarQube Quality Gate Webhook", description: "Accepts HMAC-SHA256 or Bearer-signed SonarQube quality gate webhooks scoped via ?workspaceId=.", tags: ["DevSecOps CI/CD"], responses: { "200": { description: "Webhook persisted" }, "401": { description: "Invalid signature or missing secret" } } },
+        post: { summary: "Sonar webhook ingestion (paused)", description: "Rejects all deliveries without reading or persisting the payload.", tags: ["DevSecOps CI/CD"], responses: { "409": { description: "Integration paused" } } },
       },
       "/api/keys": {
         get: { summary: "List Workspace API Keys", description: "Lists scoped API keys with role, prefix, and expiration metadata (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "API keys list" } } },
@@ -430,9 +430,9 @@ export async function GET() {
         post: { summary: "Save Alert Webhook Configuration", description: "Stores HTTPS endpoint metadata and preferences without DNS or delivery (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook config saved" } } },
       },
       "/api/settings/sonar": {
-        get: { summary: "Get SonarQube Integration Settings", description: "Returns SonarQube URL and secret presence metadata (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Sonar config" } } },
-        post: { summary: "Save SonarQube Integration", description: "Encrypts token at rest and validates SSRF rules before saving (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Sonar config saved" } } },
-        put: { summary: "Test SonarQube Connectivity", description: "Probes configured or submitted SonarQube endpoint for API health (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Connectivity probe result" } } },
+        get: { summary: "Get saved Sonar configuration state", description: "Returns presence and saved auto-sync preference without URL or token (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Redacted configuration state" } } },
+        post: { summary: "Sonar configuration changes (paused)", description: "Preserves existing configuration (ADMIN).", tags: ["Settings & Administration"], responses: { "409": { description: "Integration paused" } } },
+        put: { summary: "Sonar connectivity test (paused)", description: "No connection test is performed (ADMIN).", tags: ["Settings & Administration"], responses: { "409": { description: "Integration paused" } } },
       },
       "/api/webhook/test": {
         post: { summary: "Test Alert Webhook (Paused)", description: "No network delivery or settings mutation (ADMIN).", tags: ["Settings & Administration"], responses: { "409": { description: "Delivery paused" } } },

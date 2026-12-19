@@ -647,91 +647,20 @@ export default function SettingsPage() {
   const [scanSchedule, setScanSchedule] = useState("manual");
   const [scheduleSaved, setScheduleSaved] = useState(false);
 
-  // SonarQube & SonarCloud Integration State
-  const [sonarServerUrl, setSonarServerUrl] = useState("https://sonarcloud.io");
-  const [sonarToken, setSonarToken] = useState("");
-  const [sonarOrg, setSonarOrg] = useState("");
-  const [sonarGate, setSonarGate] = useState("Sonar way");
-  const [sonarAutoSync, setSonarAutoSync] = useState(false);
-  const [sonarTesting, setSonarTesting] = useState(false);
-  const [sonarTestResult, setSonarTestResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [sonarSaving, setSonarSaving] = useState(false);
-  const [sonarSaveSuccess, setSonarSaveSuccess] = useState(false);
-
+  // Saved Sonar configuration is read-only while external integration is paused.
+  const [sonarConfig, setSonarConfig] = useState<{ hasServer: boolean; hasToken: boolean; configuredAutoSync: boolean } | null>(null);
   const fetchSonarConfig = async (signal?: AbortSignal) => {
     try {
       const res = await fetch("/api/settings/sonar", { signal });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setSettingsError(data?.error || `Failed to load Sonar configuration (HTTP ${res.status}).`);
+        setSettingsError(data?.error || "Failed to load Sonar configuration.");
         return;
       }
-      if (data?.config) {
-        setSonarServerUrl(data.config.serverUrl || "https://sonarcloud.io");
-        setSonarOrg(data.config.organization || "");
-        setSonarGate(data.config.defaultGate || "Sonar way");
-        setSonarAutoSync(Boolean(data.config.autoSync));
-      }
+      setSonarConfig(data?.config ?? null);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setSettingsError("Network error loading Sonar configuration.");
-    }
-  };
-
-  const handleTestSonar = async () => {
-    setSonarTesting(true);
-    setSonarTestResult(null);
-    try {
-      const res = await fetch("/api/settings/sonar", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serverUrl: sonarServerUrl, token: sonarToken }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success) {
-        setSonarTestResult({
-          success: true,
-          message: `Connected successfully! (Server: ${data.serverVersion || "Online"}, Status: ${data.status || "UP"})`,
-        });
-      } else {
-        setSonarTestResult({
-          success: false,
-          message: data?.error || `Connection test failed (HTTP ${res.status}).`,
-        });
-      }
-    } catch (err: unknown) {
-      setSonarTestResult({ success: false, message: err instanceof Error ? err.message : "Network error" });
-    } finally {
-      setSonarTesting(false);
-    }
-  };
-
-  const handleSaveSonar = async () => {
-    setSonarSaving(true);
-    setSettingsError(null);
-    try {
-      const res = await fetch("/api/settings/sonar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          serverUrl: sonarServerUrl,
-          token: sonarToken,
-          organization: sonarOrg,
-          defaultGate: sonarGate,
-          autoSync: sonarAutoSync,
-        }),
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        setSettingsError(errData?.error || `Failed to save Sonar config (HTTP ${res.status}).`);
-        return;
-      }
-      setSonarSaveSuccess(true);
-      setTimeout(() => setSonarSaveSuccess(false), 2500);
-    } catch {
-      setSettingsError("Network error while saving Sonar configuration.");
-    } finally {
-      setSonarSaving(false);
     }
   };
 
@@ -1932,132 +1861,24 @@ export default function SettingsPage() {
           </form>
         </Modal>
 
-        {/* SonarQube & SonarCloud Server Integration (ADMIN Only) */}
         {isAdmin && (
-        <Card>
-          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
+          <Card>
+            <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Code2 className="w-4 h-4 text-brand-400" />
-                SonarQube &amp; SonarCloud Server Integration
+                <Code2 className="w-4 h-4 text-brand-400" /> Sonar integration
               </CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Connect your central SonarQube instance or SonarCloud organization to synchronize Quality Gate ratings, code smells, and SAST vulnerabilities.
-              </p>
-            </div>
-            <Badge variant="primary">Clean as You Code</Badge>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Sonar Server URL</label>
-                <input
-                  type="text"
-                  value={sonarServerUrl}
-                  onChange={(e) => setSonarServerUrl(e.target.value)}
-                  placeholder="https://sonarcloud.io or http://localhost:9000"
-                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">User / Analysis Token</label>
-                <input
-                  type="password"
-                  value={sonarToken}
-                  onChange={(e) => setSonarToken(e.target.value)}
-                  placeholder="squ_... or sqp_... (leaves unchanged if blank)"
-                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Organization Key (SonarCloud)</label>
-                <input
-                  type="text"
-                  value={sonarOrg}
-                  onChange={(e) => setSonarOrg(e.target.value)}
-                  placeholder="e.g. veydris-secops"
-                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Default Quality Gate Profile</label>
-                <input
-                  type="text"
-                  value={sonarGate}
-                  onChange={(e) => setSonarGate(e.target.value)}
-                  placeholder="Sonar way"
-                  className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-                />
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
-              <input
-                type="checkbox"
-                checked={sonarAutoSync}
-                onChange={(e) => setSonarAutoSync(e.target.checked)}
-                className="rounded bg-navy-950 border-navy-700 text-brand-500 focus:ring-brand-500"
-              />
-              <span>Automatically sync SonarQube Quality Gate metrics when scans complete</span>
-            </label>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={sonarTesting}
-                  onClick={handleTestSonar}
-                  className="gap-1.5"
-                >
-                  {sonarTesting ? (
-                    <>
-                      <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                      Testing Connection...
-                    </>
-                  ) : (
-                    "Test Connection"
-                  )}
-                </Button>
-
-                {sonarSaveSuccess && (
-                  <span className="text-xs text-emerald-400 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Sonar settings saved!
-                  </span>
-                )}
-              </div>
-
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={sonarSaving}
-                onClick={handleSaveSonar}
-              >
-                {sonarSaving ? "Saving..." : "Save Sonar Configuration"}
-              </Button>
-            </div>
-
-            {sonarTestResult && (
-              <div
-                className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
-                  sonarTestResult.success
-                    ? "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
-                    : "bg-red-950/40 text-red-300 border border-red-500/30"
-                }`}
-              >
-                {sonarTestResult.success ? (
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-                ) : (
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
-                )}
-                <span>{sonarTestResult.message}</span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm text-slate-300">
+              <Badge variant="neutral">Paused</Badge>
+              <p>Connection tests, configuration changes and automatic ingestion are paused. Saved settings are preserved; no endpoint or token is returned.</p>
+              {sonarConfig && <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div><dt>Saved server</dt><dd>{sonarConfig.hasServer ? "Configured" : "Not configured"}</dd></div>
+                <div><dt>Saved token</dt><dd>{sonarConfig.hasToken ? "Present" : "Not configured"}</dd></div>
+                <div><dt>Saved auto-sync preference</dt><dd>{sonarConfig.configuredAutoSync ? "On (not active)" : "Off"}</dd></div>
+              </dl>}
+              <p>Open Code Analysis → Sonar evidence to inspect an exported payload locally.</p>
+            </CardContent>
+          </Card>
         )}
 
         {/* Database & Demo Telemetry Operations (ADMIN Only) */}

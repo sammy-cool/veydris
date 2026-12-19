@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { copyTextToClipboard } from "@/lib/utils";
+import { inspectSonarEvidence, MAX_SONAR_EVIDENCE_BYTES } from "@/lib/sonar/externalEvidence";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -12,7 +12,6 @@ import {
   XCircle,
   Play,
   RotateCcw,
-  Copy,
   Check,
   ChevronDown,
   ChevronRight,
@@ -361,7 +360,6 @@ export default function CodeAnalysisPage() {
   const [expandedIssue, setExpandedIssue] = useState<string | null>(null);
   const [filterCategory, setFilterCategory] = useState<string>("ALL");
   const [filterSeverity, setFilterSeverity] = useState<string>("ALL");
-  const [copiedWebhook, setCopiedWebhook] = useState(false);
 
   // Promotion and Batch State
   const [promotingIssueId, setPromotingIssueId] = useState<string | null>(null);
@@ -374,7 +372,6 @@ export default function CodeAnalysisPage() {
   const [batchReport, setBatchReport] = useState<BatchAnalysisReport | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initAbortRef = useRef<AbortController | null>(null);
 
   // Map issues to source code line numbers for gutter markers & squigglies
@@ -397,12 +394,6 @@ export default function CodeAnalysisPage() {
   const [deletingAuditId, setDeletingAuditId] = useState<string | null>(null);
   const [clearingHistory, setClearingHistory] = useState(false);
   const [historyTargetFilter, setHistoryTargetFilter] = useState<string>("");
-  const [appOrigin, setAppOrigin] = useState<string>("");
-
-  useEffect(() => {
-    setAppOrigin(window.location.origin);
-  }, []);
-
   const downloadFile = (content: string, filename: string, mimeType: string = "application/json") => {
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -492,7 +483,6 @@ export default function CodeAnalysisPage() {
     fetchHistory(historyTargetFilter, controller.signal);
     return () => {
       controller.abort();
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -695,19 +685,6 @@ export default function CodeAnalysisPage() {
     }
   };
 
-  const workspaceWebhookSuffix = sessionUser.workspaceId
-    ? `?workspaceId=${encodeURIComponent(sessionUser.workspaceId)}`
-    : "";
-
-  const copyWebhookUrl = async () => {
-    const url = `${window.location.origin}/api/sonar/webhook${workspaceWebhookSuffix}`;
-    const ok = await copyTextToClipboard(url);
-    if (!ok) return;
-    setCopiedWebhook(true);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopiedWebhook(false), 2000);
-  };
-
   const filteredIssues = (report?.issues || []).filter((issue) => {
     if (filterCategory !== "ALL" && issue.category !== filterCategory) return false;
     if (filterSeverity !== "ALL" && issue.severity !== filterSeverity) return false;
@@ -804,7 +781,7 @@ export default function CodeAnalysisPage() {
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            SonarQube CI/CD
+            Sonar evidence
           </button>
           <button
             role="tab"
@@ -1452,14 +1429,7 @@ export default function CodeAnalysisPage() {
         />
       )}
 
-      {/* Tab 3: SonarQube & SonarCloud Webhook CI/CD */}
-      {activeTab === "webhook" && (
-        <SonarWebhookTab
-          webhookUrl={`${appOrigin}/api/sonar/webhook${workspaceWebhookSuffix}`}
-          copiedWebhook={copiedWebhook}
-          onCopyWebhookUrl={copyWebhookUrl}
-        />
-      )}
+      {activeTab === "webhook" && <SonarEvidenceTab />}
 
       {/* Tab 3: Historical Audits */}
       {activeTab === "history" && (
@@ -2073,91 +2043,51 @@ function CodeAnalysisHistoryTab({
   );
 }
 
-function SonarWebhookTab({
-  webhookUrl,
-  copiedWebhook,
-  onCopyWebhookUrl,
-}: {
-  webhookUrl: string;
-  copiedWebhook: boolean;
-  onCopyWebhookUrl: () => Promise<void>;
-}) {
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>SonarQube / SonarCloud CI/CD Ingestion</CardTitle>
-          <CardDescription>
-            Synchronize Quality Gate results from SonarQube or SonarCloud pipelines into your workspace automatically via signed webhooks.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div>
-            <label htmlFor="sonar-webhook-url" className="block text-xs font-semibold text-slate-300 mb-1">
-              Workspace Ingestion Webhook URL
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                id="sonar-webhook-url"
-                type="text"
-                readOnly
-                value={webhookUrl}
-                className="flex-1 min-w-0 bg-navy-950 border border-navy-800 rounded-lg px-3 py-2 text-xs font-mono text-brand-400 select-all"
-              />
-              <Button onClick={onCopyWebhookUrl} variant="outline" className="shrink-0 flex items-center gap-1.5">
-                {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedWebhook ? "Copied" : "Copy URL"}
-              </Button>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-lg bg-navy-950 border border-navy-800 space-y-2">
-            <div className="text-xs font-semibold text-white">How it works &amp; Secret Verification:</div>
-            <ol className="list-decimal list-inside text-xs text-slate-400 space-y-1.5 leading-relaxed">
-              <li>In your SonarQube server or SonarCloud console, navigate to <strong>Administration &gt; Configuration &gt; Webhooks</strong>.</li>
-              <li>Click <strong>Create</strong>, paste the tenant-scoped webhook URL above (including <code className="text-slate-300">?workspaceId=...</code>), and set your webhook secret to match <code className="text-slate-300">SONAR_WEBHOOK_SECRET</code> (or send a Bearer API token with OPERATOR/ADMIN scope).</li>
-              <li>SonarQube computes <code className="text-slate-300">X-Sonar-Webhook-HMAC-SHA256</code> on every delivery, which Veydris verifies in constant time before ingesting the Quality Gate payload.</li>
-              <li>Veydris matches the repository to your workspace targets and persists the Quality Gate audit record.</li>
-            </ol>
-          </div>
-
-          <div>
-            <div className="text-xs font-semibold text-slate-300 mb-2">
-              GitHub Actions Workflow Example (.github/workflows/sonar.yml)
-            </div>
-            <pre className="p-3 rounded-lg bg-navy-950 border border-navy-800 font-mono text-[11px] text-slate-300 overflow-x-auto leading-relaxed">
-{`name: SonarQube Quality Analysis
-on:
-  push:
-    branches: [ main, develop ]
-  pull_request:
-    types: [ opened, synchronize, reopened ]
-jobs:
-  sonar:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: npm run test:coverage
-      - name: SonarQube Scan
-        if: github.event_name == 'push' && vars.SONAR_HOST_URL != ''
-        uses: SonarSource/sonarqube-scan-action@v8.3.0
-        env:
-          SONAR_TOKEN: \${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: \${{ vars.SONAR_HOST_URL }}`}
-            </pre>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
+function SonarEvidenceTab() {
+  const [text, setText] = useState("");
+  const [evidence, setEvidence] = useState<ReturnType<typeof inspectSonarEvidence> | null>(null);
+  const [error, setError] = useState("");
+  const inspect = () => {
+    setEvidence(null);
+    setError("");
+    try { setEvidence(inspectSonarEvidence(text)); }
+    catch (err) { setError(err instanceof Error ? err.message : "Invalid report."); }
+  };
+  return <Card>
+    <CardHeader>
+      <CardTitle>Sonar quality gate evidence</CardTitle>
+      <CardDescription>Inspect a Sonar webhook JSON payload from an authorized analysis. Live integration is paused.</CardDescription>
+    </CardHeader>
+    <CardContent className="space-y-4 text-sm">
+      <p className="text-slate-300">Local inspection only. No upload, signature verification, target association, or saved audit. Reported gate status is not a Veydris release verdict.</p>
+      <label htmlFor="sonar-evidence" className="block text-xs font-medium">Webhook JSON (up to 256 KiB)</label>
+      <textarea id="sonar-evidence" rows={7} maxLength={MAX_SONAR_EVIDENCE_BYTES} value={text}
+        onChange={(event) => { setText(event.target.value); setEvidence(null); setError(""); }}
+        spellCheck={false} className="w-full rounded-lg bg-navy-950 border border-navy-700 p-3 font-mono text-xs" />
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={inspect} disabled={!text.trim()}>Inspect report</Button>
+        <Button variant="outline" onClick={() => { setText(""); setEvidence(null); setError(""); }}>Clear</Button>
+      </div>
+      {error && <p role="alert" className="text-rose-300 break-words">{error}</p>}
+      {evidence && <section aria-label="Reported evidence" className="space-y-3" aria-live="polite">
+        <Badge variant="neutral">Unverified provenance</Badge>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 break-words text-xs">
+          <div><dt>Project</dt><dd>{evidence.projectKey}</dd></div>
+          <div><dt>Revision</dt><dd>{evidence.revision ?? "Not supplied"}</dd></div>
+          <div><dt>Analysis timestamp</dt><dd>{evidence.analysedAt}</dd></div>
+          <div><dt>Background task</dt><dd>{evidence.taskStatus}</dd></div>
+          <div><dt>Reported gate</dt><dd>{evidence.reportedGate}</dd></div>
+          <div><dt>Task ID</dt><dd>{evidence.taskId ?? "Not supplied"}</dd></div>
+        </dl>
+        <div className="overflow-x-auto"><table className="w-full text-left text-xs">
+          <caption className="text-left pb-2">Reported conditions (not independently evaluated)</caption>
+          <thead><tr>{["Metric", "Status", "Value", "Operator", "Threshold"].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
+          <tbody>{evidence.conditions.map((row, index) => <tr key={`${row.metric}-${index}`} className="border-t border-navy-800">{[row.metric, row.status, row.value, row.operator, row.threshold].map((value, cell) => <td key={cell} className="p-2 break-all">{value ?? "Not supplied"}</td>)}</tr>)}</tbody>
+        </table></div>
+        {evidence.conditions.length === 0 && <p>No conditions supplied. Assessment coverage is unknown.</p>}
+      </section>}
+    </CardContent>
+  </Card>;
 }
 
 function AuditInspectionModal({

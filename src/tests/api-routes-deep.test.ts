@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import crypto from "node:crypto";
 import { NextRequest } from "next/server";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
-import { encryptSecretAtRest } from "@/lib/security/secretBox";
 import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
 import { GET as eventsGet } from "@/app/api/events/route";
@@ -200,77 +199,23 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
     expect(delOk.status).toBe(200);
   });
 
-  it("validates Sonar settings and signed Sonar webhook ingestion", async () => {
-    const getRes = await sonarSettingsGet(
-      new Request("http://localhost/api/settings/sonar", {
-        headers: { cookie: `veydris_session=${adminToken}` },
-      })
-    );
-    expect(getRes.status).toBe(200);
-
-    const ssrfSonar = await sonarSettingsPost(
-      new NextRequest("http://localhost/api/settings/sonar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", cookie: `veydris_session=${adminToken}` },
-        body: JSON.stringify({ serverUrl: "http://127.0.0.1:9000", token: "sonar_secret_123" }),
-      })
-    );
-    expect(ssrfSonar.status).toBe(403);
-
-    await prisma.sonarConfig.upsert({
-      where: { workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID },
-      create: {
-        workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
-        serverUrl: "https://sonarcloud.io",
-        token: encryptSecretAtRest("sonar-hmac-test-secret"),
-      },
-      update: {
-        token: encryptSecretAtRest("sonar-hmac-test-secret"),
-      },
-    });
-
-    const putSsrf = await sonarSettingsPut(
-      new NextRequest("http://localhost/api/settings/sonar", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", cookie: `veydris_session=${adminToken}` },
-        body: JSON.stringify({ serverUrl: "http://127.0.0.1:9000", token: "x" }),
-      })
-    );
-    expect(putSsrf.status).toBe(403);
-
-    const webhookBody = JSON.stringify({
-      project: { key: "veydris-core", name: "Veydris Core" },
-      branch: { name: "main" },
-      qualityGate: {
-        status: "OK",
-        conditions: [{ metric: "bugs", status: "OK", value: "0" }],
-      },
-      analysedAt: "2026-12-01T12:00:00Z",
-    });
-
-    const badSig = await sonarWebhookPost(
-      new NextRequest("http://localhost/api/sonar/webhook", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-sonar-webhook-hmac-sha256": "invalid" },
-        body: webhookBody,
-      })
-    );
-    expect(badSig.status).toBe(401);
-
-    const sig = crypto
-      .createHmac("sha256", "sonar-hmac-test-secret")
-      .update(webhookBody)
-      .digest("hex");
-    const goodWebhook = await sonarWebhookPost(
-      new NextRequest("http://localhost/api/sonar/webhook", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-sonar-webhook-hmac-sha256": sig },
-        body: webhookBody,
-      })
-    );
-    expect(goodWebhook.status).toBe(200);
-    const webhookJson = await goodWebhook.json();
-    expect(webhookJson.qualityGate).toBe("PASSED");
+  it("preserves saved Sonar configuration and does not ingest even signed payloads", async () => {
+    const headers = { cookie: `veydris_session=${adminToken}` };
+    const url = "http://localhost/api/settings/sonar";
+    expect((await sonarSettingsGet(new Request(url, { headers }))).status).toBe(200);
+    const prior = await prisma.sonarConfig.findUnique({ where: { workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID } });
+    const count = await prisma.codeAnalysis.count();
+    for (const [method, handler] of [["POST", sonarSettingsPost], ["PUT", sonarSettingsPut]] as const) {
+      expect((await handler(new Request(url, { method, headers, body: "not-json" }))).status).toBe(409);
+    }
+    const body = JSON.stringify({ project: { key: "demo" }, qualityGate: { status: "OK" } });
+    const signature = crypto.createHmac("sha256", "test-secret").update(body).digest("hex");
+    for (const hmac of ["invalid", signature]) {
+      const response = await sonarWebhookPost(new Request("http://localhost/api/sonar/webhook", { method: "POST", headers: { "x-sonar-webhook-hmac-sha256": hmac }, body }));
+      expect(response.status).toBe(409);
+    }
+    expect(await prisma.codeAnalysis.count()).toBe(count);
+    expect(await prisma.sonarConfig.findUnique({ where: { workspaceId: AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID } })).toEqual(prior);
   });
 
   it("enforces custom rules CRUD, team RBAC validation, paused webhook delivery, and vulnerability verification", async () => {

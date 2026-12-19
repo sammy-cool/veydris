@@ -369,7 +369,7 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
         body: JSON.stringify({ targetId: "nonexistent-target-id" }),
       })
     );
-    expect(missingSubdomainTarget.status).toBe(404);
+    expect(missingSubdomainTarget.status).toBe(409);
 
     const missingSonarTarget = await sonarSyncPost(
       new Request("https://localhost/api/sonar/sync", {
@@ -378,7 +378,7 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
         body: JSON.stringify({ targetId: "nonexistent-target-id", projectKey: "demo" }),
       }) as unknown as import("next/server").NextRequest
     );
-    expect(missingSonarTarget.status).toBe(404);
+    expect(missingSonarTarget.status).toBe(409);
 
     const missingSupplyTarget = await supplyChainPost(
       new Request("https://localhost/api/supply-chain", {
@@ -552,7 +552,7 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
         body: JSON.stringify({ serverUrl: "http://127.0.0.1:9000", token: "tok" }),
       }) as unknown as import("next/server").NextRequest
     );
-    expect(ssrfSonarRes.status).toBe(403);
+    expect(ssrfSonarRes.status).toBe(409);
 
     await expect(copyTextToClipboard("test-token")).resolves.toBe(false);
   });

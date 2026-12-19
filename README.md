@@ -192,6 +192,10 @@ Use the npm verification scripts rather than invoking Vitest or Playwright direc
 
 To run a stage separately, use `test:smoke`, `test:coverage`, `typecheck`, `lint`, `scan:self`, `build:verification` or `test:e2e`. Run `build:verification` before a standalone browser-test run. Playwright requires port 3100 to be free and starts its own server against the current build. CI also runs `npm audit` against the current advisory database; run that command locally when checking dependency changes.
 
+### External integration availability
+
+Application-level Sonar connection tests, configuration changes, synchronization and webhook ingestion are paused, as is live subdomain discovery. Existing records and configuration are preserved. In Code Analysis → Sonar evidence, paste a supported [Sonar webhook payload](https://docs.sonarsource.com/sonarqube-cloud/discovering-sonarcloud/integrations/webhooks) to inspect its reported gate, revision and conditions locally (256 KiB, 200 conditions maximum). No upload, authentication of the payload, automatic target association, or persistence. Unknown values are not inferred. Known authorized hosts can still be registered manually as inventory metadata. See [release assurance](docs/RELEASE-ASSURANCE.md) for restoration requirements. This does not change the repository's separate SonarQube CI quality gate.
+
 ### Coverage and SonarQube
 
 - `npm run test:coverage` reports Vitest coverage for application source under `src/`, including pages, components and untested files. Playwright browser coverage and executable scripts outside `src/` are not measured by this report.
