@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { enforceRbac, Role } from "@/lib/auth/rbac";
 import type { AuthValidationResult } from "@/lib/auth/apiKeyValidator";
 import { logger } from "@/lib/logger";
+import { JsonBodyError, readBoundedJsonObject } from "./boundedJson";
 
 export interface ApiHandlerContext {
   auth?: AuthValidationResult;
@@ -83,21 +84,17 @@ export function clampPaginationLimit(
 
 export async function parseJsonBody<T extends Record<string, unknown> = Record<string, unknown>>(
   req: Request,
-  requestId?: string
+  requestId?: string,
+  maxBytes?: number
 ): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
   try {
-    const body = await req.json();
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return {
-        ok: false,
-        response: apiError("Request body must be a JSON object", 400, undefined, requestId),
-      };
-    }
+    const body = await readBoundedJsonObject(req, maxBytes);
     return { ok: true, data: body as T };
-  } catch {
+  } catch (error) {
+    if (!(error instanceof JsonBodyError)) throw error;
     return {
       ok: false,
-      response: apiError("Invalid JSON request body", 400, undefined, requestId),
+      response: apiError(error.message, error.status, undefined, requestId),
     };
   }
 }

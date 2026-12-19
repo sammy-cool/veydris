@@ -1,3 +1,4 @@
+import { SOURCE_JSON_BYTES } from "@/lib/api/boundedJson";
 import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { GitHubPrBot } from "@/lib/remediation/githubPrBot";
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req, undefined, SOURCE_JSON_BYTES);
     if (!parsedBody.ok) return parsedBody.response;
     const {
       repo,

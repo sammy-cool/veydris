@@ -300,11 +300,13 @@ export async function GET() {
       },
       "/api/github/pr-check": {
         post: {
-          summary: "GitHub PR SAST Review Webhook",
-          description: "Inspects pull request changed files, checks quality gates, and outputs formatted Markdown review tables.",
+          summary: "Caller-supplied PR SAST review",
+          description: "Inspects caller-supplied files (up to 4 MiB JSON), applies local heuristic security rules and outputs Markdown. Does not verify repository, revision, completeness, SonarQube status or merge approval.",
           tags: ["DevSecOps CI/CD"],
           responses: {
-            "200": { description: "PR review status, blocker counts, and markdown table" },
+            "200": { description: "Local rule status, unverified repository context, and Markdown" },
+            "408": { description: "Request body deadline exceeded" },
+            "413": { description: "Request exceeds byte or file limits" },
           },
         },
       },
@@ -438,7 +440,7 @@ export async function GET() {
         get: { summary: "Read Immutable Audit Trail", description: "Returns chronological workspace security and RBAC audit events (ADMIN & AUDITOR).", tags: ["System"], responses: { "200": { description: "Audit log records" } } },
       },
       "/api/code-analysis/batch": {
-        post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Audits up to 50 repository files in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: { "201": { description: "Project-wide batch report" } } },
+        post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Inspects up to 50 caller-supplied files within a 4 MiB JSON body in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: { "201": { description: "Project-wide batch report" } } },
       },
       "/api/sonar/sync": {
         post: { summary: "External Sonar synchronization (paused)", description: "No external connection or analysis write.", tags: ["SAST & Code Quality"], responses: { "409": { description: "Integration paused" } } },

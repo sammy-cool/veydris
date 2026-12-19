@@ -56,7 +56,7 @@ describe("Phase 4: DevSecOps GitHub PR SAST Review Gate", () => {
     expect(json.prCommentMarkdown).toContain("userController.ts");
   });
 
-  it("approves clean PR with PASSED quality gate badge when zero security defects exist", async () => {
+  it("reports a local rule pass without approving a merge", async () => {
     const cleanFile = `
       import express from "express";
       const app = express();
@@ -92,9 +92,36 @@ describe("Phase 4: DevSecOps GitHub PR SAST Review Gate", () => {
     expect(json.success).toBe(true);
     expect(json.qualityGate).toBe("PASSED");
     expect(json.summary.blockers).toBe(0);
+    expect(json.repositoryVerified).toBe(false);
+    expect(json.releaseApproved).toBe(false);
+    expect(json.evidenceBasis).toBe("CALLER_SUPPLIED_FILES");
     expect(json.summary.criticals).toBe(0);
     expect(json.prCommentMarkdown).toContain("Quality Gate: PASSED");
-    expect(json.prCommentMarkdown).toContain("Zero Security Defects Detected");
+    expect(json.prCommentMarkdown).toContain("No matches reported by the executed rules");
+  });
+
+  it("does not fabricate absent repository metadata", async () => {
+    const req = new Request("http://localhost:3000/api/github/pr-check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie: `veydris_session=${operatorToken}` },
+      body: JSON.stringify({ files: [{ filename: "src/index.ts", content: "export const x = 1;" }] }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.repo).toBeNull();
+    expect(json.pullRequest).toBeNull();
+    expect(json.commitSha).toBeNull();
+    expect(json.releaseApproved).toBe(false);
+  });
+
+  it("rejects an oversized body before file validation", async () => {
+    const req = new Request("http://localhost:3000/api/github/pr-check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie: `veydris_session=${operatorToken}` },
+      body: JSON.stringify({ files: [], padding: "x".repeat(4 * 1024 * 1024) }),
+    });
+    expect((await POST(req)).status).toBe(413);
   });
 
   it("rejects invalid payloads gracefully with 400", async () => {

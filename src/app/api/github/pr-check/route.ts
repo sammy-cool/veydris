@@ -1,6 +1,8 @@
+import { SOURCE_JSON_BYTES } from "@/lib/api/boundedJson";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
+import { localSecurityGate, markdownText, prEvidenceContext } from "@/lib/sonar/prReviewEvidence";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { parseJsonBody } from "@/lib/api/apiResponse";
@@ -50,11 +52,12 @@ function formatSeverityBadge(severity: string): string {
 
 interface PrMarkdownParams {
   overallGatePassed: boolean;
-  commitSha: string;
-  pullRequest: number;
-  repo: string;
+  commitSha: string | null;
+  pullRequest: number | null;
+  repo: string | null;
   totalBlockers: number;
   totalCriticals: number;
+  totalVulns: number;
   totalBugs: number;
   totalSmells: number;
   totalDebtMin: number;
@@ -72,20 +75,23 @@ interface PrMarkdownParams {
 function generatePrMarkdown(params: PrMarkdownParams): string {
   const gateIcon = params.overallGatePassed ? "✅" : "❌";
   const gateBadge = params.overallGatePassed
-    ? "**`Sonar Quality Gate: PASSED`**"
-    : "**`Sonar Quality Gate: FAILED (Action Required)`**";
+    ? "**`Local SAST Quality Gate: PASSED`**"
+    : "**`Local SAST Quality Gate: FAILED (Action Required)`**";
 
   let md = `## ${gateIcon} Veydris SAST Security Review\n\n`;
-  md += `${gateBadge} for commit \`${params.commitSha.slice(0, 7)}\` on PR #${params.pullRequest} in \`${params.repo}\`.\n\n`;
+  md += `${gateBadge} for caller-supplied files.\n\n`;
+  md += `Repository: ${markdownText(params.repo ?? "Not supplied")} · PR: ${params.pullRequest ?? "Not supplied"} · Revision: ${markdownText(params.commitSha ?? "Not supplied")}\n\n`;
+  md += "Repository identity, revision and completeness are not independently verified. This local heuristic check is not a SonarQube result, security certification or merge approval.\n\n";
 
   md += `### 📊 Summary Metrics\n\n`;
   md += `| Metric | Count | Quality Gate Threshold |\n`;
   md += `| :--- | :--- | :--- |\n`;
-  md += `| **Blocker Vulnerabilities** | **${params.totalBlockers}** | 0 allowed |\n`;
-  md += `| **Critical Security Issues** | **${params.totalCriticals}** | 0 allowed |\n`;
-  md += `| **Bugs** | **${params.totalBugs}** | Warning if > 0 |\n`;
+  md += `| **Blocker matches** | **${params.totalBlockers}** | 0 allowed |\n`;
+  md += `| **Critical matches** | **${params.totalCriticals}** | 0 allowed |\n`;
+  md += `| **Vulnerability matches (all severities)** | **${params.totalVulns}** | 0 allowed |\n`;
+  md += `| **Bugs** | **${params.totalBugs}** | Informational |\n`;
   md += `| **Code Smells** | **${params.totalSmells}** | Informational |\n`;
-  md += `| **Technical Debt** | **${Math.round(params.totalDebtMin)} mins** | Keep under 60 mins |\n\n`;
+  md += `| **Estimated Technical Debt** | **${Math.round(params.totalDebtMin)} mins** | Informational |\n\n`;
 
   if (params.allIssues.length > 0) {
     md += `### ⚠️ Detected Findings & Remediation\n\n`;
@@ -93,13 +99,13 @@ function generatePrMarkdown(params: PrMarkdownParams): string {
     md += `| :--- | :--- | :--- | :--- | :--- |\n`;
     for (const i of params.allIssues) {
       const sevBadge = formatSeverityBadge(i.severity);
-      md += `| \`${i.filename}\` | L${i.line} | \`${i.ruleId}\` | ${sevBadge} | **${i.title}**<br/>${i.message}<br/>*Fix:* \`${i.remediation}\` |\n`;
+      md += `| ${markdownText(i.filename)} | L${i.line} | ${markdownText(i.ruleId)} | ${sevBadge} | **${markdownText(i.title)}**<br/>${markdownText(i.message)}<br/>*Review suggestion:* ${markdownText(i.remediation)} |\n`;
     }
     md += `\n> [!WARNING]\n`;
-    md += `> Blocker or Critical security vulnerabilities must be resolved before this PR can be merged.\n`;
+    md += `> Review reported matches and apply your repository policy. This report cannot approve or block a merge itself.\n`;
   } else {
-    md += `### 🎉 Zero Security Defects Detected\n\n`;
-    md += `All automated SAST patterns and OWASP Top 10 rules passed cleanly on modified files.\n`;
+    md += `### No matches reported by the executed rules\n\n`;
+    md += `No findings were reported for the supplied files. Unexamined code, runtime behavior and false negatives remain possible.\n`;
   }
 
   return md;
@@ -251,16 +257,15 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req, undefined, SOURCE_JSON_BYTES);
     if (!parsedBody.ok) return parsedBody.response;
     const validation = validatePrFilesPayload(parsedBody.data);
     if (validation.errorResponse || !validation.payload) {
       return validation.errorResponse!;
     }
 
-    const repo = validation.payload.repo || "repository";
-    const pullRequest = validation.payload.pullRequest || 1;
-    const commitSha = validation.payload.commitSha || "HEAD";
+    const context = prEvidenceContext(validation.payload.repo, validation.payload.pullRequest, validation.payload.commitSha);
+    const { repo, pullRequest, commitSha } = context;
     const {
       fileResults,
       totalBlockers,
@@ -271,8 +276,8 @@ export async function POST(req: Request) {
       totalDebtMin,
     } = evaluatePrFiles(validation.payload.files);
 
-    const overallGatePassed = totalBlockers === 0 && totalCriticals === 0 && totalVulns === 0;
-    const gateStatus = overallGatePassed ? "PASSED" : "FAILED";
+    const gateStatus = localSecurityGate(totalBlockers, totalCriticals, totalVulns);
+    const overallGatePassed = gateStatus === "PASSED";
 
     const allIssues = fileResults.flatMap((f) =>
       f.issues.map((issue) => ({ filename: f.filename, ...issue }))
@@ -285,6 +290,7 @@ export async function POST(req: Request) {
       repo,
       totalBlockers,
       totalCriticals,
+      totalVulns,
       totalBugs,
       totalSmells,
       totalDebtMin,
@@ -296,7 +302,7 @@ export async function POST(req: Request) {
       workspaceId: rbac.auth.workspaceId,
       actor: rbac.auth.userEmail || rbac.auth.keyName || "GitHub CI/CD Actions",
       action: "GITHUB_PR_SAST_CHECK",
-      targetName: repo,
+      targetName: repo ?? "Unspecified repository",
       severity: overallGatePassed ? "INFO" : "WARNING",
       details: {
         pullRequest,
@@ -304,20 +310,21 @@ export async function POST(req: Request) {
         qualityGate: gateStatus,
         totalIssues: allIssues.length,
         blockers: totalBlockers,
+        evidenceBasis: context.evidenceBasis,
+        repositoryVerified: false,
       },
     });
 
     return NextResponse.json({
       success: true,
-      repo,
-      pullRequest,
-      commitSha,
+      ...context,
       qualityGate: gateStatus,
       summary: {
         filesAnalyzed: fileResults.length,
         totalIssues: allIssues.length,
         blockers: totalBlockers,
         criticals: totalCriticals,
+        vulnerabilityMatches: totalVulns,
         bugs: totalBugs,
         codeSmells: totalSmells,
         technicalDebtMin: totalDebtMin,

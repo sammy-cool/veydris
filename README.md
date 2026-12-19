@@ -43,7 +43,7 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 - **Hardcoded Secret & Credential Leak Scanner**: Detects AWS IAM keys, GitHub PATs, private PEM blocks, Stripe live keys, DB credential URIs, and high-entropy secrets (CWE-798) with automatic redaction across SAST and PR reviews.
 - **CIS Docker Benchmark & Container Analyzer**: Audits `Dockerfile` / `Containerfile` configs for privileged `USER root`, `:latest` base tags, `ENV` secrets, remote `ADD`, `curl | bash`, and missing `HEALTHCHECK`.
 - **Interactive Code Editor with Gutter Markers**: Visual dot indicators on code lines with hover tooltips and an issue jumper bar for rapid triage.
-- **GitHub Pull Request SAST Review Webhook**: Automatically inspects modified pull request files and outputs formatted Markdown security review tables with severity breakdowns.
+- **Pull Request SAST Review**: Inspects caller-supplied files (up to 4 MiB JSON) and returns local rule results and Markdown. Does not verify repository identity, revision, completeness, SonarQube status or merge approval.
 
 ### 3. Remediation Guidance, WAF Rules & GitHub Pull Requests
 - **Illustrative Code Diffs**: Example changes explain common remediation patterns. They are not patches verified against the target repository.

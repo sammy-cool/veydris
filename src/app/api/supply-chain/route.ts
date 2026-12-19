@@ -1,3 +1,4 @@
+import { MANIFEST_JSON_BYTES } from "@/lib/api/boundedJson";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { targetExistsById } from "@/lib/repositories/targetRepository";
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const parsedBody = await parseJsonBody(req);
+    const parsedBody = await parseJsonBody(req, undefined, MANIFEST_JSON_BYTES);
     if (!parsedBody.ok) return parsedBody.response;
     const parsed = supplyChainPostSchema.safeParse(parsedBody.data);
     if (!parsed.success) {

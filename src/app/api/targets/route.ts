@@ -175,13 +175,10 @@ export async function DELETE(req: Request) {
     let targetId = searchParams.get("id");
 
     if (!targetId) {
-      try {
-        const body = await req.json();
-        if (typeof body?.id === "string") {
-          targetId = body.id;
-        }
-      } catch {
-        // Body might be empty if query param used
+      if (req.body) {
+        const parsed = await parseJsonBody(req);
+        if (!parsed.ok) return parsed.response;
+        if (typeof parsed.data.id === "string") targetId = parsed.data.id;
       }
     }
 

@@ -1,3 +1,4 @@
+import { SOURCE_JSON_BYTES } from "@/lib/api/boundedJson";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { targetExistsById } from "@/lib/repositories/targetRepository";
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
       return rbac.errorResponse!;
     }
 
-    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req, undefined, SOURCE_JSON_BYTES);
     if (!parsedBody.ok) return parsedBody.response;
 
     const rawFiles = parsedBody.data.files;
