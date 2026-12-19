@@ -172,6 +172,8 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
     expect(createdRes.status).toBe(201);
     const created = await createdRes.json();
     expect(created.id).toBeDefined();
+    expect(created.evidence.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(created.evidence.repositoryVerified).toBe(false);
 
     const listRes = await codeAnalysisGet(
       new NextRequest("http://localhost/api/code-analysis", {
@@ -181,6 +183,10 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
     expect(listRes.status).toBe(200);
     const listData = await listRes.json();
     expect(listData.analyses.length).toBeGreaterThan(0);
+    const saved = listData.analyses.find((record: { id: string }) => record.id === created.id);
+    expect(saved).toBeDefined();
+    expect(JSON.parse(saved.issuesJson).every((issue: Record<string, unknown>) => !("snippet" in issue) && !("message" in issue))).toBe(true);
+    expect(listRes.headers.get("Cache-Control")).toBe("private, no-store");
 
     const delDenied = await codeAnalysisDelete(
       new NextRequest(`http://localhost/api/code-analysis?id=${created.id}`, {

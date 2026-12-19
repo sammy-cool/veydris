@@ -275,7 +275,8 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
     expect(codeAnalysisSource).toContain('/api/code-analysis?confirm=true');
     expect(codeAnalysisSource).toContain("<TopHeader");
     expect(codeAnalysisSource).toContain('<option value="dockerfile">Dockerfile</option>');
-    expect(codeAnalysisSource).toContain("mapIssueSeverityToBacklog");
+    expect(codeAnalysisSource).not.toContain("getIssueCvssScore");
+    expect(codeAnalysisSource).toContain("Review manually before creating a finding record.");
 
     expect(errorSource).not.toMatch(/<Link\s+href="\/dashboard[^"]*"(?![^>]*prefetch=\{false\})/);
     expect(notFoundSource).not.toMatch(/<Link\s+href="\/dashboard[^"]*"(?![^>]*prefetch=\{false\})/);

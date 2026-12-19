@@ -210,13 +210,13 @@ export async function GET() {
       "/api/code-analysis": {
         get: {
           summary: "List SAST Audit History",
-          description: "Retrieves persisted AST static code analyses for the active workspace.",
+          description: "Returns up to 20 recent workspace analysis records, bounded issue metadata, scope and truncation. Historical snippets are not returned.",
           tags: ["SAST & Code Quality"],
           responses: { "200": { description: "List of workspace SAST audits" } },
         },
         post: {
           summary: "AST-Based SAST Analysis",
-          description: "Traverses real TypeScript / JavaScript syntax tree (ts.createSourceFile) to detect security vulnerabilities and code smells with zero regex false positives.",
+          description: "Runs local AST and heuristic rules against caller-supplied source. Reports an input fingerprint, not repository identity, verified security or release approval.",
           tags: ["SAST & Code Quality"],
           requestBody: {
             required: true,
@@ -443,7 +443,7 @@ export async function GET() {
         get: { summary: "Read Immutable Audit Trail", description: "Returns chronological workspace security and RBAC audit events (ADMIN & AUDITOR).", tags: ["System"], responses: { "200": { description: "Audit log records" } } },
       },
       "/api/code-analysis/batch": {
-        post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Inspects up to 50 caller-supplied files within a 4 MiB JSON body in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: { "201": { description: "Project-wide batch report" } } },
+        post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Inspects up to 50 caller-supplied files within a 4 MiB JSON body in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: { "201": { description: "Local report for supplied files, with input fingerprint and scope" } } },
       },
       "/api/sonar/sync": {
         post: { summary: "External Sonar synchronization (paused)", description: "No external connection or analysis write.", tags: ["SAST & Code Quality"], responses: { "409": { description: "Integration paused" } } },

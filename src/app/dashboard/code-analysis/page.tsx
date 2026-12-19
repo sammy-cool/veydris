@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { matchesAnalysisContext, validAnalysisScope, validHistoryEnvelope } from "@/lib/sonar/analysisContext";
 import { inspectSonarEvidence, MAX_SONAR_EVIDENCE_BYTES } from "@/lib/sonar/externalEvidence";
 import {
   ShieldCheck,
@@ -12,7 +13,6 @@ import {
   XCircle,
   Play,
   RotateCcw,
-  Check,
   ChevronDown,
   ChevronRight,
   Filter,
@@ -79,10 +79,11 @@ interface PersistedAuditRecord {
   smellsCount: number;
   hotspotsCount: number;
   analyzedAt: string;
-  issuesJson?: string;
+  issuesJson?: string | null;
+  detailsAvailable?: boolean;
 }
 
-function parseSerializedAuditEntries(raw?: string): SerializedAuditEntry[] {
+function parseSerializedAuditEntries(raw?: string | null): SerializedAuditEntry[] {
   try {
     const parsed: unknown = JSON.parse(raw || "[]");
     return Array.isArray(parsed) ? (parsed as SerializedAuditEntry[]) : [];
@@ -92,57 +93,6 @@ function parseSerializedAuditEntries(raw?: string): SerializedAuditEntry[] {
   }
 }
 
-function buildAuditReportSnapshot(audit: PersistedAuditRecord): CodeQualityReport {
-  const parsed = parseSerializedAuditEntries(audit.issuesJson);
-  const issues: CodeIssue[] = parsed
-    .filter((iss): iss is SerializedAuditEntry & { ruleId: string } => Boolean(iss.ruleId))
-    .map((iss, idx) => ({
-      id: iss.id || `hist-${idx}`,
-      category: iss.category || "VULNERABILITY",
-      severity: iss.severity || "MAJOR",
-      ruleId: iss.ruleId,
-      title: iss.title || "Static Code Analysis Finding",
-      message: iss.message || "Detected issue",
-      line: iss.line || 1,
-      column: iss.column,
-      snippet: iss.snippet || audit.fileName,
-      filePath: iss.filePath || audit.fileName,
-      cweId: iss.cweId,
-      effortMin: iss.effortMin || 30,
-      remediation: iss.remediation || "Review and remediate issue.",
-    }));
-
-  return {
-    fileName: audit.fileName,
-    language: audit.language,
-    linesOfCode: audit.linesOfCode,
-    commentLines: 0,
-    blankLines: 0,
-    cyclomaticComplexity: audit.cyclomaticComplexity,
-    cognitiveComplexity: audit.cognitiveComplexity,
-    technicalDebtMin: audit.technicalDebtMin,
-    technicalDebtRatio: 0,
-    qualityGate: audit.qualityGate,
-    qualityGateConditions: [],
-    ratings: {
-      security: audit.securityRating,
-      reliability: audit.reliabilityRating,
-      maintainability: audit.maintainabilityRating,
-      hotspots: audit.hotspotsRating,
-    },
-    counts: {
-      bugs: audit.bugsCount,
-      vulnerabilities: audit.vulnsCount,
-      codeSmells: audit.smellsCount,
-      securityHotspots: audit.hotspotsCount,
-      totalIssues:
-        audit.vulnsCount + audit.bugsCount + audit.smellsCount + audit.hotspotsCount,
-      blockerCount: 0,
-      criticalCount: 0,
-    },
-    issues,
-  };
-}
 import { BatchAnalysisReport, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
 import { SarifExporter } from "@/lib/sonar/sarifExporter";
 
@@ -304,12 +254,6 @@ function parseTargetList(data: unknown): { id: string; name: string }[] {
   return [];
 }
 
-function getIssueCvssScore(severity: string): number {
-  if (severity === "BLOCKER") return 9.5;
-  if (severity === "CRITICAL") return 8.5;
-  return 6.5;
-}
-
 function getMarkerSeverityClass(severity: string): string {
   if (severity === "BLOCKER" || severity === "CRITICAL") {
     return "bg-rose-500/10 text-rose-400 border-rose-500/30 hover:bg-rose-500/20";
@@ -320,33 +264,14 @@ function getMarkerSeverityClass(severity: string): string {
   return "bg-cyan-500/10 text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/20";
 }
 
-function renderPromoteButtonContent(isPromoted: boolean, isPromoting: boolean) {
-  if (isPromoted) {
-    return (
-      <>
-        <Check className="w-3.5 h-3.5 text-emerald-400" />
-        Promoted to Backlog
-      </>
-    );
-  }
-  if (isPromoting) {
-    return (
-      <>
-        <div className="w-3 h-3 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-        Promoting...
-      </>
-    );
-  }
-  return (
-    <>
-      <Plus className="w-3.5 h-3.5" />
-      Promote to Vulnerability Backlog
-    </>
-  );
-}
-
 export default function CodeAnalysisPage() {
   const sessionUser = useCurrentUser();
+  if (!sessionUser.loaded) return <p role="status" className="p-6 text-sm text-slate-400">Loading workspace context…</p>;
+  if (!sessionUser.workspaceId) return <p role="alert" className="p-6 text-sm text-slate-300">Workspace context unavailable. Sign in again.</p>;
+  return <CodeAnalysisWorkspace key={JSON.stringify([sessionUser.workspaceId, sessionUser.email, sessionUser.role])} sessionUser={sessionUser} />;
+}
+
+function CodeAnalysisWorkspace({ sessionUser }: Readonly<{ sessionUser: ReturnType<typeof useCurrentUser> }>) {
   const canOperate = isOperatorOrAdmin(sessionUser.role);
   const canAdmin = isAdminRole(sessionUser.role);
   const [sourceCode, setSourceCode] = useState(CODE_PRESETS[0].code);
@@ -356,23 +281,25 @@ export default function CodeAnalysisPage() {
   const [targets, setTargets] = useState<{ id: string; name: string }[]>([]);
 
   const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState<CodeQualityReport | null>(null);
+  const [singleResult, setSingleResult] = useState<{ report: CodeQualityReport; sourceCode: string; fileName: string; language: string; targetId: string; sha256: string } | null>(null);
+  const report = singleResult && matchesAnalysisContext([singleResult.sourceCode, singleResult.fileName, singleResult.language, singleResult.targetId], [sourceCode, fileName, language, selectedTargetId]) ? singleResult.report : null;
   const [expandedIssue, setExpandedIssue] = useState<string | null>(null);
   const [filterCategory, setFilterCategory] = useState<string>("ALL");
   const [filterSeverity, setFilterSeverity] = useState<string>("ALL");
 
-  // Promotion and Batch State
-  const [promotingIssueId, setPromotingIssueId] = useState<string | null>(null);
-  const [promotedIssues, setPromotedIssues] = useState<Set<string>>(new Set());
+  // Batch state
   const [batchProjectName, setBatchProjectName] = useState("Fintech Gateway Microservices");
   const [batchFiles, setBatchFiles] = useState<Array<SourceFilePayload & { _uid?: string }>>(
     BATCH_PRESET_FILES.map((f, i) => ({ ...f, _uid: `preset-${i}` }))
   );
   const [batchLoading, setBatchLoading] = useState(false);
-  const [batchReport, setBatchReport] = useState<BatchAnalysisReport | null>(null);
+  const [batchResult, setBatchResult] = useState<{ report: BatchAnalysisReport; files: typeof batchFiles; name: string; targetId: string; sha256: string } | null>(null);
+  const batchReport = batchResult && matchesAnalysisContext<unknown>([batchResult.files, batchResult.name, batchResult.targetId], [batchFiles, batchProjectName, selectedTargetId]) ? batchResult.report : null;
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
-  const initAbortRef = useRef<AbortController | null>(null);
+  const historyAbortRef = useRef<AbortController | null>(null);
+  const mutationAbortRef = useRef(new AbortController());
+  const historyFilterRef = useRef("");
 
   // Map issues to source code line numbers for gutter markers & squigglies
   const issuesByLine = React.useMemo(() => {
@@ -389,6 +316,8 @@ export default function CodeAnalysisPage() {
 
   const [history, setHistory] = useState<PersistedAuditRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyUnavailable, setHistoryUnavailable] = useState(false);
+  const [historyTruncated, setHistoryTruncated] = useState(false);
   const [activeTab, setActiveTab] = useState<"analysis" | "batch" | "webhook" | "history">("analysis");
   const [inspectingAudit, setInspectingAudit] = useState<PersistedAuditRecord | null>(null);
   const [deletingAuditId, setDeletingAuditId] = useState<string | null>(null);
@@ -431,10 +360,13 @@ export default function CodeAnalysisPage() {
   };
 
   const handleDeleteAudit = async (id: string) => {
+    if (deletingAuditId || clearingHistory) return;
+    if (!window.confirm("Delete this saved analysis record? This cannot be undone.")) return;
     setAnalysisError(null);
     try {
       setDeletingAuditId(id);
       const res = await fetch(`/api/code-analysis?id=${encodeURIComponent(id)}`, {
+        signal: AbortSignal.any([mutationAbortRef.current.signal, AbortSignal.timeout(30_000)]),
         method: "DELETE",
       });
       const data = await res.json().catch(() => null);
@@ -446,19 +378,21 @@ export default function CodeAnalysisPage() {
         setInspectingAudit(null);
       }
       await fetchHistory();
-    } catch (err) {
-      setAnalysisError(err instanceof Error ? err.message : "Failed to delete audit.");
+    } catch {
+      setAnalysisError("Deletion outcome uncertain. Refresh history before retrying.");
     } finally {
       setDeletingAuditId(null);
     }
   };
 
   const handleClearAllAudits = async () => {
+    if (deletingAuditId || clearingHistory) return;
     setConfirmClearAllOpen(false);
     setAnalysisError(null);
     try {
       setClearingHistory(true);
       const res = await fetch("/api/code-analysis?confirm=true", {
+        signal: AbortSignal.any([mutationAbortRef.current.signal, AbortSignal.timeout(30_000)]),
         method: "DELETE",
       });
       const data = await res.json().catch(() => null);
@@ -468,8 +402,8 @@ export default function CodeAnalysisPage() {
       }
       setInspectingAudit(null);
       await fetchHistory();
-    } catch (err) {
-      setAnalysisError(err instanceof Error ? err.message : "Failed to clear audits.");
+    } catch {
+      setAnalysisError("Purge outcome uncertain. Refresh history before retrying.");
     } finally {
       setClearingHistory(false);
     }
@@ -478,20 +412,21 @@ export default function CodeAnalysisPage() {
   // Load targets and recent history
   useEffect(() => {
     const controller = new AbortController();
-    initAbortRef.current = controller;
+    mutationAbortRef.current = new AbortController();
     fetchTargets(controller.signal);
-    fetchHistory(historyTargetFilter, controller.signal);
+    void fetchHistory();
     return () => {
       controller.abort();
+      historyAbortRef.current?.abort();
+      mutationAbortRef.current.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const historyAbortRef = React.useRef<AbortController | null>(null);
 
   const fetchTargets = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/targets", { signal });
+      const res = await fetch("/api/targets", { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000) });
       if (res.status === 401) {
         window.location.assign("/login");
         return;
@@ -510,75 +445,17 @@ export default function CodeAnalysisPage() {
     }
   };
 
-  function mapIssueSeverityToBacklog(sev: CodeIssue["severity"]): "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" {
-    switch (sev) {
-      case "BLOCKER":
-      case "CRITICAL":
-        return "CRITICAL";
-      case "MAJOR":
-        return "HIGH";
-      case "MINOR":
-        return "MEDIUM";
-      case "INFO":
-      default:
-        return "INFO";
-    }
-  }
-
-  const handlePromoteToVulnerability = async (
-    issue: CodeIssue,
-    targetIdOverride?: string,
-    scopeId = "current"
-  ) => {
-    setAnalysisError(null);
-    let targetId = targetIdOverride || selectedTargetId;
-    if (!targetId && targets.length > 0) {
-      targetId = targets[0].id;
-    }
-    if (!targetId) {
-      setAnalysisError("Please add or attach a monitored target first to promote this finding.");
-      return;
-    }
-
-    const promoKey = `${scopeId}:${issue.id}`;
-    setPromotingIssueId(promoKey);
-    try {
-      const res = await fetch("/api/vulnerabilities", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targetId,
-          title: issue.title,
-          severity: mapIssueSeverityToBacklog(issue.severity),
-          cweId: issue.cweId,
-          cvssScore: getIssueCvssScore(issue.severity),
-          affectedUrl: `${issue.filePath || fileName} (line ${issue.line})`,
-          description: `${issue.message} [Sonar Rule: ${issue.ruleId}]`,
-          proofOfConcept: issue.snippet,
-          remediation: issue.remediation,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        setAnalysisError(data?.error || `Failed to promote issue (HTTP ${res.status}).`);
-        return;
-      }
-      setPromotedIssues((prev) => new Set([...prev, promoKey]));
-    } catch (err) {
-      setAnalysisError(err instanceof Error ? err.message : "Failed to promote vulnerability.");
-    } finally {
-      setPromotingIssueId(null);
-    }
-  };
-
   const handleRunBatchAnalysis = async () => {
-    if (batchFiles.length === 0) return;
+    if (batchFiles.length === 0 || batchLoading) return;
+    const signal = AbortSignal.any([mutationAbortRef.current.signal, AbortSignal.timeout(30_000)]);
+    setBatchResult(null);
     setBatchLoading(true);
     setAnalysisError(null);
     try {
       const sanitizedFiles = batchFiles.map(({ _uid: _, ...rest }) => rest);
       const res = await fetch("/api/code-analysis/batch", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           files: sanitizedFiles,
@@ -587,63 +464,56 @@ export default function CodeAnalysisPage() {
         }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.report) {
+      if (signal.aborted) return;
+      if (!res.ok || !data?.report || !validAnalysisScope(data.scope, sessionUser.workspaceId, selectedTargetId || null)) {
         setAnalysisError(data?.error || `Batch analysis failed (HTTP ${res.status}).`);
         return;
       }
-      setBatchReport(data.report);
-      fetchHistory();
-    } catch (err) {
-      setAnalysisError(err instanceof Error ? err.message : "Batch analysis network failure.");
+      setBatchResult({ report: data.report, files: batchFiles, name: batchProjectName, targetId: selectedTargetId, sha256: data.evidence?.sha256 ?? "Not supplied" });
+      void fetchHistory();
+    } catch {
+      setAnalysisError("Batch analysis interrupted. A record may have been saved; refresh history before retrying.");
     } finally {
       setBatchLoading(false);
     }
   };
 
-  const fetchHistory = async (targetIdFilter = historyTargetFilter, signal?: AbortSignal) => {
-    let localController: AbortController | null = null;
-    if (!signal) {
-      historyAbortRef.current?.abort();
-      localController = new AbortController();
-      historyAbortRef.current = localController;
-    }
-    const effectiveSignal = signal ?? localController?.signal;
+  const fetchHistory = async (targetIdFilter = historyFilterRef.current) => {
+    historyAbortRef.current?.abort();
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+    setHistory([]);
+    setInspectingAudit(null);
     setHistoryLoading(true);
+    setHistoryUnavailable(false);
+    setHistoryTruncated(false);
     try {
-      const url = targetIdFilter
-        ? `/api/code-analysis?targetId=${encodeURIComponent(targetIdFilter)}`
-        : "/api/code-analysis";
-      const res = await fetch(url, { signal: effectiveSignal });
-      if (res.status === 401) {
-        window.location.assign("/login");
-        return;
-      }
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        setAnalysisError(data?.error || `Failed to load analysis history (HTTP ${res.status}).`);
-        return;
-      }
-      const data = await res.json().catch(() => null);
-      if (Array.isArray(data?.analyses)) {
-        setHistory(data.analyses);
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setAnalysisError("Failed to load analysis history.");
+      const url = targetIdFilter ? `/api/code-analysis?targetId=${encodeURIComponent(targetIdFilter)}` : "/api/code-analysis";
+      const res = await fetch(url, { signal, cache: "no-store" });
+      if (!res.ok) throw new Error("History unavailable");
+      const data = await res.json();
+      if (signal.aborted) throw new Error("History request interrupted");
+      if (!validHistoryEnvelope(data, sessionUser.workspaceId, targetIdFilter || null)) throw new Error("Unexpected history scope");
+      setHistory(data.analyses);
+      setHistoryTruncated(data.truncated);
+    } catch {
+      if (!controller.signal.aborted) setHistoryUnavailable(true);
     } finally {
-      if (!effectiveSignal?.aborted) {
-        setHistoryLoading(false);
-      }
+      if (!controller.signal.aborted) setHistoryLoading(false);
     }
   };
 
   const handleRunAnalysis = async () => {
-    if (!sourceCode.trim()) return;
+    if (!sourceCode.trim() || loading) return;
+    const signal = AbortSignal.any([mutationAbortRef.current.signal, AbortSignal.timeout(30_000)]);
     setLoading(true);
+    setSingleResult(null);
     setAnalysisError(null);
     try {
       const res = await fetch("/api/code-analysis", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           code: sourceCode,
@@ -654,21 +524,15 @@ export default function CodeAnalysisPage() {
       });
 
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.report) {
+      if (signal.aborted) return;
+      if (!res.ok || !data?.report || !validAnalysisScope(data.scope, sessionUser.workspaceId, selectedTargetId || null)) {
         setAnalysisError(data?.error || `Code analysis failed (HTTP ${res.status}).`);
         return;
       }
-      setReport(data.report);
-      setPromotedIssues((prev) => {
-        const next = new Set(prev);
-        for (const key of next) {
-          if (key.startsWith("current:")) next.delete(key);
-        }
-        return next;
-      });
-      fetchHistory();
-    } catch (err) {
-      setAnalysisError(err instanceof Error ? err.message : "Code analysis execution failed.");
+      setSingleResult({ report: data.report, sourceCode, fileName, language, targetId: selectedTargetId, sha256: data.evidence?.sha256 ?? "Not supplied" });
+      void fetchHistory();
+    } catch {
+      setAnalysisError("Code analysis interrupted. A record may have been saved; refresh history before retrying.");
     } finally {
       setLoading(false);
     }
@@ -680,7 +544,7 @@ export default function CodeAnalysisPage() {
       setSourceCode(preset.code);
       setFileName(preset.fileName);
       setLanguage(preset.language);
-      setReport(null);
+      setSingleResult(null);
       setAnalysisError(null);
     }
   };
@@ -724,7 +588,7 @@ export default function CodeAnalysisPage() {
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
-        title="Code Quality & Sonar SAST Engine"
+        title="Code analysis & local quality gates"
         description="Static Application Security Testing, Technical Debt, Clean Code Standards & Quality Gates"
         glossaryKey="sast"
       />
@@ -741,7 +605,7 @@ export default function CodeAnalysisPage() {
 
         {sessionUser.loaded && !canOperate && (
           <div className="p-3 rounded-lg bg-slate-800/40 border border-slate-700/60 text-xs text-slate-300">
-            Read-only AUDITOR mode: you can inspect static analysis findings, multi-file audits, and export SARIF/Sonar reports. Running persisted scans or promoting backlog findings requires OPERATOR or ADMIN access.
+            Read-only AUDITOR mode: you can inspect saved analysis metadata and export record JSON. Running persisted analyses requires OPERATOR or ADMIN access.
           </div>
         )}
 
@@ -793,7 +657,7 @@ export default function CodeAnalysisPage() {
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            Audit History ({history.length})
+            Recent history ({history.length})
           </button>
         </div>
 
@@ -806,7 +670,7 @@ export default function CodeAnalysisPage() {
                 <div>
                   <CardTitle>SAST Code Inspection Workspace</CardTitle>
                   <CardDescription>
-                    Paste or load source code to inspect for security vulnerabilities, bugs, cognitive complexity, and quality gates.
+                    Supplied source is sent to the server for heuristic analysis. Remove sensitive data before submitting. Results are not verified repository revisions.
                   </CardDescription>
                 </div>
 
@@ -958,7 +822,7 @@ export default function CodeAnalysisPage() {
                   type="button"
                   onClick={() => {
                     setSourceCode("");
-                    setReport(null);
+                    setSingleResult(null);
                   }}
                   className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1 transition"
                 >
@@ -989,7 +853,8 @@ export default function CodeAnalysisPage() {
           {/* Report Results */}
           {report && (
             <div className="space-y-6 animate-in fade-in duration-300">
-              {/* Sonar Quality Gate Banner */}
+              <p className="text-xs break-all text-slate-400">Supplied-input SHA-256: {singleResult?.sha256}. Not a repository commit or release approval.</p>
+              {/* Local Quality Gate Banner */}
               <div
                 className={`p-5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
                   report.qualityGate === "PASSED"
@@ -1014,7 +879,7 @@ export default function CodeAnalysisPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
-                        Sonar Quality Gate Status
+                        Local quality gate status
                       </span>
                       <span
                         className={`text-xs px-2 py-0.5 rounded font-bold uppercase ${
@@ -1028,8 +893,8 @@ export default function CodeAnalysisPage() {
                     </div>
                     <h2 className="text-lg font-bold text-white mt-0.5">
                       {report.qualityGate === "PASSED"
-                        ? "Clean Code Standard Met: Ready for Release"
-                        : "Quality Gate Failed: Fix Blocker Issues Before Merging"}
+                        ? "Configured local checks passed — release not verified"
+                        : "Configured local checks failed — review reported matches"}
                     </h2>
                   </div>
                 </div>
@@ -1376,26 +1241,7 @@ export default function CodeAnalysisPage() {
                                   Rule Reference: <code className="text-brand-400">{issue.ruleId}</code> • Severity: <span className="font-semibold text-white">{issue.severity}</span>
                                 </span>
 
-                                {canOperate && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handlePromoteToVulnerability(issue, undefined, "current");
-                                    }}
-                                    disabled={promotedIssues.has(`current:${issue.id}`) || promotingIssueId === `current:${issue.id}`}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
-                                      promotedIssues.has(`current:${issue.id}`)
-                                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                        : "bg-brand-500 hover:bg-brand-600 text-white shadow-sm"
-                                    }`}
-                                  >
-                                    {renderPromoteButtonContent(
-                                      promotedIssues.has(`current:${issue.id}`),
-                                      promotingIssueId === `current:${issue.id}`
-                                    )}
-                                  </button>
-                                )}
+                                <span className="text-[11px] text-slate-400">Review manually before creating a finding record.</span>
                               </div>
                             </div>
                           )}
@@ -1422,6 +1268,7 @@ export default function CodeAnalysisPage() {
           setBatchFiles={setBatchFiles}
           batchLoading={batchLoading}
           batchReport={batchReport}
+          evidenceDigest={batchResult?.sha256}
           canOperate={canOperate}
           onRunBatchAnalysis={handleRunBatchAnalysis}
           onExportSarif={handleExportSarif}
@@ -1436,14 +1283,18 @@ export default function CodeAnalysisPage() {
         <CodeAnalysisHistoryTab
           history={history}
           historyLoading={historyLoading}
+          historyUnavailable={historyUnavailable}
+          historyTruncated={historyTruncated}
+          onRetry={() => void fetchHistory()}
           historyTargetFilter={historyTargetFilter}
           targets={targets}
           canAdmin={canAdmin}
           clearingHistory={clearingHistory}
           deletingAuditId={deletingAuditId}
           onFilterChange={(newFilter) => {
+            historyFilterRef.current = newFilter;
             setHistoryTargetFilter(newFilter);
-            fetchHistory(newFilter);
+            void fetchHistory(newFilter);
           }}
           onOpenClearAll={() => setConfirmClearAllOpen(true)}
           onInspectAudit={setInspectingAudit}
@@ -1456,14 +1307,9 @@ export default function CodeAnalysisPage() {
         <AuditInspectionModal
           inspectingAudit={inspectingAudit}
           onClose={() => setInspectingAudit(null)}
-          canOperate={canOperate}
           canAdmin={canAdmin}
-          promotedIssues={promotedIssues}
-          promotingIssueId={promotingIssueId}
-          onPromote={handlePromoteToVulnerability}
           onDeleteAudit={handleDeleteAudit}
-          onExportSarif={handleExportSarif}
-          onExportSonarGeneric={handleExportSonarGeneric}
+          onExportRecord={() => downloadFile(JSON.stringify(inspectingAudit, null, 2), "analysis-record.json")}
           getSeverityBadge={getSeverityBadge}
         />
       )}
@@ -1505,6 +1351,7 @@ function CodeAnalysisBatchTab({
   setBatchFiles,
   batchLoading,
   batchReport,
+  evidenceDigest,
   canOperate,
   onRunBatchAnalysis,
   onExportSarif,
@@ -1519,6 +1366,7 @@ function CodeAnalysisBatchTab({
   setBatchFiles: React.Dispatch<React.SetStateAction<BatchFileEntry[]>>;
   batchLoading: boolean;
   batchReport: BatchAnalysisReport | null;
+  evidenceDigest?: string;
   canOperate: boolean;
   onRunBatchAnalysis: () => Promise<void>;
   onExportSarif: (report: BatchAnalysisReport, name: string) => void;
@@ -1705,6 +1553,7 @@ function CodeAnalysisBatchTab({
 
       {batchReport && (
         <div className="space-y-6 animate-in fade-in duration-300">
+          <p className="text-xs break-all text-slate-400">Supplied-input SHA-256: {evidenceDigest}. Not a repository commit or release approval.</p>
           <div
             className={`p-5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
               batchReport.qualityGate === "PASSED"
@@ -1729,7 +1578,7 @@ function CodeAnalysisBatchTab({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
-                    Project Quality Gate
+                    Local multi-file quality gate
                   </span>
                   <span
                     className={`text-xs px-2 py-0.5 rounded font-bold uppercase ${
@@ -1742,7 +1591,7 @@ function CodeAnalysisBatchTab({
                   </span>
                 </div>
                 <h2 className="text-lg font-bold text-white mt-0.5">
-                  {batchReport.projectName} ({batchReport.totalFiles} files audited)
+                  {batchReport.projectName} ({batchReport.totalFiles} files inspected)
                 </h2>
               </div>
             </div>
@@ -1879,6 +1728,9 @@ function CodeAnalysisBatchTab({
 function CodeAnalysisHistoryTab({
   history,
   historyLoading,
+  historyUnavailable,
+  historyTruncated,
+  onRetry,
   historyTargetFilter,
   targets,
   canAdmin,
@@ -1891,6 +1743,9 @@ function CodeAnalysisHistoryTab({
 }: {
   history: PersistedAuditRecord[];
   historyLoading: boolean;
+  historyUnavailable: boolean;
+  historyTruncated: boolean;
+  onRetry: () => void;
   historyTargetFilter: string;
   targets: { id: string; name: string }[];
   canAdmin: boolean;
@@ -1908,7 +1763,7 @@ function CodeAnalysisHistoryTab({
           <div>
             <CardTitle>Historical Code Quality &amp; SAST Audits</CardTitle>
             <CardDescription>
-              Review past static analysis records, inspect issues, promote to backlog, and export artifacts.
+              Review up to 20 recent records. Saved issue metadata is limited to 500 entries per analysis; source snippets are not returned.
             </CardDescription>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -1918,7 +1773,7 @@ function CodeAnalysisHistoryTab({
               onChange={(e) => onFilterChange(e.target.value)}
               className="bg-navy-950 border border-navy-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
             >
-              <option value="">Scope: All Monitored Targets</option>
+              <option value="">Scope: Workspace, including standalone analyses</option>
               {targets.map((t) => (
                 <option key={t.id} value={t.id}>
                   Target: {t.name}
@@ -1945,7 +1800,9 @@ function CodeAnalysisHistoryTab({
         {historyLoading && (
           <div className="text-center py-12 text-slate-400 text-xs">Loading code analysis audit history...</div>
         )}
-        {!historyLoading && history.length === 0 && (
+        {historyUnavailable && <p role="alert" className="p-3 text-sm text-rose-300">History unavailable. <button type="button" onClick={onRetry} className="underline">Retry</button></p>}
+        {historyTruncated && <p className="pb-3 text-xs text-slate-400">More records exist; only the latest 20 are returned.</p>}
+        {!historyLoading && !historyUnavailable && history.length === 0 && (
           <div className="text-center py-12 text-slate-400">
             <FileCode className="w-10 h-10 mx-auto mb-2 opacity-50" />
             <p>No code quality analysis runs recorded yet.</p>
@@ -2093,26 +1950,16 @@ function SonarEvidenceTab() {
 function AuditInspectionModal({
   inspectingAudit,
   onClose,
-  canOperate,
   canAdmin,
-  promotedIssues,
-  promotingIssueId,
-  onPromote,
   onDeleteAudit,
-  onExportSarif,
-  onExportSonarGeneric,
+  onExportRecord,
   getSeverityBadge,
 }: {
   inspectingAudit: PersistedAuditRecord;
   onClose: () => void;
-  canOperate: boolean;
   canAdmin: boolean;
-  promotedIssues: Set<string>;
-  promotingIssueId: string | null;
-  onPromote: (issue: CodeIssue, targetIdOverride?: string, scopeId?: string) => Promise<void>;
   onDeleteAudit: (id: string) => Promise<void>;
-  onExportSarif: (report: CodeQualityReport, fileName: string) => void;
-  onExportSonarGeneric: (report: CodeQualityReport, fileName: string) => void;
+  onExportRecord: () => void;
   getSeverityBadge: (severity: string) => React.ReactNode;
 }) {
   const parsedIssues = parseSerializedAuditEntries(inspectingAudit.issuesJson);
@@ -2177,17 +2024,15 @@ function AuditInspectionModal({
           <h4 className="text-xs font-semibold text-white uppercase tracking-wider mb-2">
             Recorded Findings &amp; Conditions
           </h4>
+          <p className="mb-2 text-xs text-slate-400">Saved metadata only; original source and revision not verified. Full diagnostic details are not stored in new analyses.</p>
+          {inspectingAudit.detailsAvailable === false && <p role="status" className="mb-2 text-xs text-amber-300">Some or all historical details are unavailable.</p>}
           {parsedIssues.length === 0 ? (
             <div className="text-center py-6 text-slate-500 text-xs bg-navy-950 rounded-lg border border-navy-800">
-              No issues or conditions recorded for this audit.
+              No issue details returned. Review the recorded counts separately.
             </div>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
               {parsedIssues.map((iss: SerializedAuditEntry, idx: number) => {
-                const isRealIssue = Boolean(iss.ruleId || iss.category || iss.title);
-                const histIssueId = iss.id || `hist-${idx}`;
-                const histPromoKey = `${inspectingAudit.id}:${histIssueId}`;
-                const isHistPromoted = promotedIssues.has(histPromoKey);
                 return (
                   <div
                     key={idx}
@@ -2203,44 +2048,7 @@ function AuditInspectionModal({
                           {iss.title || iss.metric || `Finding #${idx + 1}`}
                         </span>
                       </div>
-                      {canOperate && isRealIssue && (
-                        <Button
-                          size="sm"
-                          variant={isHistPromoted ? "outline" : "primary"}
-                          disabled={isHistPromoted || promotingIssueId === histPromoKey}
-                          onClick={() =>
-                            onPromote(
-                              {
-                                id: histIssueId,
-                                title: iss.title || "Static Code Analysis Finding",
-                                category: iss.category || "VULNERABILITY",
-                                severity: iss.severity || "MAJOR",
-                                ruleId: iss.ruleId || "SAST",
-                                message: iss.message || "Detected issue",
-                                line: iss.line || 1,
-                                snippet: iss.snippet || inspectingAudit.fileName,
-                                filePath: iss.filePath || inspectingAudit.fileName,
-                                cweId: iss.cweId,
-                                effortMin: iss.effortMin || 30,
-                                remediation: iss.remediation || "Review and remediate issue.",
-                              },
-                              inspectingAudit.targetId || undefined,
-                              inspectingAudit.id
-                            )
-                          }
-                          className="h-6 text-[10px] px-2 gap-1"
-                        >
-                          {isHistPromoted ? (
-                            <>
-                              <Check className="w-2.5 h-2.5 text-emerald-400" /> Promoted
-                            </>
-                          ) : (
-                            <>
-                              <Plus className="w-2.5 h-2.5" /> Promote to Backlog
-                            </>
-                          )}
-                        </Button>
-                      )}
+
                     </div>
                     {iss.message && (
                       <div className="text-slate-300 text-[11px]">{iss.message}</div>
@@ -2277,29 +2085,8 @@ function AuditInspectionModal({
             <span className="text-[11px] text-slate-500 font-mono">Read-only inspection</span>
           )}
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const rep = buildAuditReportSnapshot(inspectingAudit);
-                onExportSarif(rep, inspectingAudit.fileName);
-              }}
-              className="text-xs gap-1"
-            >
-              <Download className="w-3.5 h-3.5 text-cyan-400" />
-              SARIF
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const rep = buildAuditReportSnapshot(inspectingAudit);
-                onExportSonarGeneric(rep, inspectingAudit.fileName);
-              }}
-              className="text-xs gap-1"
-            >
-              <Download className="w-3.5 h-3.5 text-brand-400" />
-              Sonar JSON
+            <Button variant="outline" size="sm" onClick={onExportRecord} className="text-xs gap-1">
+              <Download className="w-3.5 h-3.5" /> Record JSON
             </Button>
             <Button variant="primary" size="sm" onClick={onClose} className="text-xs">
               Close

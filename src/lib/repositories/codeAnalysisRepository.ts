@@ -50,28 +50,32 @@ export async function listCodeAnalyses(
         },
       },
     },
-    orderBy: { analyzedAt: "desc" },
+    orderBy: [{ analyzedAt: "desc" }, { id: "asc" }],
     take,
   });
 }
 
-export async function deleteCodeAnalysisById(
-  id: string,
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
-) {
-  const result = await prisma.codeAnalysis.deleteMany({
-    where: { id, workspaceId },
+export async function deleteCodeAnalysisById(id: string, workspaceId: string, actor: string) {
+  return prisma.$transaction(async tx => {
+    const result = await tx.codeAnalysis.deleteMany({ where: { id, workspaceId } });
+    if (result.count !== 1) throw new Error("Code analysis record not found in workspace");
+    await tx.auditLog.create({ data: {
+      workspaceId, actor, action: "CODE_ANALYSIS_DELETED", severity: "WARNING",
+      details: JSON.stringify({ analysisId: id }),
+    } });
+    return result;
   });
-  if (result.count === 0) {
-    throw new Error("Code analysis record not found in workspace");
-  }
-  return result;
 }
 
-export async function purgeAllCodeAnalyses(
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
-) {
-  return prisma.codeAnalysis.deleteMany({ where: { workspaceId } });
+export async function purgeAllCodeAnalyses(workspaceId: string, actor: string) {
+  return prisma.$transaction(async tx => {
+    const result = await tx.codeAnalysis.deleteMany({ where: { workspaceId } });
+    await tx.auditLog.create({ data: {
+      workspaceId, actor, action: "CODE_ANALYSIS_PURGED", severity: "CRITICAL",
+      details: JSON.stringify({ deletedCount: result.count }),
+    } });
+    return result;
+  });
 }
 
 export async function findLatestCodeAnalysisByTarget(

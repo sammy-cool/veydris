@@ -6,6 +6,7 @@ import { createCodeAnalysisRecord } from "@/lib/repositories/codeAnalysisReposit
 import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { BatchCodeQualityAnalyzer, SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
+import { fingerprintAnalysis, serializeHistoryIssues } from "@/lib/sonar/analysisEvidence";
 import { parseJsonBody } from "@/lib/api/apiResponse";
 
 const batchAnalysisSchema = z.object({
@@ -81,16 +82,18 @@ export async function POST(req: NextRequest) {
       vulnsCount: report.counts.vulnerabilities,
       smellsCount: report.counts.codeSmells,
       hotspotsCount: report.counts.securityHotspots,
-      issuesJson: JSON.stringify(report.fileReports.flatMap((r) => r.issues)),
+      issuesJson: serializeHistoryIssues(report.fileReports.flatMap((r) => r.issues)),
     });
 
     return NextResponse.json(
       {
         id: record.id,
         report,
+        scope: { workspaceId: rbac.auth.workspaceId, targetId: cleanTargetId },
+        evidence: fingerprintAnalysis(files),
         savedAt: record.analyzedAt,
       },
-      { status: 201 }
+      { status: 201, headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (error: unknown) {
     logger.error("Failed to execute batch code analysis", { error });

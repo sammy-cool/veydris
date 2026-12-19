@@ -11,7 +11,7 @@ import { enforceRbac } from "@/lib/auth/rbac";
 import { logger } from "@/lib/logger";
 import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
 import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
-import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { fingerprintAnalysis, serializeHistoryIssues, inspectHistoryIssues } from "@/lib/sonar/analysisEvidence";
 
 export async function POST(req: NextRequest) {
   try {
@@ -74,16 +74,18 @@ export async function POST(req: NextRequest) {
       vulnsCount: report.counts.vulnerabilities,
       smellsCount: report.counts.codeSmells,
       hotspotsCount: report.counts.securityHotspots,
-      issuesJson: JSON.stringify(report.issues),
+      issuesJson: serializeHistoryIssues(report.issues),
     });
 
     return NextResponse.json(
       {
         id: saved.id,
         report,
+        scope: { workspaceId: rbac.auth.workspaceId, targetId: cleanTargetId },
+        evidence: fingerprintAnalysis([{ path: effectiveFileName, language: effectiveLanguage, content: code }]),
         savedAt: saved.analyzedAt,
       },
-      { status: 201 }
+      { status: 201, headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (error) {
     logger.error("Failed to execute code quality analysis", { error });
@@ -104,9 +106,13 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const targetId = searchParams.get("targetId");
 
-    const analyses = await listCodeAnalyses(targetId, 20, rbac.auth.workspaceId);
-
-    return NextResponse.json({ analyses });
+    const records = await listCodeAnalyses(targetId, 21, rbac.auth.workspaceId);
+    const analyses = records.slice(0, 20).map(({ issuesJson, ...record }) => ({
+      ...record, ...inspectHistoryIssues(issuesJson),
+    }));
+    return NextResponse.json({ analyses, workspaceId: rbac.auth.workspaceId, targetId, truncated: records.length > 20 }, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch (error) {
     logger.error("Failed to fetch code quality history", { error });
     return NextResponse.json(
@@ -127,16 +133,9 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get("id");
     const confirm = searchParams.get("confirm");
 
+    const actor = rbac.auth.userEmail || rbac.auth.keyName || "admin";
     if (id) {
-      await deleteCodeAnalysisById(id, rbac.auth.workspaceId);
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
-        action: "CODE_ANALYSIS_DELETED",
-        targetId: id,
-        severity: "WARNING",
-        details: { analysisId: id },
-      });
+      await deleteCodeAnalysisById(id, rbac.auth.workspaceId, actor);
     } else {
       if (confirm !== "true") {
         return apiError(
@@ -144,14 +143,7 @@ export async function DELETE(req: NextRequest) {
           400
         );
       }
-      const deleted = await purgeAllCodeAnalyses(rbac.auth.workspaceId);
-      await recordAuditEvent({
-        workspaceId: rbac.auth.workspaceId,
-        actor: rbac.auth.userEmail || rbac.auth.keyName || "admin",
-        action: "CODE_ANALYSIS_PURGED",
-        severity: "CRITICAL",
-        details: { deletedCount: deleted.count },
-      });
+      await purgeAllCodeAnalyses(rbac.auth.workspaceId, actor);
     }
 
     return NextResponse.json({ success: true, message: "Analysis records cleared" });
