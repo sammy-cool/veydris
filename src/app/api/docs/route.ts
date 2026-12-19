@@ -381,11 +381,11 @@ export async function GET() {
       "/api/vulnerabilities": {
         get: { summary: "List & Export Vulnerabilities", description: "Paginated vulnerability backlog filtering by severity, status, targetId, and search ?q=, or CSV export via ?format=csv.", tags: ["Vulnerability Management"], responses: { "200": { description: "Paginated vulnerabilities JSON or RFC 4180 CSV" } } },
         post: { summary: "Create Manual Vulnerability Finding", description: "Records a finding on a workspace target and recalculates posture score.", tags: ["Vulnerability Management"], responses: { "201": { description: "Vulnerability created" } } },
-        patch: { summary: "Update Triage Status or Bulk Status", description: "Updates OPEN, IN_REVIEW, RESOLVED, or FALSE_POSITIVE state and rescores targets.", tags: ["Vulnerability Management"], responses: { "200": { description: "Status updated" } } },
+        patch: { summary: "Update Triage Status or Bulk Status", description: "Records manual OPEN, IN_REVIEW, RESOLVED, or FALSE_POSITIVE triage with an atomic audit entry for changes. No remediation verification is performed.", tags: ["Vulnerability Management"], responses: { "200": { description: "Recorded status updated; remediation not verified" } } },
         delete: { summary: "Delete Vulnerability Finding", description: "Permanently deletes a finding (ADMIN only) and recalculates target posture.", tags: ["Vulnerability Management"], responses: { "200": { description: "Finding deleted" } } },
       },
       "/api/vulnerabilities/verify": {
-        post: { summary: "Verify Fix Live & Auto-Resolve", description: "Re-probes live HTTP/DNS endpoints or latest SAST audit to confirm remediation and mark RESOLVED.", tags: ["Vulnerability Management"], responses: { "200": { description: "Verification outcome and updated score" }, "404": { description: "Finding not found" } } },
+        post: { summary: "Remediation Verification (Paused)", description: "Checks finding scope and returns NOT_VERIFIED; performs no probes, analysis inference or finding updates.", tags: ["Vulnerability Management"], responses: { "409": { description: "Automatic verification paused" }, "404": { description: "Finding not found" } } },
       },
       "/api/compliance": {
         get: { summary: "Evaluate Compliance Frameworks", description: "Maps up to 5000 stored workspace findings to selected review topics. REVIEW_REQUIRED indicates a matching active record; NOT_ASSESSED indicates no matching record. Readiness is null; no control assessment is performed.", tags: ["Compliance & Reports"], responses: { "200": { description: "Selected control review associations" } } },

@@ -12,7 +12,7 @@ import {
   updateVulnerabilityStatusAndRescore,
 } from "@/lib/repositories/vulnerabilityRepository";
 
-const VALID_STATUSES = ["OPEN", "IN_REVIEW", "RESOLVED", "FALSE_POSITIVE"];
+import { FINDING_STATUSES, isFindingStatus, FindingDispositionConflict, VERIFICATION_STATUS } from "@/lib/remediation/findingDisposition";
 
 const createVulnerabilityBodySchema = z.object({
   targetId: z.string().trim().min(1, "targetId, title, and description strings are required"),
@@ -68,7 +68,7 @@ export async function GET(req: Request) {
     );
 
     if (searchParams.get("format") === "csv") {
-      const csvHeader = ["ID", "Target", "Title", "Severity", "CVSS", "Status", "Affected URL", "CVE", "CWE", "Detected At"];
+      const csvHeader = ["ID", "Target", "Title", "Severity", "CVSS", "Status", "Affected URL", "CVE", "CWE", "Detected At", "Verification Status"];
       const rows = items.map((v) =>
         [
           escapeCsvCell(v.id),
@@ -81,6 +81,7 @@ export async function GET(req: Request) {
           escapeCsvCell(v.cveId || ""),
           escapeCsvCell(v.cweId || ""),
           escapeCsvCell(v.detectedAt),
+          escapeCsvCell(v.verificationStatus),
         ].join(",")
       );
       const csvContent = [csvHeader.join(","), ...rows].join("\r\n");
@@ -131,37 +132,29 @@ export async function PATCH(req: Request) {
     if (typeof id !== "string" || !id || typeof status !== "string" || !status) {
       return NextResponse.json({ error: "id and status are required" }, { status: 400 });
     }
-    if (!VALID_STATUSES.includes(status)) {
+    if (!isFindingStatus(status)) {
       return NextResponse.json(
-        { error: `Invalid status '${status}'. Must be one of: ${VALID_STATUSES.join(", ")}` },
+        { error: `Invalid status '${status}'. Must be one of: ${FINDING_STATUSES.join(", ")}` },
         { status: 400 }
       );
     }
 
-    const updated = await updateVulnerabilityStatusAndRescore(id, status, rbac.auth.workspaceId);
-
-    await recordAuditEvent({
-      workspaceId: rbac.auth.workspaceId,
-      actor: rbac.auth.userEmail || "Security Auditor",
-      action: "VULNERABILITY_STATUS_CHANGED",
-      targetId: updated.targetId,
-      severity: status === "RESOLVED" ? "INFO" : "WARNING",
-      details: { vulnId: id, status, title: updated.title },
-    });
-
-    broadcastSystemEvent(
-      "VULN_STATUS_CHANGED",
-      {
-        vulnId: updated.id,
-        status: updated.status,
-        targetId: updated.targetId,
-        title: updated.title,
-      },
-      rbac.auth.workspaceId
+    const { record: updated, changed } = await updateVulnerabilityStatusAndRescore(
+      id, status, rbac.auth.workspaceId, rbac.auth.userEmail || rbac.auth.keyName || "Operator"
     );
 
-    return NextResponse.json(updated);
+    if (changed) {
+      broadcastSystemEvent(
+        "VULN_STATUS_CHANGED",
+        { vulnId: updated.id, status: updated.status, targetId: updated.targetId, title: updated.title },
+        rbac.auth.workspaceId
+      );
+    }
+    return NextResponse.json({ ...updated, verificationStatus: VERIFICATION_STATUS });
   } catch (error: unknown) {
+    if (error instanceof FindingDispositionConflict) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     const code = (error as { code?: string })?.code;
     const msg = error instanceof Error ? error.message.toLowerCase() : "";
     if (code === "P2025" || msg.includes("not found")) {
@@ -238,7 +231,7 @@ export async function POST(req: Request) {
       details: { vulnId: created.id, title: created.title, cvssScore },
     });
 
-    return NextResponse.json(created, { status: 201 });
+    return NextResponse.json({ ...created, verificationStatus: VERIFICATION_STATUS }, { status: 201 });
   } catch {
     return NextResponse.json(
       { error: "Failed to create vulnerability" },

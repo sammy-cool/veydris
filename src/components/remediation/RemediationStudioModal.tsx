@@ -8,9 +8,6 @@ import { copyTextToClipboard } from "@/lib/utils";
 import {
   X,
   GitPullRequest,
-  CheckCircle2,
-  AlertTriangle,
-  Play,
   FileCode,
   ShieldCheck,
   Copy,
@@ -29,7 +26,6 @@ interface RemediationStudioModalProps {
   isOpen: boolean;
   onClose: () => void;
   vulnerability: VulnerabilityDto | null;
-  onResolved?: (vulnId: string) => void;
 }
 
 interface DiffLine {
@@ -104,7 +100,6 @@ export function RemediationStudioModal({
   isOpen,
   onClose,
   vulnerability,
-  onResolved,
 }: RemediationStudioModalProps) {
   const sessionUser = useCurrentUser();
   const canOperate = isOperatorOrAdmin(sessionUser.role);
@@ -122,13 +117,6 @@ export function RemediationStudioModal({
     commitMessage?: string;
     instructions?: string;
     error?: string;
-  } | null>(null);
-
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verifyResult, setVerifyResult] = useState<{
-    resolved: boolean;
-    latencyMs: number;
-    message: string;
   } | null>(null);
 
   const [copiedPatch, setCopiedPatch] = useState(false);
@@ -162,7 +150,6 @@ export function RemediationStudioModal({
 
   useEffect(() => {
     setPrResult(null);
-    setVerifyResult(null);
     setWafBundle(null);
     setWafError(null);
     setStudioTab("code");
@@ -222,32 +209,6 @@ export function RemediationStudioModal({
       });
     } finally {
       setIsSubmittingPr(false);
-    }
-  };
-
-  const handleVerifyEndpoint = async () => {
-    setIsVerifying(true);
-    setVerifyResult(null);
-    try {
-      const res = await fetch("/api/vulnerabilities/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: vulnerability.id }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || `Endpoint verification failed (HTTP ${res.status}).`);
-      setVerifyResult(data);
-      if (data.resolved && onResolved) {
-        onResolved(vulnerability.id);
-      }
-    } catch (err: unknown) {
-      setVerifyResult({
-        resolved: false,
-        latencyMs: 0,
-        message: err instanceof Error ? err.message : "Endpoint verification error",
-      });
-    } finally {
-      setIsVerifying(false);
     }
   };
 
@@ -382,9 +343,6 @@ export function RemediationStudioModal({
               copiedPatch={copiedPatch}
               onCopyUnifiedDiff={handleCopyUnifiedDiff}
               canOperate={canOperate}
-              isVerifying={isVerifying}
-              verifyResult={verifyResult}
-              onVerifyEndpoint={handleVerifyEndpoint}
               repo={repo}
               onRepoChange={setRepo}
               targetFilePath={targetFilePath}
@@ -534,9 +492,6 @@ function CodeRemediationPanel({
   copiedPatch,
   onCopyUnifiedDiff,
   canOperate,
-  isVerifying,
-  verifyResult,
-  onVerifyEndpoint,
   repo,
   onRepoChange,
   targetFilePath,
@@ -555,9 +510,6 @@ function CodeRemediationPanel({
   copiedPatch: boolean;
   onCopyUnifiedDiff: () => Promise<void>;
   canOperate: boolean;
-  isVerifying: boolean;
-  verifyResult: { resolved: boolean; message: string; latencyMs: number } | null;
-  onVerifyEndpoint: () => Promise<void>;
   repo: string;
   onRepoChange: (v: string) => void;
   targetFilePath: string;
@@ -607,51 +559,12 @@ function CodeRemediationPanel({
         </div>
       </div>
 
-      <div className="p-4 rounded-xl bg-navy-950 border border-navy-800 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>Check deployed endpoint</span>
-            </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              After deploying your change, recheck the affected endpoint. This check inspects the currently deployed service.
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onVerifyEndpoint}
-            disabled={isVerifying || !canOperate}
-            title={canOperate ? "Probe target endpoint" : "Requires OPERATOR or ADMIN role"}
-            className="gap-1.5 text-xs shrink-0"
-          >
-            <Play className={`w-3.5 h-3.5 ${isVerifying ? "animate-spin" : ""}`} />
-            <span>{isVerifying ? "Probing..." : "Recheck Endpoint"}</span>
-          </Button>
-        </div>
-
-        {verifyResult && (
-          <div
-            className={`p-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
-              verifyResult.resolved
-                ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300"
-                : "bg-amber-950/30 border-amber-500/30 text-amber-300"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {verifyResult.resolved ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-              )}
-              <span>{verifyResult.message}</span>
-            </div>
-            <span className="text-[11px] font-mono text-slate-400 shrink-0">
-              {verifyResult.latencyMs}ms
-            </span>
-          </div>
-        )}
+      <div className="p-4 rounded-xl bg-navy-950 border border-navy-800 space-y-2">
+        <h4 className="text-xs font-semibold text-white flex items-center gap-1.5">
+          <ShieldCheck className="w-4 h-4 text-slate-400" />
+          Remediation verification paused
+        </h4>
+        <p className="text-xs text-slate-300">Examples and pull requests are not tested fixes. Independently review the actual code revision, affected deployment and regression results. Record the triage decision in the finding details; Veydris does not attest to the fix.</p>
       </div>
 
       <form onSubmit={onDispatchPr} className="space-y-4 pt-2 border-t border-navy-800">

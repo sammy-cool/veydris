@@ -50,7 +50,8 @@ describe("Reviewed remediation file submissions", () => {
     expect(markup).toMatch(/<textarea[^>]*id="remediation-file-content"[^>]*required=""[^>]*><\/textarea>/);
     expect(markup).toContain("Illustrative remediation example");
     expect(markup).toContain("The pull request replaces that file with exactly this content.");
-    expect(markup).toContain("Check deployed endpoint");
+    expect(markup).toContain("Remediation verification paused");
+    expect(markup).not.toContain("Recheck Endpoint");
     expect(markup).not.toContain("Ready to Merge");
     expect(markup).not.toContain("Sandbox Patch Verification");
   });

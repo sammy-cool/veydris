@@ -188,6 +188,8 @@ describe("Empirical Remediation Verification: All 17 Shortcomings", () => {
       const data = await res.json();
 
       expect(data.resolved).toBe(false);
+      expect(res.status).toBe(409);
+      expect(data.verificationStatus).toBe("NOT_VERIFIED");
       expect(data.newStatus).toBe("OPEN");
 
       // Clean up test vuln

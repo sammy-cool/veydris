@@ -573,7 +573,7 @@ function VulnerabilitiesContent() {
               <option value="ALL">All Statuses</option>
               <option value="OPEN">Open Only</option>
               <option value="IN_REVIEW">In Review</option>
-              <option value="RESOLVED">Resolved</option>
+              <option value="RESOLVED">Recorded resolution</option>
               <option value="FALSE_POSITIVE">False Positive</option>
             </select>
 
@@ -599,6 +599,7 @@ function VulnerabilitiesContent() {
           </div>
         </div>
 
+        <p className="text-xs text-slate-400">Statuses record triage decisions, not independently verified fixes. Automatic verification is paused.</p>
         {/* Findings Table */}
         <Card>
           <CardContent className="p-0 overflow-x-auto">
@@ -609,7 +610,7 @@ function VulnerabilitiesContent() {
                   <th className="py-3 px-5">Vulnerability Title &amp; CVE</th>
                   <th className="py-3 px-5">Affected Target Endpoint</th>
                   <th className="py-3 px-5">CVSS</th>
-                  <th className="py-3 px-5">Status</th>
+                  <th className="py-3 px-5">Triage status</th>
                   <th className="py-3 px-5">Detected</th>
                   <th className="py-3 px-5 text-right">Details</th>
                 </tr>
@@ -627,7 +628,6 @@ function VulnerabilitiesContent() {
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         vulnerability={selectedVuln}
-        canVerify={canOperate}
         onStatusChange={canOperate ? handleStatusChange : undefined}
         onDelete={canAdmin ? handleDeleteVuln : undefined}
         onOpenRemediationStudio={canOperate ? handleOpenRemediation : undefined}
@@ -638,7 +638,6 @@ function VulnerabilitiesContent() {
         isOpen={isRemediationOpen}
         onClose={() => setIsRemediationOpen(false)}
         vulnerability={remediationVuln}
-        onResolved={(id) => handleStatusChange(id, "RESOLVED")}
       />
 
       <Modal

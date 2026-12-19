@@ -377,7 +377,7 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
         body: JSON.stringify({ id: sbomVuln.id }),
       })
     );
-    expect(sbomVerify.status).toBe(200);
+    expect(sbomVerify.status).toBe(409);
     expect((await sbomVerify.json()).resolved).toBe(false);
 
     // HTTP verification blocking protocol-relative SSRF URL (//169.254.169.254)
@@ -401,8 +401,9 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
       })
     );
     const ssrfVerifyData = await ssrfVerify.json();
-    expect(ssrfVerify.status).toBe(200);
+    expect(ssrfVerify.status).toBe(409);
     expect(ssrfVerifyData.resolved).toBe(false);
+    expect(ssrfVerifyData.verificationStatus).toBe("NOT_VERIFIED");
 
     // Team GET/POST validation
     const teamList = await teamGet(

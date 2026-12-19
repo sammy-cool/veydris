@@ -344,7 +344,7 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
     }
   });
 
-  it("handles SBOM findings gracefully on POST /api/vulnerabilities/verify without invalid fetch method errors", async () => {
+  it("returns paused verification for SBOM findings", async () => {
     const ts = Date.now();
     const ws = await prisma.workspace.create({ data: { name: "Verify WS", slug: `verify-ws-${ts}`, plan: "FREE" } });
     const target = await prisma.target.create({
@@ -375,10 +375,10 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
           body: JSON.stringify({ id: vuln.id }),
         })
       );
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(409);
       const data = await res.json();
       expect(data.resolved).toBe(false);
-      expect(data.message).toContain("SBOM");
+      expect(data.verificationStatus).toBe("NOT_VERIFIED");
     } finally {
       await prisma.vulnerability.deleteMany({ where: { id: vuln.id } });
       await prisma.target.deleteMany({ where: { id: target.id } });

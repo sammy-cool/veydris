@@ -70,7 +70,7 @@ describe("Roadmap Features Suite: CLI, CSV, OAST, WebSocket, DLQ & WebAuthn", ()
 
       const text = await res.text();
       const lines = text.split("\r\n");
-      expect(lines[0]).toBe("ID,Target,Title,Severity,CVSS,Status,Affected URL,CVE,CWE,Detected At");
+      expect(lines[0]).toBe("ID,Target,Title,Severity,CVSS,Status,Affected URL,CVE,CWE,Detected At,Verification Status");
     });
 
     it("exports compliance matrix in CSV format", async () => {
@@ -83,8 +83,8 @@ describe("Roadmap Features Suite: CLI, CSV, OAST, WebSocket, DLQ & WebAuthn", ()
       expect(res.headers.get("content-type")).toContain("text/csv");
 
       const text = await res.text();
-      expect(text).toContain("Framework,Control ID,Control Name,Status,Audit Notes");
-      expect(text).toContain("OWASP Top 10 (2021)");
+      expect(text).toContain("Framework,Control ID,Control Name,Status,Review Notes,Evidence Basis");
+      expect(text).toContain("OWASP Top 10 (2021 legacy mapping)");
     });
   });
 

@@ -49,6 +49,8 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 - **GitHub Pull Requests**: Creates a branch and PR from the explicit repository path and complete replacement file content supplied by the user. The UI starts in dry-run mode. A live request requires a GitHub token with the necessary repository permissions.
 - **Review Before Dispatch**: Test the full replacement in the target project. Veydris does not execute a repository sandbox or prove that the proposed change remediates the finding.
 
+- **Recorded triage, not verified fixes**: Automatic remediation verification is paused. Manual status changes remain available and audit the previous/new status in the same transaction. Review the exact source revision, authorized deployment scope and regression reports independently. `RESOLVED` is a recorded disposition, not proof of remediation.
+
 ### 3b. Polyglot SBOM & Supply Chain Security (legacy OWASP 2021 A06 mapping)
 - **CycloneDX v1.5 SBOM Generator**: Extracts dependencies across **Node.js (`package.json`/`package-lock.json` → `pkg:npm/...`)**, **Python (`requirements.txt` → `pkg:pypi/...`)**, and **Go (`go.mod` → `pkg:golang/...`)** and exports valid `.cdx.json` SBOMs.
 - **CVE, CISA KEV & Advisory Auditing**: Audits dependencies against the offline CVE matrix + optional live **OSV.dev** batch lookup (`/api/supply-chain`), flags **CISA Known Exploited Vulnerabilities (KEV)**, and supports 1-click backlog promotion.

@@ -318,7 +318,7 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
     expect(infoLeakIssue?.cweId).toBe("CWE-209");
   });
 
-  it("verifies SAST vulnerabilities without HTTP connection errors", async () => {
+  it("keeps SAST finding verification paused", async () => {
     const { POST: verifyVuln } = await import("@/app/api/vulnerabilities/verify/route");
     const { prisma } = await import("@/lib/db/prisma");
     const { createSignedSessionToken } = await import("@/lib/auth/sessionToken");
@@ -358,11 +358,12 @@ describe("SonarQube SAST & Code Quality Engine Suite", () => {
     });
 
     const verifyRes = await verifyVuln(verifyReq);
-    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.status).toBe(409);
     const data = await verifyRes.json();
     expect(data.vulnerabilityId).toBe(vuln.id);
     expect(typeof data.message).toBe("string");
-    expect(data.message).not.toContain("Failed to parse URL");
+    expect(data.verificationStatus).toBe("NOT_VERIFIED");
+    expect(data.resolved).toBe(false);
 
     // Clean up
     await prisma.vulnerability.delete({ where: { id: vuln.id } });

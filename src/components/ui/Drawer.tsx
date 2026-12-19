@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useDialogLifecycle } from "@/hooks/useDialogLifecycle";
-import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, Download, Code2, AlertTriangle, ShieldCheck, Zap, Trash2, Sparkles } from "lucide-react";
+import { X, ShieldAlert, CheckCircle2, Copy, Check, Terminal, Download, Code2, Trash2, Sparkles } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
@@ -26,10 +26,9 @@ interface DrawerProps {
   onStatusChange?: (vulnId: string, newStatus: VulnerabilityStatus) => void;
   onDelete?: (vulnId: string) => void;
   onOpenRemediationStudio?: (vuln: VulnerabilityDto) => void;
-  canVerify?: boolean;
 }
 
-export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete, onOpenRemediationStudio, canVerify = true }: DrawerProps) {
+export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete, onOpenRemediationStudio }: DrawerProps) {
   const [copied, setCopied] = useState(false);
   const [selectedFramework, setSelectedFramework] = useState<FrameworkKey>("nextjs");
   const [copiedPatch, setCopiedPatch] = useState(false);
@@ -42,48 +41,6 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
       if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
     };
   }, []);
-  const [verifying, setVerifying] = useState(false);
-  const [verifyResult, setVerifyResult] = useState<{
-    resolved: boolean;
-    latencyMs: number;
-    message: string;
-    evidence?: string;
-  } | null>(null);
-
-  // Reset verifyResult when vulnerability changes
-  useEffect(() => {
-    setVerifyResult(null);
-  }, [vulnerability?.id]);
-
-  const handleVerifyRemediation = async () => {
-    if (!vulnerability) return;
-    setVerifying(true);
-    setVerifyResult(null);
-    try {
-      const res = await fetch("/api/vulnerabilities/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: vulnerability.id }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(data?.error || "Failed to verify remediation");
-      }
-      setVerifyResult(data);
-      if (data.resolved && onStatusChange) {
-        onStatusChange(vulnerability.id, "RESOLVED");
-      }
-    } catch (err: unknown) {
-      setVerifyResult({
-        resolved: false,
-        latencyMs: 0,
-        message: err instanceof Error ? err.message : "Failed to execute live probe",
-      });
-    } finally {
-      setVerifying(false);
-    }
-  };
-
   const drawerRef = useRef<HTMLDivElement>(null);
   useDialogLifecycle(isOpen && Boolean(vulnerability), onClose, drawerRef);
 
@@ -106,7 +63,8 @@ export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusCh
 - **CVSS Score**: ${vulnerability.cvssScore.toFixed(1)}
 - **CWE**: ${vulnerability.cweId || "N/A"}
 - **CVE**: ${vulnerability.cveId || "N/A"}
-- **Status**: ${vulnerability.status}
+- **Recorded triage status**: ${vulnerability.status}
+- **Remediation verification**: Not verified
 
 ## Affected Endpoint
 - **URL**: ${vulnerability.affectedUrl}
@@ -124,7 +82,7 @@ ${vulnerability.proofOfConcept || "No raw payload recorded"}
 ${vulnerability.remediation || "Apply standard secure coding practices and patch dependencies."}
 
 ---
-*Reported automatically by ${BRAND.name} Continuous Security Testing & Vulnerability Management Platform*
+*Exported from ${BRAND.name} stored records. Source and remediation are not independently verified.*
 `;
 
     const blob = new Blob([mdContent], { type: "text/markdown;charset=utf-8;" });
@@ -331,42 +289,10 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
               );
             })()}
 
-            {/* Live Remediation Verification Probe Result */}
-            {verifyResult && (
-              <div
-                className={`p-4 rounded-lg border flex flex-col gap-2 transition-all ${
-                  verifyResult.resolved
-                    ? "bg-emerald-950/30 border-emerald-500/40 text-emerald-200"
-                    : "bg-amber-950/30 border-amber-500/40 text-amber-200"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-medium text-sm">
-                    {verifyResult.resolved ? (
-                      <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                    ) : (
-                      <AlertTriangle className="w-5 h-5 text-amber-400" />
-                    )}
-                    <span>
-                      {verifyResult.resolved
-                        ? "Remediation Confirmed! Marked as Resolved."
-                        : "Issue Still Detected on Endpoint"}
-                    </span>
-                  </div>
-                  <span className="text-xs font-mono text-slate-400 bg-navy-900/80 px-2 py-0.5 rounded border border-navy-800">
-                    {verifyResult.latencyMs}ms latency
-                  </span>
-                </div>
-                <p className="text-xs leading-relaxed text-slate-300">
-                  {verifyResult.message}
-                </p>
-                {verifyResult.evidence && (
-                  <div className="text-[11px] font-mono bg-navy-950/80 p-2 rounded text-slate-400 border border-navy-800/80 break-all">
-                    {verifyResult.evidence}
-                  </div>
-                )}
-              </div>
-            )}
+            <div className="rounded-lg border border-navy-800 p-4 text-sm text-slate-300 space-y-2">
+              <h4 className="font-semibold text-white">Remediation evidence: not verified</h4>
+              <p>Automatic verification is paused. Record a triage decision only after reviewing the relevant revision, deployment scope and regression evidence. Recorded resolution is not a verified fix.</p>
+            </div>
           </div>
 
           {/* Drawer Footer / Triage Actions */}
@@ -390,19 +316,6 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                   <span>Remediation Studio</span>
                 </Button>
               )}
-              {canVerify && vulnerability.status !== "RESOLVED" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleVerifyRemediation}
-                  disabled={verifying}
-                  className="border-brand-500/40 text-brand-300 hover:bg-brand-500/10 hover:text-brand-200"
-                  title="Run real-time HTTP/DNS regression probe against affected endpoint"
-                >
-                  <Zap className={`w-3.5 h-3.5 mr-1.5 text-brand-400 ${verifying ? "animate-spin" : ""}`} />
-                  {verifying ? "Probing Target..." : "Verify Fix Now"}
-                </Button>
-              )}
               {onStatusChange && vulnerability.status !== "OPEN" && (
                 <Button
                   size="sm"
@@ -419,7 +332,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                   onClick={() => onStatusChange(vulnerability.id, "RESOLVED")}
                 >
                   <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                  Mark as Resolved
+                  Record Resolution
                 </Button>
               )}
               {onStatusChange && vulnerability.status === "OPEN" && (
