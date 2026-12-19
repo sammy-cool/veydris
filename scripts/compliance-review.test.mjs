@@ -77,6 +77,7 @@ test("legacy OWASP mapping never generates PASS or FAIL, even for an empty or fu
 test("actual HTML export renders unknown readiness, unverified provenance and no fabricated hash", async () => {
   const hooks = registerHooks({ resolve(specifier, context, nextResolve) {
     if (specifier === "@/lib/domain/targetAssessment") return nextResolve(new URL("../src/lib/domain/targetAssessment.ts", import.meta.url).href, context);
+    if (specifier === "./reportScope") return nextResolve(new URL("../src/lib/reports/reportScope.ts", import.meta.url).href, context);
     return nextResolve(specifier, context);
   } });
   try {
@@ -98,11 +99,11 @@ test("routes and UI use review semantics; legacy numeric and fabricated claims a
   assert.match(api, /overallReadiness: null/);
   assert.match(api, /UNVERIFIED_RECORDED_FINDINGS/);
   const reports = source("src/app/api/reports/route.ts");
-  assert.match(reports, /qualityGatePassRate = .* : null/);
-  assert.match(reports, /No finding records in export/);
+  assert.match(reports, /qualityGatePassRate = reportGateRate/);
+  assert.match(reports, /No finding records returned for target/);
   assert.doesNotMatch(reports, /"CLEAN"|"Audited"|"Compliant"/);
   const ui = source("src/app/dashboard/reports/page.tsx");
-  assert.match(ui, /reportRequest.current\?\.abort\(\)/);
+  assert.match(ui, /exportRequest.current\?\.abort\(\)/);
   assert.doesNotMatch(ui, /DEFCON|Cryptographic Integrity Hash|Audit Compliant/);
   assert.doesNotMatch(source("src/app/dashboard/compliance/page.tsx"), /No violations|readinessPercentage\}%/);
   assert.match(source("src/app/api/badge/route.ts"), /Recorded posture unverified/);

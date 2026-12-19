@@ -3,6 +3,8 @@ import { BRAND } from "@/config/brand";
 import { GET } from "@/app/api/reports/route";
 import { prisma } from "@/lib/db/prisma";
 import { createSignedSessionToken } from "@/lib/auth/sessionToken";
+import { loadReportExportTargets } from "@/lib/repositories/systemRepository";
+import { REPORT_LIMITS } from "@/lib/reports/reportScope";
 
 describe("Dynamic Report Generation Engine", () => {
   let adminToken: string;
@@ -56,8 +58,46 @@ describe("Dynamic Report Generation Engine", () => {
     expect(data.frameworks.some((f: any) => f.id === "hipaa")).toBe(true);
     expect(data.targets.length).toBeGreaterThan(0);
     expect(data.codeQuality).toBeDefined();
-    expect(data.codeQuality.qualityGatePassRate).toBe(data.codeQuality.totalAudits > 0 ? Math.round(data.codeQuality.passedGates / data.codeQuality.totalAudits * 100) : null);
+    expect(data.codeQuality.qualityGatePassRate).toBe(data.codeQuality.totalAudits > 0 && data.codeQuality.passedGates + data.codeQuality.failedGates === data.codeQuality.totalAudits ? Math.round(data.codeQuality.passedGates / data.codeQuality.totalAudits * 100) : null);
     expect(data.evidenceBasis).toBe("UNVERIFIED_RECORDED_FINDINGS");
+    expect(data.exportLimits).toEqual({ targets: 500, findings: 2000, codeAnalyses: 1000 });
+    expect(data.scope.targetId).toBeNull();
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(data.summary.totalVulnerabilities).toBe(data.targets.reduce((total: number, target: { vulnerabilities: unknown[] }) => total + target.vulnerabilities.length, 0));
+  });
+
+  it("bounds finding records across targets and excludes another workspace", async () => {
+    const workspaceId = `report-window-${crypto.randomUUID()}`;
+    const outsideWorkspace = `${workspaceId}-outside`;
+    const createTarget = (suffix: string, owner: string) => prisma.target.create({ data: {
+      workspaceId: owner, name: `Report ${suffix}`, url: `https://${suffix}.example.test`,
+    } });
+    try {
+      const first = await createTarget("first", workspaceId);
+      const second = await createTarget("second", workspaceId);
+      const outside = await createTarget("outside", outsideWorkspace);
+      const records = Array.from({ length: REPORT_LIMITS.findings + 1 }, (_, index) => ({
+        targetId: index % 2 === 0 ? first.id : second.id, title: `Window record ${index}`,
+        description: "Isolated report test fixture", affectedUrl: "https://example.test", detectedAt: new Date(1000 + index),
+      }));
+      for (let start = 0; start < records.length; start += 100) {
+        await prisma.vulnerability.createMany({ data: records.slice(start, start + 100) });
+      }
+      await prisma.vulnerability.create({ data: { targetId: outside.id, title: "Outside scope", description: "Fixture", affectedUrl: "https://outside.example.test" } });
+      const result = await loadReportExportTargets(null, workspaceId);
+      const findings = result.targets.flatMap(target => target.vulnerabilities);
+      expect(result.targets).toHaveLength(2);
+      expect(findings).toHaveLength(REPORT_LIMITS.findings);
+      expect(result.truncation).toEqual({ targets: false, findings: true });
+      expect(findings.some(finding => finding.title === "Outside scope")).toBe(false);
+      expect(findings.some(finding => finding.title === "Window record 0")).toBe(false);
+      const scoped = await loadReportExportTargets(first.id, workspaceId);
+      expect(scoped.targets.map(target => target.id)).toEqual([first.id]);
+      expect(scoped.truncation.findings).toBe(false);
+      expect((await loadReportExportTargets(outside.id, workspaceId)).targets).toEqual([]);
+    } finally {
+      await prisma.target.deleteMany({ where: { workspaceId: { in: [workspaceId, outsideWorkspace] } } });
+    }
   });
 
   it("generates real-time downloadable CSV stream from live database", async () => {
@@ -150,5 +190,7 @@ describe("Dynamic Report Generation Engine", () => {
     expect(sarif.runs[0].results.length).toBeGreaterThan(0);
     expect(sarif.runs[0].results[0].ruleId).toBeDefined();
     expect(sarif.runs[0].results[0].level).toMatch(/error|warning|note/);
+    expect(sarif.runs[0].results[0].locations[0].physicalLocation.region).toBeUndefined();
+    expect(sarif.runs[0].properties.truncation).toBeDefined();
   });
 });

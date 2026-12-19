@@ -275,7 +275,7 @@ export async function GET() {
       "/api/reports": {
         get: {
           summary: "Export Executive & Compliance Reports",
-          description: "Exports stored records and selected review associations in JSON, CSV and HTML; SARIF exports unverified finding records. Scores are null, not compliance verdicts. OWASP 2021 and PCI DSS v4.0 mappings are legacy.",
+          description: "Exports bounded stored records and selected review associations in JSON, CSV and HTML; SARIF exports unverified finding records without fabricated source lines. Limits: 500 targets, 2,000 findings total within returned targets, 1,000 code analyses. Scope and truncation metadata identify returned records; compliance scores remain null. OWASP 2021 and PCI DSS v4.0 mappings are legacy.",
           tags: ["Compliance & Reports"],
           parameters: [
             {

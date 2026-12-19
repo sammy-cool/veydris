@@ -324,9 +324,9 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
     await dismissOnboardingIfShown(page);
 
-    // Empty Reports workspace shows Standby instead of misleading Grade F / DEFCON 2
+    // Empty Reports workspace qualifies absent evidence
     await page.goto("/dashboard/reports", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText(/STANDBY: No Targets Audited/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/No target records returned/i)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(/directly from SQLite/i)).toHaveCount(0);
 
     // Accessibility landmarks: single <main>, labeled <nav>, skip link
@@ -509,4 +509,26 @@ test("target inventory separates page totals, unavailable records and destructiv
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByText("Target records unavailable. No inventory totals are established.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Inventory page 2" })).toHaveCount(0);
+});
+
+test("report scope exports the displayed JSON and suppresses downloads when records are unavailable", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "report-scope");
+  const response = await page.request.post("/api/targets", { data: { name: "Report scope fixture", url: "https://report-scope.example.test", environment: "staging" } });
+  expect(response.status()).toBe(201);
+  const target = await response.json();
+  await page.goto("/dashboard/reports");
+  await dismissOnboardingIfShown(page);
+  await page.getByLabel("Report target scope").selectOption(target.id);
+  await expect(page.getByText("Target: Report scope fixture", { exact: false })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "JSON", exact: true }).click();
+  const download = await downloadPromise;
+  const { readFile } = await import("node:fs/promises");
+  const saved = JSON.parse(await readFile(await download.path(), "utf8"));
+  expect(saved.scope.targetId).toBe(target.id);
+  expect(saved.targets.map((item: { id: string }) => item.id)).toEqual([target.id]);
+  await page.route(url => url.pathname === "/api/reports" && url.searchParams.get("format") === "json", route => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+  await page.getByRole("button", { name: "Refresh report" }).click();
+  await expect(page.getByText("Report records unavailable for this scope.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "JSON", exact: true })).toHaveCount(0);
 });

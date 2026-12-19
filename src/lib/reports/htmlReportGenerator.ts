@@ -1,7 +1,10 @@
 import { hasRecordedPosture } from "@/lib/domain/targetAssessment";
+import { reportTruncationLabel, type ReportScope, type ReportTruncation } from "./reportScope";
 
 export interface ReportDataPayload {
   generatedAt: string;
+  scope?: ReportScope;
+  truncation?: ReportTruncation;
   platform: string;
   summary: {
     totalTargets: number;
@@ -82,6 +85,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
     hour: "2-digit",
     minute: "2-digit",
     timeZoneName: "short",
+    timeZone: "UTC",
   });
 
   const getSeverityBadge = (sev: string) => {
@@ -210,7 +214,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
 <body>
   <div class="container">
     <div class="print-actions">
-      <button onclick="window.print()" class="btn-print">🖨️ Print Dossier / Save as PDF</button>
+      <p>Use your browser's Print command to print or save as PDF.</p>
     </div>
 
     <header class="header">
@@ -221,14 +225,16 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
       </div>
       <div class="meta-box">
         <div><strong>Status:</strong> Unverified recorded evidence</div>
-        <div><strong>Registered targets:</strong> ${data.summary.totalTargets}</div>
-        <div><strong>Total Findings:</strong> ${data.summary.totalVulnerabilities}</div>
+        <div><strong>Returned targets:</strong> ${data.summary.totalTargets}</div>
+        <div><strong>Returned findings:</strong> ${data.summary.totalVulnerabilities}</div>
+        <div><strong>Scope:</strong> ${escapeHtml(data.scope?.targetId ?? (data.scope ? "Workspace" : "Not supplied"))}</div>
+        <div>${escapeHtml(data.truncation ? reportTruncationLabel(data.truncation) : "Record limit status unavailable.")}</div>
       </div>
     </header>
 
     <div class="grid">
       <div class="metric-card">
-        <div class="metric-label">Registered targets</div>
+        <div class="metric-label">Returned targets</div>
         <div class="metric-val">${data.summary.totalTargets}</div>
       </div>
       <div class="metric-card">
@@ -242,7 +248,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
         <div class="metric-val" style="color: #10b981;">${data.summary.resolvedVulnerabilities}</div>
       </div>
       <div class="metric-card">
-        <div class="metric-label">SAST Quality Gate</div>
+        <div class="metric-label">Recorded gate pass rate</div>
         <div class="metric-val" style="color: #38bdf8;">
           ${data.codeQuality?.qualityGatePassRate == null ? "Not assessed" : `${data.codeQuality.qualityGatePassRate}%`}
         </div>
@@ -286,7 +292,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
           <th>Environment</th>
           <th>Stored score (unverified)</th>
           <th>Stored TLS status</th>
-          <th>Vulnerabilities</th>
+          <th>Returned findings</th>
         </tr>
       </thead>
       <tbody>
@@ -347,7 +353,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
     <div class="audit-footer">
       <div>
         <strong>Evidence limitations</strong>
-        <p>Stored records may include manual, historical or imported findings. Their provenance and accuracy are not verified. This review is not an audit, certification, signature or attestation. Missing findings are not proof of effective controls. Export limits: 500 targets, 2,000 findings per target, 1,000 code analyses.</p>
+        <p>Stored records may include manual, historical or imported findings. Their provenance and accuracy are not verified. This review is not an audit, certification, signature or attestation. Missing findings are not proof of effective controls. Export limits: 500 targets, 2,000 findings total within returned targets, 1,000 code analyses. This HTML lists at most 50 individual finding rows. Counts and associations describe returned records, not a transactional snapshot or complete assessment.</p>
       </div>
     </div>
   </div>

@@ -1,5 +1,7 @@
 import type { VulnerabilityDto } from "@/types";
 
+export type ComplianceFinding = Pick<VulnerabilityDto, "id" | "title" | "severity" | "status" | "cvssScore" | "cweId" | "cveId" | "affectedUrl">;
+
 export type ComplianceFramework = "SOC2" | "ISO27001" | "PCIDSS" | "HIPAA";
 
 export type ControlReviewStatus = "REVIEW_REQUIRED" | "NOT_ASSESSED";
@@ -42,7 +44,7 @@ interface ControlDefinition {
   category: string;
   impactSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
   remediationSummary: string;
-  matcher: (vuln: VulnerabilityDto) => boolean;
+  matcher: (vuln: ComplianceFinding) => boolean;
 }
 
 function hasExactCwe(cweId: string | null | undefined, ...targets: string[]): boolean {
@@ -260,7 +262,7 @@ function buildFrameworkResult(
   name: string,
   version: string,
   definitions: ControlDefinition[],
-  vulnerabilities: VulnerabilityDto[]
+  vulnerabilities: ComplianceFinding[]
 ): ComplianceFrameworkResult {
   const controls: ComplianceControl[] = definitions.map((def, idx) => {
     const matchedVulns = vulnerabilities.filter((v) =>
@@ -305,7 +307,7 @@ function buildFrameworkResult(
 }
 
 export function evaluateCompliance(
-  vulnerabilities: VulnerabilityDto[]
+  vulnerabilities: ComplianceFinding[]
 ): Record<ComplianceFramework, ComplianceFrameworkResult> {
   return {
     SOC2: buildFrameworkResult(

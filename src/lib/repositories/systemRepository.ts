@@ -1,5 +1,5 @@
 import { ensureSqlitePragmas, isTursoActive, prisma } from "@/lib/db/prisma";
-import { AUTH_CONSTANTS } from "@/constants";
+import { REPORT_LIMITS, reportWindow, groupReportFindings } from "@/lib/reports/reportScope";
 
 export async function probeDatabaseLatencyMs(timeoutMs = 2500): Promise<number> {
   const startTime = Date.now();
@@ -56,43 +56,23 @@ export async function exportSystemBackupSnapshot(
   };
 }
 
-export async function loadReportExportTargets(
-  targetId?: string | null,
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
-) {
-  return prisma.target.findMany({
-    where: {
-      workspaceId,
-      ...(targetId && targetId !== "ALL" ? { id: targetId } : {}),
-    },
-    take: 500,
-    include: {
-      vulnerabilities: {
-        select: {
-          id: true,
-          targetId: true,
-          title: true,
-          description: true,
-          severity: true,
-          status: true,
-          cvssScore: true,
-          cweId: true,
-          cveId: true,
-          affectedUrl: true,
-          httpMethod: true,
-          proofOfConcept: true,
-          remediation: true,
-          detectedAt: true,
-        },
-        take: 2000,
-      },
-      complianceAudits: {
-        select: {
-          framework: true,
-          scorePercentage: true,
-          auditedAt: true,
-        },
-      },
-    },
-  });
+export async function loadReportExportTargets(targetId: string | null, workspaceId: string) {
+  const targetWindow = reportWindow(await prisma.target.findMany({
+    where: { workspaceId, ...(targetId ? { id: targetId } : {}) },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: REPORT_LIMITS.targets + 1,
+    select: { id: true, name: true, url: true, environment: true, securityScore: true, sslStatus: true, lastScannedAt: true },
+  }), REPORT_LIMITS.targets);
+  const findingWindow = reportWindow(await prisma.vulnerability.findMany({
+    where: { targetId: { in: targetWindow.records.map(target => target.id) }, target: { workspaceId } },
+    orderBy: [{ detectedAt: "desc" }, { id: "asc" }],
+    take: REPORT_LIMITS.findings + 1,
+    select: { id: true, targetId: true, title: true, severity: true, status: true, cvssScore: true,
+      cweId: true, cveId: true, affectedUrl: true },
+  }), REPORT_LIMITS.findings);
+  const grouped = groupReportFindings(findingWindow.records);
+  return {
+    targets: targetWindow.records.map(target => ({ ...target, vulnerabilities: grouped.get(target.id) ?? [] })),
+    truncation: { targets: targetWindow.truncated, findings: findingWindow.truncated },
+  };
 }

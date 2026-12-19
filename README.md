@@ -64,7 +64,7 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 ### 5. Multi-Framework Compliance Matrix Dashboard
 - **Finding-based review indicators**: Heuristic mappings of findings to a subset of controls across SOC 2 Type II, ISO/IEC 27001:2022, legacy PCI DSS v4.0, and HIPAA Security Rule (45 CFR §164.312).
 - **Control review suggestions**: Highlights candidate controls for manual review (`CC6.6`, `CC6.8`, `A.8.8`, `Req 6.2.4`, `§164.312(a)(1)`) based on linked findings; an absent finding does not establish control effectiveness.
-- **Evidence review exports**: JSON, CSV and print-ready HTML (`/api/reports?format=html`); SARIF v2.1.0 exports unverified finding records. Readiness is not assessed and no report is an attestation.
+- **Evidence review exports**: JSON, CSV and print-ready HTML (`/api/reports?format=html`); SARIF v2.1.0 exports unverified finding records without invented source coordinates. Returned records are bounded and labelled with scope and truncation; see [report scope](docs/REPORT-SCOPE.md). Readiness is not assessed and no report is an attestation.
 
 ### 6. Launch readiness & traffic simulation
 - **Launch readiness planner:** Estimate demand from expected peak visits and in-scope requests per visit, then compare a user-supplied test observation with chosen throughput, latency, success and duration targets. Unknown or dropped work is not treated as a pass. Export the inputs and decision as JSON.

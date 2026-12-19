@@ -99,7 +99,7 @@ export async function listCodeAnalysesSummary(
       linesOfCode: true,
       technicalDebtMin: true,
     },
-    orderBy: { analyzedAt: "desc" },
+    orderBy: [{ analyzedAt: "desc" }, { id: "asc" }],
     take,
   });
 }

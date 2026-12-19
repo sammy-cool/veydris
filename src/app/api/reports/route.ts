@@ -6,9 +6,9 @@ import { loadReportExportTargets } from "@/lib/repositories/systemRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { escapeCsvCell } from "@/lib/api/apiResponse";
 import { generateHtmlComplianceDossier } from "@/lib/reports/htmlReportGenerator";
-import { evaluateCompliance } from "@/lib/compliance/complianceEngine";
-import { VulnerabilityDto } from "@/types";
+import { evaluateCompliance, type ComplianceFinding } from "@/lib/compliance/complianceEngine";
 import { buildOwaspFramework, toReportFramework } from "@/lib/compliance/reportReview";
+import { REPORT_LIMITS, REPORT_SCOPE_HEADER, reportScopeHeader, reportWindow, reportGateRate, reportTruncationLabel, type ReportScope, type ReportTruncation } from "@/lib/reports/reportScope";
 
 function mapSarifLevel(severity: string): "error" | "warning" | "note" {
   if (severity === "CRITICAL" || severity === "HIGH") return "error";
@@ -46,6 +46,8 @@ interface ReportTarget {
 interface ReportExportPayload {
   frameworks: ReportFramework[];
   targets: ReportTarget[];
+  truncation: ReportTruncation;
+  scope: ReportScope;
 }
 
 interface SarifRuleDescriptor {
@@ -64,7 +66,6 @@ interface SarifResultEntry {
   locations: Array<{
     physicalLocation: {
       artifactLocation: { uri: string };
-      region: { startLine: number; startColumn: number };
     };
   }>;
   properties: {
@@ -77,10 +78,10 @@ interface SarifResultEntry {
 
 function generateCsvResponse(reportData: ReportExportPayload, reportType: string | null): Response {
   if (reportType === "compliance" || reportType === "matrix") {
-    const rows: string[] = [["Framework", "Control ID", "Control Name", "Status", "Review Notes", "Evidence Basis"].join(",")];
+    const rows: string[] = [["Framework", "Control ID", "Control Name", "Status", "Review Notes", "Evidence Basis", "Record Limit Status"].join(",")];
     for (const fw of reportData.frameworks) {
       for (const ctrl of fw.controls) {
-        rows.push([escapeCsvCell(fw.name), escapeCsvCell(ctrl.id), escapeCsvCell(ctrl.name), escapeCsvCell(ctrl.status), escapeCsvCell(ctrl.note), "UNVERIFIED_RECORDED_FINDINGS"].join(","));
+        rows.push([escapeCsvCell(fw.name), escapeCsvCell(ctrl.id), escapeCsvCell(ctrl.name), escapeCsvCell(ctrl.status), escapeCsvCell(ctrl.note), "UNVERIFIED_RECORDED_FINDINGS", escapeCsvCell(reportTruncationLabel(reportData.truncation))].join(","));
       }
     }
     return new Response(rows.join("\r\n"), {
@@ -92,14 +93,15 @@ function generateCsvResponse(reportData: ReportExportPayload, reportType: string
     });
   }
 
-  let csv = "Target Name,Target URL,Vulnerability Title,Severity,CVSS Score,Status,Affected Endpoint,Report Generated,Evidence Basis\n";
+  let csv = "Target Name,Target URL,Vulnerability Title,Severity,CVSS Score,Status,Affected Endpoint,Report Generated,Evidence Basis,Record Limit Status\n";
   const timestamp = new Date().toISOString();
+  const limitStatus = escapeCsvCell(reportTruncationLabel(reportData.truncation));
   for (const t of reportData.targets) {
     if (t.vulnerabilities.length === 0) {
-      csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},"No finding records in export","NONE",,"NOT_ASSESSED",${escapeCsvCell(t.url)},"${timestamp}",UNVERIFIED_RECORDED_FINDINGS\n`;
+      csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},"No finding records returned for target","NONE",,"NOT_ASSESSED",${escapeCsvCell(t.url)},"${timestamp}",UNVERIFIED_RECORDED_FINDINGS,${limitStatus}\n`;
     } else {
       for (const v of t.vulnerabilities) {
-        csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},${escapeCsvCell(v.title)},${escapeCsvCell(v.severity)},${v.cvssScore},${escapeCsvCell(v.status)},${escapeCsvCell(v.affectedUrl)},"${timestamp}",UNVERIFIED_RECORDED_FINDINGS\n`;
+        csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},${escapeCsvCell(v.title)},${escapeCsvCell(v.severity)},${v.cvssScore},${escapeCsvCell(v.status)},${escapeCsvCell(v.affectedUrl)},"${timestamp}",UNVERIFIED_RECORDED_FINDINGS,${limitStatus}\n`;
       }
     }
   }
@@ -141,7 +143,6 @@ function generateSarifResponse(reportData: ReportExportPayload): Response {
           {
             physicalLocation: {
               artifactLocation: { uri: v.affectedUrl || t.url },
-              region: { startLine: 1, startColumn: 1 },
             },
           },
         ],
@@ -168,7 +169,7 @@ function generateSarifResponse(reportData: ReportExportPayload): Response {
             rules: Array.from(rulesMap.values()),
           },
         },
-        properties: { evidenceBasis: "UNVERIFIED_RECORDED_FINDINGS" },
+        properties: { evidenceBasis: "UNVERIFIED_RECORDED_FINDINGS", scope: reportData.scope, truncation: reportData.truncation, exportLimits: REPORT_LIMITS },
         results: sarifResults,
       },
     ],
@@ -181,6 +182,12 @@ function generateSarifResponse(reportData: ReportExportPayload): Response {
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+function reportResponse(response: Response, scope: ReportScope) {
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set(REPORT_SCOPE_HEADER, reportScopeHeader(scope));
+  return response;
 }
 
 export async function GET(req: Request) {
@@ -199,11 +206,12 @@ export async function GET(req: Request) {
         { status: 400 }
       );
     }
-    const targetId = searchParams.get("targetId");
+    const requestedTarget = searchParams.get("targetId");
+    const targetId = requestedTarget && requestedTarget !== "ALL" ? requestedTarget : null;
+    const scope = { workspaceId: rbac.auth.workspaceId, targetId };
+    const { targets, truncation } = await loadReportExportTargets(targetId, scope.workspaceId);
 
-    const targets = await loadReportExportTargets(targetId, rbac.auth.workspaceId);
-
-    if (targetId && targetId !== "ALL" && targets.length === 0) {
+    if (targetId && targets.length === 0) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
     }
 
@@ -228,21 +236,10 @@ export async function GET(req: Request) {
       misconfig: hasMisconfig, authFailure: hasAuthFailure, supplyChainRisk: hasSupplyChainRisk,
     });
 
-    const vulnsDto: VulnerabilityDto[] = allVulns.map((v) => ({
-      id: v.id,
-      title: v.title,
-      description: v.description || "",
-      severity: v.severity as VulnerabilityDto["severity"],
-      cveId: v.cveId || undefined,
-      cweId: v.cweId || undefined,
-      cvssScore: v.cvssScore,
-      affectedUrl: v.affectedUrl,
-      httpMethod: v.httpMethod,
-      proofOfConcept: v.proofOfConcept || undefined,
-      remediation: v.remediation || "",
-      status: v.status as VulnerabilityDto["status"],
-      detectedAt: v.detectedAt.toISOString(),
-      targetId: v.targetId,
+    const vulnsDto: ComplianceFinding[] = allVulns.map((v) => ({
+      id: v.id, title: v.title, severity: v.severity as ComplianceFinding["severity"],
+      status: v.status as ComplianceFinding["status"], cveId: v.cveId, cweId: v.cweId,
+      cvssScore: v.cvssScore, affectedUrl: v.affectedUrl,
     }));
     const evaluatedFrameworks = evaluateCompliance(vulnsDto);
     const soc2Fw = toReportFramework(
@@ -266,12 +263,13 @@ export async function GET(req: Request) {
       evaluatedFrameworks.HIPAA
     );
 
-    const codeAnalyses = await listCodeAnalysesSummary(targetId, 1000, rbac.auth.workspaceId);
+    const codeWindow = reportWindow(await listCodeAnalysesSummary(targetId, REPORT_LIMITS.codeAnalyses + 1, scope.workspaceId), REPORT_LIMITS.codeAnalyses);
+    const codeAnalyses = codeWindow.records;
 
     const totalAudits = codeAnalyses.length;
     const passedGates = codeAnalyses.filter((c) => c.qualityGate === "PASSED").length;
     const failedGates = codeAnalyses.filter((c) => c.qualityGate === "FAILED").length;
-    const qualityGatePassRate = totalAudits > 0 ? Math.round((passedGates / totalAudits) * 100) : null;
+    const qualityGatePassRate = reportGateRate(totalAudits, passedGates, failedGates);
     const totalLinesOfCode = codeAnalyses.reduce((sum, c) => sum + c.linesOfCode, 0);
     const totalTechnicalDebtMin = codeAnalyses.reduce((sum, c) => sum + c.technicalDebtMin, 0);
     const totalTechnicalDebtHours = Number((totalTechnicalDebtMin / 60).toFixed(1));
@@ -279,7 +277,9 @@ export async function GET(req: Request) {
     const reportData = {
       generatedAt: new Date().toISOString(),
       evidenceBasis: "UNVERIFIED_RECORDED_FINDINGS",
-      exportLimits: { targets: 500, findingsPerTarget: 2000, codeAnalyses: 1000 },
+      exportLimits: REPORT_LIMITS,
+      scope,
+      truncation: { ...truncation, codeAnalyses: codeWindow.truncated },
       platform: `${BRAND.name} Web Security & Vulnerability Platform`,
       summary: {
         totalTargets: targets.length,
@@ -317,24 +317,25 @@ export async function GET(req: Request) {
 
     if (format === "html" || format === "print") {
       const html = generateHtmlComplianceDossier(reportData);
-      return new Response(html, {
+      return reportResponse(new Response(html, {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Content-Disposition": `inline; filename="veydris-compliance-dossier-${Date.now()}.html"`,
           "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         },
-      });
+      }), scope);
     }
 
     if (format === "csv") {
-      return generateCsvResponse(reportData, searchParams.get("type"));
+      return reportResponse(generateCsvResponse(reportData, searchParams.get("type")), scope);
     }
 
     if (format === "sarif") {
-      return generateSarifResponse(reportData);
+      return reportResponse(generateSarifResponse(reportData), scope);
     }
 
-    return NextResponse.json(reportData);
+    return reportResponse(NextResponse.json(reportData), scope);
   } catch {
     return NextResponse.json(
       { error: "Failed to generate report" },
