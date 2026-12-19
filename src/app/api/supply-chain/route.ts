@@ -32,9 +32,11 @@ export async function GET(req: Request) {
 
     const url = new URL(req.url);
     const format = url.searchParams.get("format");
-    const liveOsv = url.searchParams.get("liveOsv") === "true";
+    if (url.searchParams.get("liveOsv") === "true") {
+      return apiError("Live OSV lookup requires explicit custom manifest submission; server dependency inventory is not sent.", 400);
+    }
 
-    const result = await auditWorkspaceDependencies(process.cwd(), liveOsv);
+    const result = await auditWorkspaceDependencies(process.cwd(), false);
 
     if (format === "cyclonedx") {
       return new NextResponse(JSON.stringify(result.cyclonedxSbom, null, 2), {

@@ -12,7 +12,7 @@ import {
   Download,
   RefreshCw,
   ShieldAlert,
-  CheckCircle2,
+  Info,
   Search,
   Upload,
 } from "lucide-react";
@@ -24,6 +24,7 @@ interface SbomComponentDto {
   scope: "required" | "optional";
   license?: string;
   direct: boolean;
+  versionUnresolved?: boolean;
 }
 
 interface SupplyChainVulnDto {
@@ -55,9 +56,10 @@ interface SupplyChainResponse {
     highCount: number;
     mediumCount: number;
     lowCount: number;
-    owaspA06Status: "PASS" | "WARN" | "FAIL";
+    owaspA06Status: "NOT_ASSESSED" | "WARN" | "FAIL";
     osvLiveQueried: boolean;
   };
+  osvEvidence: { status: string; totalComponents: number; queriedComponents: number; references: Array<{ packageName: string; version: string; advisoryId: string }> };
   components: SbomComponentDto[];
   vulnerabilities: SupplyChainVulnDto[];
   cyclonedxSbom: Record<string, unknown>;
@@ -90,8 +92,8 @@ const SAMPLE_MANIFESTS: Record<Ecosystem, string> = {
   go: `module github.com/acme/edge-gateway\n\ngo 1.21\n\nrequire (\n\tgolang.org/x/net v0.15.0\n\tgolang.org/x/crypto v0.14.0\n\tgithub.com/gin-gonic/gin v1.9.0\n)\n`,
 };
 
-function getA06BadgeVariant(status: "PASS" | "WARN" | "FAIL") {
-  if (status === "PASS") return "LOW" as const;
+function getA06BadgeVariant(status: "NOT_ASSESSED" | "WARN" | "FAIL") {
+  if (status === "NOT_ASSESSED") return "neutral" as const;
   if (status === "WARN") return "MEDIUM" as const;
   return "CRITICAL" as const;
 }
@@ -110,6 +112,7 @@ export default function SupplyChainPage() {
   const [targets, setTargets] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [promotionMsg, setPromotionMsg] = useState<string | null>(null);
+  const [reviewedPayload, setReviewedPayload] = useState<{ ecosystem: Ecosystem; manifestJson?: object; rawManifestText?: string; liveOsvLookup: boolean } | null>(null);
   const [auditSource, setAuditSource] = useState<"workspace" | "custom">("workspace");
 
   useEffect(() => {
@@ -125,7 +128,6 @@ export default function SupplyChainPage() {
       .then((list) => {
         if (Array.isArray(list)) {
           setTargets(list);
-          if (list.length > 0) setSelectedTargetId(list[0].id);
         }
       })
       .catch((err) => {
@@ -139,7 +141,7 @@ export default function SupplyChainPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/supply-chain?liveOsv=${liveOsv ? "true" : "false"}`, { signal });
+      const res = await fetch("/api/supply-chain", { signal });
       if (res.status === 401) {
         window.location.assign("/login");
         return;
@@ -147,6 +149,7 @@ export default function SupplyChainPage() {
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || `Failed to load supply chain audit (HTTP ${res.status}).`);
       setAuditSource("workspace");
+      setReviewedPayload(null);
       setAudit(data);
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
@@ -154,7 +157,7 @@ export default function SupplyChainPage() {
     } finally {
       if (!signal?.aborted) setIsLoading(false);
     }
-  }, [liveOsv]);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -162,7 +165,7 @@ export default function SupplyChainPage() {
     return () => controller.abort();
   }, [loadWorkspaceAudit]);
 
-  const buildAuditPayload = () => {
+  function buildAuditPayload() {
     if (ecosystem === "npm") {
       let parsedManifest: unknown;
       try {
@@ -176,21 +179,27 @@ export default function SupplyChainPage() {
       return { ecosystem, manifestJson: parsedManifest, liveOsvLookup: liveOsv };
     }
     return { ecosystem, rawManifestText: manifestInput, liveOsvLookup: liveOsv };
-  };
+  }
 
   const handleCustomManifestAudit = async () => {
     setIsLoading(true);
     setError(null);
     setPromotionMsg(null);
+    setReviewedPayload(null);
+    setSelectedTargetId("");
     try {
+      const payload = buildAuditPayload();
       const res = await fetch("/api/supply-chain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildAuditPayload()),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Custom manifest audit failed");
       setAuditSource("custom");
+      if (!Object.values(SAMPLE_MANIFESTS).some(sample => sample.trim() === manifestInput.trim())) {
+        setReviewedPayload(payload);
+      }
       setAudit(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Invalid manifest input");
@@ -200,7 +209,7 @@ export default function SupplyChainPage() {
   };
 
   const handlePromoteToBacklog = async () => {
-    if (!selectedTargetId || !audit) return;
+    if (!selectedTargetId || !audit || !reviewedPayload) return;
     setIsLoading(true);
     setError(null);
     setPromotionMsg(null);
@@ -209,18 +218,18 @@ export default function SupplyChainPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...buildAuditPayload(),
+          ...reviewedPayload,
+          liveOsvLookup: false,
           targetId: selectedTargetId,
           promoteToBacklog: true,
         }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || `Failed to promote CVEs to backlog (HTTP ${res.status}).`);
-      setAudit(data);
       const p = data.promotion;
       if (p) {
         setPromotionMsg(
-          `Promoted ${p.promotedCount} OWASP A06 CVEs to target backlog (${p.skippedCount} already tracked).`
+          `Recorded ${p.promotedCount} offline advisory matches (${p.skippedCount} already tracked). Deployment provenance remains unverified.`
         );
       }
     } catch (err: unknown) {
@@ -275,10 +284,11 @@ export default function SupplyChainPage() {
               <input
                 type="checkbox"
                 checked={liveOsv}
+                disabled={!canOperate || isLoading}
                 onChange={(e) => setLiveOsv(e.target.checked)}
                 className="rounded border-navy-700 bg-navy-900 text-brand-500"
               />
-              <span>Live OSV.dev Lookup</span>
+              <span>Send custom package names and versions to OSV.dev (optional)</span>
             </label>
           </div>
 
@@ -289,13 +299,13 @@ export default function SupplyChainPage() {
             className="gap-2 min-h-[44px] border-navy-700"
           >
             <Download className="w-4 h-4" />
-            <span>Export CycloneDX v1.5 SBOM</span>
+            <span>Export versioned components (CycloneDX)</span>
           </Button>
         </div>
 
         {!canOperate && sessionUser.loaded && (
           <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200">
-            Read-only <span className="font-mono font-semibold">{sessionUser.role}</span> access: workspace SBOM inspection and CycloneDX exports remain available; custom manifest scans and backlog promotion require OPERATOR or ADMIN role.
+            Read-only <span className="font-mono font-semibold">{sessionUser.role}</span> access: workspace inventory and versioned component exports remain available; custom manifest review requires OPERATOR or ADMIN role.
           </div>
         )}
         {error && (
@@ -325,16 +335,17 @@ export default function SupplyChainPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card className="p-4 space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-slate-400">Total SBOM Components</p>
+                <p className="text-xs text-slate-400">Parsed components</p>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-navy-900 border border-navy-800 text-brand-300">
                   {auditSource === "custom" ? "Custom Manifest" : "Workspace"}
                 </span>
               </div>
               <p className="text-2xl font-bold text-white">{audit.summary.totalComponents}</p>
               <p className="text-[11px] text-slate-400 font-mono truncate">{audit.projectName}@{audit.projectVersion}</p>
+              <p className="text-[11px] text-slate-400">{audit.components.filter(c => c.versionUnresolved).length} unresolved versions excluded from export</p>
             </Card>
             <Card className="p-4 space-y-1">
-              <p className="text-xs text-slate-400">Vulnerable Packages</p>
+              <p className="text-xs text-slate-400">Package-version matches</p>
               <p className="text-2xl font-bold text-amber-400">{audit.summary.vulnerableComponents}</p>
               <p className="text-[11px] text-slate-400">{audit.summary.totalVulnerabilities} total advisories</p>
             </Card>
@@ -346,14 +357,14 @@ export default function SupplyChainPage() {
               <p className="text-[11px] text-slate-400">Medium: {audit.summary.mediumCount}</p>
             </Card>
             <Card className="p-4 space-y-1">
-              <p className="text-xs text-slate-400">OWASP A06 Posture</p>
+              <p className="text-xs text-slate-400">Legacy A06 review signal</p>
               <div className="pt-1">
                 <Badge variant={getA06BadgeVariant(audit.summary.owaspA06Status)}>
-                  {audit.summary.owaspA06Status}
+                  {audit.summary.owaspA06Status === "NOT_ASSESSED" ? "Not assessed" : "Review required"}
                 </Badge>
               </div>
               <p className="text-[11px] text-slate-400">
-                {audit.summary.osvLiveQueried ? "OSV.dev + Offline Matrix" : "Offline CVE Matrix"}
+                Limited offline advisory matrix
               </p>
             </Card>
           </div>
@@ -368,16 +379,18 @@ export default function SupplyChainPage() {
                 <span>Audit Polyglot Manifest (npm / PyPI / Go)</span>
               </h2>
               <p className="text-xs text-slate-400">
-                Paste package.json, requirements.txt, or go.mod to detect vulnerable dependencies and export CycloneDX v1.5 SBOMs.
+                Paste a manifest to inspect limited advisory matches. Input may contain declared rather than installed versions. Recognized unresolved ranges are excluded from advisory matching and the SBOM export. Sample text is illustrative; review scope before recording any match.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
                 aria-label="Select dependency ecosystem"
                 value={ecosystem}
+                disabled={isLoading}
                 onChange={(e) => {
                   const nextEco = e.target.value as Ecosystem;
                   setEcosystem(nextEco);
+                  setReviewedPayload(null);
                   const isUnmodifiedSample = Object.values(SAMPLE_MANIFESTS).some(
                     (sample) => sample.trim() === manifestInput.trim()
                   );
@@ -404,12 +417,31 @@ export default function SupplyChainPage() {
           </div>
           <textarea
             value={manifestInput}
-            onChange={(e) => setManifestInput(e.target.value)}
+            disabled={isLoading}
+            onChange={(e) => { setManifestInput(e.target.value); setReviewedPayload(null); }}
             rows={6}
             aria-label={`Custom ${MANIFEST_FILENAME_BY_ECOSYSTEM[ecosystem]} manifest`}
             className="w-full rounded-xl border border-navy-800 bg-navy-950 p-3 font-mono text-xs text-slate-200 focus:outline-none focus:border-brand-500"
           />
         </Card>
+
+        {audit && (
+          <Card className="p-5 space-y-3" aria-label="OSV advisory references">
+            <h2 className="text-sm font-semibold text-white">OSV advisory references</h2>
+            <p className="text-xs text-slate-300" role="status">{audit.osvEvidence.status}: {audit.osvEvidence.queriedComponents} of {audit.osvEvidence.totalComponents} input components returned query results.</p>
+            <p className="text-xs text-slate-400">Batch references do not provide severity, CVSS, fixed versions or proof of deployment. Partial or unavailable results are not clean scans.</p>
+            {audit.osvEvidence.references.length > 0 && (
+              <div className="overflow-x-auto"><table className="w-full text-left text-xs">
+                <thead><tr><th scope="col">Package</th><th scope="col">Input version</th><th scope="col">Advisory ID</th></tr></thead>
+                <tbody>{audit.osvEvidence.references.map(ref => (
+                  <tr key={`${ref.packageName}:${ref.version}:${ref.advisoryId}`} className="border-t border-navy-800">
+                    <td className="py-2 pr-3 break-all">{ref.packageName}</td><td className="py-2 pr-3">{ref.version}</td><td className="py-2 break-all">{ref.advisoryId}</td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            )}
+          </Card>
+        )}
 
         {/* Results Tabs */}
         {audit && (
@@ -438,11 +470,11 @@ export default function SupplyChainPage() {
                   }`}
                 >
                   <PackageCheck className="w-4 h-4" />
-                  <span>SBOM Components ({audit.components.length})</span>
+                  <span>Input components ({audit.components.length})</span>
                 </button>
               </div>
 
-              {canOperate && activeView === "vulnerabilities" && audit.vulnerabilities.length > 0 && (
+              {canOperate && reviewedPayload && activeView === "vulnerabilities" && audit.vulnerabilities.length > 0 && (
                 targets.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <select
@@ -451,6 +483,7 @@ export default function SupplyChainPage() {
                     onChange={(e) => setSelectedTargetId(e.target.value)}
                     className="rounded-lg border border-navy-800 bg-navy-950 px-3 py-2 text-xs text-slate-200 min-h-[44px]"
                   >
+                    <option value="">Select reviewed target</option>
                     {targets.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
@@ -461,15 +494,15 @@ export default function SupplyChainPage() {
                     size="sm"
                     variant="outline"
                     onClick={handlePromoteToBacklog}
-                    disabled={isLoading}
+                    disabled={isLoading || !selectedTargetId}
                     className="min-h-[44px] border-brand-500/40 text-brand-300"
                   >
-                    Promote CVEs to Backlog
+                    Record reviewed manifest matches
                   </Button>
                 </div>
                 ) : (
                   <span className="text-[11px] text-slate-400">
-                    Add a monitored target in Targets to promote CVEs to your backlog.
+                    Register a target before recording reviewed manifest matches.
                   </span>
                 )
               )}
@@ -491,10 +524,10 @@ export default function SupplyChainPage() {
 
             {activeView === "vulnerabilities" && audit.vulnerabilities.length === 0 && (
                 <div className="p-6 text-center space-y-2">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
-                  <p className="text-sm font-semibold text-white">Zero Known Supply Chain CVEs Detected</p>
+                  <Info className="w-8 h-8 text-slate-400 mx-auto" />
+                  <p className="text-sm font-semibold text-white">No offline advisory matches</p>
                   <p className="text-xs text-slate-400">
-                    All {audit.components.length} inspected components passed OWASP A06 checks.
+                    No matches in the bundled matrix. This does not establish security, installed versions or compliance.
                   </p>
                 </div>
             )}
@@ -510,7 +543,7 @@ export default function SupplyChainPage() {
                           <Badge variant={v.severity}>{v.severity}</Badge>
                           {v.cisaKev && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                              CISA KEV Exploited
+                              Bundled KEV reference
                             </span>
                           )}
                           <span className="font-mono text-xs text-brand-300">{v.cveId}</span>
@@ -521,7 +554,7 @@ export default function SupplyChainPage() {
                       <p className="text-xs text-slate-300">{v.description}</p>
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                         <span className="text-slate-400">
-                          Installed: <code className="text-rose-300">{v.packageName}@{v.installedVersion}</code> &rarr; Fixed:{" "}
+                          Input version: <code className="text-rose-300">{v.packageName}@{v.installedVersion}</code> &rarr; Fixed:{" "}
                           <code className="text-emerald-300">{v.fixedVersion}</code>
                         </span>
                         <code className="px-2 py-1 rounded bg-navy-900 border border-navy-800 text-emerald-300 font-mono break-all max-w-full">
@@ -546,12 +579,12 @@ export default function SupplyChainPage() {
                   </thead>
                   <tbody className="divide-y divide-navy-800/60">
                     {filteredComponents.slice(0, 100).map((c) => (
-                      <tr key={c.purl}>
+                      <tr key={`${c.purl}:${Boolean(c.versionUnresolved)}`}>
                         <td className="py-2 pr-3 font-semibold text-white">{c.name}</td>
-                        <td className="py-2 pr-3 font-mono text-brand-300">{c.version}</td>
+                        <td className="py-2 pr-3 font-mono text-brand-300">{c.versionUnresolved ? "Unresolved version" : c.version}</td>
                         <td className="py-2 pr-3 text-slate-300">{c.scope}</td>
                         <td className="py-2 pr-3 text-slate-400">{c.license || "—"}</td>
-                        <td className="py-2 font-mono text-slate-400 truncate max-w-xs">{c.purl}</td>
+                        <td className="py-2 font-mono text-slate-400 truncate max-w-xs">{c.versionUnresolved ? "Not exported" : c.purl}</td>
                       </tr>
                     ))}
                   </tbody>

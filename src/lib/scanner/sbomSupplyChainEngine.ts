@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { lookupCisaKevOffline } from "./cisaKevCatalog";
+import { emptyOsvEvidence, queryOsvEvidence, type OsvEvidence } from "./osvEvidence";
 
 export type SupplyChainSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 export type SbomEcosystem = "npm" | "pypi" | "go";
@@ -13,6 +14,7 @@ export interface SbomComponent {
   scope: "required" | "optional";
   license?: string;
   direct: boolean;
+  versionUnresolved?: boolean;
 }
 
 export interface SupplyChainVulnerability {
@@ -78,9 +80,10 @@ export interface SupplyChainAuditResult {
     highCount: number;
     mediumCount: number;
     lowCount: number;
-    owaspA06Status: "PASS" | "WARN" | "FAIL";
+    owaspA06Status: "NOT_ASSESSED" | "WARN" | "FAIL";
     osvLiveQueried: boolean;
   };
+  osvEvidence: OsvEvidence;
   components: SbomComponent[];
   vulnerabilities: SupplyChainVulnerability[];
   cyclonedxSbom: CycloneDxSbom;
@@ -309,11 +312,6 @@ const ADVISORIES_BY_ECOSYSTEM: Record<SbomEcosystem, KnownAdvisory[]> = {
   go: KNOWN_GO_ADVISORIES,
 };
 
-const OSV_ECOSYSTEM_NAME: Record<SbomEcosystem, string> = {
-  npm: "npm",
-  pypi: "PyPI",
-  go: "Go",
-};
 
 /**
  * Normalizes a semver string (stripping ^, ~, >=, v) into [major, minor, patch].
@@ -363,11 +361,12 @@ export function extractPypiComponents(requirementsTxt: string): SbomComponent[] 
     const line = rawLine.split("#")[0]?.trim() || "";
     if (!line || line.startsWith("-")) continue;
 
-    const match = /^([A-Za-z0-9_.-]+)(?:\[[^\]]+\])?\s*(?:==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9.*+-]+)?/.exec(line);
+    const match = /^([A-Za-z0-9_.-]+)(?:\[[^\]]+\])?\s*(==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9.*+-]+)?/.exec(line);
     if (!match) continue;
     const name = match[1].toLowerCase();
-    const version = (match[2] || "0.0.0").split(",")[0]?.trim() || "0.0.0";
-    const key = `${name}@${version}`;
+    const version = (match[3] || "0.0.0").split(",")[0]?.trim() || "0.0.0";
+    const versionUnresolved = match[2] !== "==" || version.includes("*") || match[0].length !== line.length;
+    const key = `${name}@${version}:${versionUnresolved}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -377,6 +376,7 @@ export function extractPypiComponents(requirementsTxt: string): SbomComponent[] 
       purl: buildPurl(name, version, "pypi"),
       scope: "required",
       direct: true,
+      versionUnresolved,
     });
   }
 
@@ -440,7 +440,8 @@ function addOrMergeComponent(
 ) {
   if (!name || !version) return;
   const cleanVer = version.trim().replace(/^[v^~>=<\s]+/, "") || version.trim();
-  const key = `${name}@${cleanVer}`;
+  const versionUnresolved = !/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version.trim());
+  const key = `${name}@${cleanVer}:${versionUnresolved}`;
   const existing = map.get(key);
   if (existing) {
     existing.direct = existing.direct || opts.direct;
@@ -454,6 +455,7 @@ function addOrMergeComponent(
     scope: opts.scope,
     license: opts.license,
     direct: opts.direct,
+    versionUnresolved,
   });
 }
 
@@ -550,68 +552,6 @@ export function extractNpmComponents(
   return Array.from(componentMap.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function queryOsvBatch(
-  components: SbomComponent[],
-  ecosystem: SbomEcosystem = "npm"
-): Promise<{
-  queried: boolean;
-  findings: SupplyChainVulnerability[];
-}> {
-  if (components.length === 0) return { queried: false, findings: [] };
-  const sample = components.slice(0, 80);
-  const osvEcosystem = OSV_ECOSYSTEM_NAME[ecosystem];
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
-  try {
-    const res = await fetch("https://api.osv.dev/v1/querybatch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        queries: sample.map((c) => ({
-          package: { name: c.name, ecosystem: osvEcosystem },
-          version: ecosystem === "go" ? `v${c.version}` : c.version,
-        })),
-      }),
-    });
-    if (!res.ok) return { queried: false, findings: [] };
-    const data = (await res.json()) as {
-      results?: Array<{ vulns?: Array<{ id: string; modified?: string }> }>;
-    };
-    const findings: SupplyChainVulnerability[] = [];
-    const buildOsvUpgrade = (pkg: string) => {
-      if (ecosystem === "pypi") return `pip install --upgrade ${pkg}`;
-      if (ecosystem === "go") return `go get -u ${pkg}`;
-      return `npm update ${pkg}`;
-    };
-    (data.results || []).forEach((entry, idx) => {
-      const comp = sample[idx];
-      if (!comp || !entry.vulns?.length) return;
-      for (const v of entry.vulns.slice(0, 3)) {
-        findings.push({
-          id: `${comp.name}-${v.id}`,
-          cveId: v.id,
-          packageName: comp.name,
-          installedVersion: comp.version,
-          fixedVersion: "Check OSV Advisory",
-          severity: "HIGH",
-          cvssScore: 7.5,
-          cweId: "CWE-1104",
-          title: `${v.id} in ${comp.name}@${comp.version}`,
-          description: `Live OSV.dev advisory ${v.id} affects ${comp.name} version ${comp.version}.`,
-          upgradeCommand: buildOsvUpgrade(comp.name),
-          source: "OSV_LIVE",
-        });
-      }
-    });
-    return { queried: true, findings };
-  } catch {
-    return { queried: false, findings: [] };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 function parseCweNumber(cweId: string): number {
   const digits = cweId.replaceAll(/\D/g, "");
   return digits ? Number.parseInt(digits, 10) : 1104;
@@ -631,15 +571,15 @@ function matchOfflineSupplyChainAdvisories(
   const advisories = ADVISORIES_BY_ECOSYSTEM[ecosystem];
 
   for (const comp of components) {
-    if (comp.version === "0.0.0") continue;
+    if (comp.versionUnresolved || comp.version === "0.0.0") continue;
     for (const adv of advisories) {
       if (comp.name !== adv.packageName) continue;
       const affected = adv.isAffected
         ? adv.isAffected(comp.version)
         : compareSemver(comp.version, adv.fixedVersion) < 0;
       if (!affected) continue;
-      vulnMap.set(`${comp.name}:${adv.cveId}`, {
-        id: `${comp.name}-${adv.cveId}`,
+      vulnMap.set(`${comp.purl}:${adv.cveId}`, {
+        id: `${comp.purl}-${adv.cveId}`,
         cveId: adv.cveId,
         packageName: comp.name,
         installedVersion: comp.version,
@@ -687,18 +627,11 @@ export async function auditSupplyChain(params: {
 
   const vulnMap = matchOfflineSupplyChainAdvisories(components, ecosystem);
 
-  // 2. Optional live OSV.dev enrichment
-  let osvLiveQueried = false;
-  if (params.liveOsvLookup) {
-    const osv = await queryOsvBatch(components, ecosystem);
-    osvLiveQueried = osv.queried;
-    for (const f of osv.findings) {
-      const key = `${f.packageName}:${f.cveId}`;
-      if (!vulnMap.has(key)) {
-        vulnMap.set(key, f);
-      }
-    }
-  }
+  // Batch identifiers are separate references, not rated vulnerabilities.
+  const osvEvidence = params.liveOsvLookup
+    ? await queryOsvEvidence(components, ecosystem)
+    : emptyOsvEvidence(components.length);
+  const osvLiveQueried = osvEvidence.status === "RETURNED" || osvEvidence.status === "PARTIAL";
 
   const vulnerabilities = Array.from(vulnMap.values())
     .map((v) => {
@@ -710,9 +643,9 @@ export async function auditSupplyChain(params: {
   const highCount = vulnerabilities.filter((v) => v.severity === "HIGH").length;
   const mediumCount = vulnerabilities.filter((v) => v.severity === "MEDIUM").length;
   const lowCount = vulnerabilities.filter((v) => v.severity === "LOW").length;
-  const vulnerableComponents = new Set(vulnerabilities.map((v) => v.packageName)).size;
+  const vulnerableComponents = new Set(vulnerabilities.map((v) => `${v.packageName}@${v.installedVersion}`)).size;
 
-  let owaspA06Status: "PASS" | "WARN" | "FAIL" = "PASS";
+  let owaspA06Status: "NOT_ASSESSED" | "WARN" | "FAIL" = "NOT_ASSESSED";
   if (criticalCount > 0 || highCount > 0) owaspA06Status = "FAIL";
   else if (vulnerabilities.length > 0) owaspA06Status = "WARN";
 
@@ -727,7 +660,7 @@ export async function auditSupplyChain(params: {
       tools: [{ vendor: "Veydris", name: "veydris-supply-chain-scanner", version: "1.0.0" }],
       component: { type: "application", name: projectName, version: projectVersion },
     },
-    components: components.map((c) => ({
+    components: components.filter(c => !c.versionUnresolved).map((c) => ({
       type: "library",
       "bom-ref": c.purl,
       name: c.name,
@@ -765,6 +698,7 @@ export async function auditSupplyChain(params: {
       owaspA06Status,
       osvLiveQueried,
     },
+    osvEvidence,
     components,
     vulnerabilities,
     cyclonedxSbom,

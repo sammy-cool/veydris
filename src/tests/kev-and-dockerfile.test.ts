@@ -78,7 +78,7 @@ describe("CISA KEV Intelligence & CIS Dockerfile Security Analyzer", () => {
     expect(docIssues).toEqual([]);
 
     const sbom = await auditWorkspaceDependencies(process.cwd(), false);
-    expect(sbom.summary.owaspA06Status).toBe("PASS");
+    expect(sbom.summary.owaspA06Status).toBe("NOT_ASSESSED");
     expect(sbom.summary.totalVulnerabilities).toBe(0);
   });
 });

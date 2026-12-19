@@ -334,7 +334,7 @@ export async function GET() {
       "/api/supply-chain": {
         get: {
           summary: "Audit Workspace Dependencies & Export CycloneDX v1.5 SBOM",
-          description: "Audits package.json and package-lock.json against CVE advisories and returns OWASP A06 status + CycloneDX 1.5 JSON SBOM.",
+          description: "Inspects server manifests using the limited offline matrix; live lookup is rejected on GET. No matches do not establish compliance.",
           tags: ["Supply Chain"],
           responses: {
             "200": { description: "Supply chain audit summary, components, CVEs, and CycloneDX SBOM" },
@@ -343,7 +343,7 @@ export async function GET() {
         },
         post: {
           summary: "Audit Custom Manifest JSON (OWASP A06)",
-          description: "Audits a custom package.json/lockfile payload with optional live OSV.dev lookup.",
+          description: "Inspects caller-supplied manifests. Explicit live OSV lookup sends package names and versions to OSV.dev and returns separate bounded advisory references without inferred CVSS or fixed versions.",
           tags: ["Supply Chain"],
           responses: {
             "200": { description: "Custom supply chain audit result and CycloneDX v1.5 SBOM" },

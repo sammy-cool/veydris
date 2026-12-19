@@ -55,7 +55,7 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 
 ### 3b. Polyglot SBOM & Supply Chain Security (legacy OWASP 2021 A06 mapping)
 - **CycloneDX v1.5 SBOM Generator**: Extracts dependencies across **Node.js (`package.json`/`package-lock.json` → `pkg:npm/...`)**, **Python (`requirements.txt` → `pkg:pypi/...`)**, and **Go (`go.mod` → `pkg:golang/...`)** and exports valid `.cdx.json` SBOMs.
-- **CVE, CISA KEV & Advisory Auditing**: Audits dependencies against the offline CVE matrix + optional live **OSV.dev** batch lookup (`/api/supply-chain`), flags **CISA Known Exploited Vulnerabilities (KEV)**, and supports 1-click backlog promotion.
+- **CVE, CISA KEV & Advisory Auditing**: Inspects a limited offline advisory matrix; explicit custom manifest submissions may send package names and versions to **OSV.dev** for separate advisory references. Bundled **CISA KEV** references are not a current catalog guarantee. No matches do not establish compliance or deployed dependency safety.
 
 ### 4. Visual Attack Surface & Exploit Topology Graph
 - **Interactive Blast Radius Topology**: Visualizes the complete 4-tier threat graph (`Subdomain` → `Exposed Port` → `Detected CVE / CWE` → `Data Asset Impact`).
