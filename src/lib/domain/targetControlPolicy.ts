@@ -36,7 +36,8 @@ export function controlDnsAllowed(host: string, configured: string | undefined):
 export function controlState(challenge: ControlChallenge, scope: ControlScope, now = new Date()) {
   if (challenge.revokedAt) return "REVOKED";
   if (challenge.workspaceId !== scope.workspaceId || challenge.targetId !== scope.targetId || challenge.url !== scope.url || challenge.environment !== scope.environment) return "STALE_SCOPE";
-  if (now < challenge.issuedAt || now >= challenge.expiresAt) return "EXPIRED";
+  if (!(+challenge.issuedAt <= +now && +now < +challenge.expiresAt && +challenge.expiresAt - +challenge.issuedAt <= CONTROL_TTL_MS)) return "EXPIRED";
+  if (challenge.observedAt && !(+challenge.issuedAt <= +challenge.observedAt && +challenge.observedAt <= +now)) return "INVALID_OBSERVATION";
   return challenge.observedAt ? "DNS_CONTROL_OBSERVED" : "PENDING";
 }
 

@@ -149,6 +149,25 @@ export async function GET() {
           responses: { "200": { description: "Observation or revocation recorded" }, "201": { description: "Challenge issued" }, "400": { description: "Invalid input" }, "403": { description: "Session or origin rejected" }, "404": { description: "Target not found" }, "409": { description: "Challenge unavailable, stale, not observed or DNS check disabled" }, "429": { description: "Rate limit" }, "503": { description: "DNS observation unavailable" } },
         },
       },
+      "/api/targets/consent": {
+        get: {
+          summary: "Read target consent reference review",
+          description: "Current persisted administrator session only. Returns a versioned human attestation, not ownership, consent verification or execution permission.",
+          tags: ["Attack Surface Management"],
+          security: [{ cookieAuth: [] }],
+          parameters: [{ name: "targetId", in: "query", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Current reference record or NOT_RECORDED; private/no-store" }, "403": { description: "Administrator session required" }, "404": { description: "Target not found" } },
+        },
+        post: {
+          summary: "Submit, independently review or revoke consent references",
+          description: "Same-origin persisted admin only. Echo current expectedUrl and expectedEnvironment for every action. Submit with expectedVersion (null for a new record), non-secret owner/approval references, UTC expiry date and explicit confirmed=true. Review requires a different admin, current version and confirmed=true. Revoke requires current version. No action grants execution.",
+          tags: ["Attack Surface Management"],
+          security: [{ cookieAuth: [] }],
+          parameters: [{ name: "targetId", in: "query", required: true, schema: { type: "string" } }],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["action", "expectedVersion", "expectedUrl", "expectedEnvironment"], properties: { expectedUrl: { type: "string", maxLength: 2048 }, expectedEnvironment: { type: "string", maxLength: 80 }, action: { type: "string", enum: ["submit", "review", "revoke"] }, expectedVersion: { type: "string", nullable: true }, ownerReference: { type: "string", maxLength: 120 }, approvalReference: { type: "string", maxLength: 120 }, expiresOnUtc: { type: "string", format: "date" }, confirmed: { type: "boolean" } } } } } },
+          responses: { "200": { description: "Reference action recorded" }, "400": { description: "Invalid input" }, "403": { description: "Session or origin rejected" }, "404": { description: "Target not found" }, "408": { description: "Body deadline" }, "409": { description: "Stale version, scope, expiry or self-review" }, "413": { description: "Body exceeds 4 KiB" }, "415": { description: "Expected JSON" }, "429": { description: "Rate limit" } },
+        },
+      },
       "/api/scans": {
         get: {
           summary: "List Recent Scan Jobs",

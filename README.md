@@ -199,6 +199,7 @@ Application-level Sonar connection tests, configuration changes, synchronization
 ### Coverage and SonarQube
 
 - `npm run test:coverage` reports Vitest coverage for application source under `src/`, including pages, components and untested files. Playwright browser coverage and executable scripts outside `src/` are not measured by this report.
+- `npm run verify:release` runs the entire local verification sequence followed by strict release coverage. A successful `verify:all` alone does not establish strict coverage.
 - `npm run test:coverage:release` requires 100% lines, statements, branches and functions in that scope. The tagged GitHub Release workflow blocks publication if this check fails. Ordinary CI reports coverage without claiming the target has been reached.
 - To enable SonarQube Server analysis on main-branch pushes, create project `veydris-core` on a reachable server, set repository variable `SONAR_HOST_URL` and repository secret `SONAR_TOKEN`. Configure the server quality profile and quality gate. Analysis waits for the gate result; without the URL it is skipped. SonarJS lint is not a substitute for server analysis.
 

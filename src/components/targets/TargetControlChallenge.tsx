@@ -20,6 +20,7 @@ const statusLabels: Record<string, string> = {
   REVOKED: "Revoked",
   EXPIRED: "Expired",
   STALE_SCOPE: "Target scope changed",
+  INVALID_OBSERVATION: "Invalid observation timestamp",
 };
 
 export function TargetControlChallenge({ targetId }: Readonly<{ targetId: string }>) {

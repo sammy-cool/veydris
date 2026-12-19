@@ -82,7 +82,8 @@ export function checkRateLimit(
 export async function checkPersistentRateLimit(
   identifier: string,
   maxRequests: number = RATE_LIMIT_CONSTANTS.DEFAULT_MAX_REQUESTS,
-  windowMs: number = RATE_LIMIT_CONSTANTS.DEFAULT_WINDOW_MS
+  windowMs: number = RATE_LIMIT_CONSTANTS.DEFAULT_WINDOW_MS,
+  options: { failClosed?: boolean } = {}
 ): Promise<RateLimitResult> {
   const now = new Date();
   const resetTime = new Date(now.getTime() + windowMs);
@@ -120,6 +121,8 @@ export async function checkPersistentRateLimit(
       };
     });
   } catch {
+    // Sensitive mutations require the shared limiter, not a process-local fallback.
+    if (options.failClosed) throw new Error("Persistent rate limiter unavailable.");
     // Graceful fallback to fast in-memory rate limiter if database is busy
     return checkRateLimit(identifier, maxRequests, windowMs);
   }

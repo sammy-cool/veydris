@@ -52,6 +52,7 @@ model Target {
   complianceAudits ComplianceAudit[]
   codeAnalyses    CodeAnalysis[]
   controlChallenge TargetControlChallenge?
+  consentRecord TargetConsentRecord?
 
   @@unique([workspaceId, url])
   @@index([workspaceId])
@@ -71,6 +72,26 @@ model TargetControlChallenge {
   expiresAt   DateTime
   observedAt  DateTime?
   revokedAt   DateTime?
+
+  @@index([workspaceId])
+}
+
+// Reviewer attestations only, not a live execution grant.
+model TargetConsentRecord {
+  targetId          String   @id
+  target            Target   @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  workspaceId       String
+  url               String
+  environment       String
+  version           String
+  ownerReference    String
+  approvalReference String
+  submittedBy       String
+  submittedAt       DateTime
+  expiresAt         DateTime
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  revokedAt         DateTime?
 
   @@index([workspaceId])
 }

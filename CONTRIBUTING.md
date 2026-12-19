@@ -23,9 +23,9 @@ npx playwright install chromium
 npm run verify:all
 ```
 
-Report actual results and any skipped checks. Include regression tests for behavior changes, and update documentation and API contracts when applicable. The strict release coverage gate is `npm run test:coverage:release`; ordinary CI reports coverage separately.
+Report actual results and any skipped checks. Include regression tests for behavior changes, and update documentation and API contracts when applicable. For local release acceptance, use `npm run verify:release` (full verification followed by strict release coverage). Ordinary CI reports coverage separately.
 
-`verify:all` checks that the test toolchain loads and generates Prisma Client before running tests. Database schema initialization remains explicit. For installation failures, missing native bindings, a deleted lockfile, or Windows recovery commands, see [Dependency recovery](docs/DEPENDENCY_RECOVERY.md).
+`verify:all` checks the toolchain, audits dependencies and provisions separate temporary verification databases. The wrapper generates Prisma Client, initializes the schema and cleans up the temporary database; do not manually push the schema to your development database for tests. For installation failures, missing native bindings, a deleted lockfile, or Windows recovery commands, see [Dependency recovery](docs/DEPENDENCY_RECOVERY.md).
 
 ## Engineering standards
 

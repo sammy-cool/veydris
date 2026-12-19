@@ -48,7 +48,7 @@ async function checkDns(req: Request, ctx: Context) {
   const challenge = await readControlChallenge(ctx.scope);
   if (!challenge || controlState(challenge, ctx.scope) !== "PENDING") return reply({ error: "A current pending challenge is required." }, 409);
   if (controlHostname(ctx.scope.url) !== challenge.hostname || !controlDnsAllowed(challenge.hostname, allowlist())) return reply({ error: "DNS observation is not enabled for this hostname." }, 409);
-  const quota = await checkPersistentRateLimit(`target-control:${ctx.scope.workspaceId}`, 5, 60_000);
+  const quota = await checkPersistentRateLimit(`target-control:${ctx.scope.workspaceId}`, 5, 60_000, { failClosed: true });
   if (!quota.allowed) return reply({ error: "Too many verification requests. Try again later." }, 429);
   let matched: boolean;
   try {
@@ -73,7 +73,7 @@ export async function POST(req: Request) {
     if (action === "check") return await checkDns(req, ctx);
     if (action === "issue") {
       try { controlHostname(ctx.scope.url); } catch { return reply({ error: "A supported HTTPS DNS hostname is required." }, 400); }
-      const quota = await checkPersistentRateLimit(`target-control-mutation:${ctx.scope.workspaceId}`, 10, 60_000);
+      const quota = await checkPersistentRateLimit(`target-control-mutation:${ctx.scope.workspaceId}`, 10, 60_000, { failClosed: true });
       if (!quota.allowed) return reply({ error: "Too many requests. Try again later." }, 429);
       return reply(controlView(await issueControlChallenge(ctx.scope, ctx.actor), ctx.scope, allowlist()), 201);
     }

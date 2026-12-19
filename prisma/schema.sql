@@ -55,6 +55,24 @@ CREATE TABLE IF NOT EXISTS "TargetControlChallenge" (
 );
 
 -- CreateTable
+CREATE TABLE IF NOT EXISTS "TargetConsentRecord" (
+    "targetId" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL,
+    "url" TEXT NOT NULL,
+    "environment" TEXT NOT NULL,
+    "version" TEXT NOT NULL,
+    "ownerReference" TEXT NOT NULL,
+    "approvalReference" TEXT NOT NULL,
+    "submittedBy" TEXT NOT NULL,
+    "submittedAt" DATETIME NOT NULL,
+    "expiresAt" DATETIME NOT NULL,
+    "reviewedBy" TEXT,
+    "reviewedAt" DATETIME,
+    "revokedAt" DATETIME,
+    CONSTRAINT "TargetConsentRecord_targetId_fkey" FOREIGN KEY ("targetId") REFERENCES "Target" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE IF NOT EXISTS "ScanJob" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "targetId" TEXT NOT NULL,
@@ -306,3 +324,5 @@ DROP INDEX IF EXISTS "SonarConfig_workspaceId_idx";
 CREATE UNIQUE INDEX IF NOT EXISTS "SonarConfig_workspaceId_key" ON "SonarConfig"("workspaceId");
 
 CREATE INDEX IF NOT EXISTS "TargetControlChallenge_workspaceId_idx" ON "TargetControlChallenge"("workspaceId");
+
+CREATE INDEX IF NOT EXISTS "TargetConsentRecord_workspaceId_idx" ON "TargetConsentRecord"("workspaceId");

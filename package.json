@@ -36,6 +36,7 @@
     "test:e2e": "node scripts/verification-runner.mjs e2e",
     "verify": "npm run doctor && npm run test:smoke && npm run test:coverage && npm run typecheck && npm run lint && npm run scan:self && npm run build:verification",
     "verify:all": "npm run audit:dependencies && npm run verify && npm run test:e2e",
+    "verify:release": "npm run verify:all && npm run test:coverage:release",
     "audit:dependencies": "npm audit --audit-level=info",
     "setup": "prisma generate && npm run db:sync && git config core.hooksPath .githooks",
     "scan:self": "node bin/veydris.mjs sast --dir src --format table --fail-on BLOCKER",
