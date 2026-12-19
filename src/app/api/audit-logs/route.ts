@@ -8,7 +8,7 @@ export const GET = withApiHandler(
 
     const logs = await getRecentAuditLogs(limit, ctx.auth?.workspaceId);
 
-    return apiSuccess(
+    const response = apiSuccess(
       {
         success: true,
         count: logs.length,
@@ -32,6 +32,8 @@ export const GET = withApiHandler(
       200,
       ctx.requestId
     );
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   },
   {
     allowedRoles: ["ADMIN", "AUDITOR"],

@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enforceRbac } from "@/lib/auth/rbac";
-import { recordAuditEvent } from "@/lib/audit/auditLogger";
-import { parseJsonBody, isPrismaNotFoundError, apiError } from "@/lib/api/apiResponse";
+import { allowsGovernanceMutation, keyRoleLabel } from "@/lib/auth/governancePolicy";
+import { parseJsonBody, apiError } from "@/lib/api/apiResponse";
 import {
   listApiKeys,
   createApiKeyRecord,
   deleteApiKeyById,
 } from "@/lib/repositories/settingsRepository";
 import crypto from "node:crypto";
+
+const reply = (data: unknown, init: { status?: number } = {}) => NextResponse.json(data, { ...init, headers: { "Cache-Control": "private, no-store" } });
 
 const createApiKeySchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -29,7 +31,7 @@ export async function GET(req: Request) {
       id: k.id,
       name: k.name,
       prefix: k.prefix,
-      role: k.role || "OPERATOR",
+      role: keyRoleLabel(k.role),
       expiresAt: k.expiresAt ? k.expiresAt.toISOString() : null,
       isExpired: Boolean(k.expiresAt && k.expiresAt.getTime() <= Date.now()),
       createdAt: k.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
@@ -38,9 +40,9 @@ export async function GET(req: Request) {
         : "Never",
     }));
 
-    return NextResponse.json(mapped);
+    return reply(mapped);
   } catch {
-    return NextResponse.json(
+    return reply(
       { error: "Failed to fetch API keys" },
       { status: 500 }
     );
@@ -54,7 +56,8 @@ export async function POST(req: Request) {
       return rbac.errorResponse!;
     }
 
-    const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
+    if (!allowsGovernanceMutation(req, rbac.auth.source)) return reply({ error: "Administrator session required for key changes" }, { status: 403 });
+    const parsedBody = await parseJsonBody<Record<string, unknown>>(req, undefined, 4096);
     if (!parsedBody.ok) return parsedBody.response;
     const parsed = createApiKeySchema.safeParse(parsedBody.data);
     if (!parsed.success) {
@@ -71,7 +74,7 @@ export async function POST(req: Request) {
       : null;
 
     // Generate random secure token
-    const randomBytes = crypto.randomBytes(16).toString("hex");
+    const randomBytes = crypto.randomBytes(32).toString("hex");
     const prefix = `vyd_${randomBytes.slice(0, 8)}...`;
     const fullToken = `vyd_${randomBytes}`;
     const keyHash = crypto.createHash("sha256").update(fullToken).digest("hex");
@@ -83,23 +86,9 @@ export async function POST(req: Request) {
       keyHash,
       role,
       expiresAt,
-    });
+    }, rbac.auth.userEmail || "Admin");
 
-    await recordAuditEvent({
-      workspaceId: rbac.auth.workspaceId,
-      actor: rbac.auth.userEmail || "Admin",
-      action: "API_KEY_CREATED",
-      severity: "WARNING",
-      details: {
-        keyId: created.id,
-        name: created.name,
-        prefix: created.prefix,
-        role: created.role,
-        expiresAt: created.expiresAt?.toISOString() || "never",
-      },
-    });
-
-    return NextResponse.json(
+    return reply(
       {
         id: created.id,
         name: created.name,
@@ -124,28 +113,20 @@ export async function DELETE(req: Request) {
       return rbac.errorResponse!;
     }
 
+    if (!allowsGovernanceMutation(req, rbac.auth.source)) return reply({ error: "Administrator session required for key changes" }, { status: 403 });
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
 
     if (!id) {
-      return NextResponse.json({ error: "Key id required" }, { status: 400 });
+      return reply({ error: "Key id required" }, { status: 400 });
     }
 
-    await deleteApiKeyById(id, rbac.auth.workspaceId);
-
-    await recordAuditEvent({
-      workspaceId: rbac.auth.workspaceId,
-      actor: rbac.auth.userEmail || "Admin",
-      action: "API_KEY_REVOKED",
-      severity: "WARNING",
-      details: { keyId: id },
-    });
-
-    return NextResponse.json({ success: true, message: "API token revoked" });
-  } catch (error: unknown) {
-    if (isPrismaNotFoundError(error)) {
-      return apiError("API key not found", 404);
+    if (!await deleteApiKeyById(id, rbac.auth.workspaceId, rbac.auth.userEmail || "Admin")) {
+      return reply({ error: "API key not found" }, { status: 404 });
     }
+
+    return reply({ success: true, message: "API token revoked" });
+  } catch {
     return apiError("Failed to revoke key", 500);
   }
 }

@@ -2,44 +2,42 @@ import { prisma } from "@/lib/db/prisma";
 import { AUTH_CONSTANTS } from "@/constants";
 import { DEFAULT_ENTERPRISE_RULES } from "@/lib/scanner/customRulesDefaults";
 
-export async function listApiKeys(workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID) {
+export async function listApiKeys(workspaceId: string) {
   return prisma.apiKey.findMany({
     where: { workspaceId },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, name: true, prefix: true, role: true, expiresAt: true, createdAt: true, lastUsedAt: true },
   });
 }
 
 export async function createApiKeyRecord(data: {
-  workspaceId?: string;
+  workspaceId: string;
   name: string;
   prefix: string;
   keyHash: string;
-  role?: "ADMIN" | "OPERATOR" | "AUDITOR";
-  expiresAt?: Date | null;
-}) {
-  return prisma.apiKey.create({
-    data: {
-      workspaceId: data.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID,
-      name: data.name,
-      prefix: data.prefix,
-      keyHash: data.keyHash,
-      role: data.role || "OPERATOR",
-      expiresAt: data.expiresAt ?? null,
-    },
+  role: "ADMIN" | "OPERATOR" | "AUDITOR";
+  expiresAt: Date | null;
+}, actor: string) {
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.apiKey.create({ data });
+    await tx.auditLog.create({ data: {
+      workspaceId: data.workspaceId, actor, action: "API_KEY_CREATED", severity: "WARNING",
+      details: JSON.stringify({ keyId: created.id, role: created.role, expiresAt: created.expiresAt }),
+    } });
+    return created;
   });
 }
 
-export async function deleteApiKeyById(
-  id: string,
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
-) {
-  const result = await prisma.apiKey.deleteMany({
-    where: { id, workspaceId },
+export async function deleteApiKeyById(id: string, workspaceId: string, actor: string) {
+  return prisma.$transaction(async (tx) => {
+    const result = await tx.apiKey.deleteMany({ where: { id, workspaceId } });
+    if (result.count !== 1) return false;
+    await tx.auditLog.create({ data: {
+      workspaceId, actor, action: "API_KEY_REVOKED", severity: "WARNING",
+      details: JSON.stringify({ keyId: id }),
+    } });
+    return true;
   });
-  if (result.count === 0) {
-    throw new Error("API key not found in workspace");
-  }
-  return result;
 }
 
 export async function ensureDefaultCustomRules(

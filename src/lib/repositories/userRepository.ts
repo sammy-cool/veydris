@@ -3,6 +3,7 @@ import { AUTH_CONSTANTS } from "@/constants";
 import { hashPassword } from "@/lib/auth/password";
 import { generateOneTimeResetToken, hashOneTimeToken } from "@/lib/auth/recovery";
 import crypto from "node:crypto";
+import { memberChangeAllowed, type MemberChange } from "@/lib/auth/governancePolicy";
 
 export async function countUsers(): Promise<number> {
   return prisma.user.count();
@@ -32,11 +33,17 @@ export async function findUserTwoFactorAuthState(email: string) {
   });
 }
 
-export async function updateWorkspaceName(workspaceId: string, name: string) {
-  return prisma.workspace.update({
-    where: { id: workspaceId },
-    data: { name: name.trim() },
-    select: { id: true, name: true, slug: true, plan: true },
+export async function updateWorkspaceName(workspaceId: string, name: string, actor: string) {
+  return prisma.$transaction(async (tx) => {
+    const workspace = await tx.workspace.update({
+      where: { id: workspaceId }, data: { name: name.trim() },
+      select: { id: true, name: true, slug: true, plan: true },
+    });
+    await tx.auditLog.create({ data: {
+      workspaceId, actor, action: "WORKSPACE_PROFILE_UPDATED", severity: "INFO",
+      details: JSON.stringify({ workspaceName: workspace.name }),
+    } });
+    return workspace;
   });
 }
 
@@ -289,6 +296,7 @@ export async function provisionInvitedUserAtomic(params: {
   name: string;
   role: "ADMIN" | "OPERATOR" | "AUDITOR";
   ttlHours?: number;
+  auditActor?: string;
 }) {
   const normalizedEmail = params.email.toLowerCase().trim();
   const targetWorkspaceId = params.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
@@ -335,6 +343,10 @@ export async function provisionInvitedUserAtomic(params: {
       },
     });
 
+    if (params.auditActor) await tx.auditLog.create({ data: {
+      workspaceId: targetWorkspaceId, actor: params.auditActor, action: "RBAC_USER_PROVISIONED", severity: "WARNING",
+      details: JSON.stringify({ userId: user.id, role: user.role }),
+    } });
     return { conflict: false as const, user, rawToken, expiresAt };
   });
 }
@@ -342,15 +354,25 @@ export async function provisionInvitedUserAtomic(params: {
 export async function createPasswordResetTokenRecord(
   userId: string,
   purpose: "INVITE" | "RESET" = "RESET",
-  ttlMinutes = 15
+  ttlMinutes = 15,
+  audit?: { workspaceId: string; actor: string }
 ) {
   const { rawToken, tokenHash } = generateOneTimeResetToken();
   const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
 
   await prisma.$transaction(async (tx) => {
+    if (audit) {
+      const member = await tx.user.findFirst({ where: { id: userId, workspaceId: audit.workspaceId, disabled: false }, select: { id: true } });
+      if (!member) throw new Error("User not found in active workspace");
+      await tx.auditLog.create({ data: {
+        workspaceId: audit.workspaceId, actor: audit.actor, action: "PASSWORD_RESET_LINK_ISSUED", severity: "WARNING",
+        details: JSON.stringify({ userId }),
+      } });
+    }
     await tx.passwordResetToken.deleteMany({
       where: {
-        OR: [{ userId, usedAt: null }, { expiresAt: { lt: new Date() } }],
+        userId,
+        OR: [{ usedAt: null }, { expiresAt: { lt: new Date() } }],
       },
     });
 
@@ -425,51 +447,56 @@ export async function consumePasswordResetTokenAndSetPassword(
   });
 }
 
-export async function updateWorkspaceUserRole(
-  userId: string,
-  role: "ADMIN" | "OPERATOR" | "AUDITOR"
+/** Read, last-admin guard, scoped mutation and audit share one transaction. */
+export async function mutateWorkspaceMember(params: {
+  workspaceId: string; userId: string; actor: string; actorId?: string; change: MemberChange;
+}) {
+  const { workspaceId, userId, actor, actorId, change } = params;
+  return prisma.$transaction(async (tx) => {
+    if (actorId && !await tx.user.findFirst({ where: { id: actorId, workspaceId, role: "ADMIN", disabled: false }, select: { id: true } })) return "DENIED" as const;
+    const member = await tx.user.findFirst({ where: { id: userId, workspaceId }, select: { id: true, email: true, role: true, disabled: true, tokenVersion: true } });
+    if (!member) return "MISSING" as const;
+    const otherAdmins = await tx.user.count({ where: { workspaceId, role: "ADMIN", disabled: false, id: { not: userId } } });
+    const self = actorId === userId || actor.toLowerCase() === member.email.toLowerCase();
+    if (!memberChangeAllowed(member, change, self, otherAdmins)) return "DENIED" as const;
+    const where = { id: userId, workspaceId, role: member.role, disabled: member.disabled, tokenVersion: member.tokenVersion };
+    const mutation = await applyMemberChange(tx, where, member, change);
+    if (mutation === null) return "OK" as const;
+    if (mutation.count !== 1) return "STALE" as const;
+    await tx.auditLog.create({ data: {
+      workspaceId, actor, action: memberAuditAction(member, change), severity: "WARNING",
+      details: JSON.stringify({ userId, previousRole: member.role, previouslyDisabled: member.disabled, change }),
+    } });
+    return "OK" as const;
+  });
+}
+
+function memberAuditAction(member: { disabled: boolean }, change: MemberChange): string {
+  switch (change.kind) {
+    case "role": return "RBAC_ROLE_UPDATED";
+    case "disabled": return (change.disabled ?? !member.disabled) ? "RBAC_USER_SUSPENDED" : "RBAC_USER_REACTIVATED";
+    case "revoke": return "USER_SESSIONS_REVOKED";
+    case "delete": return "RBAC_USER_DELETED";
+  }
+}
+
+async function applyMemberChange(
+  tx: Pick<typeof prisma, "user">,
+  where: { id: string; workspaceId: string; role: string; disabled: boolean; tokenVersion: number },
+  member: { role: string; disabled: boolean }, change: MemberChange
 ) {
-  return prisma.user.update({
-    where: { id: userId },
-    data: {
-      role,
-      tokenVersion: { increment: 1 },
-    },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      role: true,
-      totpEnabled: true,
-      disabled: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-  });
-}
-
-export async function setWorkspaceUserDisabled(userId: string, disabled: boolean) {
-  return prisma.user.update({
-    where: { id: userId },
-    data: {
-      disabled,
-      tokenVersion: { increment: 1 },
-    },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      role: true,
-      totpEnabled: true,
-      disabled: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-  });
-}
-
-export async function deleteWorkspaceUserById(userId: string) {
-  return prisma.user.delete({ where: { id: userId } });
+  switch (change.kind) {
+    case "delete": return tx.user.deleteMany({ where });
+    case "role":
+      if (member.role === change.role) return null;
+      return tx.user.updateMany({ where, data: { role: change.role, tokenVersion: { increment: 1 } } });
+    case "disabled": {
+      const disabled = change.disabled ?? !member.disabled;
+      if (member.disabled === disabled) return null;
+      return tx.user.updateMany({ where, data: { disabled, tokenVersion: { increment: 1 } } });
+    }
+    case "revoke": return tx.user.updateMany({ where, data: { tokenVersion: { increment: 1 } } });
+  }
 }
 
 export async function resetAdminViaCli(params: {

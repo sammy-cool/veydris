@@ -440,7 +440,7 @@ export async function GET() {
         get: { summary: "Executive Posture Telemetry", description: "Aggregates target counts, open severities, posture timeline trends, recent scans, and code quality KPIs.", tags: ["System"], responses: { "200": { description: "Dashboard metrics snapshot" } } },
       },
       "/api/audit-logs": {
-        get: { summary: "Read Immutable Audit Trail", description: "Returns chronological workspace security and RBAC audit events (ADMIN & AUDITOR).", tags: ["System"], responses: { "200": { description: "Audit log records" } } },
+        get: { summary: "Read Workspace Audit Records", description: "Returns chronological workspace security and RBAC audit events (ADMIN & AUDITOR).", tags: ["System"], responses: { "200": { description: "Audit log records" } } },
       },
       "/api/code-analysis/batch": {
         post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Inspects up to 50 caller-supplied files within a 4 MiB JSON body in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: { "201": { description: "Local report for supplied files, with input fingerprint and scope" } } },
@@ -453,8 +453,8 @@ export async function GET() {
       },
       "/api/keys": {
         get: { summary: "List Workspace API Keys", description: "Lists scoped API keys with role, prefix, and expiration metadata (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "API keys list" } } },
-        post: { summary: "Provision Scoped API Key", description: "Generates a new SHA-256 hashed Bearer key scoped to ADMIN, OPERATOR, or AUDITOR.", tags: ["Settings & Administration"], responses: { "201": { description: "Plaintext token returned once" } } },
-        delete: { summary: "Revoke API Key", description: "Deletes an active workspace API key immediately by ?id=.", tags: ["Settings & Administration"], responses: { "200": { description: "Key deleted" } } },
+        post: { summary: "Provision Scoped API Key", description: "Administrator session only. Generates a random SHA-256 hashed Bearer key scoped to ADMIN, OPERATOR, or AUDITOR.", tags: ["Settings & Administration"], responses: { "201": { description: "Plaintext token returned once" } } },
+        delete: { summary: "Revoke API Key", description: "Administrator session only. Deletes a workspace API key by ?id=.", tags: ["Settings & Administration"], responses: { "200": { description: "Key deleted" } } },
       },
       "/api/settings/rules": {
         get: { summary: "List Custom DAST Policy Rules", description: "Lists workspace custom header, body, regex, and status match rules.", tags: ["Settings & Administration"], responses: { "200": { description: "Custom rules array" } } },
@@ -466,9 +466,9 @@ export async function GET() {
       },
       "/api/settings/team": {
         get: { summary: "List Workspace Team Members", description: "Returns workspace members, roles, suspension status, and 2FA enrollment.", tags: ["Settings & Administration"], responses: { "200": { description: "Members array" } } },
-        post: { summary: "Invite Workspace Member", description: "Provisions a teammate and generates a single-use onboarding link.", tags: ["Settings & Administration"], responses: { "201": { description: "Member invited" } } },
-        patch: { summary: "Update Role, Status, Workspace Name, or Reset Link", description: "Manages RBAC roles, suspensions, token revocation, and reset links (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Updated members" } } },
-        delete: { summary: "Remove Workspace Member", description: "Deletes a non-last-admin user by ?id= (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Member deleted" } } },
+        post: { summary: "Invite Workspace Member", description: "Administrator session only. Provisions a teammate and generates a single-use onboarding link.", tags: ["Settings & Administration"], responses: { "201": { description: "Member invited" } } },
+        patch: { summary: "Update Role, Status, Workspace Name, or Reset Link", description: "Administrator session only. Manages RBAC roles, suspensions, token revocation, and reset links.", tags: ["Settings & Administration"], responses: { "200": { description: "Updated members" } } },
+        delete: { summary: "Remove Workspace Member", description: "Administrator session only. Deletes a non-self member by ?id=, protecting the last active administrator.", tags: ["Settings & Administration"], responses: { "200": { description: "Member deleted" } } },
       },
       "/api/settings/webhook": {
         get: { summary: "Get Alert Webhook Configuration", description: "Returns redacted saved preferences and effective paused state (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook config" } } },

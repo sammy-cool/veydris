@@ -16,7 +16,7 @@ export interface CreateAuditLogParams {
 
 /**
  * Enterprise Audit Logging Service:
- * Records immutably all security-relevant lifecycle events (scans, targets, access keys, role updates).
+ * Records lifecycle events on a best-effort basis; this is not a tamper-proof audit store.
  */
 export async function recordAuditEvent(params: CreateAuditLogParams) {
   try {
@@ -51,12 +51,12 @@ export async function getRecentAuditLogs(limit = 50, workspaceId = AUTH_CONSTANT
     const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 200) : 50;
     return await prisma.auditLog.findMany({
       where: { workspaceId },
-      orderBy: { timestamp: "desc" },
+      orderBy: [{ timestamp: "desc" }, { id: "desc" }],
       take: safeLimit,
     });
   } catch (error) {
     logger.error("Failed to query audit logs", { error, workspaceId });
-    return [];
+    throw error;
   }
 }
 

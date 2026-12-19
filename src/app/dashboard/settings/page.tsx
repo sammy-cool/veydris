@@ -33,7 +33,7 @@ import { Modal } from "@/components/ui/Modal";
 import { CustomSecurityRule } from "@/lib/scanner/customRulesDefaults";
 import { copyTextToClipboard } from "@/lib/utils";
 import { isAdminRole, isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useCurrentUser, type CurrentUserSession } from "@/hooks/useCurrentUser";
 import { parseWebhookEndpoint, previewWebhookPayload, webhookProvider } from "@/lib/notifications/webhookPolicy";
 import { MAX_BACKUP_BYTES, inspectBackupSnapshot } from "@/lib/backup/snapshotIntegrity";
 
@@ -43,7 +43,7 @@ interface TeamMember {
   id: string;
   name: string;
   email: string;
-  role: RbacRole;
+  role: RbacRole | "INVALID";
   roleBadge: string;
   status: "Active" | "Suspended";
   disabled?: boolean;
@@ -55,7 +55,7 @@ interface ApiKeyItem {
   id: string;
   name: string;
   prefix: string;
-  role?: RbacRole;
+  role?: RbacRole | "INVALID";
   expiresAt?: string | null;
   isExpired?: boolean;
   createdAt: string;
@@ -312,7 +312,7 @@ function TwoFactorAuthCard({
 
 function renderApiKeyRows(
   isKeysLoading: boolean,
-  apiKeys: ApiKeyItem[],
+  apiKeys: ApiKeyItem[] | null,
   handleDeleteKey: (id: string) => void,
   handleCopy: (id: string, text: string) => void,
   copiedKey: string | null
@@ -326,11 +326,12 @@ function renderApiKeyRows(
       </tr>
     );
   }
+  if (apiKeys === null) return <tr><td colSpan={7} className="py-6 text-center text-slate-400" role="status">API key records unavailable. Refresh to retry.</td></tr>;
   if (apiKeys.length === 0) {
     return (
       <tr>
         <td colSpan={7} className="py-6 text-center text-slate-500">
-          No active API keys found. Click &quot;Generate API Key&quot; to issue a scoped token.
+          No API key records returned. Click &quot;Generate API Key&quot; to issue a scoped token.
         </td>
       </tr>
     );
@@ -343,7 +344,7 @@ function renderApiKeyRows(
       <tr key={key.id} className="hover:bg-navy-850/50 transition-colors">
         <td className="py-3.5 px-5 font-semibold text-white">{key.name}</td>
         <td className="py-3.5 px-5">
-          <Badge variant={key.role === "ADMIN" ? "CRITICAL" : "INFO"}>{key.role || "OPERATOR"}</Badge>
+          <Badge variant={key.role === "ADMIN" ? "CRITICAL" : "INFO"}>{key.role || "INVALID"}</Badge>
         </td>
         <td className="py-3.5 px-5 font-mono text-slate-400">{key.prefix}</td>
         <td className="py-3.5 px-5 text-slate-400">{key.createdAt}</td>
@@ -382,9 +383,9 @@ function renderApiKeyRows(
 
 function renderTeamMemberRows(
   isTeamLoading: boolean,
-  teamMembers: TeamMember[],
+  teamMembers: TeamMember[] | null,
   isAdmin: boolean,
-  handleUserAction: (userId: string, action: "update_role" | "toggle_disabled" | "revoke_sessions" | "create_reset_link", role?: string) => void,
+  handleUserAction: (userId: string, action: "update_role" | "toggle_disabled" | "revoke_sessions" | "create_reset_link", role?: string, disabled?: boolean) => void,
   handleRemoveTeamMember: (id: string) => void
 ) {
   if (isTeamLoading) {
@@ -396,6 +397,7 @@ function renderTeamMemberRows(
       </tr>
     );
   }
+  if (teamMembers === null) return <tr><td colSpan={4} className="py-6 text-center text-slate-400" role="status">Workspace member records unavailable. Refresh to retry.</td></tr>;
   if (teamMembers.length === 0) {
     return (
       <tr>
@@ -427,6 +429,7 @@ function renderTeamMemberRows(
             onChange={(e) => handleUserAction(member.id, "update_role", e.target.value)}
             className="h-8 px-2 rounded bg-navy-950 border border-navy-800 text-[11px] font-mono text-white disabled:opacity-60 focus:outline-none focus:border-brand-500"
           >
+            {member.role === "INVALID" && <option value="INVALID" disabled>INVALID</option>}
             <option value="AUDITOR">AUDITOR</option>
             <option value="OPERATOR">OPERATOR</option>
             <option value="ADMIN">ADMIN</option>
@@ -468,7 +471,7 @@ function renderTeamMemberRows(
               <>
                 <button
                   type="button"
-                  onClick={() => handleUserAction(member.id, "toggle_disabled")}
+                  onClick={() => handleUserAction(member.id, "toggle_disabled", undefined, !member.disabled)}
                   className="text-slate-400 hover:text-amber-400 min-h-[44px] sm:min-h-0 px-1.5 py-0.5 text-[10px] rounded hover:bg-navy-800 transition-colors font-mono"
                   title={member.disabled ? "Reactivate User" : "Suspend User"}
                 >
@@ -570,6 +573,11 @@ function renderCustomRuleRows(
 
 export default function SettingsPage() {
   const sessionUser = useCurrentUser();
+  if (!sessionUser.loaded) return <p role="status" className="p-6 text-slate-400">Loading workspace settings...</p>;
+  return <SettingsWorkspace key={JSON.stringify([sessionUser.workspaceId, sessionUser.email, sessionUser.role])} sessionUser={sessionUser} />;
+}
+
+function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession }) {
   const isAdmin = isAdminRole(sessionUser.role);
   const canOperate = isOperatorOrAdmin(sessionUser.role);
   const roleSpec = ROLE_CAPABILITIES[sessionUser.role];
@@ -607,7 +615,7 @@ export default function SettingsPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [webhookResult, setWebhookResult] = useState<{ success: boolean; message: string } | null>(null);
 
-  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[] | null>(null);
   const [isTeamLoading, setIsTeamLoading] = useState(true);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteName, setInviteName] = useState("");
@@ -619,8 +627,10 @@ export default function SettingsPage() {
     shareMessage?: string;
   } | null>(null);
 
-  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
+  const [apiKeys, setApiKeys] = useState<ApiKeyItem[] | null>(null);
   const [isKeysLoading, setIsKeysLoading] = useState(true);
+  const keyCreationInFlight = useRef(false);
+  const [creatingKey, setCreatingKey] = useState(false);
   const [newKeyRole, setNewKeyRole] = useState<RbacRole>("OPERATOR");
   const [newKeyExpiresDays, setNewKeyExpiresDays] = useState<string>("90");
 
@@ -794,13 +804,16 @@ export default function SettingsPage() {
         return;
       }
       const data = await res.json().catch(() => null);
+      if (signal?.aborted) return;
       if (!res.ok) {
+        setApiKeys(null);
         setSettingsError(data?.error || `Failed to load API keys (HTTP ${res.status}).`);
         return;
       }
-      setApiKeys(Array.isArray(data) ? data : []);
+      if (!signal?.aborted) setApiKeys(Array.isArray(data) ? data : null);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
+      setApiKeys(null);
       setSettingsError("Network error while loading API keys.");
     } finally {
       if (!signal?.aborted) setIsKeysLoading(false);
@@ -816,16 +829,17 @@ export default function SettingsPage() {
         return;
       }
       const data = await res.json().catch(() => null);
+      if (signal?.aborted) return;
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to load workspace members (HTTP ${res.status}).`);
-        setTeamMembers([]);
+        setTeamMembers(null);
         return;
       }
-      setTeamMembers(Array.isArray(data) ? data : []);
+      if (!signal?.aborted) setTeamMembers(Array.isArray(data) ? data : null);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setSettingsError("Network error while loading workspace members.");
-      setTeamMembers([]);
+      setTeamMembers(null);
     } finally {
       if (!signal?.aborted) setIsTeamLoading(false);
     }
@@ -978,20 +992,21 @@ export default function SettingsPage() {
       setInviteModalError(null);
       setIsInviteModalOpen(false);
     } catch {
-      setInviteModalError("Network error while provisioning user.");
+      setInviteModalError("Provisioning outcome unknown. Refresh member records before retrying.");
     }
   };
 
   const handleUserAction = async (
     userId: string,
     action: "update_role" | "toggle_disabled" | "revoke_sessions" | "create_reset_link",
-    role?: string
+    role?: string,
+    disabled?: boolean
   ) => {
     try {
       const res = await fetch("/api/settings/team", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, action, ...(role ? { role } : {}) }),
+        body: JSON.stringify({ userId, action, ...(role ? { role } : {}), ...(disabled !== undefined ? { disabled } : {}) }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -1010,7 +1025,7 @@ export default function SettingsPage() {
         setTeamActionNotice({ label: "All active sessions revoked for user." });
       }
     } catch {
-      setTeamActionNotice({ label: "Network error while updating workspace user." });
+      setTeamActionNotice({ label: "Update outcome unknown. Refresh member records before retrying." });
     }
   };
 
@@ -1024,7 +1039,7 @@ export default function SettingsPage() {
         setTeamActionNotice({ label: data?.error || `Cannot remove user (HTTP ${res.status}).` });
       }
     } catch {
-      setTeamActionNotice({ label: "Network error while removing workspace user." });
+      setTeamActionNotice({ label: "Removal outcome unknown. Refresh member records before retrying." });
     }
   };
 
@@ -1066,7 +1081,11 @@ export default function SettingsPage() {
   };
 
   const handleCreateKey = async () => {
+    if (keyCreationInFlight.current) return;
+    keyCreationInFlight.current = true;
+    setCreatingKey(true);
     setSettingsError(null);
+    setNewlyGeneratedToken(null);
     try {
       const expiresInDays = newKeyExpiresDays === "never" ? null : Number.parseInt(newKeyExpiresDays, 10);
       const res = await fetch("/api/keys", {
@@ -1088,7 +1107,10 @@ export default function SettingsPage() {
       }
       await fetchKeys();
     } catch {
-      setSettingsError("Network error while creating API token.");
+      setSettingsError("Creation outcome unknown. Refresh the key inventory before retrying.");
+    } finally {
+      keyCreationInFlight.current = false;
+      setCreatingKey(false);
     }
   };
 
@@ -1393,7 +1415,7 @@ export default function SettingsPage() {
               >
                 <option value="AUDITOR">AUDITOR (Read-Only)</option>
                 <option value="OPERATOR">OPERATOR (Scans)</option>
-                <option value="ADMIN">ADMIN (Full)</option>
+                <option value="ADMIN">ADMIN (Automation; no team/key mutations)</option>
               </select>
               <select
                 aria-label="API Key Expiration"
@@ -1406,9 +1428,9 @@ export default function SettingsPage() {
                 <option value="365">1 Year</option>
                 <option value="never">No Expiry</option>
               </select>
-              <Button size="sm" variant="primary" onClick={handleCreateKey} className="gap-1.5">
+              <Button size="sm" variant="primary" onClick={handleCreateKey} disabled={creatingKey} className="gap-1.5">
                 <Plus className="w-4 h-4" />
-                <span>Generate API Key</span>
+                <span>{creatingKey ? "Generating..." : "Generate API Key"}</span>
               </Button>
             </div>
           </CardHeader>

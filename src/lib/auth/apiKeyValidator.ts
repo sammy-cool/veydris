@@ -98,9 +98,8 @@ export async function validateRequestAuth(
   const keyHash = crypto.createHash("sha256").update(token).digest("hex");
 
   try {
-    const matchedKey = await prisma.apiKey.findFirst({
-      where: { keyHash },
-    });
+    const matches = await prisma.apiKey.findMany({ where: { keyHash }, take: 2 });
+    const matchedKey = matches.length === 1 ? matches[0] : undefined;
 
     if (matchedKey) {
       const scope = resolveApiKeyScope(matchedKey);
