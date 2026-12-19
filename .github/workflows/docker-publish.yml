@@ -9,19 +9,15 @@ permissions:
 
 jobs:
   docker-publish:
-    name: Build & Push Veydris Container (GHCR)
+    name: Build, test and publish Veydris container (GHCR)
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Log in to GitHub Container Registry (GHCR)
-        uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Extract Docker metadata
         id: meta
@@ -35,12 +31,45 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and push container image
+      - name: Build and load candidate image
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: veydris:release-candidate
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Isolated container runtime acceptance
+        id: acceptance
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          image_id=$(docker image inspect --format '{{.Id}}' veydris:release-candidate)
+          bash scripts/container-acceptance.sh "$image_id"
+          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish only the accepted local image
+        env:
+          ACCEPTED_IMAGE: ${{ steps.acceptance.outputs.image_id }}
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          [[ "$ACCEPTED_IMAGE" =~ ^sha256:[a-f0-9]{64}$ ]]
+          test -n "$IMAGE_TAGS"
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] && continue
+            docker tag "$ACCEPTED_IMAGE" "$tag"
+            test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$ACCEPTED_IMAGE"
+            docker push "$tag"
+          done <<< "$IMAGE_TAGS"

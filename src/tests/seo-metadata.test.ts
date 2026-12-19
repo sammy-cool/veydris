@@ -95,12 +95,19 @@ describe("Robots & Sitemap Metadata Generation", () => {
     expect(twResp).toBeInstanceOf(Response);
   });
 
-  it("supports zero-overhead HEAD liveness probe on /api/health", async () => {
+  it("supports HEAD liveness probe on /api/health", async () => {
     const headRes = await headHealth();
     expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("Cache-Control")).toContain("no-store");
 
     const getRes = await getHealth(new Request("http://localhost:3000/api/health"));
     expect(getRes.status).toBe(200);
+    expect(getRes.headers.get("Cache-Control")).toContain("no-store");
+    const health = await getRes.json();
+    expect(health.engineStatusBasis).toBe("configuration_not_probe");
+    expect(health.engines.dastScanner).toBe("paused");
+    expect(health.engines.stressWorkerPool).toBe("model_only");
+    expect(health.engines.astSastAnalyzer).toBe("not_probed");
   });
 
   it("keeps liveness /api/health returning 200 degraded during transient remote DB timeout while strict=true returns 503", async () => {
@@ -118,6 +125,7 @@ describe("Robots & Sitemap Metadata Generation", () => {
 
       const strictRes = await getHealth(new Request("http://localhost:3000/api/health?strict=true"));
       expect(strictRes.status).toBe(503);
+      expect(strictRes.headers.get("Cache-Control")).toContain("no-store");
     } finally {
       spy.mockRestore();
     }

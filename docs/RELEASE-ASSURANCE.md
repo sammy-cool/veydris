@@ -1,6 +1,6 @@
 # Release assurance ledger
 
-This ledger tracks outstanding acceptance criteria after Patch 48. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
+This ledger tracks outstanding acceptance criteria after Patch 50. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
 
 | Priority | Boundary | Current implementation / remaining acceptance |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ This ledger tracks outstanding acceptance criteria after Patch 48. An implementa
 | P0 | Active execution | Patch 34 adds bounded principal/scope checks and cooperative cancellation for request-originated jobs; verify actual Prisma/route behavior, all transport cancellation and race limits. |
 | P0 | Completion and isolation | Verify scoped transaction rollback and stale-job protection, cross-workspace read/write isolation, session/API key revocation and webhook delivery boundaries with actual database tests. |
 | P0 | Stream lifecycle | Verify workspace and scan-progress revocation, slow-reader disconnect, terminal-state reconciliation and reconnect behavior end to end. |
+| P0 | Container acceptance | Patch 50 requires boot and restart smoke checks of the exact locally built Linux/amd64 image before registry login and publishing. Test container has no external network, no published ports or host mounts, disposable SQLite, generated test secrets and reduced privileges. Health reports configured availability, not engine probes. Verify actual Docker/GitHub release workflow and published digest; this does not establish production worker isolation, remote database behavior, persistence across container replacement, or full runtime acceptance. |
 | P0 | Release gate | Run `npm run verify:release` on supported Node 24; it includes dependency audit, lint, typecheck, Vitest, production build, Playwright and strict release coverage. Separately verify Docker and deployment. No gate reductions or unverified release tag. |
 | P0 | Database reliability | Verify isolated test DBs, production remote DB connection, readiness, backup/restore and schema migration on disposable infrastructure. |
 | P1 | Benchmark validity | Use authorized actual k6/Prometheus evidence; verify summary, timeline, local watch, scenarios, comparison and infrastructure review. |

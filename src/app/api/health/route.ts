@@ -7,14 +7,16 @@ import { getHeartbeatStatus } from "@/lib/services/autonomousHeartbeat";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { logger } from "@/lib/logger";
 
+const noStore = { "Cache-Control": "no-store, private" };
+
 export async function HEAD() {
   try {
     await probeDatabaseLatencyMs(2500);
-    return new Response(null, { status: 200 });
+    return new Response(null, { status: 200, headers: noStore });
   } catch (error: unknown) {
     // Keep liveness probe returning 200 within 2.5s so transient Turso cold-wakes do not crash-loop the Render pod
     logger.warn("Health check HEAD database probe degraded", { error });
-    return new Response(null, { status: 200, headers: { "X-Veydris-Db-Status": "reconnecting" } });
+    return new Response(null, { status: 200, headers: { ...noStore, "X-Veydris-Db-Status": "reconnecting" } });
   }
 }
 
@@ -40,7 +42,7 @@ export async function GET(req: Request) {
           timestamp: new Date().toISOString(),
           error: "Database connection failure",
         },
-        { status: 503 }
+        { status: 503, headers: noStore }
       );
     }
   }
@@ -58,22 +60,24 @@ export async function GET(req: Request) {
       latencyMs: dbLatencyMs,
       ...(isAdmin ? { driver: getDatabaseDriverLabel() } : {}),
     },
+    // Availability labels describe the public execution policy, not runtime tests.
+    engineStatusBasis: "configuration_not_probe",
     engines: {
-      dastScanner: "active",
-      webSpider: "active",
-      astSastAnalyzer: "active",
-      nucleiRuleEngine: "active",
-      cvss31Calculator: "active",
-      stressWorkerPool: "active",
-      totp2fa: "active",
-      auditTrail: "active",
-      sseEventBus: "active",
-      hotfixPatchGenerator: "active",
+      dastScanner: "paused",
+      webSpider: "paused",
+      astSastAnalyzer: "not_probed",
+      nucleiRuleEngine: "not_probed",
+      cvss31Calculator: "not_probed",
+      stressWorkerPool: "model_only",
+      totp2fa: "not_probed",
+      auditTrail: "not_probed",
+      sseEventBus: "not_probed",
+      hotfixPatchGenerator: "not_probed",
     },
   };
 
   if (!isAdmin) {
-    return NextResponse.json(basePayload);
+    return NextResponse.json(basePayload, { headers: noStore });
   }
 
   const telemetry = getTelemetryConfig();
@@ -93,5 +97,5 @@ export async function GET(req: Request) {
       serviceName: telemetry.serviceName,
     },
     environmentAudit: getEnvAudit(),
-  });
+  }, { headers: noStore });
 }

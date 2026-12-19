@@ -29,18 +29,18 @@ export async function GET() {
       "/api/health": {
         get: {
           summary: "System Health & Engine Telemetry",
-          description: "Returns health status, database latency, active engines, and process memory stats.",
+          description: "Reports database readiness and configured engine availability (not engine probes). Process memory stats require administrator authorization. Default GET returns 200 even when degraded; strict=true returns 503 on database failure.",
           tags: ["System"],
           responses: {
             "200": {
-              description: "System is healthy",
+              description: "Service responding; inspect status and database status for readiness",
               content: {
                 "application/json": {
                   schema: { $ref: "#/components/schemas/HealthStatus" },
                 },
               },
             },
-            "503": { description: "Database or engine failure" },
+            "503": { description: "Database readiness failure when strict=true" },
           },
         },
       },
@@ -523,19 +523,20 @@ export async function GET() {
                 latencyMs: { type: "integer", example: 1 },
               },
             },
+            engineStatusBasis: { type: "string", example: "configuration_not_probe" },
             engines: {
               type: "object",
               properties: {
-                dastScanner: { type: "string", example: "active" },
-                webSpider: { type: "string", example: "active" },
-                astSastAnalyzer: { type: "string", example: "active" },
-                nucleiRuleEngine: { type: "string", example: "active" },
-                cvss31Calculator: { type: "string", example: "active" },
-                stressWorkerPool: { type: "string", example: "active" },
-                totp2fa: { type: "string", example: "active" },
-                auditTrail: { type: "string", example: "active" },
-                sseEventBus: { type: "string", example: "active" },
-                hotfixPatchGenerator: { type: "string", example: "active" },
+                dastScanner: { type: "string", example: "paused" },
+                webSpider: { type: "string", example: "paused" },
+                astSastAnalyzer: { type: "string", example: "not_probed" },
+                nucleiRuleEngine: { type: "string", example: "not_probed" },
+                cvss31Calculator: { type: "string", example: "not_probed" },
+                stressWorkerPool: { type: "string", example: "model_only" },
+                totp2fa: { type: "string", example: "not_probed" },
+                auditTrail: { type: "string", example: "not_probed" },
+                sseEventBus: { type: "string", example: "not_probed" },
+                hotfixPatchGenerator: { type: "string", example: "not_probed" },
               },
             },
           },

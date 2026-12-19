@@ -159,7 +159,8 @@ Use the [Render Blueprint](render.yaml) or configure a web service manually. Rev
 
 - Build: `npm ci --include=dev && npm run build && npm run db:sync`
 - Start: `npm run start`
-- Health check: `/api/health`; use `/api/health?strict=true` to check database readiness as well.
+- Health check: `/api/health`; use `/api/health?strict=true` to require database readiness. Engine labels are configured availability, not engine test results.
+- Tagged container releases require isolated boot/restart acceptance of the exact image before publishing. See [container acceptance](docs/CONTAINER-ACCEPTANCE.md).
 - After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks the homepage, all three public documentation pages, strict database readiness, the expected sitemap entries and robots directives, and the unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
 - Configure `SESSION_SECRET`, a separate `ENCRYPTION_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` and `VEYDRIS_REQUIRE_REMOTE_DB=true` in the hosting environment. Generate independent secrets with `openssl rand -hex 32`.
 - Set `ALLOW_PUBLIC_REGISTRATION=false` for invite-only deployment; enable public registration only after reviewing isolation and abuse controls.
