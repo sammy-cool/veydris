@@ -106,7 +106,7 @@ flowchart LR
     end
 
     subgraph ComplianceSuite ["Compliance, Remediation & Supply Chain"]
-        AttackGraph["4-Tier Attack Path Topology\n(Subdomain to Blast Radius)"]
+        AttackGraph["Target Inventory\n(Stored Record Associations)"]
         RemediationStudio["Interactive Remediation Studio\n(Git Diff & GitHub PR Bot)"]
         WafVirtualPatch["Virtual Patching Engine\n(Nginx / ModSecurity / Cloudflare WAF)"]
         SbomEngine["SBOM & Supply Chain (OWASP A06)\n(CycloneDX v1.5 + OSV.dev)"]

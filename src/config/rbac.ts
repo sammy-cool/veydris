@@ -41,7 +41,7 @@ export const ROLE_CAPABILITIES: Record<RbacRole, RoleCapabilitySpec> = {
     title: "Security Auditor (Read-Only)",
     summary: "Read-only access to posture dashboards, vulnerability logs, compliance & exports",
     permissions: [
-      "View Security Overview & Attack Surface Topology",
+      "View Security Overview & Target Inventory",
       "Inspect finding records, simulation history & audit logs",
       "View Compliance Review (SOC 2, ISO, PCI, HIPAA)",
       "Export CSV, SARIF & HTML Compliance Dossiers",

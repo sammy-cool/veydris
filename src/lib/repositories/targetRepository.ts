@@ -40,7 +40,7 @@ export async function listTargetsWithSummary(
     prisma.target.count({ where }),
     prisma.target.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       skip: (safePage - 1) * safeLimit,
       take: safeLimit,
       include: TARGET_SUMMARY_INCLUDE,
@@ -122,6 +122,26 @@ export async function createTargetRecord(data: {
   });
 }
 
+/** Inventory registration and its audit entry must succeed or fail together. */
+export async function createAuditedTargetRecord(
+  data: Parameters<typeof createTargetRecord>[0] & { workspaceId: string },
+  actor: string
+) {
+  return prisma.$transaction(async tx => {
+    const target = await tx.target.create({ data });
+    await tx.auditLog.create({ data: {
+      workspaceId: data.workspaceId,
+      actor,
+      action: "TARGET_CREATED",
+      targetId: target.id,
+      targetName: target.name,
+      severity: "INFO",
+      details: JSON.stringify({ environment: target.environment, assessment: "Unassessed" }),
+    } });
+    return target;
+  });
+}
+
 /**
  * Recalculates and persists a target's security score from its vulnerabilities and TLS posture.
  */
@@ -189,15 +209,21 @@ export async function updateTargetHealthAndScore(
   });
 }
 
-export async function deleteTargetById(
-  id: string,
-  workspaceId = AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID
-) {
-  const result = await prisma.target.deleteMany({
-    where: { id, workspaceId },
+export async function deleteTargetById(id: string, workspaceId: string, actor: string) {
+  return prisma.$transaction(async tx => {
+    const target = await tx.target.findFirst({ where: { id, workspaceId }, select: { id: true, name: true } });
+    if (!target) throw new Error("Target not found in active workspace");
+    const result = await tx.target.deleteMany({ where: { id, workspaceId } });
+    if (result.count !== 1) throw new Error("Target not found in active workspace");
+    await tx.auditLog.create({ data: {
+      workspaceId,
+      actor,
+      action: "TARGET_DELETED",
+      targetId: id,
+      targetName: target.name,
+      severity: "WARNING",
+      details: JSON.stringify({ targetId: id, deletedAt: new Date().toISOString() }),
+    } });
+    return result;
   });
-  if (result.count === 0) {
-    throw new Error("Target not found in active workspace");
-  }
-  return result;
 }

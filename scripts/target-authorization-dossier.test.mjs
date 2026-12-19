@@ -63,7 +63,9 @@ test("dossier UI only exports locally and scan admission is unchanged", () => {
   assert.match(ui, /URL\.createObjectURL/);
   assert.match(ui, /targets\.filter\(\(item\) => item\.workspaceId === workspaceId\)/);
   const page = source("src/app/dashboard/targets/page.tsx");
-  assert.match(page, /sessionUser\.loaded && canAdmin && sessionUser\.workspaceId/);
+  assert.match(page, /if \(!user\.loaded\)/);
+  assert.match(page, /if \(!user\.workspaceId\)/);
+  assert.match(page, /canAdmin && !busy && data\.items\.length > 0/);
   const policy = source("src/lib/scanner/scanAdmissionPolicy.ts");
   assert.doesNotMatch(policy, /[Dd]ossier/);
   assert.match(policy, /LIVE_SCAN_PAUSED/);

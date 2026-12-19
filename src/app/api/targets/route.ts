@@ -11,10 +11,9 @@ import {
   apiError,
 } from "@/lib/api/apiResponse";
 import { logger } from "@/lib/logger";
-import { recordAuditEvent } from "@/lib/audit/auditLogger";
 import { broadcastSystemEvent } from "@/lib/events/systemEventBus";
 import {
-  createTargetRecord,
+  createAuditedTargetRecord,
   deleteTargetById,
   findTargetById,
   findTargetByUrl,
@@ -41,11 +40,12 @@ export async function GET(req: Request) {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
-      });
+      }, { headers: { "Cache-Control": "private, no-store" } });
     }
 
     return NextResponse.json(items, {
       headers: {
+        "Cache-Control": "private, no-store",
         "X-Total-Count": String(total),
         "X-Page": String(page),
         "X-Limit": String(limit),
@@ -91,23 +91,13 @@ export async function POST(req: Request) {
       );
     }
 
-    const target = await createTargetRecord({
+    const target = await createAuditedTargetRecord({
       workspaceId: rbac.auth.workspaceId,
       name,
       url: formattedUrl,
       environment: environment || "production",
       ...UNASSESSED_TARGET,
-    });
-
-    await recordAuditEvent({
-      workspaceId: rbac.auth.workspaceId,
-      actor: rbac.auth.userEmail || "Operator",
-      action: "TARGET_CREATED",
-      targetId: target.id,
-      targetName: target.name,
-      severity: "INFO",
-      details: { url: target.url, environment: target.environment, assessment: "Unassessed" },
-    });
+    }, rbac.auth.userEmail || rbac.auth.keyName || "Operator");
 
     broadcastSystemEvent(
       "TARGET_UPDATED",
@@ -186,16 +176,8 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Target id is required for deletion" }, { status: 400 });
     }
 
-    await deleteTargetById(targetId, rbac.auth.workspaceId);
-
-    await recordAuditEvent({
-      workspaceId: rbac.auth.workspaceId,
-      actor: rbac.auth.userEmail || "Admin",
-      action: "TARGET_DELETED",
-      targetId,
-      severity: "WARNING",
-      details: { targetId, deletedAt: new Date().toISOString() },
-    });
+    await deleteTargetById(targetId, rbac.auth.workspaceId, rbac.auth.userEmail || rbac.auth.keyName || "Admin");
+    broadcastSystemEvent("TARGET_UPDATED", { action: "DELETED", targetId }, rbac.auth.workspaceId);
 
     return NextResponse.json({ success: true, message: "Target deleted successfully" });
   } catch (error: unknown) {

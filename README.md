@@ -57,9 +57,9 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 - **CycloneDX v1.5 SBOM Generator**: Extracts dependencies across **Node.js (`package.json`/`package-lock.json` → `pkg:npm/...`)**, **Python (`requirements.txt` → `pkg:pypi/...`)**, and **Go (`go.mod` → `pkg:golang/...`)** and exports valid `.cdx.json` SBOMs.
 - **CVE, CISA KEV & Advisory Auditing**: Inspects a limited offline advisory matrix; explicit custom manifest submissions may send package names and versions to **OSV.dev** for separate advisory references. Bundled **CISA KEV** references are not a current catalog guarantee. No matches do not establish compliance or deployed dependency safety.
 
-### 4. Visual Attack Surface & Exploit Topology Graph
-- **Interactive Blast Radius Topology**: Visualizes the complete 4-tier threat graph (`Subdomain` → `Exposed Port` → `Detected CVE / CWE` → `Data Asset Impact`).
-- **Critical Pivot Point Highlighting**: Visual indicators pinpointing lateral movement pathways, unshielded ingress nodes, and high-risk network blast radiuses.
+### 4. Target inventory & authorization review
+- **Paginated asset inventory**: Shows registered metadata, page-scoped historical posture, and associated finding, scan and code-analysis records. Registration does not establish ownership or current security posture.
+- **Authorization planning**: Prepare scope-bound review references and inspect DNS control and consent records. These records do not grant live execution. No inferred attack path, lateral-movement or blast-radius verdict is produced.
 
 ### 5. Multi-Framework Compliance Matrix Dashboard
 - **Finding-based review indicators**: Heuristic mappings of findings to a subset of controls across SOC 2 Type II, ISO/IEC 27001:2022, legacy PCI DSS v4.0, and HIPAA Security Rule (45 CFR §164.312).
@@ -224,7 +224,7 @@ src/
 │   ├── dashboard/        # ASM targets, vulnerabilities, code-analysis, supply-chain, compliance, stress-testing
 │   └── globals.css       # Fluid responsive styling with Tailwind CSS
 ├── components/           # Reusable UI & specialized DevSecOps modules
-│   ├── attack-surface/   # Attack Path Topology Graph & Blast Radius visualizer
+│   ├── targets/          # Target authorization and consent review
 │   ├── dashboard/        # Modular SOC DEFCON banner, posture scorecards & telemetry tables
 │   ├── remediation/      # Remediation Studio modal, Git diff viewer & WAF virtual patcher
 │   ├── stress/           # Error Budget Burn, Autoscaling Cooldown, Canary A/B, Telemetry

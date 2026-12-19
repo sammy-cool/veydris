@@ -190,6 +190,8 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
       new Request("http://localhost/api/targets", { headers: { Cookie: `veydris_session=${adminToken}` } })
     );
     expect(listRes.status).toBe(200);
+    expect(listRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(await prisma.auditLog.findFirst({ where: { targetId: created.id, workspaceId: created.workspaceId, action: "TARGET_CREATED" } })).not.toBeNull();
 
     const patchRes = await targetsPatch(
       new Request("http://localhost/api/targets", {
@@ -215,6 +217,9 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
       })
     );
     expect(delRes.status).toBe(200);
+    const lifecycleAudit = await prisma.auditLog.findMany({ where: { targetId: created.id, workspaceId: created.workspaceId } });
+    expect(lifecycleAudit.map(event => event.action)).toEqual(expect.arrayContaining(["TARGET_CREATED", "TARGET_DELETED"]));
+    expect(await prisma.target.findUnique({ where: { id: created.id } })).toBeNull();
     createdTargetIds.splice(createdTargetIds.indexOf(created.id), 1);
   });
 

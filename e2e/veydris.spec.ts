@@ -479,3 +479,34 @@ test("finding pagination preserves committed scope and reports malformed reads a
   await expect(page.getByRole("button", { name: "Export page CSV" })).toBeDisabled();
   await expect(page.getByText("Page 2 fixture", { exact: true })).toHaveCount(0);
 });
+
+test("target inventory separates page totals, unavailable records and destructive confirmation", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "inventory-pages");
+  const session = await (await page.request.get("/api/auth/session")).json();
+  const workspaceId = session.user.workspaceId;
+  let malformed = false;
+  await page.route("**/api/targets?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("format") !== "paginated") return route.continue();
+    expect(params.get("limit")).toBe("50");
+    const requestedPage = Number(params.get("page"));
+    const item = { id: `fixture-${requestedPage}`, workspaceId, name: `Inventory page ${requestedPage}`, url: "https://example.test", environment: "staging", sslStatus: "Unassessed", securityScore: 0, createdAt: "2026-01-01T00:00:00Z", lastScannedAt: null, _count: { vulnerabilities: 0, scanJobs: 0, codeAnalyses: 0 } };
+    return route.fulfill({ json: malformed ? {} : { items: [item], total: 51, page: requestedPage, limit: 50, totalPages: 2 } });
+  });
+  await page.goto("/dashboard/targets");
+  await dismissOnboardingIfShown(page);
+  await expect(page.getByRole("heading", { name: "Inventory page 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Inventory page 2" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Delete target Inventory page 2" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete Monitored Target" });
+  await expect(dialog.getByRole("button", { name: "Delete Target", exact: true })).toBeDisabled();
+  await dialog.getByRole("checkbox").check();
+  await expect(dialog.getByRole("button", { name: "Delete Target", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Close modal" }).click();
+  malformed = true;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByText("Target records unavailable. No inventory totals are established.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inventory page 2" })).toHaveCount(0);
+});

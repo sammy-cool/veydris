@@ -1,862 +1,237 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
-import {
-  Globe,
-  Plus,
-  ShieldCheck,
-  ShieldAlert,
-  Radio,
-  ExternalLink,
-  Lock,
-  RefreshCw,
-  Trash2,
-  LayoutGrid,
-  List,
-  Radar,
-  Shield,
-} from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { Globe, Plus, RefreshCw, ShieldAlert, Radio, Shield, Trash2 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader, CardContent } from "@/components/ui/Card";
+import { Card, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
-import { InfoTooltip } from "@/components/ui/InfoTooltip";
-import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
-import { TargetDto, VulnerabilityDto } from "@/types";
-import { formatDate } from "@/lib/utils";
-import { hasRecordedPosture, summarizeRecordedPosture } from "@/lib/domain/targetAssessment";
-import { getScoreGrade } from "@/lib/domain/calculator";
-import { AttackPathGraph } from "@/components/attack-surface/AttackPathGraph";
 import { TargetAuthorizationDossier } from "@/components/targets/TargetAuthorizationDossier";
-import { BRAND } from "@/config/brand";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useCurrentUser, type CurrentUserSession } from "@/hooks/useCurrentUser";
 import { isAdminRole, isOperatorOrAdmin } from "@/config/rbac";
+import { hasRecordedPosture, summarizeRecordedPosture } from "@/lib/domain/targetAssessment";
+import { createTargetActionLock, loadTargetPage, MAX_TARGET_PAGE, type TargetPage } from "@/lib/dashboard/targetPage";
+import { formatDate } from "@/lib/utils";
+import type { TargetDto } from "@/types";
 
-function getTargetCardScoreStyle(score: number): string {
-  if (score < 70) return "border-red-500/30 bg-red-950/10";
-  if (score < 85) return "border-amber-500/30 bg-amber-950/10";
-  return "border-navy-800 bg-navy-900/60";
+const fieldClass = "min-h-11 w-full min-w-0 rounded-lg border border-navy-700 bg-navy-950 px-3 text-sm text-white focus-visible:ring-2 focus-visible:ring-brand-400";
+const unknownOutcome = "The operation could not be confirmed. Refresh the inventory and inspect recorded state before retrying.";
+
+type TargetAction = "register" | "simulate" | "delete" | "waf";
+type InventoryState = { status: "loading" | "unavailable" } | { status: "ready"; data: TargetPage };
+
+async function requireSuccess(response: Response) {
+  if (response.ok) return;
+  // A server error may follow a committed mutation. Never claim it did not happen.
+  if (response.status >= 500) throw new Error(unknownOutcome);
+  const body = await response.json().catch(() => null);
+  throw new Error(typeof body?.error === "string" ? body.error.slice(0, 300) : `Request rejected (HTTP ${response.status}).`);
 }
 
-function getGradeBadgeStyle(grade: string): string {
-  if (grade === "A") return "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-  if (grade === "B") return "bg-blue-500/20 text-blue-300 border-blue-500/40";
-  if (grade === "C") return "bg-amber-500/20 text-amber-300 border-amber-500/40";
-  return "bg-red-500/20 text-red-300 border-red-500/40";
+function downloadWaf(text: string, target: TargetDto) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `veydris-${target.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-waf.conf`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function getScoreBarColor(score: number): string {
-  if (score >= 85) return "bg-emerald-500";
-  if (score >= 70) return "bg-amber-500";
-  return "bg-red-500";
+function InventoryCard({ target, busy, canOperate, canAdmin, simulate, waf, remove }: Readonly<{
+  target: TargetDto; busy: boolean; canOperate: boolean; canAdmin: boolean;
+  simulate: (target: TargetDto) => void; waf: (target: TargetDto) => void; remove: (target: TargetDto) => void;
+}>) {
+  const recorded = hasRecordedPosture(target);
+  const counts = target._count;
+  return <Card><CardContent className="space-y-4 p-4 sm:p-5">
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 space-y-1">
+        <h3 className="font-semibold text-white break-words">{target.name}</h3>
+        <p className="font-mono text-xs text-slate-400 break-all">{target.url}</p>
+      </div>
+      <span className="rounded border border-navy-700 px-2 py-1 text-xs capitalize text-slate-300">{target.environment}</span>
+    </div>
+    <dl className="grid grid-cols-2 gap-3 text-sm">
+      <div><dt className="text-xs text-slate-400">Recorded posture (unverified)</dt><dd className="font-medium text-white">{recorded ? `${target.securityScore}/100` : "Not assessed"}</dd></div>
+      <div><dt className="text-xs text-slate-400">Recorded TLS status</dt><dd className="text-white">{target.sslStatus}</dd></div>
+      <div><dt className="text-xs text-slate-400">Last recorded assessment</dt><dd className="text-white">{target.lastScannedAt ? formatDate(target.lastScannedAt) : "Not recorded"}</dd></div>
+      <div><dt className="text-xs text-slate-400">Associated scan records</dt><dd className="text-white">{counts?.scanJobs ?? "Unknown"}</dd></div>
+    </dl>
+    <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-navy-800 pt-3 text-sm">
+      <Link className="text-brand-400 hover:underline" href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(target.id)}`}>{counts?.vulnerabilities ?? "Unknown"} finding records</Link>
+      <span className="text-slate-400">{counts?.codeAnalyses ?? "Unknown"} associated code analyses</span>
+    </div>
+    {canOperate && <div className="flex flex-wrap gap-2">
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => simulate(target)}><Radio className="mr-1 h-4 w-4" />Simulate</Button>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => waf(target)}><Shield className="mr-1 h-4 w-4" />WAF example</Button>
+      {canAdmin && <Button variant="ghost" size="sm" disabled={busy} aria-label={`Delete target ${target.name}`} onClick={() => remove(target)}><Trash2 className="mr-1 h-4 w-4" />Delete</Button>}
+    </div>}
+  </CardContent></Card>;
 }
 
-function getSslStatusTextColor(sslStatus: string): string {
-  if (sslStatus === "Valid") return "text-emerald-400";
-  if (sslStatus === "Expiring") return "text-amber-400";
-  if (sslStatus === "Unassessed") return "text-slate-400";
-  return "text-red-400";
+function InventorySummary({ data }: Readonly<{ data: TargetPage }>) {
+  const posture = summarizeRecordedPosture(data.items);
+  return <div className="grid gap-3 sm:grid-cols-3">
+    <Card><CardContent className="p-4"><p className="text-xs text-slate-400">Workspace targets (reported total)</p><p className="mt-1 text-2xl font-semibold text-white">{data.total}</p></CardContent></Card>
+    <Card><CardContent className="p-4"><p className="text-xs text-slate-400">Page average recorded posture</p><p className="mt-1 text-xl font-semibold text-white">{posture.average === null ? "Not assessed" : `${posture.average}/100`}</p><p className="text-xs text-slate-400">{posture.count} recorded · {posture.unassessed} unassessed</p></CardContent></Card>
+    <Card><CardContent className="p-4"><p className="text-xs text-slate-400">Page recorded TLS status</p><p className="mt-1 text-xl font-semibold text-white">{posture.validTlsPercent === null ? "Not assessed" : `${posture.validTlsPercent}% recorded valid`}</p><p className="text-xs text-slate-400">Historical records, not current certificate checks</p></CardContent></Card>
+  </div>;
 }
 
-function getScoreTextColor(score: number): string {
-  if (score >= 90) return "text-emerald-400";
-  if (score >= 70) return "text-amber-400";
-  return "text-red-400";
-}
+function Inventory({ user, workspaceId }: Readonly<{ user: CurrentUserSession; workspaceId: string }>) {
+  const canOperate = isOperatorOrAdmin(user.role);
+  const canAdmin = isAdminRole(user.role);
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [state, setState] = useState<InventoryState>({ status: "loading" });
+  const [activeAction, setActiveAction] = useState<TargetAction | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<TargetDto | null>(null);
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+  const lock = useRef(createTargetActionLock());
+  const actionController = useRef<AbortController | null>(null);
+  const active = useRef(true);
+  const busy = activeAction !== null;
+  const data = state.status === "ready" && state.data.page === page ? state.data : null;
 
-function getSslBadgeVariant(sslStatus: string): "success" | "warning" | "neutral" | "danger" {
-  if (sslStatus === "Valid") return "success";
-  if (sslStatus === "Expiring") return "warning";
-  if (sslStatus === "None" || sslStatus === "Unassessed") return "neutral";
-  return "danger";
-}
+  const reload = useCallback(() => { setState({ status: "loading" }); setRevision(n => n + 1); }, []);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; actionController.current?.abort(); };
+  }, []);
+  useEffect(() => {
+    let disposed = false;
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 10_000);
+    setState({ status: "loading" });
+    loadTargetPage(page, workspaceId, controller.signal).then(result => {
+      if (!disposed) setState({ status: "ready", data: result });
+    }).catch(() => { if (!disposed) setState({ status: "unavailable" }); }).finally(() => clearTimeout(deadline));
+    return () => { disposed = true; controller.abort(); clearTimeout(deadline); };
+  }, [page, revision, workspaceId]);
 
-function renderTableContent(
-  isLoading: boolean,
-  targets: TargetDto[],
-  canOperate: boolean,
-  canAdmin: boolean,
-  scanningTargetId: string | null,
-  handleOpenSubdomainDiscovery: (target: TargetDto) => void,
-  handleQuickScan: (id: string) => void,
-  handleDownloadWafBundle: (target: TargetDto) => void,
-  setTargetToDelete: (target: { id: string; name: string }) => void
-) {
-  if (isLoading) {
-    return (
-      <tr>
-        <td colSpan={8} className="py-8 text-center text-slate-500">
-          Loading targets...
-        </td>
-      </tr>
-    );
+  function changePage(next: number) {
+    if (busy) return;
+    setState({ status: "loading" });
+    setPage(next);
+    setError("");
+    setNotice("");
   }
-  if (targets.length === 0) {
-    return (
-      <tr>
-        <td colSpan={8} className="py-12 px-6 text-center">
-          <div className="flex flex-col items-center justify-center space-y-3 max-w-md mx-auto">
-            <div className="w-12 h-12 rounded-xl bg-navy-800 border border-navy-700 flex items-center justify-center text-brand-400 shadow-inner">
-              <Globe className="w-6 h-6" />
-            </div>
-            <div className="text-sm font-bold text-white">No Targets Registered</div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Click &quot;Add Target Domain&quot; to register your web app or API endpoint without starting a network scan.
-            </p>
-          </div>
-        </td>
-      </tr>
-    );
+
+  async function runAction(kind: TargetAction, work: (signal: AbortSignal) => Promise<string>) {
+    if (!lock.current.acquire()) return;
+    const controller = new AbortController();
+    actionController.current = controller;
+    const deadline = setTimeout(() => controller.abort(), 30_000);
+    setActiveAction(kind);
+    setError("");
+    setNotice("");
+    try {
+      const result = await work(controller.signal);
+      controller.signal.throwIfAborted();
+      if (active.current) setNotice(result);
+    } catch (err) {
+      if (active.current) setError(err instanceof Error && err.name === "Error" ? err.message : unknownOutcome);
+    } finally {
+      clearTimeout(deadline);
+      lock.current.release();
+      if (actionController.current === controller) actionController.current = null;
+      if (active.current) { setActiveAction(null); if (kind !== "waf") reload(); }
+    }
   }
-  return targets.map((target) => (
-    <tr key={target.id} className="hover:bg-navy-850/50 transition-colors">
-      <td className="py-3.5 px-5">
-        <div className="font-semibold text-white flex items-center gap-2">
-          <Globe className="w-3.5 h-3.5 text-brand-400" />
-          <span>{target.name}</span>
-        </div>
-        <a
-          href={target.url}
-          target="_blank"
-          rel="noreferrer"
-          className="text-[11px] text-slate-400 hover:text-brand-300 font-mono flex items-center gap-1 mt-0.5"
-        >
-          <span>{target.url}</span>
-          <ExternalLink className="w-2.5 h-2.5" />
-        </a>
-      </td>
-      <td className="py-3.5 px-5">
-        <span className="capitalize px-2 py-0.5 rounded text-[10px] font-medium bg-navy-800 text-slate-300 border border-navy-700">
-          {target.environment}
-        </span>
-      </td>
-      <td className="py-3.5 px-5 font-bold">
-        {hasRecordedPosture(target) ? (
-          <span className={getScoreTextColor(target.securityScore)}>{target.securityScore} / 100</span>
-        ) : <span className="text-slate-400">Not assessed</span>}
-      </td>
-      <td className="py-3.5 px-5">
-        {target.codeAnalyses && target.codeAnalyses.length > 0 ? (
-          <Link
-            href={`/dashboard/code-analysis`}
-            className="flex items-center gap-1.5 hover:opacity-80 transition"
-          >
-            <span
-              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                target.codeAnalyses[0].qualityGate === "PASSED"
-                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                  : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-              }`}
-            >
-              {target.codeAnalyses[0].qualityGate}
-            </span>
-            <span className="text-[10px] text-slate-400 font-mono hidden xl:inline">
-              ({target.codeAnalyses[0].securityRating}/{target.codeAnalyses[0].reliabilityRating}/{target.codeAnalyses[0].maintainabilityRating})
-            </span>
-          </Link>
-        ) : (
-          <Link
-            href={`/dashboard/code-analysis`}
-            className="text-[10px] text-slate-500 hover:text-brand-400 italic"
-          >
-            + Run SAST
-          </Link>
-        )}
-      </td>
-      <td className="py-3.5 px-5">
-        <div className="flex items-center gap-1.5">
-          <Badge variant={getSslBadgeVariant(target.sslStatus)}>
-            {target.sslStatus}
-          </Badge>
-        </div>
-      </td>
-      <td className="py-3.5 px-5 font-semibold text-white">
-        {target._count?.vulnerabilities || 0} issues
-      </td>
-      <td className="py-3.5 px-5 text-slate-400">
-        {formatDate(target.lastScannedAt)}
-      </td>
-      <td className="py-3.5 px-5 text-right">
-        <div className="flex items-center justify-end gap-1.5">
-          {canOperate && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => handleOpenSubdomainDiscovery(target)}
-              className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
-              title="Subdomain discovery availability"
-            >
-              <Radar className="w-3 h-3 text-brand-400" />
-              <span>Discovery paused</span>
-            </Button>
-          )}
-          {canOperate && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => handleDownloadWafBundle(target)}
-              className="h-7 text-[11px] px-2 gap-1 text-emerald-400 hover:text-emerald-300"
-              title="Download Target-Wide Nginx Virtual Patch Ruleset"
-            >
-              <Shield className="w-3 h-3" />
-              <span>WAF</span>
-            </Button>
-          )}
-          {canOperate && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={scanningTargetId === target.id}
-              onClick={() => handleQuickScan(target.id)}
-              className="h-7 text-[11px] px-2.5 gap-1"
-            >
-              {scanningTargetId === target.id ? (
-                <>
-                  <RefreshCw className="w-3 h-3 text-brand-400 animate-spin" />
-                  <span>Simulating...</span>
-                </>
-              ) : (
-                <>
-                  <Radio className="w-3 h-3 text-brand-400" />
-                  <span>Simulate</span>
-                </>
-              )}
-            </Button>
-          )}
-          {canAdmin && (
-            <button
-              type="button"
-              onClick={() => setTargetToDelete({ id: target.id, name: target.name })}
-              aria-label={`Delete target ${target.name}`}
-              className="text-slate-400 hover:text-red-400 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1.5 flex items-center justify-center rounded hover:bg-navy-800 transition-colors"
-              title="Delete Target"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </td>
-    </tr>
-  ));
+
+  function register(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    void runAction("register", async signal => {
+      const response = await fetch("/api/targets", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: fields.get("name"), url: fields.get("url"), environment: fields.get("environment") }) });
+      await requireSuccess(response);
+      signal.throwIfAborted();
+      setAddOpen(false);
+      setPage(1);
+      return "Target registration confirmed. No network assessment was performed.";
+    });
+  }
+  function simulate(target: TargetDto) {
+    void runAction("simulate", async signal => {
+      const response = await fetch("/api/scans?wait=true", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targetId: target.id, profile: "OWASP_TOP_10", mockMode: true }) });
+      await requireSuccess(response);
+      return "Simulation request accepted. Inspect scan records for its outcome.";
+    });
+  }
+  function waf(target: TargetDto) {
+    void runAction("waf", async signal => {
+      const response = await fetch("/api/remediation/waf", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targetId: target.id, format: "nginx", download: true }) });
+      await requireSuccess(response);
+      const text = await response.text();
+      signal.throwIfAborted();
+      downloadWaf(text, target);
+      return "WAF example export requested. Review and test before applying.";
+    });
+  }
+  function remove() {
+    if (!deleteTarget || !deleteConfirmed) return;
+    const target = deleteTarget;
+    void runAction("delete", async signal => {
+      const response = await fetch(`/api/targets?id=${encodeURIComponent(target.id)}`, { method: "DELETE", signal });
+      await requireSuccess(response);
+      signal.throwIfAborted();
+      setDeleteTarget(null);
+      setDeleteConfirmed(false);
+      return "Target deletion confirmed. Review remaining records.";
+    });
+  }
+
+  return <div className="flex min-h-screen flex-col">
+    <TopHeader title="Target inventory" description="Registered assets, recorded evidence and authorization planning" glossaryKey="asm" />
+    <div className="flex-1 space-y-5 p-4 sm:p-6">
+      <div className="rounded-xl border border-navy-800 bg-navy-900 p-4 text-sm text-slate-300"><strong className="text-white">Inventory only.</strong> Registration is not ownership verification. Live scanning, discovery and direct health refresh are paused. Associations are stored records, not verified attack paths.</div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold text-white">Registered assets</h2>
+        <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy || state.status === "loading"} onClick={reload}><RefreshCw className="mr-1 h-4 w-4" />Refresh</Button>{canOperate && <Button size="sm" disabled={busy} onClick={() => { setError(""); setAddOpen(true); }}><Plus className="mr-1 h-4 w-4" />Add Target Domain</Button>}</div>
+      </div>
+      {notice && <p role="status" className="text-sm text-slate-300">{notice}</p>}
+      {busy && <p role="status" className="text-sm text-slate-300">Operation in progress: {activeAction}. Do not submit again.</p>}
+      {error && !addOpen && !deleteTarget && <p role="alert" className="rounded-lg border border-rose-500/30 p-3 text-sm text-rose-300">{error}</p>}
+      {state.status === "loading" && <p role="status" className="text-sm text-slate-400">Loading target records…</p>}
+      {state.status === "unavailable" && <Card><CardContent className="space-y-3 p-5"><p role="alert" className="text-sm text-slate-300">Target records unavailable. No inventory totals are established.</p><Button variant="outline" disabled={busy} onClick={reload}>Retry</Button></CardContent></Card>}
+      {data && <>
+        <InventorySummary data={data} />
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-400" aria-live="polite"><span>Page {page} of {Math.max(1, data.totalPages)} · {data.items.length} returned records</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={busy || page <= 1} onClick={() => changePage(page - 1)}>Previous</Button><Button variant="outline" size="sm" disabled={busy || page >= Math.min(MAX_TARGET_PAGE, data.totalPages)} onClick={() => changePage(page + 1)}>Next</Button></div></div>
+        {data.totalPages > MAX_TARGET_PAGE && <p className="text-xs text-slate-400">Navigation is limited to the first {MAX_TARGET_PAGE} pages.</p>}
+        {data.items.length === 0 && <Card><CardContent className="p-6 text-sm text-slate-400"><Globe className="mb-2 h-6 w-6" />No targets returned for this page. {page > 1 && <Button variant="outline" size="sm" disabled={busy} onClick={() => changePage(1)}>First page</Button>}</CardContent></Card>}
+        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">{data.items.map(target => <InventoryCard key={target.id} target={target} busy={busy} canOperate={canOperate} canAdmin={canAdmin} simulate={simulate} waf={waf} remove={item => { setDeleteConfirmed(false); setError(""); setDeleteTarget(item); }} />)}</div>
+        <p className="text-xs text-slate-400">Page summaries exclude unassessed targets. Associated finding counts include all recorded dispositions. Pages and totals can change as records change.</p>
+        {canAdmin && !busy && data.items.length > 0 && <TargetAuthorizationDossier key={`${workspaceId}:${page}`} targets={data.items} workspaceId={workspaceId} />}
+      </>}
+    </div>
+    <Modal isOpen={addOpen} onClose={() => { if (!busy) { setAddOpen(false); setError(""); } }} title="Add Monitored Target" description="Register asset metadata without starting network activity.">
+      <form className="space-y-4" onSubmit={register}>
+        <label className="block space-y-1 text-sm text-slate-300">Target name<input name="name" className={fieldClass} required maxLength={120} disabled={busy} /></label>
+        <label className="block space-y-1 text-sm text-slate-300">Target URL<input name="url" className={fieldClass} required maxLength={500} disabled={busy} placeholder="https://app.example.com" /></label>
+        <label className="block space-y-1 text-sm text-slate-300">Environment<select name="environment" className={fieldClass} disabled={busy}><option value="production">Production</option><option value="staging">Staging</option><option value="development">Development</option></select></label>
+        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        <Button type="submit" isLoading={activeAction === "register"} disabled={busy}>Register Target</Button>
+      </form>
+    </Modal>
+    <Modal isOpen={Boolean(deleteTarget)} onClose={() => { if (!busy) { setDeleteTarget(null); setDeleteConfirmed(false); setError(""); } }} title="Delete Monitored Target" description="This removes the selected inventory record and associated records.">
+      <div className="space-y-4 text-sm text-slate-300"><p className="flex items-start gap-2"><ShieldAlert className="h-5 w-5 shrink-0 text-rose-400" /><span>Delete <strong className="text-white">{deleteTarget?.name}</strong>? Associated scan jobs, findings, compliance audits and authorization records are deleted. Code analyses are detached; audit logs are retained under the existing retention policy.</span></p>
+        <label className="flex items-start gap-2"><input type="checkbox" checked={deleteConfirmed} disabled={busy} onChange={e => setDeleteConfirmed(e.target.checked)} />I understand the associated record loss.</label>
+        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        <Button variant="danger" disabled={busy || !deleteConfirmed} isLoading={activeAction === "delete"} onClick={remove}>Delete Target</Button>
+      </div>
+    </Modal>
+  </div>;
 }
 
 export default function TargetsPage() {
-  const sessionUser = useCurrentUser();
-  const canOperate = isOperatorOrAdmin(sessionUser.role);
-  const canAdmin = isAdminRole(sessionUser.role);
-  const [targets, setTargets] = useState<TargetDto[]>([]);
-  const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [scanningTargetId, setScanningTargetId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"table" | "matrix" | "topology">("table");
-
-  // Add Target Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [targetName, setTargetName] = useState("");
-  const [targetUrl, setTargetUrl] = useState("");
-  const [environment, setEnvironment] = useState<"production" | "staging" | "development">("production");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
-
-  // Delete Target Modal State
-  const [targetToDelete, setTargetToDelete] = useState<{ id: string; name: string } | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-
-  const [subdomainModalTarget, setSubdomainModalTarget] = useState<TargetDto | null>(null);
-  const [targetError, setTargetError] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const targetsAbortRef = useRef<AbortController | null>(null);
-  const handleOpenSubdomainDiscovery = (target: TargetDto) => setSubdomainModalTarget(target);
-
-  const fetchTargets = async () => {
-    if (targetsAbortRef.current) targetsAbortRef.current.abort();
-    const controller = new AbortController();
-    targetsAbortRef.current = controller;
-    setTargetError(null);
-    try {
-      setIsLoading(true);
-      const [targetsRes, vulnsRes] = await Promise.all([
-        fetch("/api/targets", { signal: controller.signal }),
-        fetch("/api/vulnerabilities?limit=200", { signal: controller.signal }),
-      ]);
-      if (targetsRes.status === 401 || vulnsRes.status === 401) {
-        window.location.assign("/login");
-        return;
-      }
-      const data = await targetsRes.json().catch(() => null);
-      const vulnData = await vulnsRes.json().catch(() => null);
-      if (targetsRes.ok) {
-        setTargets(Array.isArray(data) ? data : []);
-      } else {
-        setTargets([]);
-        setTargetError(data?.error || `Failed to load monitored targets (HTTP ${targetsRes.status}).`);
-      }
-      if (vulnsRes.ok) {
-        setVulnerabilities(Array.isArray(vulnData) ? vulnData : []);
-      } else {
-        setVulnerabilities([]);
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setTargetError("Network error while loading monitored targets.");
-      setTargets([]);
-      setVulnerabilities([]);
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsLoading(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    fetchTargets();
-    return () => {
-      if (targetsAbortRef.current) targetsAbortRef.current.abort();
-    };
-  }, []);
-
-  const handleAddTarget = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-    setAddError(null);
-    try {
-      const res = await fetch("/api/targets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: targetName,
-          url: targetUrl,
-          environment,
-        }),
-      });
-      if (res.ok) {
-        setIsModalOpen(false);
-        setTargetName("");
-        setTargetUrl("");
-        await fetchTargets();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setAddError(data.error || "Failed to register target.");
-      }
-    } catch (err: unknown) {
-      setAddError(err instanceof Error ? err.message : "Network error registering target.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleQuickScan = async (targetId: string) => {
-    setTargetError(null);
-    try {
-      setScanningTargetId(targetId);
-      const res = await fetch("/api/scans?wait=true", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetId, profile: "OWASP_TOP_10", mockMode: true }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(data?.error || `Quick scan failed with HTTP ${res.status}`);
-      }
-      await fetchTargets();
-    } catch (err) {
-      setTargetError(err instanceof Error ? err.message : "Failed to run quick scan.");
-    } finally {
-      setScanningTargetId(null);
-    }
-  };
-
-  const handleDownloadWafBundle = async (target: TargetDto) => {
-    setTargetError(null);
-    try {
-      const res = await fetch("/api/remediation/waf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetId: target.id, format: "nginx", download: true }),
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        setTargetError(errData?.error || `Failed to generate WAF bundle (HTTP ${res.status}).`);
-        return;
-      }
-      const text = await res.text();
-      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `veydris-${target.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-waf.conf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setTargetError(err instanceof Error ? err.message : "Failed to download WAF bundle.");
-    }
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!targetToDelete) return;
-    setDeleteError(null);
-    try {
-      setIsDeleting(true);
-      const res = await fetch(`/api/targets?id=${encodeURIComponent(targetToDelete.id)}`, { method: "DELETE" });
-      const data = await res.json().catch(() => null);
-      if (res.ok) {
-        setTargetToDelete(null);
-        await fetchTargets();
-      } else {
-        setDeleteError(data?.error || `Failed to delete target (HTTP ${res.status}).`);
-      }
-    } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "Network error deleting target.");
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
-  const posture = summarizeRecordedPosture(targets);
-  const avgScore = posture.average;
-
-  return (
-    <div className="flex flex-col min-h-screen">
-      <TopHeader
-        title="Monitored Targets & Attack Surfaces"
-        description="Registered assets, recorded observations and authorization planning"
-        glossaryKey="asm"
-        onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
-      />
-
-      <div className="p-4 sm:p-6 space-y-6 flex-1">
-        <div className="p-3 rounded-xl bg-navy-900/90 border border-brand-500/20 text-xs text-slate-300 flex items-center justify-between gap-2">
-          <span>
-            <strong className="text-white">Inventory only:</strong> Register only assets you are authorized to assess. Registration makes no network request; direct health refresh is paused. Recorded posture excludes {posture.unassessed} unassessed target(s).
-          </span>
-        </div>
-        {targetError && (
-          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
-            <span>{targetError}</span>
-            <Button size="sm" variant="outline" onClick={fetchTargets} className="shrink-0">
-              Retry
-            </Button>
-          </div>
-        )}
-        {/* Metric Cards Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <span className="text-xs text-slate-400">Registered Targets</span>
-                <div className="text-2xl font-bold text-white mt-1">{targets.length}</div>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
-                <Globe className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <span className="text-xs text-slate-400">Average Recorded Posture</span>
-                <div className={`text-2xl font-bold mt-1 ${avgScore !== null ? "text-emerald-400" : "text-slate-300"}`}>
-                  {avgScore !== null ? `${avgScore}/100` : "Not assessed"}
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-slate-400">Recorded TLS Status</span>
-                  <InfoTooltip glossaryKey="dast" />
-                </div>
-                <div className="text-2xl font-bold text-blue-400 mt-1">
-                  {posture.validTlsPercent === null ? "Not assessed" : `${posture.validTlsPercent}% Valid`}
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center text-blue-400">
-                <Lock className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {sessionUser.loaded && canAdmin && sessionUser.workspaceId && !isLoading && targets.length > 0 && (
-          <TargetAuthorizationDossier key={sessionUser.workspaceId} targets={targets} workspaceId={sessionUser.workspaceId} />
-        )}
-
-        {/* Action Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold text-white">Target Inventory &amp; Attack Surface</h3>
-            <p className="text-xs text-slate-400">Configured hostnames and continuous API endpoints</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div role="tablist" aria-label="Target view modes" className="flex rounded-lg bg-navy-950 p-1 border border-navy-800 overflow-x-auto max-w-full">
-              <button
-                role="tab"
-                aria-selected={viewMode === "table"}
-                type="button"
-                onClick={() => setViewMode("table")}
-                className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
-                  viewMode === "table" ? "bg-navy-850 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-                <span>Table</span>
-              </button>
-              <button
-                role="tab"
-                aria-selected={viewMode === "matrix"}
-                type="button"
-                onClick={() => setViewMode("matrix")}
-                className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
-                  viewMode === "matrix" ? "bg-navy-850 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Surface Heatmap</span>
-              </button>
-              <button
-                role="tab"
-                aria-selected={viewMode === "topology"}
-                type="button"
-                onClick={() => setViewMode("topology")}
-                className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded flex items-center gap-1.5 transition-colors ${
-                  viewMode === "topology" ? "bg-brand-600 text-white font-semibold shadow-sm" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                <Radar className="w-3.5 h-3.5" />
-                <span>Attack Path Topology</span>
-              </button>
-            </div>
-            {canOperate && (
-              <Button size="sm" variant="primary" onClick={() => setIsModalOpen(true)} className="gap-1.5">
-                <Plus className="w-4 h-4" />
-                <span>Add Target Domain</span>
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Interactive Attack Path & Blast Radius Topology */}
-        {viewMode === "topology" && (
-          <WidgetErrorBoundary title="Attack Path Topology">
-            <AttackPathGraph targets={targets} vulnerabilities={vulnerabilities} />
-          </WidgetErrorBoundary>
-        )}
-
-        {/* Attack Surface Heatmap Matrix */}
-        {viewMode === "matrix" && (
-          targets.length === 0 ? (
-            <Card>
-              <CardContent className="p-10 text-center text-xs text-slate-400">
-                No monitored targets in this workspace yet. Add a target above to visualize your attack surface matrix.
-              </CardContent>
-            </Card>
-          ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {targets.map((target) => {
-              const recorded = hasRecordedPosture(target);
-              const grade = recorded ? getScoreGrade(target.securityScore) : "—";
-              const isHttps = target.url.startsWith("https://");
-              return (
-                <Card
-                  key={target.id}
-                  className={`border transition-all hover:border-brand-500/40 ${recorded ? getTargetCardScoreStyle(target.securityScore) : "border-navy-800"}`}
-                >
-                  <CardHeader className="pb-3 border-b border-navy-800/60 flex items-start justify-between">
-                    <div className="space-y-1 min-w-0 pr-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-white text-sm truncate">{target.name}</span>
-                        <span
-                          className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-semibold border ${
-                            target.environment === "production"
-                              ? "bg-red-500/10 text-red-400 border-red-500/20"
-                              : "bg-blue-500/10 text-blue-400 border-blue-500/20"
-                          }`}
-                        >
-                          {target.environment}
-                        </span>
-                      </div>
-                      <a
-                        href={target.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-brand-400 hover:text-brand-300 font-mono truncate flex items-center gap-1"
-                      >
-                        <span className="truncate">{target.url}</span>
-                        <ExternalLink className="w-3 h-3 shrink-0" />
-                      </a>
-                    </div>
-                    <div
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center font-black text-sm border shrink-0 ${recorded ? getGradeBadgeStyle(grade) : "border-navy-700 text-slate-400"}`}
-                    >
-                      {grade}
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-4 space-y-3.5">
-                    {/* Score Bar */}
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-slate-400">Security Score</span>
-                        <span className="font-bold text-white">{recorded ? `${target.securityScore}/100` : "Not assessed"}</span>
-                      </div>
-                      {recorded && <div className="w-full bg-navy-950 h-2 rounded-full overflow-hidden border border-navy-800">
-                        <div
-                          className={`h-full transition-all ${getScoreBarColor(target.securityScore)}`}
-                          style={{ width: `${target.securityScore}%` }}
-                        />
-                      </div>}
-                    </div>
-
-                    {/* Threat Vectors & Status */}
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div className="p-2 rounded bg-navy-950/80 border border-navy-800 space-y-0.5">
-                        <span className="text-slate-400">Transport Layer</span>
-                        <div className="flex items-center gap-1 font-semibold text-white">
-                          <Lock className={`w-3 h-3 ${isHttps ? "text-emerald-400" : "text-red-400"}`} />
-                          <span>{isHttps ? "HTTPS TLS" : "Plaintext HTTP"}</span>
-                        </div>
-                      </div>
-                      <div className="p-2 rounded bg-navy-950/80 border border-navy-800 space-y-0.5">
-                        <span className="text-slate-400">SSL Certificate</span>
-                        <div className="font-semibold">
-                          <span className={getSslStatusTextColor(target.sslStatus)}>
-                            {target.sslStatus}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Active Issues Breakdown */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-navy-800/80 text-xs">
-                      <Link
-                        href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(target.id)}`}
-                        className="text-slate-400 hover:text-white flex items-center gap-1 text-[11px]"
-                      >
-                        <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-                        <span className="font-semibold text-white">{target._count?.vulnerabilities || 0}</span> findings
-                      </Link>
-                      <div className="flex items-center gap-1.5">
-                        {canOperate && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleOpenSubdomainDiscovery(target)}
-                              className="h-7 text-[11px] px-2 gap-1 text-slate-400 hover:text-white"
-                              title="Subdomain discovery availability"
-                            >
-                              <Radar className="w-3 h-3 text-brand-400" />
-                              <span>Discovery paused</span>
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              disabled={scanningTargetId === target.id}
-                              onClick={() => handleQuickScan(target.id)}
-                              className="h-7 text-[11px] px-2 gap-1"
-                            >
-                              <Radio className="w-3 h-3 text-brand-400" />
-                              <span>Simulate</span>
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-          )
-        )}
-
-        {/* Targets Table */}
-        {viewMode === "table" && (
-          <Card>
-          <CardContent className="p-0 overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-navy-950 text-slate-400 border-b border-navy-800 uppercase tracking-wider text-[10px]">
-                <tr>
-                  <th className="py-3 px-5">Target Name &amp; URL</th>
-                  <th className="py-3 px-5">Environment</th>
-                  <th className="py-3 px-5">Security Posture</th>
-                  <th className="py-3 px-5">Quality Gate</th>
-                  <th className="py-3 px-5">SSL / TLS</th>
-                  <th className="py-3 px-5">Active Findings</th>
-                  <th className="py-3 px-5">Last Audited</th>
-                  <th className="py-3 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-navy-800">
-                {renderTableContent(
-                  isLoading,
-                  targets,
-                  canOperate,
-                  canAdmin,
-                  scanningTargetId,
-                  handleOpenSubdomainDiscovery,
-                  handleQuickScan,
-                  handleDownloadWafBundle,
-                  setTargetToDelete
-                )}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
-        )}
-      </div>
-
-      {/* Add Target Modal */}
-      <Modal
-        isOpen={isModalOpen}
-        onClose={() => {
-          setIsModalOpen(false);
-          setAddError(null);
-        }}
-        title="Add Monitored Target"
-        description="Register a known web domain, subdomain, or API endpoint as inventory metadata."
-      >
-        <form onSubmit={handleAddTarget} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="add-target-name" className="text-xs font-medium text-slate-300">Target Name / Identifier</label>
-            <input
-              id="add-target-name"
-              type="text"
-              required
-              value={targetName}
-              onChange={(e) => setTargetName(e.target.value)}
-              placeholder="e.g. Production Billing API"
-              className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="add-target-url" className="text-xs font-medium text-slate-300">Target URL</label>
-            <input
-              id="add-target-url"
-              type="text"
-              required
-              value={targetUrl}
-              onChange={(e) => setTargetUrl(e.target.value)}
-              placeholder={BRAND.productionUrl}
-              className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-            />
-          </div>
-
-          <div className="p-2.5 rounded-lg bg-navy-950/80 border border-navy-800 text-[11px] text-slate-400 flex items-center gap-2">
-            <Lock className="w-3.5 h-3.5 text-brand-400 flex-shrink-0" />
-            <span>Registration saves inventory metadata only. Certificate validity, reachability and security posture remain unassessed.</span>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="add-target-env" className="text-xs font-medium text-slate-300">Environment</label>
-            <select
-              id="add-target-env"
-              value={environment}
-              onChange={(e) => setEnvironment(e.target.value as "production" | "staging" | "development")}
-              className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
-            >
-              <option value="production">Production</option>
-              <option value="staging">Staging</option>
-              <option value="development">Development</option>
-            </select>
-          </div>
-
-          {addError && (
-            <div role="alert" className="p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-xs text-red-300 flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
-              <span>{addError}</span>
-            </div>
-          )}
-
-          <div className="pt-2 flex items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setIsModalOpen(false);
-                setAddError(null);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" isLoading={isSubmitting}>
-              Register Target
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Delete Confirmation Modal */}
-      <Modal
-        isOpen={Boolean(targetToDelete)}
-        onClose={() => {
-          setTargetToDelete(null);
-          setDeleteError(null);
-        }}
-        title="Delete Monitored Target"
-        description="Permanently remove target and purge all associated scan logs and findings."
-      >
-        <div className="space-y-4">
-          {deleteError && (
-            <div role="alert" className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300">
-              {deleteError}
-            </div>
-          )}
-          <div className="p-3 rounded-lg bg-red-950/30 border border-red-500/30 text-xs text-red-200 space-y-1">
-            <p className="font-semibold flex items-center gap-1.5 text-red-300">
-              <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
-              Destructive Action Warning
-            </p>
-            <p>
-              Are you sure you want to delete <span className="font-bold text-white">&quot;{targetToDelete?.name}&quot;</span>? All associated vulnerability reports, audit history, and telemetry data will be immediately removed.
-            </p>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setTargetToDelete(null);
-                setDeleteError(null);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              isLoading={isDeleting}
-              onClick={handleConfirmDelete}
-            >
-              Delete Target
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      <Modal isOpen={Boolean(subdomainModalTarget)} onClose={() => setSubdomainModalTarget(null)}
-        title="Subdomain discovery paused" description="No DNS or HTTP discovery is performed.">
-        <div className="space-y-3 text-sm text-slate-300">
-          <p className="break-all">{subdomainModalTarget?.url}</p>
-          <p>Discovery requires verified target authorization and network isolation. Register known authorized hosts manually in the target inventory.</p>
-          <Button variant="outline" onClick={() => setSubdomainModalTarget(null)}>Close</Button>
-        </div>
-      </Modal>
-    </div>
-  );
+  const user = useCurrentUser();
+  if (!user.loaded) return <p role="status" className="p-6 text-sm text-slate-400">Loading workspace context…</p>;
+  if (!user.workspaceId) return <p role="alert" className="p-6 text-sm text-slate-300">Workspace context unavailable. Sign in again to inspect registered targets.</p>;
+  return <Inventory key={JSON.stringify([user.workspaceId, user.email, user.role])} user={user} workspaceId={user.workspaceId} />;
 }

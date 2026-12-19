@@ -47,7 +47,7 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     name: "Targets",
     commandLabel: "Target Inventory & Authorization",
     href: "/dashboard/targets",
-    keywords: "domains assets subdomains topology",
+    keywords: "domains assets inventory authorization",
     icon: Globe,
   },
   {
