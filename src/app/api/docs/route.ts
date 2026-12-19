@@ -138,8 +138,8 @@ export async function GET() {
           },
         },
         post: {
-          summary: "Trigger DAST Scan",
-          description: "Dispatches the dynamic crawler, Nuclei YAML engine, OWASP probes, and TLS inspectors against a target.",
+          summary: "Run sample-only scan simulation",
+          description: "Requires explicit mockMode: true. Live network execution is paused before target lookup or job creation.",
           tags: ["DAST Scanner"],
           requestBody: {
             required: true,
@@ -152,14 +152,15 @@ export async function GET() {
                     targetUrl: { type: "string", example: "https://api.example.com", description: "Target URL to scan (auto-registers target if omitted targetId)" },
                     profile: { type: "string", enum: [...SCANNER_CONSTANTS.SCAN_PROFILES], example: "OWASP_TOP_10" },
                     wait: { type: "boolean", default: false, description: "Wait synchronously for completion (or pass ?wait=true)" },
-                    mockMode: { type: "boolean", default: false, description: "Sample-only simulation. Terminal status SIMULATED; sampleFindings are separate from findings. No posture or vulnerability updates or scan webhook." },
+                    mockMode: { type: "boolean", default: false, description: "Required true while live scans are paused. Terminal status SIMULATED; sampleFindings are separate from findings. No posture or vulnerability updates or scan webhook." },
                   },
                 },
               },
             },
           },
           responses: {
-            "201": { description: "Synchronous scan execution completed" },
+            "201": { description: "Synchronous simulation completed" },
+            "403": { description: "Live scan paused or insufficient permission" },
             "202": { description: "Scan accepted for asynchronous execution; QUEUED is the admission snapshot, not proof of execution" },
             "401": { description: "Unauthorized: Valid session or API bearer token required" },
             "429": { description: "Rate limit exceeded" },
@@ -376,7 +377,7 @@ export async function GET() {
         post: { summary: "Enumerate Target Subdomains (POST)", description: "Runs DNS and HTTP probing for sub-assets belonging to a domain or registered targetId.", tags: ["Attack Surface Management"], responses: { "200": { description: "Discovered subdomains list" }, "404": { description: "Target not found" } } },
       },
       "/api/scans/stream": {
-        post: { summary: "Live Streaming DAST Execution (SSE)", description: "Executes crawler + DAST plugins under queue concurrency bounds while streaming real-time SSE findings.", tags: ["DAST Scanner"], responses: { "200": { description: "SSE scan progress and completion stream" }, "403": { description: "SSRF violation or insufficient RBAC role" } } },
+        post: { summary: "Streaming sample scan simulation (SSE)", description: "Requires explicit mockMode: true. Streams sample observations; live network execution is paused.", tags: ["DAST Scanner"], responses: { "200": { description: "SSE scan progress and completion stream" }, "403": { description: "Live scan paused or insufficient RBAC role" } } },
       },
       "/api/vulnerabilities": {
         get: { summary: "List & Export Vulnerabilities", description: "Paginated vulnerability backlog filtering by severity, status, targetId, and search ?q=, or CSV export via ?format=csv.", tags: ["Vulnerability Management"], responses: { "200": { description: "Paginated vulnerabilities JSON or RFC 4180 CSV" } } },

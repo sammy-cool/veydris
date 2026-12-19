@@ -29,6 +29,8 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 ## Key Capabilities
 
 ### 1. Dynamic Application Security Testing (DAST) & Spidering
+
+**Availability:** request-originated live network scans are paused. The API accepts explicit `mockMode: true` simulations only. The engine capabilities below describe retained source modules, not available public live execution. Generated CI DAST workflows are paused; review any previously copied workflows and do not treat simulations, missing results or HTTP errors as passing gates.
 - **Intelligent Web Crawler / Spider**: Recursively extracts `<a href>`, `<form action method>`, and `<script src>` links to uncover unlinked assets, dynamic routes, and hidden API endpoints.
 - **Nuclei-Compatible Template Engine**: Parses and evaluates YAML-based security inspection templates to probe endpoints without modifying application core code.
 - **Selected OWASP-related heuristic probes (legacy 2021 labels)**: Automated checks for missing security headers (HSTS, CSP, X-Frame-Options), CORS misconfigurations, SQL injection, open redirects, sensitive exposures (`.env`, `/.git/HEAD`, `/wp-config.php.bak`), and TLS cipher health.

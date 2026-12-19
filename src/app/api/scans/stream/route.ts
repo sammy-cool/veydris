@@ -1,3 +1,4 @@
+import { scanAdmissionError } from "@/lib/scanner/scanAdmissionPolicy";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
 import { SecurityPluginContext, ScanFindingInput, ISecurityScannerPlugin } from "@/lib/domain/ports";
 import { SecurityHeadersPlugin } from "@/lib/scanner/plugins/headers";
@@ -218,6 +219,9 @@ export async function POST(req: Request) {
       );
     }
     const safeProfile = profile as ScanProfile;
+
+    const admissionError = scanAdmissionError(mockMode);
+    if (admissionError) return new Response(JSON.stringify(admissionError.body), { status: admissionError.status, headers: { "Content-Type": "application/json" } });
 
     const resolved = await resolveStreamTarget({
       targetId,

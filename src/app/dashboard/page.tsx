@@ -88,7 +88,6 @@ export default function DashboardOverviewPage() {
   const [selectedTargetId, setSelectedTargetId] = useState("");
   const [customUrl, setCustomUrl] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
-  const [isLiveProbe, setIsLiveProbe] = useState(true);
   const [isScanning, setIsScanning] = useState(false);
   const [scanModalError, setScanModalError] = useState<string | null>(null);
 
@@ -147,7 +146,7 @@ export default function DashboardOverviewPage() {
         body: JSON.stringify({
           targetUrl: trimmed,
           profile: "OWASP_TOP_10",
-          mockMode: false,
+          mockMode: true,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -190,7 +189,7 @@ export default function DashboardOverviewPage() {
           targetId: selectedTargetId || undefined,
           targetUrl: !selectedTargetId ? trimmedCustom : undefined,
           profile: selectedProfile,
-          mockMode: !isLiveProbe,
+          mockMode: true,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -330,10 +329,10 @@ export default function DashboardOverviewPage() {
                     </span>
                   </div>
                   <h3 className="text-xl font-bold text-white tracking-tight">
-                    Scan Your First App or API in 10 Seconds
+                    Explore a Sample Security Scan
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                    Enter any public URL you own or operate to auto-register it in your private workspace and launch an immediate OWASP Top 10 &amp; TLS perimeter audit.
+                    Register an application URL and explore sample findings. No target network assessment is performed.
                   </p>
                 </div>
                 {canOperate && (
@@ -356,7 +355,7 @@ export default function DashboardOverviewPage() {
                       value={quickUrl}
                       onChange={(e) => setQuickUrl(e.target.value)}
                       placeholder="https://yourapp.com"
-                      aria-label="Target URL for quick instant security scan"
+                      aria-label="Target URL for sample simulation"
                       className="flex-1 h-11 px-3.5 rounded-lg bg-navy-950 border border-navy-700 text-xs sm:text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
                     />
                     <Button
@@ -367,7 +366,7 @@ export default function DashboardOverviewPage() {
                       className="min-h-[44px] px-5 gap-2 shadow-lg shadow-brand-600/20 shrink-0"
                     >
                       <Zap className="w-4 h-4" />
-                      <span>{isQuickScanning ? "Auditing Target..." : "Scan URL Now"}</span>
+                      <span>{isQuickScanning ? "Running simulation..." : "Run simulation"}</span>
                     </Button>
                   </div>
                   {quickError && (
@@ -567,8 +566,6 @@ export default function DashboardOverviewPage() {
         onCustomUrlChange={setCustomUrl}
         selectedProfile={selectedProfile}
         onSelectProfile={setSelectedProfile}
-        isLiveProbe={isLiveProbe}
-        onSelectLiveProbe={setIsLiveProbe}
         isScanning={isScanning}
       />
     </div>
@@ -710,8 +707,6 @@ interface LaunchAuditModalProps {
   onCustomUrlChange: (url: string) => void;
   selectedProfile: ScanProfile;
   onSelectProfile: (profile: ScanProfile) => void;
-  isLiveProbe: boolean;
-  onSelectLiveProbe: (isLive: boolean) => void;
   isScanning: boolean;
 }
 
@@ -734,16 +729,14 @@ function LaunchAuditModal({
   onCustomUrlChange,
   selectedProfile,
   onSelectProfile,
-  isLiveProbe,
-  onSelectLiveProbe,
   isScanning,
 }: LaunchAuditModalProps) {
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Execute Security Audit"
-      description="Select a monitored target or enter a new URL for automated vulnerability probing."
+      title="Run security simulation"
+      description="Select a target or enter a new URL for a sample-only simulation."
     >
       <form onSubmit={onSubmit} className="space-y-4">
         {scanModalError && (
@@ -804,34 +797,9 @@ function LaunchAuditModal({
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-300">Execution Mode</label>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => onSelectLiveProbe(false)}
-              className={`p-2.5 rounded-lg border text-left transition-all ${
-                !isLiveProbe
-                  ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
-                  : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-              }`}
-            >
-              <div>Simulation Mode</div>
-              <div className="text-[10px] text-slate-400 font-normal">Sample only — no posture changes</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectLiveProbe(true)}
-              className={`p-2.5 rounded-lg border text-left transition-all ${
-                isLiveProbe
-                  ? "bg-emerald-500/10 border-emerald-500 text-emerald-300 font-semibold"
-                  : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-              }`}
-            >
-              <div>Live Network Audit</div>
-              <div className="text-[10px] text-slate-400 font-normal">Real HTTP probes to host</div>
-            </button>
-          </div>
+        <div className="rounded-lg border border-navy-700 bg-navy-950 p-3 text-xs space-y-1">
+          <p className="font-semibold text-white">Simulation mode</p>
+          <p className="text-slate-400">Sample only — no target probes or posture changes. Live network audits are paused pending authorization and network isolation.</p>
         </div>
 
         <div className="pt-2 flex items-center justify-end gap-2">
@@ -839,7 +807,7 @@ function LaunchAuditModal({
             Cancel
           </Button>
           <Button type="submit" variant="primary" size="sm" isLoading={isScanning}>
-            Launch Security Audit
+            Start simulation
           </Button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { scanAdmissionError } from "@/lib/scanner/scanAdmissionPolicy";
 import { NextResponse } from "next/server";
 import { scanOrchestrator, ScanExecutionError } from "@/lib/scanner/orchestrator";
 import { inspectTargetTlsAndHealth } from "@/lib/scanner/tlsInspector";
@@ -293,6 +294,9 @@ export async function POST(req: Request) {
       );
     }
     const validProfile = profile as ScanProfile;
+
+    const admissionError = scanAdmissionError(mockMode);
+    if (admissionError) return NextResponse.json(admissionError.body, { status: admissionError.status });
 
     const resolved = await resolveValidatedScanTarget({
       targetId,

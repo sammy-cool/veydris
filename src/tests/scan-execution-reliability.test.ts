@@ -149,14 +149,27 @@ describe("Scan execution reliability", () => {
     await vi.waitFor(() => expect(getScanQueueState().activeCount).toBe(0));
   });
 
-  it("does not persist a successful scan when execution-time SSRF validation rejects the target", async () => {
-    mocks.validateSsrfTarget.mockResolvedValueOnce({ valid: true }).mockResolvedValueOnce({ valid: false, error: "Private destination" });
-    const response = await postScan(scanRequest(undefined, { mockMode: false }));
-    expect(response.status).toBe(500);
+  it("rejects live or omitted scan mode before target lookup, DNS, job creation or worker execution", async () => {
+    for (const [route, path] of [[postScan, "/api/scans?wait=true"], [postScan, "/api/scans?wait=false"], [postStreamScan, "/api/scans/stream"]] as const) {
+      for (const mode of [false, undefined]) {
+        const response = await route(scanRequest(path, { mockMode: mode }));
+        expect(response.status).toBe(403);
+        expect((await response.json()).code).toBe("LIVE_SCAN_PAUSED");
+      }
+    }
+    expect(mocks.findTargetById).not.toHaveBeenCalled();
+    expect(mocks.resolveOrCreateScanTarget).not.toHaveBeenCalled();
+    expect(mocks.validateSsrfTarget).not.toHaveBeenCalled();
+    expect(mocks.createScanJobRecord).not.toHaveBeenCalled();
     expect(mocks.persistScanCompletion).not.toHaveBeenCalled();
-    expect(jobs.get("scan_1")?.status).toBe("FAILED");
     expect(WebCrawlerSpider.crawl).not.toHaveBeenCalled();
     expect(getScanQueueState().activeCount).toBe(0);
+  });
+
+  it("retains execution-time destination denial in the isolated orchestrator regression", async () => {
+    mocks.validateSsrfTarget.mockResolvedValueOnce({ valid: false, error: "Private destination" });
+    await expect(new SecurityScanOrchestrator().runScan(target.url, "FAST_RECON", false)).rejects.toThrow("SSRF Security Violation");
+    expect(WebCrawlerSpider.crawl).not.toHaveBeenCalled();
   });
 
   it("preserves a fast worker completion after asynchronous acceptance", async () => {
@@ -276,13 +289,13 @@ describe("Scan execution reliability", () => {
   it("does not disclose a completed result or send a webhook after revocation during persistence", async () => {
     mocks.persistScanCompletion.mockImplementationOnce(async ({ scanJobId, findings, durationSec }) => {
       const job = jobs.get(scanJobId)!;
-      job.status = "COMPLETED";
+      job.status = "SIMULATED";
       mocks.validateRequestAuth.mockResolvedValue({ ...principal, authenticated: false });
-      return { updatedScan: { ...job, target, findingsCount: findings.length, durationSec }, newScore: 100 };
+      return { updatedScan: { ...job, target, findingsCount: findings.length, durationSec }, newScore: null };
     });
-    const response = await postScan(scanRequest(undefined, { mockMode: false }));
+    const response = await postScan(scanRequest(undefined, { mockMode: true }));
     expect(response.status).toBe(500);
-    expect(jobs.get("scan_1")?.status).toBe("COMPLETED");
+    expect(jobs.get("scan_1")?.status).toBe("SIMULATED");
     expect(mocks.webhook).not.toHaveBeenCalled();
   });
 

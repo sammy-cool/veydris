@@ -41,11 +41,12 @@ test("custom scan destination survives a workspace update and interrupted logs r
   await page.goto("/dashboard/scans");
   await expect(page.getByText("0 Active Engines", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "New Scan", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Launch Autonomous Security Audit" });
+  const dialog = page.getByRole("dialog", { name: "Run security simulation" });
   const target = dialog.getByLabel("Monitored Target");
   await target.selectOption("");
   await dialog.getByLabel("Custom Target URL").fill("https://authorized-custom.test");
-  await dialog.getByRole("button", { name: /Simulation Mode/ }).click();
+  await expect(dialog.getByText("Simulation mode", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/Live network audits are paused/)).toBeVisible();
 
   await expect.poll(() => pendingEvents.length).toBeGreaterThan(0);
   refreshed = true;
@@ -57,7 +58,7 @@ test("custom scan destination survives a workspace update and interrupted logs r
   await expect(target.getByRole("option", { name: /Refreshed target/ })).toBeAttached();
   await expect(target).toHaveValue("");
   await expect(dialog.getByLabel("Custom Target URL")).toHaveValue("https://authorized-custom.test");
-  await dialog.getByRole("button", { name: "Start Audit Run" }).click();
+  await dialog.getByRole("button", { name: "Start simulation" }).click();
 
   const interruptionAlert = page.getByRole("main").getByRole("alert").filter({
     hasText: "The scan connection ended before completion.",
@@ -78,7 +79,7 @@ test("Escape dismisses the command palette without discarding an underlying scan
   await page.route("**/api/targets", (route) => route.fulfill({ json: [savedTarget] }));
   await page.goto("/dashboard/scans");
   await page.getByRole("button", { name: "New Scan", exact: true }).click();
-  const form = page.getByRole("dialog", { name: "Launch Autonomous Security Audit" });
+  const form = page.getByRole("dialog", { name: "Run security simulation" });
   await form.getByLabel("Monitored Target").selectOption("");
   const customUrl = form.getByLabel("Custom Target URL");
   await customUrl.fill("https://saved-draft.test");

@@ -51,7 +51,7 @@ export default function LandingPage() {
 
   const handleCopyCurl = async () => {
     const ok = await copyTextToClipboard(
-      `curl -X POST ${hostUrl}/api/scans \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://your-authorized-app.example", "profile": "OWASP_TOP_10"}'`
+      `curl -X POST ${hostUrl}/api/scans?wait=false \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://your-authorized-app.example", "profile": "OWASP_TOP_10", "mockMode": true}'`
     );
     if (!ok) return;
     setCopiedCurl(true);
@@ -65,7 +65,7 @@ export default function LandingPage() {
     },
     {
       q: `What types of security scans does ${BRAND.name} execute?`,
-      a: `${BRAND.name} performs automated DAST audits including HTTP Security Headers (HSTS, CSP, X-Frame-Options), CORS wildcard misconfigurations, sensitive file exposures (.git, .env, backups), and OWASP Top 10 heuristics (SQL injection, reflected XSS, SSRF).`,
+      a: `${BRAND.name} supports sample-only DAST workflows. Live network audits are paused pending target authorization and network isolation.`,
     },
     {
       q: `Can I integrate ${BRAND.name} into our CI/CD deployment pipelines?`,
@@ -120,7 +120,7 @@ export default function LandingPage() {
               </h1>
 
               <p className="text-base text-slate-300 leading-relaxed max-w-xl">
-                Veydris brings dynamic web application security testing (DAST), static code analysis (SAST), dependency auditing and vulnerability triage into one self-hosted workspace.
+                Veydris brings static code analysis (SAST), dependency auditing, vulnerability triage and DAST simulations into one self-hosted workspace. Live network scanning is paused.
               </p>
 
               {/* Clickable Claim Explainers (i) for Public Users & Teams */}
@@ -227,7 +227,7 @@ export default function LandingPage() {
             </div>
             <div className="space-y-1">
               <div className="text-3xl sm:text-4xl font-extrabold text-brand-400">DAST</div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">Automated Web Audits</div>
+              <div className="text-xs sm:text-sm text-slate-400 font-medium">Sample Security Workflows</div>
             </div>
             <div className="space-y-1">
               <div className="text-3xl sm:text-4xl font-extrabold text-white inline-flex items-center gap-1.5">
@@ -268,11 +268,11 @@ export default function LandingPage() {
                   <Zap className="w-5 h-5" />
                 </div>
                 <h3 className="text-lg font-semibold text-white inline-flex items-center gap-1.5">
-                  <span>Automated DAST Probing</span>
+                  <span>Sample DAST workflows</span>
                   <InfoTooltip glossaryKey="dast" />
                 </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Deep inspection for missing HSTS, CSP, insecure CORS wildcard reflection, and Clickjacking headers on every deployment.
+                  Explore sample header and CORS findings without contacting the target. Live assessment is paused.
                 </p>
               </CardContent>
             </Card>
@@ -317,19 +317,19 @@ export default function LandingPage() {
             <div className="space-y-6">
               <Badge variant="MEDIUM">API-First Scanning Architecture</Badge>
               <h2 className="text-3xl font-bold text-white tracking-tight leading-snug">
-                Integrate Continuous DAST Directly Into Your CI/CD Pipelines
+                Explore the Scan API Without Probing a Target
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Call the scan API from a CI job, then check the job status and review its findings. Use the result to inform your own deployment gate.
+                Run an explicitly labelled simulation and check the job status. Live DAST and generated CI security gates are paused; sample results must never be used as release evidence.
               </p>
               <div className="space-y-3">
                 <div className="flex items-center gap-3 text-sm text-slate-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>RESTful API endpoints for headless scan execution</span>
+                  <span>RESTful API endpoints for sample simulations</span>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-slate-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>Bounded concurrency and request limits protect the scanner</span>
+                  <span>Bounded concurrency and request limits for simulation jobs</span>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-slate-300">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -355,10 +355,10 @@ export default function LandingPage() {
                 </button>
               </div>
               <pre className="pt-4 text-slate-300 overflow-x-auto leading-relaxed">
-                <span className="text-brand-400">$</span> curl -X POST {hostUrl}/api/scans \<br />
+                <span className="text-brand-400">$</span> curl -X POST {hostUrl}/api/scans?wait=false \<br />
                 {"  "}-H <span className="text-emerald-400">&quot;Authorization: Bearer &lt;API_KEY&gt;&quot;</span> \<br />
                 {"  "}-H <span className="text-emerald-400">&quot;Content-Type: application/json&quot;</span> \<br />
-                {"  "}-d <span className="text-amber-400">&#39;&#123;&quot;targetUrl&quot;: &quot;https://your-authorized-app.example&quot;, &quot;profile&quot;: &quot;OWASP_TOP_10&quot;&#125;&#39;</span><br /><br />
+                {"  "}-d <span className="text-amber-400">&#39;&#123;&quot;targetUrl&quot;: &quot;https://your-authorized-app.example&quot;, &quot;profile&quot;: &quot;OWASP_TOP_10&quot;, &quot;mockMode&quot;: true&#125;&#39;</span><br /><br />
                 <span className="text-slate-500">&#47;&#47; HTTP 202: example queued job (excerpt)</span><br />
                 <span className="text-slate-100">&#123;</span><br />
                 {"  "}<span className="text-blue-400">&quot;id&quot;</span>: <span className="text-emerald-400">&quot;&lt;scan-id&gt;&quot;</span>,<br />
@@ -367,7 +367,7 @@ export default function LandingPage() {
                 <span className="text-slate-100">&#125;</span>
               </pre>
               <p className="pt-4 text-slate-400 leading-relaxed">
-                Replace the example URL with an authorized target. Jobs may be QUEUED or RUNNING when accepted.
+                The example creates a sample-only job. Accepted jobs initially report QUEUED; completed simulations report SIMULATED.
                 Check GET /api/scans with the same API key and match the returned job ID before using the result.
               </p>
             </div>

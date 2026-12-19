@@ -61,100 +61,6 @@ interface ApiKeyItem {
   lastUsed: string;
 }
 
-function getCiPlatformFileName(platform: string): string {
-  if (platform === "github") return ".github/workflows/veydris-dast-gate.yml";
-  if (platform === "gitlab") return ".gitlab-ci.yml";
-  return "Autonomous Bash / Terminal cURL";
-}
-
-function buildCiSnippet(
-  selectedCiPlatform: "github" | "gitlab" | "curl",
-  ciProfile: string,
-  ciFailOn: "CRITICAL" | "HIGH",
-  instanceUrl = BRAND.productionUrl
-): string {
-  if (selectedCiPlatform === "github") {
-    const errorCheck =
-      ciFailOn === "HIGH"
-        ? 'if [ "${CRITICALS}" -gt 0 ] || [ "${HIGHS}" -gt 0 ]; then\n            echo "::error::Veydris Security Gate Failed! Discovered ${CRITICALS} critical and ${HIGHS} high vulnerabilities."\n            exit 1\n          fi'
-        : 'if [ "${CRITICALS}" -gt 0 ]; then\n            echo "::error::Veydris Security Gate Failed! Discovered ${CRITICALS} critical vulnerabilities."\n            exit 1\n          fi';
-
-    return `# .github/workflows/veydris-dast-gate.yml
-name: Veydris Continuous DAST Security Gate
-
-on:
-  pull_request:
-    branches: [main, master, staging]
-  workflow_dispatch:
-
-jobs:
-  dast-security-audit:
-    name: Autonomous DAST Gate
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Execute Veydris Security Audit
-        env:
-          VEYDRIS_ENDPOINT: "${instanceUrl}"
-          VEYDRIS_TOKEN: "\${{ secrets.VEYDRIS_API_KEY }}"
-          TARGET_URL: "${BRAND.productionUrl}"
-        run: |
-          echo "Initiating autonomous Veydris security audit against \${TARGET_URL}..."
-          SCAN_RES=$(curl -s -X POST "\${VEYDRIS_ENDPOINT}/api/scans?wait=true" \\
-            -H "Content-Type: application/json" \\
-            -H "Authorization: Bearer \${VEYDRIS_TOKEN}" \\
-            -d "{\\"targetUrl\\": \\"\${TARGET_URL}\\", \\"profile\\": \\"${ciProfile}\\"}")
-
-          echo "Audit result: \${SCAN_RES}"
-          SCORE=$(echo "\${SCAN_RES}" | jq -r '.newSecurityScore // 100')
-          CRITICALS=$(echo "\${SCAN_RES}" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
-          HIGHS=$(echo "\${SCAN_RES}" | jq '[.findings[] | select(.severity == "HIGH")] | length')
-
-          echo "Calculated Posture Score: \${SCORE}/100 (Criticals: \${CRITICALS}, Highs: \${HIGHS})"
-
-          ${errorCheck}
-          echo "Security Gate Passed: Target meets required posture standards."
-`;
-  }
-  if (selectedCiPlatform === "gitlab") {
-    const gitlabCheck =
-      ciFailOn === "HIGH"
-        ? 'if [ "$CRITICALS" -gt 0 ] || [ "$HIGHS" -gt 0 ]; then\n        echo "Veydris Gate: Failing pipeline due to $CRITICALS critical and $HIGHS high findings."\n        exit 1\n      fi'
-        : 'if [ "$CRITICALS" -gt 0 ]; then\n        echo "Veydris Gate: Failing pipeline due to $CRITICALS critical vulnerability findings."\n        exit 1\n      fi';
-
-    return `# .gitlab-ci.yml
-stages:
-  - security-audit
-
-veydris-dast-gate:
-  stage: security-audit
-  image: alpine:latest
-  before_script:
-    - apk add --no-cache curl jq
-  script:
-    - |
-      SCAN_RES=$(curl -s -X POST "${instanceUrl}/api/scans?wait=true" \\
-        -H "Content-Type: application/json" \\
-        -H "Authorization: Bearer $VEYDRIS_TOKEN" \\
-        -d "{\\"targetUrl\\": \\"$TARGET_URL\\", \\"profile\\": \\"${ciProfile}\\"}")
-      CRITICALS=$(echo "$SCAN_RES" | jq '[.findings[] | select(.severity == "CRITICAL")] | length')
-      HIGHS=$(echo "$SCAN_RES" | jq '[.findings[] | select(.severity == "HIGH")] | length')
-      ${gitlabCheck}
-  only:
-    - merge_requests
-`;
-  }
-  return `# Headless cURL CLI One-Liner (Local / CI Runner)
-curl -s -X POST "${instanceUrl}/api/scans?wait=true" \\
-  -H "Authorization: Bearer <VEYDRIS_API_KEY>" \\
-  -H "Content-Type: application/json" \\
-  -d '{"targetUrl": "${BRAND.productionUrl}", "profile": "${ciProfile}", "mockMode": false}' \\
-  | jq '{status: .status, score: .newSecurityScore, findings: .findingsCount}'
-`;
-}
-
 interface TwoFactorCardProps {
   currentUserEmail: string;
   mfaStatus: "ACTIVE" | "INACTIVE";
@@ -736,12 +642,6 @@ export default function SettingsPage() {
   const [newlyGeneratedToken, setNewlyGeneratedToken] = useState<{ name: string; token: string } | null>(null);
   const [copiedNewToken, setCopiedNewToken] = useState(false);
 
-  // CI/CD Gate State
-  const [selectedCiPlatform, setSelectedCiPlatform] = useState<"github" | "gitlab" | "curl">("github");
-  const [ciProfile, setCiProfile] = useState<string>("OWASP_TOP_10");
-  const [ciFailOn, setCiFailOn] = useState<"CRITICAL" | "HIGH">("CRITICAL");
-  const [copiedCiSnippet, setCopiedCiSnippet] = useState(false);
-
   // Scheduled Audit State
   const [scanSchedule, setScanSchedule] = useState("manual");
   const [scheduleSaved, setScheduleSaved] = useState(false);
@@ -1114,8 +1014,6 @@ export default function SettingsPage() {
       setSettingsError("Network error while saving scan schedule.");
     }
   };
-
-  const getCiSnippet = () => buildCiSnippet(selectedCiPlatform, ciProfile, ciFailOn, instanceOrigin);
 
   const handleAddTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1698,109 +1596,21 @@ export default function SettingsPage() {
         </Card>
         )}
 
-        {/* CI/CD Pipeline Security Gate Automation */}
-        <Card className="border-brand-500/20">
+        {/* Generated live DAST gates are unavailable while execution is paused. */}
+        <Card>
           <CardHeader>
             <div>
               <CardTitle className="flex items-center gap-2">
                 <GitBranch className="w-4 h-4 text-brand-400" />
-                CI/CD Security Quality Gate Automation
+                CI/CD DAST gate
               </CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Block PR merges and build pipelines automatically if new vulnerabilities exceed your threshold.
-              </p>
+              <p className="text-xs text-slate-400 mt-0.5">Live scan workflow generation is paused.</p>
             </div>
-            <Badge variant="primary">Shift-Left DevSecOps</Badge>
+            <Badge variant="neutral">Paused</Badge>
           </CardHeader>
-          <CardContent className="p-5 space-y-4">
-            {/* Parameters Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">CI/CD Platform</label>
-                <div className="flex flex-wrap gap-1 rounded-lg bg-navy-950 p-1 border border-navy-800">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCiPlatform("github")}
-                    className={`flex-1 min-w-[90px] py-1.5 px-2 min-h-[44px] sm:min-h-0 text-xs font-medium rounded transition-colors ${
-                      selectedCiPlatform === "github" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    GitHub Actions
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCiPlatform("gitlab")}
-                    className={`flex-1 min-w-[80px] py-1.5 px-2 min-h-[44px] sm:min-h-0 text-xs font-medium rounded transition-colors ${
-                      selectedCiPlatform === "gitlab" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    GitLab CI
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCiPlatform("curl")}
-                    className={`flex-1 min-w-[75px] py-1.5 px-2 min-h-[44px] sm:min-h-0 text-xs font-medium rounded transition-colors ${
-                      selectedCiPlatform === "curl" ? "bg-brand-600 text-white font-semibold" : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    cURL CLI
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="ci-scan-profile" className="text-xs font-medium text-slate-300">Scan Profile</label>
-                <select
-                  id="ci-scan-profile"
-                  value={ciProfile}
-                  onChange={(e) => setCiProfile(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 sm:h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
-                >
-                  <option value="FAST_RECON">Fast Perimeter Recon</option>
-                  <option value="OWASP_TOP_10">OWASP Top 10 Core Audit</option>
-                  <option value="FULL_DAST">Full Comprehensive DAST</option>
-                  <option value="SSL_AUDIT">TLS / SSL Security Audit</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="ci-fail-on" className="text-xs font-medium text-slate-300">Fail Pipeline On</label>
-                <select
-                  id="ci-fail-on"
-                  value={ciFailOn}
-                  onChange={(e) => setCiFailOn(e.target.value as "CRITICAL" | "HIGH")}
-                  className="w-full min-h-[44px] sm:min-h-0 sm:h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
-                >
-                  <option value="CRITICAL">Critical Severity Findings Only</option>
-                  <option value="HIGH">Critical OR High Severity Findings</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Code Snippet Box */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-300 font-mono break-all min-w-0">
-                  {getCiPlatformFileName(selectedCiPlatform)}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void copyTextToClipboard(getCiSnippet());
-                    setCopiedCiSnippet(true);
-                    setTimeout(() => setCopiedCiSnippet(false), 2000);
-                  }}
-                  className="h-7 text-xs gap-1.5"
-                >
-                  {copiedCiSnippet ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedCiSnippet ? "Copied!" : "Copy Workflow YAML"}</span>
-                </Button>
-              </div>
-              <pre className="p-4 rounded-lg bg-navy-950 border border-navy-800 text-xs font-mono text-slate-300 overflow-x-auto whitespace-pre leading-relaxed max-h-56">
-                {getCiSnippet()}
-              </pre>
-            </div>
+          <CardContent className="p-5 space-y-2 text-sm text-slate-300">
+            <p>Previously generated workflows must not interpret a rejected scan, missing findings, or simulation as a passing security gate.</p>
+            <p>Review existing CI configurations and retain independent security checks. Resume live DAST only after execution authorization and network isolation are verified.</p>
           </CardContent>
         </Card>
 

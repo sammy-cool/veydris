@@ -185,7 +185,6 @@ export default function ScansPage() {
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
   const [customUrl, setCustomUrl] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<ScanProfile>("OWASP_TOP_10");
-  const [isLiveProbe, setIsLiveProbe] = useState(true);
   const [streamSimulation, setStreamSimulation] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [streamFailed, setStreamFailed] = useState(false);
@@ -294,7 +293,7 @@ export default function ScansPage() {
     const streamController = new AbortController();
     streamAbortRef.current = streamController;
 
-    setStreamSimulation(!isLiveProbe);
+    setStreamSimulation(true);
     setIsScanning(true);
     setStreamFailed(false);
     setIsModalOpen(false);
@@ -312,7 +311,7 @@ export default function ScansPage() {
           targetId: selectedTargetId || undefined,
           targetUrl: !selectedTargetId ? trimmedCustom : undefined,
           profile: selectedProfile,
-          mockMode: !isLiveProbe,
+          mockMode: true,
         }),
       });
 
@@ -345,14 +344,14 @@ export default function ScansPage() {
     <div className="flex flex-col min-h-screen">
       <TopHeader
         title="Security Scan Orchestrator"
-        description="Autonomous DAST execution logs, heuristic traces, and findings telemetry"
+        description="Recorded scan history and sample simulation progress"
         glossaryKey="dast"
         onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
         <div className="p-3 rounded-xl bg-navy-900/90 border border-brand-500/20 text-xs text-slate-300">
-          <strong className="text-white">Active DAST &amp; OAST Policy:</strong> Select any registered target below to inspect its scan history, HTTP evidence traces, or trigger an authorized live probe.
+          <strong className="text-white">Execution availability:</strong> Review recorded history or run a sample simulation. Live network scans are paused.
         </div>
         {scanError && (
           <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
@@ -564,7 +563,7 @@ export default function ScansPage() {
           setIsModalOpen(false);
           setModalError(null);
         }}
-        title="Launch Autonomous Security Audit"
+        title="Run security simulation"
         description="Choose target and profile parameters to execute the scan suite."
       >
         <form onSubmit={handleLaunchScan} className="space-y-4">
@@ -666,36 +665,9 @@ export default function ScansPage() {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Execution Mode</label>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setIsLiveProbe(false)}
-                aria-pressed={!isLiveProbe}
-                className={`p-2.5 rounded-lg border text-left transition-all ${
-                  !isLiveProbe
-                    ? "bg-brand-600/10 border-brand-500 text-white font-semibold"
-                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                }`}
-              >
-                <div>Simulation Mode</div>
-                <div className="text-[10px] text-slate-400 font-normal">Sample only — no posture changes</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsLiveProbe(true)}
-                aria-pressed={isLiveProbe}
-                className={`p-2.5 rounded-lg border text-left transition-all ${
-                  isLiveProbe
-                    ? "bg-emerald-500/10 border-emerald-500 text-emerald-300 font-semibold"
-                    : "bg-navy-950 border-navy-800 text-slate-400 hover:text-white"
-                }`}
-              >
-                <div>Live Network Audit</div>
-                <div className="text-[10px] text-slate-400 font-normal">Real HTTP probes to host</div>
-              </button>
-            </div>
+          <div className="rounded-lg border border-navy-700 bg-navy-950 p-3 text-xs space-y-1">
+            <p className="font-semibold text-white">Simulation mode</p>
+            <p className="text-slate-400">Sample only — no target probes or posture changes. Live network audits are paused pending authorization and network isolation.</p>
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-2">
@@ -708,7 +680,7 @@ export default function ScansPage() {
               Cancel
             </Button>
             <Button type="submit" variant="primary" size="sm" isLoading={isScanning}>
-              Start Audit Run
+              Start simulation
             </Button>
           </div>
         </form>

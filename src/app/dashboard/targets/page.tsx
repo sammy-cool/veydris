@@ -227,12 +227,12 @@ function renderTableContent(
               {scanningTargetId === target.id ? (
                 <>
                   <RefreshCw className="w-3 h-3 text-brand-400 animate-spin" />
-                  <span>Auditing...</span>
+                  <span>Simulating...</span>
                 </>
               ) : (
                 <>
                   <Radio className="w-3 h-3 text-brand-400" />
-                  <span>Audit Now</span>
+                  <span>Simulate</span>
                 </>
               )}
             </Button>
@@ -545,7 +545,7 @@ export default function TargetsPage() {
       const res = await fetch("/api/scans?wait=true", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetId, profile: "OWASP_TOP_10", mockMode: false }),
+        body: JSON.stringify({ targetId, profile: "OWASP_TOP_10", mockMode: true }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -853,7 +853,7 @@ export default function TargetsPage() {
                               className="h-7 text-[11px] px-2 gap-1"
                             >
                               <Radio className="w-3 h-3 text-brand-400" />
-                              <span>Audit</span>
+                              <span>Simulate</span>
                             </Button>
                           </>
                         )}
