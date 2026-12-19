@@ -37,7 +37,7 @@ function validateLimits(maxBytes: number, timeoutMs: number) {
 }
 
 export async function readBoundedJsonObject(
-  req: Request, maxBytes = DEFAULT_JSON_BYTES, timeoutMs = JSON_READ_TIMEOUT_MS
+  req: Pick<Request, "headers" | "body" | "bodyUsed" | "signal">, maxBytes = DEFAULT_JSON_BYTES, timeoutMs = JSON_READ_TIMEOUT_MS
 ): Promise<Record<string, unknown>> {
   validateLimits(maxBytes, timeoutMs);
   if (Number(req.headers.get("content-length")) > maxBytes) {

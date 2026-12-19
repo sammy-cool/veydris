@@ -91,9 +91,9 @@ const WAF_PLATFORM_LABELS: Record<WafPlatform, string> = {
 };
 
 function getPrResultMessage(isSuccess: boolean, isDryRun: boolean): string {
-  if (!isSuccess) return "PR Dispatch Error";
+  if (!isSuccess) return "Repository operation not confirmed";
   if (isDryRun) return "Pull request plan prepared. No repository changes were made.";
-  return "Security PR Successfully Opened!";
+  return "Draft pull request created";
 }
 
 export function RemediationStudioModal({
@@ -108,6 +108,8 @@ export function RemediationStudioModal({
   const [replacementContent, setReplacementContent] = useState("");
   const [githubToken, setGithubToken] = useState("");
   const [isDryRun, setIsDryRun] = useState(true);
+  const [expectedBaseSha, setExpectedBaseSha] = useState("");
+  const [expectedFileSha, setExpectedFileSha] = useState("");
   const [isSubmittingPr, setIsSubmittingPr] = useState(false);
   const [prResult, setPrResult] = useState<{
     success: boolean;
@@ -115,6 +117,8 @@ export function RemediationStudioModal({
     prUrl?: string;
     branchName?: string;
     commitMessage?: string;
+    stage?: string;
+    replacementSha256?: string;
     instructions?: string;
     error?: string;
   } | null>(null);
@@ -132,6 +136,7 @@ export function RemediationStudioModal({
   const [wafError, setWafError] = useState<string | null>(null);
   const [isLoadingWaf, setIsLoadingWaf] = useState(false);
   const [copiedWaf, setCopiedWaf] = useState(false);
+  const prGeneration = useRef(0);
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wafTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -143,12 +148,17 @@ export function RemediationStudioModal({
   }, []);
 
   useEffect(() => {
+    setRepo("");
     setTargetFilePath("");
     setReplacementContent("");
     setIsDryRun(true);
+    setExpectedBaseSha("");
+    setExpectedFileSha("");
+    setGithubToken("");
   }, [vulnerability?.id]);
 
   useEffect(() => {
+    prGeneration.current += 1;
     setPrResult(null);
     setWafBundle(null);
     setWafError(null);
@@ -177,6 +187,8 @@ export function RemediationStudioModal({
   const handleDispatchPr = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canOperate) return;
+    if (isSubmittingPr) return;
+    const generation = prGeneration.current;
     setIsSubmittingPr(true);
     setPrResult(null);
     try {
@@ -186,6 +198,8 @@ export function RemediationStudioModal({
         remediatedContent: replacementContent,
         githubToken,
         dryRun: isDryRun,
+        expectedBaseSha,
+        expectedFileSha,
         vulnerability,
       });
       const res = await fetch("/api/remediation/github-pr", {
@@ -195,19 +209,22 @@ export function RemediationStudioModal({
       });
 
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) {
-        throw new Error(data?.error || "Failed to create PR");
-      }
+      if (!data || typeof data.success !== "boolean") throw new Error("No confirmed response. Inspect GitHub before retrying a live operation.");
+      if (generation !== prGeneration.current) return;
       setPrResult({
         ...data,
+        success: res.ok && data.success,
         mode: data.mode === "LIVE" ? "LIVE_PR" : "DRY_RUN",
       });
     } catch (err: unknown) {
+      if (generation !== prGeneration.current) return;
       setPrResult({
         success: false,
         error: err instanceof Error ? err.message : "Failed to dispatch Pull Request",
       });
     } finally {
+      setGithubToken("");
+      setIsDryRun(true);
       setIsSubmittingPr(false);
     }
   };
@@ -351,6 +368,11 @@ export function RemediationStudioModal({
               onReplacementContentChange={setReplacementContent}
               githubToken={githubToken}
               onGithubTokenChange={setGithubToken}
+              expectedBaseSha={expectedBaseSha}
+              onExpectedBaseShaChange={setExpectedBaseSha}
+              expectedFileSha={expectedFileSha}
+              onExpectedFileShaChange={setExpectedFileSha}
+              canWrite={sessionUser.loaded && sessionUser.role === "ADMIN"}
               isDryRun={isDryRun}
               onDryRunChange={setIsDryRun}
               isSubmittingPr={isSubmittingPr}
@@ -500,6 +522,11 @@ function CodeRemediationPanel({
   onReplacementContentChange,
   githubToken,
   onGithubTokenChange,
+  expectedBaseSha,
+  onExpectedBaseShaChange,
+  expectedFileSha,
+  onExpectedFileShaChange,
+  canWrite,
   isDryRun,
   onDryRunChange,
   isSubmittingPr,
@@ -518,10 +545,15 @@ function CodeRemediationPanel({
   onReplacementContentChange: (v: string) => void;
   githubToken: string;
   onGithubTokenChange: (v: string) => void;
+  expectedBaseSha: string;
+  onExpectedBaseShaChange: (v: string) => void;
+  expectedFileSha: string;
+  onExpectedFileShaChange: (v: string) => void;
+  canWrite: boolean;
   isDryRun: boolean;
   onDryRunChange: (v: boolean) => void;
   isSubmittingPr: boolean;
-  prResult: { success: boolean; mode?: string; branchName?: string; prUrl?: string; instructions?: string; error?: string } | null;
+  prResult: { success: boolean; mode?: string; branchName?: string; prUrl?: string; instructions?: string; error?: string; stage?: string; replacementSha256?: string } | null;
   onDispatchPr: (e: React.FormEvent) => Promise<void>;
 }) {
   return (
@@ -573,7 +605,7 @@ function CodeRemediationPanel({
           <span>Prepare a reviewed GitHub pull request</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <fieldset disabled={isSubmittingPr} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label htmlFor="remediation-repo" className="text-[11px] font-medium text-slate-400 block mb-1">
               Target Repository (owner/repo)
@@ -606,20 +638,26 @@ function CodeRemediationPanel({
             />
           </div>
 
-          <div>
-            <label htmlFor="remediation-github-token" className="text-[11px] font-medium text-slate-400 block mb-1">
-              GitHub Token (Optional for Dry-Run)
+        </fieldset>
+
+        <label className="flex items-center gap-2 text-xs text-slate-300">
+          <input type="checkbox" checked={!isDryRun} disabled={!canWrite || isSubmittingPr} onChange={(e) => onDryRunChange(!e.target.checked)} />
+          Request a live draft PR (administrator and deployment approval required)
+        </label>
+        {!isDryRun && (
+          <fieldset disabled={isSubmittingPr} className="space-y-3 rounded-lg border border-navy-700 p-3">
+            <p className="text-xs text-slate-300">Use a repository-scoped credential with Contents and Pull requests write permissions. The server checks the reviewed base commit and existing file blob before any write. The credential and replacement content are sent to the server and GitHub only for this explicit operation.</p>
+            <label className="block text-xs text-slate-300">Reviewed base commit SHA (main)
+              <input type="text" required pattern="[0-9a-f]{40}" maxLength={40} value={expectedBaseSha} onChange={(e) => onExpectedBaseShaChange(e.target.value)} className="block w-full p-2 bg-navy-950 border border-navy-700 rounded font-mono" />
             </label>
-            <input
-              id="remediation-github-token"
-              type="password"
-              value={githubToken}
-              onChange={(e) => onGithubTokenChange(e.target.value)}
-              placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-              className="w-full h-9 px-3 rounded-lg bg-navy-950 border border-navy-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-            />
-          </div>
-        </div>
+            <label className="block text-xs text-slate-300">Reviewed existing file blob SHA
+              <input type="text" required pattern="[0-9a-f]{40}" maxLength={40} value={expectedFileSha} onChange={(e) => onExpectedFileShaChange(e.target.value)} className="block w-full p-2 bg-navy-950 border border-navy-700 rounded font-mono" />
+            </label>
+            <label htmlFor="remediation-github-token" className="block text-xs text-slate-300">GitHub credential</label>
+            <input id="remediation-github-token" type="password" autoComplete="off" required value={githubToken} onChange={(e) => onGithubTokenChange(e.target.value)} className="w-full p-2 bg-navy-950 border border-navy-700 rounded font-mono" />
+            <p className="text-xs text-slate-400">Inspect GitHub before retrying any interrupted write. Keep this dialog open until the result is shown. The base branch can move; this is not merge approval.</p>
+          </fieldset>
+        )}
 
         <div className="space-y-1.5">
           <label htmlFor="remediation-file-content" className="text-xs font-medium text-slate-300">
@@ -631,6 +669,7 @@ function CodeRemediationPanel({
           <textarea
             id="remediation-file-content"
             required
+            disabled={isSubmittingPr}
             rows={10}
             spellCheck={false}
             aria-describedby="remediation-file-content-help"
@@ -642,32 +681,17 @@ function CodeRemediationPanel({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isDryRun || !githubToken.trim()}
-              disabled={!githubToken.trim()}
-              onChange={(e) => onDryRunChange(e.target.checked)}
-              className="rounded bg-navy-950 border-navy-700 text-brand-500 focus:ring-brand-500 disabled:opacity-60"
-            />
-            <span>
-              {githubToken.trim()
-                ? "Simulate Dry-Run (preview branch & PR without modifying repository)"
-                : "Dry-Run enforced automatically until a GitHub Token is supplied"}
-            </span>
-          </label>
-
           <Button
             type="submit"
             variant="primary"
             size="sm"
-            disabled={!canOperate}
+            disabled={!canOperate || isSubmittingPr}
             title={canOperate ? "Prepare the reviewed file change" : "Requires OPERATOR or ADMIN role"}
             isLoading={isSubmittingPr}
             className="gap-2 text-xs"
           >
             <GitPullRequest className="w-3.5 h-3.5" />
-            <span>{isDryRun || !githubToken.trim() ? "Preview Pull Request" : "Open Pull Request"}</span>
+            <span>{isDryRun ? "Preview Pull Request" : "Open draft pull request"}</span>
           </Button>
         </div>
 
@@ -699,6 +723,8 @@ function CodeRemediationPanel({
                 Branch: <code className="text-white">{prResult.branchName}</code>
               </p>
             )}
+            {prResult.stage && <p>Operation stage: {prResult.stage}</p>}
+            {prResult.replacementSha256 && <p className="break-all font-mono">Replacement SHA-256: {prResult.replacementSha256}</p>}
             {prResult.error && <p className="text-[11px] text-rose-400">{prResult.error}</p>}
             {prResult.mode === "DRY_RUN" && prResult.instructions && (
               <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-slate-300">{prResult.instructions}</pre>

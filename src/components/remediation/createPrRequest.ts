@@ -6,6 +6,8 @@ interface ReviewedPrInput {
   remediatedContent: string;
   githubToken: string;
   dryRun: boolean;
+  expectedBaseSha?: string;
+  expectedFileSha?: string;
   vulnerability: Pick<VulnerabilityDto, "title" | "affectedUrl" | "cweId">;
 }
 
@@ -28,13 +30,18 @@ export function createPrRequest(input: ReviewedPrInput) {
     throw new Error("Replacement file content exceeds the 500 KB limit.");
   }
   const githubToken = input.githubToken.trim();
+  if (!input.dryRun && (!githubToken || !/^[0-9a-f]{40}$/.test(input.expectedBaseSha ?? "") || !/^[0-9a-f]{40}$/.test(input.expectedFileSha ?? ""))) {
+    throw new Error("Live draft PRs require a credential and reviewed base commit and file blob SHAs.");
+  }
   return {
     repo,
     filePath,
     remediatedContent: input.remediatedContent,
-    githubToken: githubToken || undefined,
-    dryRun: input.dryRun || !githubToken,
-    prTitle: `[Security Fix] ${input.vulnerability.title} (${input.vulnerability.cweId || "CWE"})`,
-    prBody: `## Reviewed security remediation\nAddresses ${input.vulnerability.title} detected on ${input.vulnerability.affectedUrl}.\n\nThe replacement file was supplied for review in Veydris. Review the pull request and run the repository checks before merging.`,
+    githubToken: input.dryRun ? undefined : githubToken,
+    expectedBaseSha: input.expectedBaseSha || undefined,
+    expectedFileSha: input.expectedFileSha || undefined,
+    dryRun: input.dryRun,
+    prTitle: "[Security review] Reviewed replacement file",
+    prBody: "## Reviewed replacement file\nCaller-supplied content. Not an independently verified fix. Review the original finding and run repository checks before merging.",
   };
 }

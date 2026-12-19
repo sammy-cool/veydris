@@ -1,11 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { recordAuditEvent } from "@/lib/audit/auditLogger";
+import { executeRevisionPr, validateRevisionInput, type RevisionRequest, type RevisionResult } from "./githubRevision";
 
 export interface SecurityPrOptions {
   workspaceId?: string;
-  repo: string; // e.g. "veydris/security-target"
+  actor?: string;
+  repo: string;
   githubToken?: string;
-  baseBranch?: string; // default "main"
+  baseBranch?: string;
   branchName?: string;
   commitMessage?: string;
   filePath: string;
@@ -13,277 +15,46 @@ export interface SecurityPrOptions {
   prTitle: string;
   prBody: string;
   dryRun?: boolean;
+  expectedBaseSha?: string;
+  expectedFileSha?: string;
+  authorize?: () => Promise<boolean>;
+  signal?: AbortSignal;
 }
-
-export interface SecurityPrResult {
-  success: boolean;
+export interface SecurityPrResult extends RevisionResult {
   mode: "LIVE" | "DRY_RUN";
-  prNumber?: number;
-  prUrl?: string;
-  branchName: string;
-  commitSha?: string;
-  error?: string;
   instructions?: string;
+  replacementSha256?: string;
 }
 
-/**
- * Autonomous GitHub Pull Request Remediation Bot
- * Connects the automated patch generator directly to GitHub API to create remediation PRs.
- */
+/** Credential-free planning, or explicitly scoped draft PR creation. Never verifies a fix. */
 export class GitHubPrBot {
-  private static async executeDryRunPr(params: {
-    workspaceId?: string;
-    repo: string;
-    baseBranch: string;
-    branchName: string;
-    commitMessage: string;
-    normalizedPath: string;
-    prBody: string;
-  }): Promise<SecurityPrResult> {
-    const { workspaceId, repo, baseBranch, branchName, commitMessage, normalizedPath } = params;
-    const quoteArg = (val: string) => `'${val.replace(/'/g, "'\\''")}'`;
-    const instructions = `# Local Git Remediation Instructions
-git checkout -b ${quoteArg(branchName)}
-# Apply security remediation to ${normalizedPath}
-git add ${quoteArg(normalizedPath)}
-git commit -m ${quoteArg(commitMessage)}
-git push origin ${quoteArg(branchName)}
-# Create PR targeting ${quoteArg(baseBranch)}`;
-
-    await recordAuditEvent({
-      workspaceId,
-      actor: "GitHub Remediation Bot",
-      action: "REMEDIATION_PR_SIMULATED",
-      targetName: repo,
-      severity: "INFO",
-      details: { repo, branchName, filePath: normalizedPath, mode: "DRY_RUN" },
-    });
-
-    return {
-      success: true,
-      mode: "DRY_RUN",
-      branchName,
-      prUrl: `https://github.com/${repo}/compare/${encodeURIComponent(baseBranch)}...${encodeURIComponent(branchName)}?expand=1`,
-      instructions,
-    };
-  }
-
-  private static async resolveBaseBranchSha(
-    encodedRepoPath: string,
-    baseBranch: string,
-    branchName: string,
-    headers: Record<string, string>
-  ): Promise<{ baseSha?: string; errorResult?: SecurityPrResult }> {
-    const branchRes = await fetch(
-      `https://api.github.com/repos/${encodedRepoPath}/git/ref/heads/${encodeURIComponent(baseBranch)}`,
-      { headers, signal: AbortSignal.timeout(6000) }
-    );
-    if (!branchRes.ok) {
-      await branchRes.body?.cancel().catch(() => {});
-      return {
-        errorResult: {
-          success: false,
-          mode: "LIVE",
-          branchName,
-          error: `Failed to resolve base branch '${baseBranch}' (HTTP ${branchRes.status}). Verify token repository access permissions.`,
-        },
-      };
-    }
-    const branchData = await branchRes.json();
-    const baseSha = branchData.object?.sha;
-    if (!baseSha) {
-      return {
-        errorResult: {
-          success: false,
-          mode: "LIVE",
-          branchName,
-          error: `Could not retrieve commit SHA for branch '${baseBranch}'.`,
-        },
-      };
-    }
-    return { baseSha };
-  }
-
   public static async createSecurityPr(options: SecurityPrOptions): Promise<SecurityPrResult> {
-    const {
-      workspaceId,
-      repo,
-      githubToken,
-      baseBranch = "main",
-      filePath,
-      remediatedContent,
-      prTitle,
-      prBody,
-      dryRun = false,
-    } = options;
-
-    const normalizedPath = filePath.replace(/\\/g, "/").replace(/^\/+/, "");
-    const branchName = (options.branchName || `veydris/security-fix-${randomUUID()}`).replace(/[\r\n]/g, "");
-    const mode: SecurityPrResult["mode"] = dryRun || !githubToken ? "DRY_RUN" : "LIVE";
-
-    if (branchName === baseBranch) {
-      return {
-        success: false,
-        mode,
-        branchName,
-        error: "The remediation branch must be different from the base branch.",
-      };
-    }
-
-    if (!normalizedPath || normalizedPath.split("/").some((seg) => seg === ".." || seg === ".")) {
-      return {
-        success: false,
-        mode,
-        branchName,
-        error: `Invalid repository filePath '${filePath}'. Relative traversal segments are prohibited.`,
-      };
-    }
-
-    const commitMessage = (options.commitMessage || `fix(security): automated remediation for ${normalizedPath}`).replace(/[\r\n]/g, " ");
-
-    if (dryRun || !githubToken) {
-      return this.executeDryRunPr({
-        workspaceId,
-        repo,
-        baseBranch,
-        branchName,
-        commitMessage,
-        normalizedPath,
-        prBody,
-      });
-    }
-
-    const repoParts = repo.split("/");
-    const owner = repoParts[0]?.trim();
-    const repoName = repoParts[1]?.trim();
-    if (repoParts.length !== 2 || !owner || !repoName) {
-      return {
-        success: false,
-        mode: "LIVE",
-        branchName,
-        error: `Invalid repository format '${repo}'. Expected 'owner/repo'.`,
-      };
-    }
-
-    const encodedRepoPath = `${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`;
-    const encodedBranchName = encodeURIComponent(branchName);
-    const encodedFilePath = normalizedPath.split("/").map(encodeURIComponent).join("/");
-
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${githubToken.trim()}`,
-      Accept: "application/vnd.github.v3+json",
-      "User-Agent": "Veydris-Security-Bot/1.0",
+    const input: RevisionRequest = {
+      ...options,
+      baseBranch: options.baseBranch ?? "main",
+      branchName: options.branchName ?? `veydris/security-fix-${randomUUID()}`,
+      filePath: options.filePath.replaceAll("\\", "/"),
+      commitMessage: options.commitMessage ?? "fix(security): reviewed replacement file",
     };
+    const mode = options.dryRun === false ? "LIVE" : "DRY_RUN";
+    const failure: SecurityPrResult = { success: false, mode, stage: "NOT_STARTED", branchName: input.branchName };
+    const invalid = validateRevisionInput(input);
+    if (invalid) return { ...failure, error: invalid };
+    const replacementSha256 = createHash("sha256").update(input.remediatedContent, "utf8").digest("hex");
+    if (mode === "DRY_RUN") return this.plan(input, options.actor, replacementSha256);
+    if (!options.authorize) return { ...failure, error: "Current repository write authorization is required." };
+    const intent = await recordAuditEvent({ workspaceId: input.workspaceId, actor: options.actor, action: "REMEDIATION_PR_REQUESTED", targetName: input.repo, severity: "INFO", details: { branchName: input.branchName, filePath: input.filePath, expectedBaseSha: input.expectedBaseSha, expectedFileSha: input.expectedFileSha, replacementSha256 } });
+    if (!intent) return { ...failure, error: "Repository write audit unavailable." };
+    const result = await executeRevisionPr(input, { authorize: options.authorize, parentSignal: options.signal });
+    const audit = await recordAuditEvent({ workspaceId: input.workspaceId, actor: options.actor, action: "REMEDIATION_PR_OUTCOME", targetName: input.repo, severity: result.success ? "INFO" : "WARNING", details: { stage: result.stage, branchName: result.branchName, commitSha: result.commitSha, prNumber: result.prNumber, replacementSha256 } });
+    return { ...result, mode, replacementSha256, ...(!audit ? { error: "Outcome audit unavailable; inspect GitHub before retrying." } : {}) };
+  }
 
-    try {
-      const { baseSha, errorResult } = await this.resolveBaseBranchSha(encodedRepoPath, baseBranch, branchName, headers);
-      if (errorResult || !baseSha) return errorResult!;
-
-      // Step B: Create new branch ref
-      const createRefRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/git/refs`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ ref: `refs/heads/${branchName}`, sha: baseSha }),
-        signal: AbortSignal.timeout(6000),
-      });
-
-      // An existing branch belongs to another change. Never commit to it after
-      // a failed creation attempt, including GitHub's 422 validation response.
-      if (!createRefRes.ok) {
-        await createRefRes.body?.cancel().catch(() => {});
-        return {
-          success: false,
-          mode: "LIVE",
-          branchName,
-          error: `Failed to create Git branch '${branchName}' (HTTP ${createRefRes.status}).`,
-        };
-      }
-      await createRefRes.body?.cancel().catch(() => {});
-
-      // Step C: Check if file already exists to get its blob SHA (required for update)
-      let fileSha: string | undefined;
-      const fileRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/contents/${encodedFilePath}?ref=${encodedBranchName}`, {
-        headers,
-        signal: AbortSignal.timeout(6000),
-      }).catch(() => null);
-
-      if (fileRes?.ok) {
-        const fileData = await fileRes.json();
-        fileSha = fileData.sha;
-      }
-
-      // Step D: Commit remediated content
-      const commitRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/contents/${encodedFilePath}`, {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({
-          message: commitMessage,
-          content: Buffer.from(remediatedContent).toString("base64"),
-          branch: branchName,
-          ...(fileSha ? { sha: fileSha } : {}),
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-
-      if (!commitRes.ok) {
-        await commitRes.body?.cancel().catch(() => {});
-        return {
-          success: false,
-          mode: "LIVE",
-          branchName,
-          error: `Failed to commit remediated content to '${filePath}' (HTTP ${commitRes.status}).`,
-        };
-      }
-
-      const commitData = await commitRes.json();
-      const newSha = commitData.commit?.sha;
-
-      // Step E: Open Pull Request
-      const prRes = await fetch(`https://api.github.com/repos/${encodedRepoPath}/pulls`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ title: prTitle, body: prBody, head: branchName, base: baseBranch }),
-        signal: AbortSignal.timeout(8000),
-      });
-
-      if (!prRes.ok) {
-        await prRes.body?.cancel().catch(() => {});
-        return {
-          success: false,
-          mode: "LIVE",
-          branchName,
-          commitSha: newSha,
-          error: `Branch committed, but failed to open Pull Request (HTTP ${prRes.status}).`,
-        };
-      }
-
-      const prData = await prRes.json();
-
-      await recordAuditEvent({
-        workspaceId,
-        actor: "GitHub Remediation Bot",
-        action: "REMEDIATION_PR_CREATED",
-        targetName: repo,
-        severity: "INFO",
-        details: { repo, prNumber: prData.number, prUrl: prData.html_url, branchName },
-      });
-
-      return {
-        success: true,
-        mode: "LIVE",
-        prNumber: prData.number,
-        prUrl: prData.html_url,
-        branchName,
-        commitSha: newSha,
-      };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Network timeout";
-      return {
-        success: false,
-        mode: "LIVE",
-        branchName,
-        error: `GitHub API communication failed: ${msg}`,
-      };
-    }
+  private static async plan(input: RevisionRequest, actor: string | undefined, replacementSha256: string): Promise<SecurityPrResult> {
+    const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
+    // Instructions never include a token, source body, or executable unquoted user input.
+    const instructions = `# In your authorized local checkout, review the base revision and original file first.\n# Verify replacement SHA-256: ${replacementSha256}\ngit checkout -b ${quote(input.branchName)}\n# Apply the reviewed replacement to the selected path.\ngit --literal-pathspecs add -- ${quote(input.filePath)}\ngit commit -m ${quote(input.commitMessage.replace(/[\r\n]/g, " "))}\n# Inspect the diff and run repository checks before opening a draft PR.`;
+    await recordAuditEvent({ workspaceId: input.workspaceId, actor, action: "REMEDIATION_PR_SIMULATED", targetName: input.repo, severity: "INFO", details: { branchName: input.branchName, filePath: input.filePath, replacementSha256 } });
+    return { success: true, mode: "DRY_RUN", stage: "NOT_STARTED", branchName: input.branchName, replacementSha256, instructions, prUrl: `https://github.com/${input.repo}/compare/${encodeURIComponent(input.baseBranch)}...${encodeURIComponent(input.branchName)}?expand=1` };
   }
 }

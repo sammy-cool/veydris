@@ -48,7 +48,7 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 ### 3. Remediation Guidance, WAF Rules & GitHub Pull Requests
 - **Illustrative Code Diffs**: Example changes explain common remediation patterns. They are not patches verified against the target repository.
 - **WAF Rule Export**: Generates suggested **Nginx**, **ModSecurity**, and **Cloudflare WAF** rules from findings (`/api/remediation/waf`). Review and test rules in the intended environment before applying them.
-- **GitHub Pull Requests**: Creates a branch and PR from the explicit repository path and complete replacement file content supplied by the user. The UI starts in dry-run mode. A live request requires a GitHub token with the necessary repository permissions.
+- **GitHub Pull Requests**: Credential-free replacement plan by default. Explicit draft PR writes require a current administrator session, a deployment-approved workspace/repository, a scoped credential, and matching reviewed base commit and existing file blob SHAs. See [repository write assurance](docs/REPOSITORY-WRITES.md).
 - **Review Before Dispatch**: Test the full replacement in the target project. Veydris does not execute a repository sandbox or prove that the proposed change remediates the finding.
 
 - **Recorded triage, not verified fixes**: Automatic remediation verification is paused. Manual status changes remain available and audit the previous/new status in the same transaction. Review the exact source revision, authorized deployment scope and regression reports independently. `RESOLVED` is a recorded disposition, not proof of remediation.

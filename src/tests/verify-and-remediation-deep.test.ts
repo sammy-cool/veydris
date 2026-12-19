@@ -99,7 +99,7 @@ describe("Paused Verification & Remediation Engine (Deep Coverage)", () => {
     );
     expect(batchNginx).toContain("Veydris");
 
-    // Exercise GitHubPrBot auto-dry-run fallback when token absent + traversal block + network failure
+    // Exercise GitHubPrBot explicit live rejection when token absent + traversal block + network failure
     const noTok = await GitHubPrBot.createSecurityPr({
       workspaceId: "ws1",
       repo: "acme/app",
@@ -109,8 +109,8 @@ describe("Paused Verification & Remediation Engine (Deep Coverage)", () => {
       prBody: "Body",
       dryRun: false,
     });
-    expect(noTok.success).toBe(true);
-    expect(noTok.mode).toBe("DRY_RUN");
+    expect(noTok.success).toBe(false);
+    expect(noTok.mode).toBe("LIVE");
 
     const traversalBlocked = await GitHubPrBot.createSecurityPr({
       workspaceId: "ws1",

@@ -14,6 +14,10 @@ const options: SecurityPrOptions = {
   workspaceId: "ws_branch_safety",
   repo: "example/application",
   githubToken: "test-token-never-sent-to-github",
+  dryRun: false,
+  expectedBaseSha: "a".repeat(40),
+  expectedFileSha: "b".repeat(40),
+  authorize: async () => true,
   baseBranch: "main",
   branchName: "veydris/reviewed-fix",
   filePath: "src/security.ts",
@@ -31,14 +35,15 @@ function jsonResponse(body: unknown, status = 200) {
 
 function queueGitHubResponses(createRefStatus = 201) {
   fetchMock
-    .mockResolvedValueOnce(jsonResponse({ object: { sha: "a".repeat(40) } }))
+    .mockResolvedValueOnce(jsonResponse({ ref: "refs/heads/main", object: { sha: "a".repeat(40) } }))
+    .mockResolvedValueOnce(jsonResponse({ type: "file", path: options.filePath, sha: "b".repeat(40) }))
     .mockResolvedValueOnce(jsonResponse(
-      createRefStatus === 201 ? { ref: "refs/heads/veydris/reviewed-fix" } : { message: "Reference could not be created" },
+      createRefStatus === 201 ? { ref: "refs/heads/veydris/reviewed-fix", object: { sha: "a".repeat(40) } } : { message: "Reference could not be created" },
       createRefStatus
     ))
-    .mockResolvedValueOnce(jsonResponse({ sha: "b".repeat(40) }))
+    .mockResolvedValueOnce(jsonResponse({ ref: "refs/heads/veydris/reviewed-fix", object: { sha: "a".repeat(40) } }))
     .mockResolvedValueOnce(jsonResponse({ commit: { sha: "c".repeat(40) } }))
-    .mockResolvedValueOnce(jsonResponse({ number: 42, html_url: "https://github.com/example/application/pull/42" }, 201));
+    .mockResolvedValueOnce(jsonResponse({ number: 42, draft: true, html_url: "https://github.com/example/application/pull/42" }, 201));
 }
 
 function committedBranches() {
@@ -49,12 +54,14 @@ function committedBranches() {
 
 beforeEach(() => {
   fetchMock.mockReset().mockRejectedValue(new Error("Unexpected mocked GitHub request"));
-  recordAuditEvent.mockReset().mockResolvedValue(null);
+  recordAuditEvent.mockReset().mockResolvedValue({ id: "audit-fixture" });
+  vi.stubEnv("VEYDRIS_GITHUB_PR_SCOPES", "ws_branch_safety:example/application");
   vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -77,8 +84,8 @@ describe("GitHub remediation writes only to a newly created branch", () => {
     expect(committedBranches()).toEqual([]);
     expect(result.success).toBe(false);
     expect(result.error).toContain(`HTTP ${status}`);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(recordAuditEvent).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(recordAuditEvent).toHaveBeenCalledTimes(2);
   });
 
   it("commits the exact supplied content only after creating a distinct branch", async () => {
@@ -91,12 +98,12 @@ describe("GitHub remediation writes only to a newly created branch", () => {
       branchName: options.branchName,
       prNumber: 42,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({
       ref: `refs/heads/${options.branchName}`,
       sha: "a".repeat(40),
     });
-    expect(JSON.parse(String(fetchMock.mock.calls[3][1]?.body))).toMatchObject({
+    expect(JSON.parse(String(fetchMock.mock.calls[4][1]?.body))).toMatchObject({
       content: Buffer.from(options.remediatedContent).toString("base64"),
       branch: options.branchName,
       sha: "b".repeat(40),

@@ -19,6 +19,7 @@ export function verificationEnvironment(directory, inherited = process.env) {
     TURSO_TOKEN: "",
     VEYDRIS_REQUIRE_REMOTE_DB: "false",
     VEYDRIS_OWNERSHIP_DNS_HOSTS: "",
+    VEYDRIS_GITHUB_PR_SCOPES: "",
     NODE_ENV: "test",
     SESSION_SECRET: randomBytes(32).toString("hex"),
     ENCRYPTION_KEY: randomBytes(32).toString("hex"),

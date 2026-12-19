@@ -218,49 +218,21 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
     createdTargetIds.splice(createdTargetIds.indexOf(created.id), 1);
   });
 
-  it("handles GitHubPrBot LIVE mode via mocked GitHub REST API and reports API errors gracefully", async () => {
+  it("rejects unscoped live repository writes and retains credential-free planning", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
-    fetchMock
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ object: { sha: "base-sha-123" } }), { status: 200 })
-      )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ref: "refs/heads/fix" }), { status: 201 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ sha: "file-sha-1" }), { status: 200 }))
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ commit: { sha: "commit-sha-9" } }), { status: 200 })
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ number: 42, html_url: "https://github.com/sammy-cool/veydris/pull/42" }),
-          { status: 201 }
-        )
-      );
-
-    const liveRes = await GitHubPrBot.createSecurityPr({
+    const options = {
       repo: "sammy-cool/veydris",
-      githubToken: "ghp_mocked_token_for_unit_test",
       filePath: "src/app/api/test.ts",
       remediatedContent: "// hardened",
       prTitle: "[Security] Harden endpoint",
-      prBody: "Patch applied",
-      dryRun: false,
-    });
-    expect(liveRes.success).toBe(true);
-    expect(liveRes.mode).toBe("LIVE");
-    expect(liveRes.prNumber).toBe(42);
-
-    // Error branch
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 }));
-    const errRes = await GitHubPrBot.createSecurityPr({
-      repo: "sammy-cool/veydris",
-      githubToken: "ghp_invalid",
-      filePath: "src/app/api/test.ts",
-      remediatedContent: "// hardened",
-      prTitle: "[Security] Harden endpoint",
-      prBody: "Patch applied",
-      dryRun: false,
-    });
-    expect(errRes.success).toBe(false);
-    expect(errRes.error).toBeDefined();
+      prBody: "Reviewed replacement",
+    };
+    const preview = await GitHubPrBot.createSecurityPr({ ...options, dryRun: true });
+    expect(preview.success).toBe(true);
+    expect(preview.replacementSha256).toMatch(/^[0-9a-f]{64}$/);
+    const refused = await GitHubPrBot.createSecurityPr({ ...options, dryRun: false, githubToken: "fixture-token" });
+    expect(refused.success).toBe(false);
+    expect(refused.stage).toBe("NOT_STARTED");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

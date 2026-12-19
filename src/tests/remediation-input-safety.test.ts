@@ -60,6 +60,17 @@ describe("Remediation requests preserve explicit file content", () => {
     }
   );
 
+  it("defaults to dry-run and discards submitted credentials in previews", async () => {
+    const { dryRun: _mode, ...body } = completeRequest;
+    expect((await POST(request({ ...body, githubToken: "never-forward" }))).status).toBe(200);
+    expect(createSecurityPr).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true, githubToken: undefined }));
+  });
+
+  it("rejects live requests without a persisted same-origin administrator", async () => {
+    expect((await POST(request({ ...completeRequest, dryRun: false }))).status).toBe(403);
+    expect(createSecurityPr).not.toHaveBeenCalled();
+  });
+
   it("rejects an ambiguous dryRun value", async () => {
     expect((await POST(request({ ...completeRequest, dryRun: "false" }))).status).toBe(400);
     expect(createSecurityPr).not.toHaveBeenCalled();

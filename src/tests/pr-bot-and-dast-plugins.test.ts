@@ -39,7 +39,7 @@ describe("Phase 2 & 3: GitHub PR Bot & Advanced DAST Plugins Suite", () => {
       expect(result.error).toContain("Expected 'owner/repo'");
     });
 
-    it("handles simulated GitHub API HTTP failures gracefully", async () => {
+    it("rejects an explicit live request without current authorization", async () => {
       // Mock global fetch returning 404 for base branch check
       const originalFetch = globalThis.fetch;
       globalThis.fetch = vi.fn().mockResolvedValue({
@@ -58,7 +58,8 @@ describe("Phase 2 & 3: GitHub PR Bot & Advanced DAST Plugins Suite", () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("Failed to resolve base branch");
+      expect(result.error).toContain("Current repository write authorization");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
 
       globalThis.fetch = originalFetch;
     });

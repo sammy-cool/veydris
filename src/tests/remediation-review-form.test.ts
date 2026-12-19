@@ -33,10 +33,11 @@ describe("Reviewed remediation file submissions", () => {
     expect(() => createPrRequest({ ...reviewed, remediatedContent: " \n\t" })).toThrow(/complete reviewed replacement file/);
   });
 
-  it("enforces the UTF-8 byte limit and keeps a tokenless request in dry-run mode", () => {
+  it("enforces the UTF-8 byte limit and rejects an incomplete explicit live request", () => {
     expect(() => createPrRequest({ ...reviewed, remediatedContent: "अ".repeat(170_000) })).toThrow(/500 KB/);
-    expect(createPrRequest({ ...reviewed, dryRun: false, githubToken: " " }).dryRun).toBe(true);
-    expect(createPrRequest({ ...reviewed, dryRun: false, githubToken: " reviewed-token " })).toMatchObject({
+    expect(() => createPrRequest({ ...reviewed, dryRun: false, githubToken: " " })).toThrow(/reviewed base commit/);
+    expect(createPrRequest({ ...reviewed, githubToken: "unused" }).githubToken).toBeUndefined();
+    expect(createPrRequest({ ...reviewed, dryRun: false, githubToken: " reviewed-token ", expectedBaseSha: "a".repeat(40), expectedFileSha: "b".repeat(40) })).toMatchObject({
       dryRun: false, githubToken: "reviewed-token",
     });
   });
