@@ -1,0 +1,9 @@
+# Findings review and pagination
+
+The findings workspace uses the committed URL filters (target, severity, recorded status, search, page) for a single paginated API read. Search text is a draft until submitted. Filter changes return to page one; pagination preserves the committed filter. Browser back/forward restores that scope. The keyed scope disposes old requests and dialogs and focuses the results summary on changes. This is a client display boundary, not authorization: the API still enforces workspace RBAC.
+
+The page size is 50, with navigation limited to 1,000 pages in the UI. Counts are reported by the server for the matching filter, not totals derived from the first 250 records. Offset pagination uses ID as a deterministic tie-breaker for equal score and detection time; concurrent insertions, status updates and deletions can still shift results. The target dropdown uses the first 100 returned targets; an explicit target URL filter remains selected even if it is outside those choices. An empty response is not proof of a target's existence, complete assessment, or lack of risk.
+
+CSV export re-queries the same committed page and filter. It is not a frozen snapshot or a complete workspace export. A changed URL or disposed scope suppresses pending downloads. Failed or malformed list reads clear visible records; timeouts and mutation errors do not establish that a server mutation was rolled back. After a mutation attempt the page reloads; independently review the recorded disposition. Source evidence and remediation verification remain separate concerns.
+
+The scan history summary describes returned records and configured availability, not engine readiness. Live scans remain paused. Verify the actual browser, keyboard focus, concurrent record changes, Prisma queries and full release gates before release.

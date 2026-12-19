@@ -39,7 +39,7 @@ test("custom scan destination survives a workspace update and interrupted logs r
   });
 
   await page.goto("/dashboard/scans");
-  await expect(page.getByText("0 Active Engines", { exact: true })).toBeVisible();
+  await expect(page.getByText("Live scans paused", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "New Scan", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Run security simulation" });
   const target = dialog.getByLabel("Monitored Target");

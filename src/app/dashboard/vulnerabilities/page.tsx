@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, Suspense } from "react";
+import React, { useEffect, useState, Suspense, useRef, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Search,
@@ -20,9 +20,11 @@ import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isAdminRole, isOperatorOrAdmin } from "@/config/rbac";
+import { findingQuery, nextFindingFilters, parseFindingPage, readFindingFilters, MAX_FINDING_PAGE, type FindingFilters, type FindingPage } from "@/lib/dashboard/findingPage";
 
 function renderVulnerabilityTableRows(
   isLoading: boolean,
+  unavailable: boolean,
   vulnerabilities: VulnerabilityDto[],
   canOperate: boolean,
   handleRowClick: (vuln: VulnerabilityDto) => void,
@@ -42,7 +44,7 @@ function renderVulnerabilityTableRows(
     return (
       <tr>
         <td colSpan={7} className="py-10 text-center text-slate-500">
-          No matching vulnerabilities found.
+          {unavailable ? "Finding records unavailable. Retry to load this page." : "No records returned for this page."}
         </td>
       </tr>
     );
@@ -103,10 +105,10 @@ function renderVulnerabilityTableRows(
                 handleOpenRemediation(vuln);
               }}
               className="text-brand-400 hover:text-white min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded hover:bg-brand-500/20 transition-colors inline-flex items-center gap-1 text-[11px] font-semibold border border-brand-500/30"
-              title="Open 1-Click Remediation Studio"
+              title="Review remediation options"
             >
               <Sparkles className="w-3 h-3 text-brand-400" />
-              <span>Auto-Fix</span>
+              <span>Remediation</span>
             </button>
           )}
           <button
@@ -126,213 +128,110 @@ function renderVulnerabilityTableRows(
   ));
 }
 
-function syncQueryParamsToUrl(next: Record<string, string>) {
-  if (typeof window === "undefined") return;
-  const params = new URLSearchParams(window.location.search);
-  for (const [k, rawVal] of Object.entries(next)) {
-    const val = rawVal.trim();
-    if (val && val !== "ALL") params.set(k, val);
-    else params.delete(k);
-  }
-  const qs = params.toString();
-  window.history.replaceState(null, "", qs ? `/dashboard/vulnerabilities?${qs}` : "/dashboard/vulnerabilities");
+function FindingsScope() {
+  const params = useSearchParams();
+  const filters = readFindingFilters(new URLSearchParams(params.toString()));
+  const scopeKey = findingQuery(filters).toString();
+  const previousScope = useRef(scopeKey);
+  useEffect(() => {
+    if (previousScope.current !== scopeKey) {
+      previousScope.current = scopeKey;
+      document.getElementById("finding-page-summary")?.focus();
+    }
+  }, [scopeKey]);
+  // A committed filter or page change disposes old requests, dialogs and export state.
+  return <VulnerabilitiesContent key={scopeKey} filters={filters} />;
 }
 
-function buildVulnFilterQuery(filters: {
-  severity: string;
-  status: string;
-  targetId: string;
-  q: string;
-}): URLSearchParams {
-  const params = new URLSearchParams();
-  if (filters.severity !== "ALL") params.append("severity", filters.severity);
-  if (filters.status !== "ALL") params.append("status", filters.status);
-  if (filters.targetId !== "ALL") params.append("targetId", filters.targetId);
-  if (filters.q.trim()) params.append("q", filters.q.trim());
-  return params;
-}
-
-function VulnerabilitiesContent() {
+function VulnerabilitiesContent({ filters }: { filters: FindingFilters }) {
   const sessionUser = useCurrentUser();
   const canOperate = isOperatorOrAdmin(sessionUser.role);
   const canAdmin = isAdminRole(sessionUser.role);
-  const searchParams = useSearchParams();
-  const initialQ = searchParams.get("q") || "";
-  const initialTargetId = searchParams.get("targetId") || "ALL";
-  const initialSeverity = searchParams.get("severity") || "ALL";
-  const initialStatus = searchParams.get("status") || "ALL";
-
-  const [vulnerabilities, setVulnerabilities] = useState<VulnerabilityDto[]>([]);
+  const { severity: selectedSeverity, status: selectedStatus, targetId: selectedTargetId } = filters;
+  const [pageData, setPageData] = useState<FindingPage | null>(null);
+  const vulnerabilities = pageData?.items ?? [];
   const [selectedVuln, setSelectedVuln] = useState<VulnerabilityDto | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [remediationVuln, setRemediationVuln] = useState<VulnerabilityDto | null>(null);
   const [isRemediationOpen, setIsRemediationOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [targetFilterError, setTargetFilterError] = useState<string | null>(null);
   const [vulnPendingDelete, setVulnPendingDelete] = useState<string | null>(null);
   const [isDeletingVuln, setIsDeletingVuln] = useState(false);
-  const activeFetchRef = React.useRef<AbortController | null>(null);
+  const [isMutating, setIsMutating] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [targetsList, setTargetsList] = useState<{ id: string; name: string }[]>([]);
+  const [searchQuery, setSearchQuery] = useState(filters.q);
+  const [refresh, setRefresh] = useState(0);
+  const lifetimeRef = useRef<AbortController | null>(null);
+  const pageQuery = findingQuery(filters, "paginated").toString();
 
   const handleOpenRemediation = (vuln: VulnerabilityDto) => {
     setRemediationVuln(vuln);
     setIsRemediationOpen(true);
   };
 
-  // Filters with initial sync from query params
-  const [selectedSeverity, setSelectedSeverity] = useState<string>(initialSeverity);
-  const [selectedStatus, setSelectedStatus] = useState<string>(initialStatus);
-  const [selectedTargetId, setSelectedTargetId] = useState<string>(initialTargetId);
-  const [targetsList, setTargetsList] = useState<{ id: string; name: string }[]>([]);
-  const [searchQuery, setSearchQuery] = useState(initialQ);
-  const [totalCounts, setTotalCounts] = useState({ all: 0, critical: 0, high: 0, medium: 0, low: 0 });
-
-  const updateUrlParams = (newParams: { severity?: string; status?: string; targetId?: string; q?: string }) => {
-    syncQueryParamsToUrl({
-      severity: newParams.severity ?? selectedSeverity,
-      status: newParams.status ?? selectedStatus,
-      targetId: newParams.targetId ?? selectedTargetId,
-      q: newParams.q ?? searchQuery,
-    });
+  const updateUrlParams = (changes: Partial<FindingFilters>) => {
+    const next = findingQuery(nextFindingFilters(filters, changes)).toString();
+    window.history.pushState(null, "", next ? `/dashboard/vulnerabilities?${next}` : "/dashboard/vulnerabilities");
   };
 
-  const fetchTargetsList = async (signal?: AbortSignal) => {
-    try {
-      setTargetFilterError(null);
-      const res = await fetch("/api/targets", { signal });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        setTargetFilterError(errData?.error || `Failed to load targets filter list (HTTP ${res.status}).`);
-        return;
-      }
-      const data = await res.json().catch(() => null);
-      if (Array.isArray(data)) {
-        setTargetsList(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })));
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setTargetFilterError("Failed to load targets filter list.");
-    }
-  };
-
-  const fetchGlobalCounts = async (signal?: AbortSignal) => {
-    try {
-      const res = await fetch("/api/vulnerabilities?limit=250", { signal });
-      if (!res.ok) return;
-      const all: VulnerabilityDto[] = await res.json().catch(() => []);
-      if (Array.isArray(all)) {
-        setTotalCounts({
-          all: all.length,
-          critical: all.filter((v) => v.severity === "CRITICAL").length,
-          high: all.filter((v) => v.severity === "HIGH").length,
-          medium: all.filter((v) => v.severity === "MEDIUM").length,
-          low: all.filter((v) => v.severity === "LOW").length,
-        });
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      // Non-fatal background summary count
-    }
-  };
-
-  const fetchVulnerabilities = async (queryOverride?: string, externalSignal?: AbortSignal) => {
-    activeFetchRef.current?.abort();
-    const controller = new AbortController();
-    activeFetchRef.current = controller;
-    const signal = externalSignal ?? controller.signal;
-
-    try {
-      setIsLoading(true);
-      setLoadError(null);
-      const params = buildVulnFilterQuery({
-        severity: selectedSeverity,
-        status: selectedStatus,
-        targetId: selectedTargetId,
-        q: queryOverride ?? searchQuery,
-      });
-
-      const res = await fetch(`/api/vulnerabilities?${params.toString()}`, { signal });
-      if (res.status === 401) {
-        window.location.assign("/login");
-        return;
-      }
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(data?.error || `HTTP ${res.status}`);
-      }
-      setVulnerabilities(Array.isArray(data) ? data : []);
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setLoadError(err instanceof Error ? err.message : "Failed to load vulnerabilities");
-    } finally {
-      if (!signal.aborted && activeFetchRef.current === controller) {
-        setIsLoading(false);
-      }
-    }
-  };
+  const reload = useCallback(() => setRefresh(value => value + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchTargetsList(controller.signal);
-    fetchGlobalCounts(controller.signal);
-    return () => {
-      controller.abort();
-      activeFetchRef.current?.abort();
-    };
+    lifetimeRef.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+    fetch("/api/targets", { signal, cache: "no-store" })
+      .then(async res => {
+        if (!res.ok) throw new Error("Targets unavailable");
+        const data = await res.json();
+        if (!Array.isArray(data) || !data.every(t => typeof t?.id === "string" && typeof t?.name === "string")) {
+          throw new Error("Invalid target records");
+        }
+        signal.throwIfAborted();
+        setTargetsList(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTargetFilterError("Target choices unavailable. The requested filter is preserved.");
+      });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    const qFromUrl = searchParams.get("q") || "";
-    const targetFromUrl = searchParams.get("targetId") || "ALL";
-    const severityFromUrl = searchParams.get("severity") || "ALL";
-    const statusFromUrl = searchParams.get("status") || "ALL";
-
-    setSelectedTargetId(targetFromUrl);
-    setSelectedSeverity(severityFromUrl);
-    setSelectedStatus(statusFromUrl);
-    setSearchQuery(qFromUrl);
     const controller = new AbortController();
-    const params = buildVulnFilterQuery({
-      severity: severityFromUrl,
-      status: statusFromUrl,
-      targetId: targetFromUrl,
-      q: qFromUrl,
-    });
-    activeFetchRef.current?.abort();
-    activeFetchRef.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
     setIsLoading(true);
+    setPageData(null);
     setLoadError(null);
-    fetch(`/api/vulnerabilities?${params.toString()}`, { signal: controller.signal })
-      .then(async (res) => {
+    fetch(`/api/vulnerabilities?${pageQuery}`, { signal, cache: "no-store" })
+      .then(async res => {
+        if (controller.signal.aborted) return;
         if (res.status === 401) {
           window.location.assign("/login");
           return;
         }
-        const data = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-        setVulnerabilities(Array.isArray(data) ? data : []);
+        if (!res.ok) throw new Error("Finding records unavailable");
+        const data = parseFindingPage(await res.json(), readFindingFilters(new URLSearchParams(pageQuery)));
+        signal.throwIfAborted();
+        setPageData(data);
       })
-      .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
-        setLoadError(err instanceof Error ? err.message : "Failed to load vulnerabilities");
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadError("Could not retrieve this finding page.");
       })
       .finally(() => {
-        if (!controller.signal.aborted && activeFetchRef.current === controller) setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [searchParams]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchVulnerabilities(undefined, controller.signal);
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSeverity, selectedStatus, selectedTargetId]);
+  }, [pageQuery, refresh]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    updateUrlParams({ q: searchQuery });
-    fetchVulnerabilities();
+    const q = searchQuery.trim();
+    if (q === filters.q && filters.page === 1) reload();
+    else updateUrlParams({ q });
   };
 
   const handleRowClick = (vuln: VulnerabilityDto) => {
@@ -341,87 +240,83 @@ function VulnerabilitiesContent() {
   };
 
   const handleStatusChange = async (vulnId: string, newStatus: VulnerabilityStatus) => {
-    setLoadError(null);
+    if (isMutating || isDeletingVuln) return;
+    const controller = lifetimeRef.current;
+    if (!controller || controller.signal.aborted) return;
+    setIsMutating(true);
+    setActionError(null);
     try {
       const res = await fetch("/api/vulnerabilities", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
         body: JSON.stringify({ id: vulnId, status: newStatus }),
       });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        setLoadError(data?.error || `Failed to update status (HTTP ${res.status}).`);
-        return;
+      if (!res.ok) throw new Error("Status update was not confirmed.");
+    } catch {
+      if (!controller.signal.aborted) setActionError("Status update outcome not confirmed. Review the refreshed records before retrying.");
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsDrawerOpen(false);
+        setSelectedVuln(null);
+        setIsMutating(false);
+        reload();
       }
-      setVulnerabilities((prev) =>
-        selectedStatus !== "ALL" && newStatus !== selectedStatus
-          ? prev.filter((v) => v.id !== vulnId)
-          : prev.map((v) => (v.id === vulnId ? { ...v, status: newStatus } : v))
-      );
-      if (selectedVuln?.id === vulnId) {
-        setSelectedVuln((prev) => (prev ? { ...prev, status: newStatus } : null));
-      }
-      await fetchGlobalCounts();
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Failed to update vulnerability status.");
     }
   };
 
-  const handleDeleteVuln = async (vulnId: string) => {
-    setVulnPendingDelete(vulnId);
-  };
+  const handleDeleteVuln = (vulnId: string) => setVulnPendingDelete(vulnId);
 
   const confirmDeleteVuln = async () => {
-    if (!vulnPendingDelete) return;
+    if (!vulnPendingDelete || isDeletingVuln || isMutating) return;
+    const controller = lifetimeRef.current;
+    if (!controller || controller.signal.aborted) return;
     setIsDeletingVuln(true);
-    setLoadError(null);
+    setActionError(null);
     try {
-      const res = await fetch(`/api/vulnerabilities?id=${encodeURIComponent(vulnPendingDelete)}`, { method: "DELETE" });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        setLoadError(data?.error || `Failed to delete vulnerability (HTTP ${res.status}).`);
-        return;
-      }
-      setVulnerabilities((prev) => prev.filter((v) => v.id !== vulnPendingDelete));
-      setIsDrawerOpen(false);
-      setSelectedVuln(null);
-      setVulnPendingDelete(null);
-      await fetchGlobalCounts();
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Failed to delete vulnerability.");
+      const res = await fetch(`/api/vulnerabilities?id=${encodeURIComponent(vulnPendingDelete)}`, {
+        method: "DELETE", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+      });
+      if (!res.ok) throw new Error("Deletion was not confirmed.");
+    } catch {
+      if (!controller.signal.aborted) setActionError("Deletion outcome not confirmed. Review the refreshed records before retrying.");
     } finally {
-      setIsDeletingVuln(false);
+      if (!controller.signal.aborted) {
+        setIsDrawerOpen(false);
+        setSelectedVuln(null);
+        setVulnPendingDelete(null);
+        setIsDeletingVuln(false);
+        reload();
+      }
     }
   };
 
   const handleExportCsv = async () => {
-    setLoadError(null);
+    if (!pageData || isExporting) return;
+    const controller = lifetimeRef.current;
+    if (!controller || controller.signal.aborted) return;
+    setIsExporting(true);
+    setActionError(null);
     try {
-      const params = buildVulnFilterQuery({
-        severity: selectedSeverity,
-        status: selectedStatus,
-        targetId: selectedTargetId,
-        q: searchQuery,
-      });
-      params.set("format", "csv");
-      const res = await fetch(`/api/vulnerabilities?${params.toString()}`);
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        setLoadError(data?.error || `Failed to export CSV (HTTP ${res.status}).`);
-        return;
-      }
-      const csv = await res.text();
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+      const res = await fetch(`/api/vulnerabilities?${findingQuery(filters, "csv")}`, { signal, cache: "no-store" });
+      if (!res.ok || !res.headers.get("content-type")?.includes("text/csv")) throw new Error("Export unavailable");
+      const csv = await res.blob();
+      signal.throwIfAborted();
+      const current = readFindingFilters(new URLSearchParams(window.location.search));
+      if (findingQuery(current).toString() !== findingQuery(filters).toString()) return;
+      const url = URL.createObjectURL(csv);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `veydris-vulnerabilities-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `veydris-findings-page-${filters.page}-${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
-      document.body.removeChild(a);
+      a.remove();
       URL.revokeObjectURL(url);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Failed to export CSV.");
+    } catch {
+      if (!controller.signal.aborted) setActionError("Could not export this finding page.");
+    } finally {
+      if (!controller.signal.aborted) setIsExporting(false);
     }
   };
 
@@ -429,7 +324,7 @@ function VulnerabilitiesContent() {
     <div className="flex flex-col min-h-screen">
       <TopHeader
         title="Vulnerabilities & Findings Triage"
-        description="Deep inspection of active security risks, CVE records, and HTTP proof-of-concept evidence"
+        description="Review recorded findings, triage dispositions and available supporting evidence"
         glossaryKey="cvss"
       />
 
@@ -439,24 +334,25 @@ function VulnerabilitiesContent() {
             role="alert"
             className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2"
           >
-            <span>Failed to load vulnerabilities: {loadError}</span>
-            <Button size="sm" variant="outline" onClick={() => fetchVulnerabilities()}>
+            <span>{loadError}</span>
+            <Button size="sm" variant="outline" onClick={reload}>
               Retry
             </Button>
           </div>
         )}
-        {targetFilterError && !loadError && (
+        {actionError && <p role="alert" className="text-xs text-amber-300">{actionError}</p>}
+        {targetFilterError && (
           <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
             {targetFilterError}
           </div>
         )}
 
-        {/* Severity Summary Filter Pills (Figma dash_2.png) */}
+        {/* Severity filters */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
             type="button"
+            aria-pressed={selectedSeverity === "ALL"}
             onClick={() => {
-              setSelectedSeverity("ALL");
               updateUrlParams({ severity: "ALL" });
             }}
             className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all whitespace-nowrap ${
@@ -465,12 +361,12 @@ function VulnerabilitiesContent() {
                 : "bg-navy-900 border-navy-800 text-slate-300 hover:text-white"
             }`}
           >
-            All Findings ({totalCounts.all})
+            All severities
           </button>
           <button
             type="button"
+            aria-pressed={selectedSeverity === "CRITICAL"}
             onClick={() => {
-              setSelectedSeverity("CRITICAL");
               updateUrlParams({ severity: "CRITICAL" });
             }}
             className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 whitespace-nowrap ${
@@ -480,12 +376,12 @@ function VulnerabilitiesContent() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-red-500" />
-            Critical ({totalCounts.critical})
+            Critical
           </button>
           <button
             type="button"
+            aria-pressed={selectedSeverity === "HIGH"}
             onClick={() => {
-              setSelectedSeverity("HIGH");
               updateUrlParams({ severity: "HIGH" });
             }}
             className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 whitespace-nowrap ${
@@ -495,12 +391,12 @@ function VulnerabilitiesContent() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-orange-500" />
-            High ({totalCounts.high})
+            High
           </button>
           <button
             type="button"
+            aria-pressed={selectedSeverity === "MEDIUM"}
             onClick={() => {
-              setSelectedSeverity("MEDIUM");
               updateUrlParams({ severity: "MEDIUM" });
             }}
             className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 whitespace-nowrap ${
@@ -510,12 +406,12 @@ function VulnerabilitiesContent() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-amber-500" />
-            Medium ({totalCounts.medium})
+            Medium
           </button>
           <button
             type="button"
+            aria-pressed={selectedSeverity === "LOW"}
             onClick={() => {
-              setSelectedSeverity("LOW");
               updateUrlParams({ severity: "LOW" });
             }}
             className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1.5 whitespace-nowrap ${
@@ -525,13 +421,13 @@ function VulnerabilitiesContent() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-cyan-500" />
-            Low ({totalCounts.low})
+            Low
           </button>
+          <button type="button" aria-pressed={selectedSeverity === "INFO"} onClick={() => updateUrlParams({ severity: "INFO" })} className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg border text-xs whitespace-nowrap ${selectedSeverity === "INFO" ? "bg-slate-700 border-slate-500 text-white" : "bg-navy-900 border-navy-800 text-slate-300"}`}>Informational</button>
         </div>
-
         {/* Search & Filter Toolbar */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-navy-900 p-4 rounded-xl border border-navy-800">
-          <form onSubmit={handleSearchSubmit} className="relative w-full sm:w-80">
+          <form onSubmit={handleSearchSubmit} className="relative w-full sm:w-80 flex gap-2">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -539,8 +435,9 @@ function VulnerabilitiesContent() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search CVE, finding title, URL..."
-              className="w-full h-10 sm:h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+              className="min-w-0 w-full h-10 sm:h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
             />
+            <Button type="submit" size="sm" variant="outline">Search</Button>
           </form>
 
           <div className="flex items-center gap-2.5 w-full sm:w-auto flex-wrap">
@@ -548,12 +445,14 @@ function VulnerabilitiesContent() {
               aria-label="Filter by monitored target"
               value={selectedTargetId}
               onChange={(e) => {
-                setSelectedTargetId(e.target.value);
                 updateUrlParams({ targetId: e.target.value });
               }}
               className="h-10 sm:h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500 w-full sm:w-auto max-w-xs"
             >
-              <option value="ALL">All Monitored Targets</option>
+              <option value="ALL">All registered targets</option>
+              {selectedTargetId !== "ALL" && !targetsList.some(t => t.id === selectedTargetId) && (
+                <option value={selectedTargetId}>Requested target (not in loaded choices)</option>
+              )}
               {targetsList.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
@@ -565,7 +464,6 @@ function VulnerabilitiesContent() {
               aria-label="Filter by vulnerability status"
               value={selectedStatus}
               onChange={(e) => {
-                setSelectedStatus(e.target.value);
                 updateUrlParams({ status: e.target.value });
               }}
               className="h-10 sm:h-9 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 focus:outline-none focus:border-brand-500 w-full sm:w-auto"
@@ -581,16 +479,18 @@ function VulnerabilitiesContent() {
               size="sm"
               variant="outline"
               onClick={handleExportCsv}
+              disabled={!pageData || isLoading || isMutating || isDeletingVuln || pageData.items.length === 0}
+              isLoading={isExporting}
               className="gap-1.5 text-slate-300 hover:text-white"
             >
               <Download className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Export CSV</span>
+              <span>Export page CSV</span>
             </Button>
 
             <Button
               size="sm"
               variant="outline"
-              onClick={() => fetchVulnerabilities()}
+              onClick={reload}
               className="h-9 gap-1.5"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -600,6 +500,14 @@ function VulnerabilitiesContent() {
         </div>
 
         <p className="text-xs text-slate-400">Statuses record triage decisions, not independently verified fixes. Automatic verification is paused.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+          <span id="finding-page-summary" tabIndex={-1} aria-live="polite">{pageData ? `${pageData.items.length} records on page ${filters.page} · ${pageData.total} matching records reported` : "Record count unavailable until loaded"}</span>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" disabled={filters.page === 1 || isMutating || isDeletingVuln} onClick={() => updateUrlParams({ page: filters.page - 1 })}>Previous page</Button>
+            <Button size="sm" variant="outline" disabled={!pageData || filters.page >= pageData.totalPages || filters.page >= MAX_FINDING_PAGE || isMutating || isDeletingVuln} onClick={() => updateUrlParams({ page: filters.page + 1 })}>Next page</Button>
+          </div>
+        </div>
+        <p className="text-xs text-slate-400">Export re-queries this committed filter and page (up to 50 records). Concurrent changes may affect results. Navigate up to 1,000 pages; narrow filters for larger inventories. Target choices show the first 100 registered targets.</p>
         {/* Findings Table */}
         <Card>
           <CardContent className="p-0 overflow-x-auto">
@@ -616,24 +524,24 @@ function VulnerabilitiesContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-800">
-                {renderVulnerabilityTableRows(isLoading, vulnerabilities, canOperate, handleRowClick, handleOpenRemediation)}
+                {renderVulnerabilityTableRows(isLoading, Boolean(loadError), vulnerabilities, canOperate, handleRowClick, handleOpenRemediation)}
               </tbody>
             </table>
           </CardContent>
         </Card>
       </div>
 
-      {/* Slide-over Drawer for Finding Details & Remediation (Figma dash_row2_1.png) */}
+      {/* Finding details and remediation */}
       <VulnerabilityDrawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         vulnerability={selectedVuln}
-        onStatusChange={canOperate ? handleStatusChange : undefined}
-        onDelete={canAdmin ? handleDeleteVuln : undefined}
+        onStatusChange={canOperate && !isMutating && !isDeletingVuln ? handleStatusChange : undefined}
+        onDelete={canAdmin && !isMutating && !isDeletingVuln ? handleDeleteVuln : undefined}
         onOpenRemediationStudio={canOperate ? handleOpenRemediation : undefined}
       />
 
-      {/* Interactive 1-Click Remediation Studio Modal */}
+      {/* Remediation review modal */}
       <RemediationStudioModal
         isOpen={isRemediationOpen}
         onClose={() => setIsRemediationOpen(false)}
@@ -667,7 +575,7 @@ function VulnerabilitiesContent() {
 export default function VulnerabilitiesPage() {
   return (
     <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading vulnerabilities...</div>}>
-      <VulnerabilitiesContent />
+      <FindingsScope />
     </Suspense>
   );
 }

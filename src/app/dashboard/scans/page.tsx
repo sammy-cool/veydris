@@ -37,13 +37,13 @@ function getConsoleLogClasses(line: string): string {
   return "text-slate-300";
 }
 
-function getScanSummary(scans: ScanJobDto[], isLoading: boolean, loadError: string | null, activeEngineCount: number | null) {
+function getScanSummary(scans: ScanJobDto[], isLoading: boolean, loadError: string | null) {
   return {
     count: isLoading || (loadError && scans.length === 0) ? "—" : scans.length,
     averageDuration: scans.length > 0
       ? `${Math.round(scans.reduce((total, scan) => total + scan.durationSec, 0) / scans.length)}s`
       : "—",
-    engines: activeEngineCount === null ? "Status unavailable" : `${activeEngineCount} Active Engines`,
+    availability: "Live scans paused",
   };
 }
 
@@ -114,7 +114,7 @@ function renderScanTableRows(
     return (
       <tr>
         <td colSpan={7} className="py-8 text-center text-slate-500">
-          {loadError ? "Scan history is unavailable. Use Retry to load it." : "No scans executed. Launch a new scan to begin."}
+          {loadError ? "Scan history is unavailable. Use Retry to load it." : "No scan records returned. Run a sample simulation to begin."}
         </td>
       </tr>
     );
@@ -159,7 +159,7 @@ function renderScanTableRows(
           </button>
           {scan.findingsCount > 0 && (
             <Link
-              href={`/dashboard/vulnerabilities?targetId=${scan.targetId}`}
+              href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(scan.targetId)}`}
               className="text-slate-400 hover:text-brand-300 text-[11px] underline"
             >
               Findings ({scan.findingsCount})
@@ -191,7 +191,6 @@ export default function ScansPage() {
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
   const [liveProgress, setLiveProgress] = useState(0);
   const [copiedLogs, setCopiedLogs] = useState(false);
-  const [activeEngineCount, setActiveEngineCount] = useState<number | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -255,15 +254,6 @@ export default function ScansPage() {
 
   useEffect(() => {
     fetchScansAndTargets();
-    fetch("/api/health")
-      .then((res) => (res.ok ? res.json().catch(() => null) : null))
-      .then((data) => {
-        if (data?.engines && typeof data.engines === "object") {
-          const count = Object.values(data.engines).filter((v) => v === "active").length;
-          setActiveEngineCount(count);
-        }
-      })
-      .catch(() => null);
     const unsubscribe = subscribeWorkspaceEvents(
       () => {
         void fetchScansAndTargets(true);
@@ -337,7 +327,7 @@ export default function ScansPage() {
     }
   };
 
-  const summary = getScanSummary(scans, isLoading, loadError, activeEngineCount);
+  const summary = getScanSummary(scans, isLoading, loadError);
   const streamPresentation = getStreamPresentation(streamFailed, liveProgress, streamSimulation);
 
   return (
@@ -374,7 +364,7 @@ export default function ScansPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-400">Scan history entries</span>
+                <span className="text-xs text-slate-400">Returned scan history entries</span>
                 <div className="text-2xl font-bold text-white mt-1">{summary.count}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
@@ -386,7 +376,7 @@ export default function ScansPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-400">Average Audit Duration</span>
+                <span className="text-xs text-slate-400">Average returned run duration</span>
                 <div className="text-2xl font-bold text-slate-200 mt-1">{summary.averageDuration}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
@@ -398,8 +388,8 @@ export default function ScansPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-400">DAST &amp; OAST Orchestrator</span>
-                <div className="text-2xl font-bold text-emerald-400 mt-1">{summary.engines}</div>
+                <span className="text-xs text-slate-400">Execution availability</span>
+                <div className="text-lg font-semibold text-slate-200 mt-1">{summary.availability}</div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
                 <CheckCircle2 className="w-5 h-5" />
@@ -525,7 +515,7 @@ export default function ScansPage() {
           <CardHeader>
             <div>
               <CardTitle>Historical Scan Executions</CardTitle>
-              <p className="text-xs text-slate-400 mt-0.5">Click any record to inspect live telemetry output</p>
+              <p className="text-xs text-slate-400 mt-0.5">View logs from returned scan records (up to 50 per request)</p>
             </div>
             <Button size="sm" variant="outline" onClick={() => { void fetchScansAndTargets(); }} className="gap-1.5">
               <RefreshCw className="w-3.5 h-3.5" />

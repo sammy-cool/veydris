@@ -310,7 +310,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await expect(page.getByText(/Read-only AUDITOR mode/i)).toBeVisible({ timeout: 10_000 });
   });
 
-  test("8. Dashboard Accessibility Landmarks, Reports Empty Standby State & Mock Scan + Auto-Fix Remediation Modal", async ({
+  test("8. Dashboard Accessibility Landmarks, Reports Empty Standby State & Mock Scan + Remediation Modal", async ({
     page,
   }) => {
     const email = `e2e-e2e8-${Date.now()}-${Math.floor(Math.random() * 1000)}@veydris.test`;
@@ -357,7 +357,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     expect(fixture.status()).toBe(201);
 
     await page.goto("/dashboard/vulnerabilities", { waitUntil: "domcontentloaded" });
-    const autoFix = page.getByRole("button", { name: /Auto-Fix/i }).first();
+    const autoFix = page.getByRole("button", { name: "Remediation", exact: true }).first();
     await expect(autoFix).toBeVisible({ timeout: 10_000 });
     await autoFix.click();
     const studioDialog = page.getByRole("dialog", { name: "Interactive Remediation Studio" });
@@ -452,4 +452,30 @@ test("mobile navigation unlocks the main view after resizing to desktop", async 
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
   await expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+test("finding pagination preserves committed scope and reports malformed reads as unavailable", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "finding-pages");
+  const item = { id: "fixture-record", targetId: "fixture-target", title: "Page fixture", severity: "INFO", status: "OPEN", cvssScore: 0, affectedUrl: "https://example.test", httpMethod: "GET", description: "Synthetic browser fixture", detectedAt: "2026-01-01T00:00:00.000Z" };
+  let malformed = false;
+  await page.route("**/api/targets", route => route.fulfill({ json: [{ id: item.targetId, name: "Fixture target" }] }));
+  await page.route("**/api/vulnerabilities?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("format") !== "paginated") return route.continue();
+    expect(params.get("targetId")).toBe(item.targetId);
+    expect(params.get("limit")).toBe("50");
+    const requestedPage = Number(params.get("page"));
+    return route.fulfill({ json: malformed ? {} : { items: [{ ...item, title: `Page ${requestedPage} fixture` }], page: requestedPage, total: 51, totalPages: 2, limit: 50 } });
+  });
+  await page.goto(`/dashboard/vulnerabilities?targetId=${item.targetId}&severity=INFO`);
+  await expect(page.getByText("Page 1 fixture", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.getByText("Page 2 fixture", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/page=2/);
+  await expect(page.getByRole("button", { name: "Next page" })).toBeDisabled();
+  malformed = true;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByText("Finding records unavailable. Retry to load this page.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export page CSV" })).toBeDisabled();
+  await expect(page.getByText("Page 2 fixture", { exact: true })).toHaveCount(0);
 });
