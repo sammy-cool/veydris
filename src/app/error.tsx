@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { safeErrorReference } from "@/lib/dashboard/errorReference";
 import Link from "next/link";
 import { AlertTriangle, RotateCcw, Home } from "lucide-react";
 
@@ -11,10 +12,10 @@ export default function AppError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const reference = safeErrorReference(error.digest);
   useEffect(() => {
-    // Log unexpected errors for client telemetry
-    console.error("Veydris Unhandled Exception:", error);
-  }, [error]);
+    console.error("Application view interrupted", reference ?? "No diagnostic reference");
+  }, [reference]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
@@ -28,16 +29,12 @@ export default function AppError({
           </div>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-white">System Error</h1>
-            <p className="text-xs text-slate-400">An unexpected exception was intercepted</p>
+            <p className="text-xs text-slate-400">The application view could not load</p>
           </div>
         </div>
 
-        <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300 break-words mb-6 max-h-32 overflow-y-auto">
-          {error.message || "An unknown application error occurred."}
-          {error.digest && (
-            <div className="text-[10px] text-slate-500 mt-1">Digest: {error.digest}</div>
-          )}
-        </div>
+        <p className="text-sm text-slate-300 mb-3">The view could not load. Retry, then check the status of any interrupted operation before repeating it.</p>
+        {reference && <p className="text-xs text-slate-400 mb-6">Reference: {reference}</p>}
 
         <div className="flex flex-col sm:flex-row items-center gap-3">
           <button

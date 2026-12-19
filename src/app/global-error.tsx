@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { safeErrorReference } from "@/lib/dashboard/errorReference";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 
 export default function GlobalError({
@@ -10,9 +11,10 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const reference = safeErrorReference(error.digest);
   useEffect(() => {
-    console.error("Veydris Root Layout Exception:", error);
-  }, [error]);
+    console.error("Application layout interrupted", reference ?? "No diagnostic reference");
+  }, [reference]);
 
   return (
     <html lang="en">
@@ -24,16 +26,12 @@ export default function GlobalError({
             </div>
             <div>
               <h1 className="text-xl font-bold tracking-tight text-white">System Error</h1>
-              <p className="text-xs text-slate-400">Root application layout error intercepted</p>
+              <p className="text-xs text-slate-400">The application layout could not load</p>
             </div>
           </div>
 
-          <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300 break-words mb-6 max-h-32 overflow-y-auto">
-            {error.message || "An unexpected error occurred in the core layout."}
-            {error.digest && (
-              <div className="text-[10px] text-slate-500 mt-1">Digest: {error.digest}</div>
-            )}
-          </div>
+          <p className="text-sm text-slate-300 mb-3">The view could not load. Retry, then check the status of any interrupted operation before repeating it.</p>
+          {reference && <p className="text-xs text-slate-400 mb-6">Reference: {reference}</p>}
 
           <button
             type="button"

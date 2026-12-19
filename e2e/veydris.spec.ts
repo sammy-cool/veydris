@@ -409,3 +409,47 @@ test("overview rejects mismatched target evidence and exports the selected scope
   expect(new URL((await request).url()).searchParams.get("targetId")).toBe(target.id);
   await download;
 });
+
+test("workspace notifications distinguish failed reads from empty records and recover focus", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "notification-records");
+  let available = false;
+  await page.route("**/api/vulnerabilities?status=OPEN&limit=4", (route) => available
+    ? route.fulfill({ json: [] })
+    : route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+  await page.route("**/api/scans?limit=3", (route) => route.fulfill({ json: [] }));
+  await page.goto("/dashboard/scans");
+  const trigger = page.getByRole("button", { name: "Security Notifications" });
+  await trigger.click();
+  const panel = page.getByRole("dialog", { name: "Workspace notifications" });
+  await expect(panel.getByRole("alert")).toContainText("Workspace records are unavailable.");
+  await expect(panel.getByText(/No open finding records/)).toHaveCount(0);
+  available = true;
+  await panel.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(panel.getByText(/No open finding records/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test("mobile navigation unlocks the main view after resizing to desktop", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "mobile-navigation");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard/scans");
+  const menu = page.getByRole("button", { name: "Toggle Navigation Menu" });
+  await menu.click();
+  const drawer = page.getByRole("dialog", { name: "Navigation menu" });
+  await expect(drawer).toBeVisible();
+  await expect(page.locator("#main-content")).toHaveAttribute("inert", "");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator("#main-content")).not.toHaveAttribute("inert", "");
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).not.toBe("hidden");
+  await expect(page.getByText("Live network scanning", { exact: true }).first()).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await menu.click();
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+});

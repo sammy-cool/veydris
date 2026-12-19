@@ -45,7 +45,7 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
   {
     id: "nav-targets",
     name: "Targets",
-    commandLabel: "Targets & Attack Surface",
+    commandLabel: "Target Inventory & Authorization",
     href: "/dashboard/targets",
     keywords: "domains assets subdomains topology",
     icon: Globe,
@@ -69,7 +69,7 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
   {
     id: "nav-sbom",
     name: "SBOM & Supply Chain",
-    commandLabel: "SBOM & Supply Chain (OWASP A06)",
+    commandLabel: "SBOM & Supply Chain Evidence",
     href: "/dashboard/supply-chain",
     keywords: "cyclonedx npm pypi go mod kev",
     icon: PackageCheck,
@@ -85,7 +85,7 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
   {
     id: "nav-compliance",
     name: "Compliance & Audits",
-    commandLabel: "Compliance & Audits Matrix",
+    commandLabel: "Compliance & Evidence Review",
     href: "/dashboard/compliance",
     keywords: "owasp soc2 iso27001 pci hipaa",
     icon: Award,

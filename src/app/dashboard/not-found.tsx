@@ -12,7 +12,7 @@ export default function DashboardNotFound() {
         <div className="space-y-1">
           <h1 className="text-lg font-bold text-white">Console Module Not Found</h1>
           <p className="text-xs text-slate-300 leading-relaxed">
-            This dashboard route does not exist. Select a verified security console module from the sidebar or return to Overview.
+            This dashboard route does not exist. Select a console module from the sidebar or return to Overview.
           </p>
         </div>
         <Link

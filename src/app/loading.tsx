@@ -4,7 +4,7 @@ import { BRAND } from "@/config/brand";
 
 export default function GlobalLoading() {
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
+    <div role="status" className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
       <div className="relative flex items-center justify-center mb-4">
         {/* Radar ping animation */}
         <div className="absolute w-16 h-16 rounded-full bg-indigo-500/20 animate-ping" />
@@ -13,7 +13,7 @@ export default function GlobalLoading() {
         </div>
       </div>
       <p className="text-xs font-mono uppercase tracking-widest text-slate-400 animate-pulse">
-        Initializing {BRAND.name} Security Engine...
+        Loading {BRAND.name}…
       </p>
     </div>
   );

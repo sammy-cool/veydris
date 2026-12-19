@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { safeErrorReference } from "@/lib/dashboard/errorReference";
 import Link from "next/link";
-import { AlertTriangle, RefreshCw, Home, ShieldAlert } from "lucide-react";
+import { RefreshCw, Home, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 interface DashboardErrorProps {
@@ -11,10 +12,10 @@ interface DashboardErrorProps {
 }
 
 export default function DashboardError({ error, reset }: DashboardErrorProps) {
+  const reference = safeErrorReference(error.digest);
   useEffect(() => {
-    // Log error to telemetry or console
-    console.error("[DashboardErrorBoundary] Unhandled error in dashboard view:", error);
-  }, [error]);
+    console.error("Dashboard view interrupted", reference ?? "No diagnostic reference");
+  }, [reference]);
 
   return (
     <div className="min-h-[70vh] flex items-center justify-center p-6">
@@ -32,25 +33,10 @@ export default function DashboardError({ error, reset }: DashboardErrorProps) {
         </h2>
         
         <p className="text-xs text-slate-400 mb-6 leading-relaxed">
-          An unexpected boundary anomaly occurred in this dashboard module. Your security data and active audit runs remain safe and persistent.
+          This view could not load. Retry the view or return to Overview. The outcome of any interrupted operation is unknown; check its recorded status before repeating it.
         </p>
 
-        {error.message && (
-          <div className="bg-navy-950 border border-navy-800 rounded-lg p-3 mb-6 text-left overflow-x-auto">
-            <div className="text-[10px] uppercase font-mono text-slate-500 mb-1 flex items-center gap-1.5">
-              <AlertTriangle className="w-3 h-3 text-amber-400" />
-              Diagnostic Trace
-            </div>
-            <code className="text-[11px] font-mono text-red-300 break-all">
-              {error.message}
-            </code>
-            {error.digest && (
-              <div className="text-[10px] text-slate-600 font-mono mt-1">
-                Digest: {error.digest}
-              </div>
-            )}
-          </div>
-        )}
+        {reference && <p className="text-xs text-slate-400 mb-6">Reference: {reference}</p>}
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <Button
@@ -63,15 +49,9 @@ export default function DashboardError({ error, reset }: DashboardErrorProps) {
             Retry View
           </Button>
 
-          <Link href="/dashboard" className="w-full sm:w-auto">
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full sm:w-auto gap-2 text-slate-300"
-            >
-              <Home className="w-3.5 h-3.5" />
-              Return to Overview
-            </Button>
+          <Link href="/dashboard" className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-3 rounded-lg border border-navy-700 text-xs font-medium text-slate-300 hover:text-white hover:bg-navy-800">
+            <Home className="w-3.5 h-3.5" />
+            Return to Overview
           </Link>
         </div>
       </div>

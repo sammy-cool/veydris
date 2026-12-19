@@ -2,14 +2,14 @@ import React from "react";
 
 export default function DashboardLoading() {
   return (
-    <div className="p-6 md:p-8 space-y-8 animate-pulse max-w-7xl mx-auto">
+    <div role="status" aria-label="Loading dashboard" className="p-4 sm:p-6 md:p-8 space-y-8 animate-pulse max-w-7xl mx-auto">
       {/* Header Skeleton */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-navy-800">
         <div className="space-y-2">
           <div className="h-7 w-48 bg-navy-800/80 rounded-lg" />
-          <div className="h-4 w-72 bg-navy-850 rounded" />
+          <div className="h-4 w-72 max-w-full bg-navy-850 rounded" />
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="h-9 w-28 bg-navy-850 rounded-lg" />
           <div className="h-9 w-32 bg-navy-800 rounded-lg" />
         </div>

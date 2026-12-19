@@ -98,7 +98,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             <Link
               key={item.name}
               href={item.href}
-              aria-current={pathname === item.href ? "page" : undefined}
+              aria-current={isActive ? "page" : undefined}
               onClick={onCloseMobile}
               className={cn(
                 "flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium transition-all group",
@@ -137,19 +137,13 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         </button>
       </div>
 
-      {/* Telemetry Status Banner */}
+      {/* Configured availability, not a runtime health probe. */}
       <div className="p-3 mx-3 mb-2 rounded-lg bg-navy-900 border border-navy-800 space-y-1.5">
-        <div className="flex items-center justify-between text-xs font-medium text-slate-300">
-          <span className="flex items-center gap-1.5">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
-            DAST Engine
-          </span>
-          <span className="text-[10px] text-emerald-400 font-semibold">Active</span>
+        <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-300">
+          <span>Live network scanning</span>
+          <span className="text-[10px] text-amber-300 font-semibold">Paused</span>
         </div>
-        <p className="text-[11px] text-slate-400">Continuous heuristics enabled</p>
+        <p className="text-[11px] text-slate-400">Simulations and recorded evidence remain available.</p>
       </div>
 
       {/* Live RBAC Role Permissions Drawer (On Demand) */}
@@ -236,11 +230,12 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           />
           <aside
             ref={mobileDrawerRef}
+            id="mobile-navigation"
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="fixed inset-y-0 left-0 w-64 bg-navy-950 border-r border-navy-800 flex flex-col z-50 shadow-2xl animate-in slide-in-from-left duration-200"
+            className="fixed inset-y-0 left-0 w-64 max-w-full bg-navy-950 border-r border-navy-800 flex flex-col z-50 shadow-2xl animate-in slide-in-from-left duration-200"
           >
             {content}
           </aside>

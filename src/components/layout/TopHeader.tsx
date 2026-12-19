@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useContext, useState, useRef, useEffect } from "react";
+import React, { useContext, useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Search, Bell, Plus, Menu, ShieldAlert, ArrowRight, X, HelpCircle, Radio } from "lucide-react";
@@ -9,6 +9,7 @@ import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import type { SecurityGlossaryKey } from "@/config/glossary";
 import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
 import { MobileNavContext } from "./DashboardShell";
+import { createNotificationRefresh, type NotificationState } from "@/lib/dashboard/notifications";
 
 interface TopHeaderProps {
   onNewScanClick?: () => void;
@@ -29,24 +30,6 @@ function getNotificationTextClasses(severity: string): string {
   return "text-amber-300";
 }
 
-interface NotificationItem {
-  id: string;
-  severity: string;
-  title: string;
-  targetName?: string;
-  affectedUrl?: string;
-}
-
-interface NotificationScanItem {
-  id: string;
-  profile: string;
-  status: string;
-  targetName?: string;
-  targetUrl?: string;
-  findingsCount: number;
-  createdAt: string;
-}
-
 export function TopHeader({
   onNewScanClick,
   title = "Security Dashboard",
@@ -54,90 +37,53 @@ export function TopHeader({
   glossaryKey,
 }: TopHeaderProps) {
   const router = useRouter();
-  const { toggleMobileMenu } = useContext(MobileNavContext);
+  const { toggleMobileMenu, isMobileOpen } = useContext(MobileNavContext);
   const [searchQuery, setSearchQuery] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [recentScans, setRecentScans] = useState<NotificationScanItem[]>([]);
-  const [openVulnCount, setOpenVulnCount] = useState<number>(0);
-  const [livePingCount, setLivePingCount] = useState<number>(0);
-  const [notifError, setNotifError] = useState<string | null>(null);
+  const [noticeState, setNoticeState] = useState<NotificationState>({ status: "loading" });
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const notifRef = useRef<HTMLDivElement>(null);
+  const noticeTriggerRef = useRef<HTMLButtonElement>(null);
+  const noticeCloseRef = useRef<HTMLButtonElement>(null);
+  const notifications = noticeState.status === "ready" ? noticeState.snapshot.findings : [];
+  const recentScans = noticeState.status === "ready" ? noticeState.snapshot.scans : [];
 
-  const refreshBadgeStats = useCallback((signal?: AbortSignal) => {
-    fetch("/api/stats", { signal })
-      .then((res) => (res.ok ? res.json().catch(() => null) : null))
-      .then((data) => {
-        const count =
-          typeof data?.activeVulnerabilities === "number"
-            ? data.activeVulnerabilities
-            : data?.openVulnerabilities;
-        if (typeof count === "number") {
-          setOpenVulnCount(count);
-        }
-        if (Array.isArray(data?.recentScans)) {
-          setRecentScans(data.recentScans.slice(0, 3));
-        }
-      })
-      .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
-      });
+  useEffect(() => {
+    const handleOpenNotifications = () => {
+      setNoticeState({ status: "loading" });
+      setShowNotifications(true);
+      setRefreshVersion((version) => version + 1);
+    };
+    const handleSessionUpdate = () => {
+      setShowNotifications(false);
+      setNoticeState({ status: "loading" });
+    };
+    window.addEventListener("veydris:open-notifications", handleOpenNotifications);
+    window.addEventListener("veydris:session-updated", handleSessionUpdate);
+    return () => {
+      window.removeEventListener("veydris:open-notifications", handleOpenNotifications);
+      window.removeEventListener("veydris:session-updated", handleSessionUpdate);
+    };
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    refreshBadgeStats(controller.signal);
-
-    const unsubscribe = subscribeWorkspaceEvents(() => {
-      setLivePingCount((prev) => prev + 1);
-      refreshBadgeStats();
-    });
-
-    const handleOpenNotifications = () => setShowNotifications(true);
-    window.addEventListener("veydris:open-notifications", handleOpenNotifications);
-
+    if (!showNotifications) return;
+    const refresh = createNotificationRefresh(setNoticeState);
+    const unsubscribe = subscribeWorkspaceEvents(refresh.refresh);
     return () => {
-      controller.abort();
+      refresh.stop();
       unsubscribe();
-      window.removeEventListener("veydris:open-notifications", handleOpenNotifications);
     };
-  }, [refreshBadgeStats]);
+  }, [showNotifications, refreshVersion]);
 
   useEffect(() => {
-    if (!showNotifications) return;
-    setLivePingCount(0);
-    const controller = new AbortController();
-    setNotifError(null);
-    const statsController = new AbortController();
-    Promise.all([
-      fetch("/api/vulnerabilities?status=OPEN&limit=4", { signal: controller.signal }),
-      fetch("/api/stats", { signal: statsController.signal }),
-    ])
-      .then(async ([vulnRes, statsRes]) => {
-        if (!vulnRes.ok) throw new Error(`HTTP ${vulnRes.status}`);
-        const vulns = await vulnRes.json().catch(() => []);
-        if (Array.isArray(vulns)) {
-          setNotifications(vulns.slice(0, 4));
-        }
-        if (statsRes.ok) {
-          const st = await statsRes.json().catch(() => null);
-          if (typeof st?.activeVulnerabilities === "number") {
-            setOpenVulnCount(st.activeVulnerabilities);
-          }
-          if (Array.isArray(st?.recentScans)) {
-            setRecentScans(st.recentScans.slice(0, 3));
-          }
-        }
-      })
-      .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
-        setNotifError("Unable to load notifications right now.");
-      });
-    return () => {
-      controller.abort();
-      statsController.abort();
-    };
+    if (showNotifications) noticeCloseRef.current?.focus();
   }, [showNotifications]);
+
+  const closeNotifications = () => {
+    setShowNotifications(false);
+    noticeTriggerRef.current?.focus();
+  };
 
   useEffect(() => {
     if (!showNotifications) return;
@@ -147,8 +93,10 @@ export function TopHeader({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && notifRef.current?.contains(document.activeElement)) {
+        e.preventDefault();
         setShowNotifications(false);
+        noticeTriggerRef.current?.focus();
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -176,6 +124,8 @@ export function TopHeader({
           className="md:hidden text-slate-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-800 transition-colors shrink-0"
           title="Toggle Navigation Menu"
           aria-label="Toggle Navigation Menu"
+          aria-expanded={isMobileOpen}
+          aria-controls={isMobileOpen ? "mobile-navigation" : undefined}
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -192,7 +142,7 @@ export function TopHeader({
       {/* Action Strip */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* Quick Search */}
-        <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
+        <form onSubmit={handleSearchSubmit} className="relative hidden xl:block">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -200,7 +150,7 @@ export function TopHeader({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search CVEs or endpoints... (↵)"
-            className="w-56 lg:w-64 h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-brand-500 transition-colors"
+            className="w-56 2xl:w-64 h-9 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-brand-500 transition-colors"
           />
         </form>
 
@@ -231,36 +181,40 @@ export function TopHeader({
         <div className="relative" ref={notifRef}>
           <button
             type="button"
-            onClick={() => setShowNotifications(!showNotifications)}
+            ref={noticeTriggerRef}
+            onClick={() => {
+              if (showNotifications) closeNotifications();
+              else {
+                setNoticeState({ status: "loading" });
+                setShowNotifications(true);
+              }
+            }}
             title="Security Notifications"
             aria-label="Security Notifications"
             aria-expanded={showNotifications}
             aria-haspopup="dialog"
+            aria-controls={showNotifications ? "workspace-notifications" : undefined}
             className="relative min-h-[44px] min-w-[44px] sm:w-9 sm:h-9 rounded-lg bg-navy-950 border border-navy-800 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
           >
             <Bell className="w-4 h-4" />
-            {(openVulnCount > 0 || livePingCount > 0) && (
-              <>
-                <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-brand-500 rounded-full animate-ping"></span>
-                <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-brand-500 rounded-full"></span>
-              </>
-            )}
           </button>
 
           {showNotifications && (
             <div
               role="dialog"
-              aria-label="Active Security Notifications"
-              className="fixed inset-x-4 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 rounded-xl bg-navy-900 border border-navy-750 shadow-2xl p-4 z-50 space-y-3"
+              id="workspace-notifications"
+              aria-label="Workspace notifications"
+              className="fixed inset-x-4 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl bg-navy-900 border border-navy-750 shadow-2xl p-4 z-50 space-y-3"
             >
               <div className="flex items-center justify-between pb-2 border-b border-navy-800">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 text-brand-400" />
-                  <span className="text-xs font-semibold text-white">Active Security Notifications</span>
+                  <span className="text-xs font-semibold text-white">Workspace notifications</span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowNotifications(false)}
+                  ref={noticeCloseRef}
+                  onClick={closeNotifications}
                   aria-label="Close notifications"
                   className="text-slate-400 hover:text-white min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-1 rounded"
                 >
@@ -269,18 +223,27 @@ export function TopHeader({
               </div>
 
               <div className="space-y-2 text-xs max-h-80 overflow-y-auto">
-                {notifError && (
-                  <div className="p-3 text-center text-red-400 text-xs">{notifError}</div>
+                {noticeState.status === "loading" && (
+                  <p role="status" className="p-3 text-center text-slate-400">Loading workspace records…</p>
                 )}
-                {!notifError && notifications.length === 0 && recentScans.length === 0 && (
-                  <div className="p-3 text-center text-slate-400 text-xs">
-                    No active open vulnerabilities or recent scans yet.
+                {noticeState.status === "unavailable" && (
+                  <div role="alert" className="p-3 text-center text-slate-300 space-y-2">
+                    <p>Workspace records are unavailable.</p>
+                    <button type="button" className="min-h-[44px] px-3 rounded border border-navy-700 text-brand-300"
+                      onClick={() => {
+                        noticeCloseRef.current?.focus();
+                        setNoticeState({ status: "loading" });
+                        setRefreshVersion((version) => version + 1);
+                      }}>Retry</button>
                   </div>
                 )}
-                {!notifError && notifications.length > 0 && (
+                {noticeState.status === "ready" && notifications.length === 0 && recentScans.length === 0 && (
+                  <p role="status" className="p-3 text-center text-slate-400">No open finding records or recent scan records returned.</p>
+                )}
+                {notifications.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Open Findings ({openVulnCount})
+                      Open finding records (up to 4)
                     </div>
                     {notifications.map((vuln) => (
                       <Link
@@ -301,10 +264,10 @@ export function TopHeader({
                     ))}
                   </div>
                 )}
-                {!notifError && recentScans.length > 0 && (
+                {recentScans.length > 0 && (
                   <div className="space-y-1.5 pt-2 border-t border-navy-800">
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Live Scan Feed
+                      Recent scan records (up to 3)
                     </div>
                     {recentScans.map((scan) => (
                       <Link
@@ -319,7 +282,7 @@ export function TopHeader({
                             <span className="truncate">{scan.targetName || scan.targetUrl || "Target"}</span>
                           </span>
                           <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                            {scan.status} &bull; {scan.findingsCount} findings
+                            {scan.status} &bull; {scan.findingsCount} recorded findings
                           </span>
                         </div>
                       </Link>
