@@ -3,8 +3,8 @@
 import React from "react";
 import Link from "next/link";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { InfoTooltip } from "@/components/ui/InfoTooltip";
+import { Button, getButtonClassName } from "@/components/ui/Button";
+import { scopedDashboardPath } from "@/lib/dashboard/scope";
 import { DashboardStatsDto } from "@/types";
 
 interface ThreatPosture {
@@ -19,7 +19,7 @@ interface ThreatPosture {
 }
 
 function computeThreatPosture(stats: DashboardStatsDto, targetLabel?: string): ThreatPosture {
-  const scopeLabel = targetLabel || "all monitored targets";
+  const scopeLabel = targetLabel || "all registered targets";
   if (stats.totalTargets === 0) {
     return {
       bannerClass: "bg-brand-950/30 border-brand-500/35",
@@ -35,11 +35,11 @@ function computeThreatPosture(stats: DashboardStatsDto, targetLabel?: string): T
   if (stats.criticalVulnerabilities > 0) {
     return {
       bannerClass: "bg-red-950/40 border-red-500/40 shadow-lg shadow-red-950/20",
-      badgeClass: "bg-red-600 text-white border-red-400 animate-pulse shadow-md shadow-red-500/30",
-      code: "DEF-1",
-      title: "DEFCON 1 (Critical Emergency)",
+      badgeClass: "bg-red-600 text-white border-red-400 shadow-md shadow-red-500/30",
+      code: "CRITICAL",
+      title: "Critical records to review",
       tagClass: "bg-red-500/20 text-red-300 border border-red-500/30",
-      description: `${stats.criticalVulnerabilities} Critical vulnerabilities detected in ${scopeLabel}. Immediate triage and remediation required.`,
+      description: `${stats.criticalVulnerabilities} critical finding records in ${scopeLabel}. Review provenance and impact before remediation.`,
       actionHref: "/dashboard/vulnerabilities?severity=CRITICAL",
       actionText: `Triage Criticals (${stats.criticalVulnerabilities})`,
     };
@@ -48,10 +48,10 @@ function computeThreatPosture(stats: DashboardStatsDto, targetLabel?: string): T
     return {
       bannerClass: "bg-orange-950/40 border-orange-500/40 shadow-lg shadow-orange-950/20",
       badgeClass: "bg-orange-600 text-white border-orange-400 shadow-md shadow-orange-500/30",
-      code: "DEF-2",
-      title: "DEFCON 2 (Elevated Threat Level)",
+      code: "HIGH",
+      title: "High severity records to review",
       tagClass: "bg-orange-500/20 text-orange-300 border border-orange-500/30",
-      description: `${stats.highVulnerabilities} High severity findings flagged in ${scopeLabel}. Patching recommended.`,
+      description: `${stats.highVulnerabilities} high severity finding records in ${scopeLabel}. Review evidence and applicability.`,
       actionHref: "/dashboard/vulnerabilities?severity=HIGH",
       actionText: "Review High Risks",
     };
@@ -60,10 +60,10 @@ function computeThreatPosture(stats: DashboardStatsDto, targetLabel?: string): T
     return {
       bannerClass: "bg-amber-950/40 border-amber-500/40",
       badgeClass: "bg-amber-600 text-white border-amber-400",
-      code: "DEF-3",
-      title: "DEFCON 3 (Guarded Risk Level)",
+      code: "MEDIUM",
+      title: "Medium severity records to review",
       tagClass: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30",
-      description: `${stats.mediumVulnerabilities} Medium severity findings flagged in ${scopeLabel}. Posture remains guarded.`,
+      description: `${stats.mediumVulnerabilities} medium severity finding records in ${scopeLabel}. Review evidence and applicability.`,
     };
   }
   return {
@@ -96,24 +96,21 @@ export function DefconThreatBanner({
         <div className="space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-white">
-              SOC Threat Posture: {posture.title}
+              Finding review: {posture.title}
             </span>
-            <InfoTooltip glossaryKey="defcon" />
             <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${posture.tagClass}`}>
-              {targetLabel ? `Scope: ${targetLabel}` : "Active Heuristics"}
+              {targetLabel ? `Scope: ${targetLabel}` : "Recorded evidence"}
             </span>
           </div>
           <p className="text-xs text-slate-300">{posture.description}</p>
         </div>
       </div>
 
-      <div className="shrink-0 flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {posture.actionHref && posture.actionText && (
-          <Link href={posture.actionHref}>
-            <Button size="sm" variant={stats.criticalVulnerabilities > 0 ? "danger" : "secondary"} className="text-xs gap-1.5 whitespace-nowrap">
+          <Link href={scopedDashboardPath(posture.actionHref, stats.scopedTarget?.id ?? "ALL")} className={getButtonClassName({ size: "sm", variant: "secondary", className: "gap-1.5 whitespace-nowrap" })}>
               <ShieldAlert className="w-3.5 h-3.5" />
               {posture.actionText}
-            </Button>
           </Link>
         )}
         {!(posture.actionHref && posture.actionText) && onRunAuditClick && (
@@ -124,7 +121,7 @@ export function DefconThreatBanner({
             className="text-xs gap-1.5 whitespace-nowrap"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            Run Audit
+            Run simulation
           </Button>
         )}
       </div>

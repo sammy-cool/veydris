@@ -47,7 +47,7 @@ export function PostureMetricCard({
   const iconBoxClass = score === null
     ? "bg-navy-800/80 border-navy-700 text-slate-300"
     : getPostureIconBoxClass(score);
-  let gradeLabel = "Loading recorded posture...";
+  let gradeLabel = "No recorded posture shown";
   if (stats) {
     gradeLabel = score === null ? "Assessment incomplete" : getPostureGradeLabel(score);
   }

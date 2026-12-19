@@ -442,6 +442,9 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
       expect(scopedStats.scopedTarget?.id).toBe(targetA.id);
       expect(scopedStats.criticalVulnerabilities).toBe(1);
       expect(scopedStats.lowVulnerabilities).toBe(0);
+      expect(scopedStats.codeQuality.totalAudits).toBe(0);
+      expect(scopedStats.codeQuality.qualityGatePassRate).toBeNull();
+      expect(scopedStats.codeQuality.overallGateStatus).toBe("NOT_CONFIGURED");
 
       const invalidScope = await statsGet(
         new Request("http://localhost:3000/api/stats?targetId=nonexistent-target-id", {

@@ -38,25 +38,28 @@ import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
 import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
+import { isCurrentDashboardRequest, matchesDashboardScope, scopedDashboardPath } from "@/lib/dashboard/scope";
 
 function getQualityGateStatusInfo(codeQuality: DashboardStatsDto["codeQuality"]) {
   if (!codeQuality || codeQuality.totalAudits === 0) {
     return {
       textColor: "text-brand-400",
-      text: "Awaiting SAST Scans",
+      text: "No recorded gate evidence",
     };
+  }
+  if (codeQuality.overallGateStatus === "NOT_CONFIGURED") {
+    return { textColor: "text-slate-400", text: "Incomplete gate records" };
   }
   return {
     textColor: codeQuality.overallGateStatus === "PASSED" ? "text-emerald-400" : "text-red-400",
-    text: `${codeQuality.overallGateStatus} (${codeQuality.qualityGatePassRate}% Pass Rate)`,
+    text: codeQuality.qualityGatePassRate == null
+      ? `${codeQuality.overallGateStatus} (incomplete gate records)`
+      : `${codeQuality.overallGateStatus} (${codeQuality.qualityGatePassRate}% recorded pass rate)`,
   };
 }
 
 async function loadStatsAndTargets(activeScope: string, signal: AbortSignal) {
-  const statsUrl =
-    activeScope && activeScope !== "ALL"
-      ? `/api/stats?targetId=${encodeURIComponent(activeScope)}`
-      : "/api/stats";
+  const statsUrl = scopedDashboardPath("/api/stats", activeScope);
   const [statsRes, targetsRes] = await Promise.all([
     fetch(statsUrl, { signal }),
     fetch("/api/targets", { signal }),
@@ -82,6 +85,9 @@ export default function DashboardOverviewPage() {
   const [targetsLoaded, setTargetsLoaded] = useState(false);
   const [scopeTargetId, setScopeTargetId] = useState<string>("ALL");
   const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   // New Scan Modal State
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
@@ -97,7 +103,6 @@ export default function DashboardOverviewPage() {
   const [quickError, setQuickError] = useState<string | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const scopeTargetRef = useRef<string>("ALL");
-  scopeTargetRef.current = scopeTargetId;
 
   const fetchDashboardData = async (explicitScopeId?: string) => {
     const activeScope = explicitScopeId ?? scopeTargetRef.current;
@@ -105,31 +110,36 @@ export default function DashboardOverviewPage() {
     const controller = new AbortController();
     fetchAbortRef.current = controller;
     setDashboardError(null);
+    setLoading(true);
     try {
       const outcome = await loadStatsAndTargets(activeScope, controller.signal);
+      if (!isCurrentDashboardRequest(controller.signal, activeScope, scopeTargetRef.current)) return;
       if (outcome.unauthorized) {
         window.location.assign("/login");
         return;
       }
       const { statsRes, targetsRes, statsData, targetsData } = outcome;
-      if (!statsRes.ok || !targetsRes.ok) {
-        setDashboardError(statsData?.error || targetsData?.error || "Unable to load live dashboard telemetry.");
+      const validStats = statsRes.ok && matchesDashboardScope(statsData, activeScope);
+      const validTargets = targetsRes.ok && Array.isArray(targetsData);
+      if (!validStats || !validTargets) {
+        setDashboardError(statsData?.error || targetsData?.error || "Unable to load records for the selected scope.");
       }
-      if (statsRes.ok && statsData && !statsData.error) {
-        setStats(statsData);
-        setRecentScans(Array.isArray(statsData.recentScans) ? statsData.recentScans : []);
-      }
-      if (targetsRes.ok) {
-        const safeTargets = Array.isArray(targetsData) ? targetsData : [];
-        setTargets(safeTargets);
+      setStats(validStats ? statsData : null);
+      setRecentScans(validStats && Array.isArray(statsData.recentScans) ? statsData.recentScans : []);
+      if (validTargets) {
+        setTargets(targetsData);
         setTargetsLoaded(true);
-        if (safeTargets.length > 0) {
-          setSelectedTargetId((prev) => prev || safeTargets[0].id);
-        }
+      } else {
+        setTargetsLoaded(false);
       }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setDashboardError("Network error while loading security telemetry.");
+    } catch {
+      if (!isCurrentDashboardRequest(controller.signal, activeScope, scopeTargetRef.current)) return;
+      setStats(null);
+      setRecentScans([]);
+      setTargetsLoaded(false);
+      setDashboardError("Network error while loading workspace records.");
+    } finally {
+      if (isCurrentDashboardRequest(controller.signal, activeScope, scopeTargetRef.current)) setLoading(false);
     }
   };
 
@@ -181,6 +191,11 @@ export default function DashboardOverviewPage() {
     setIsScanning(true);
     setScanModalError(null);
     const trimmedCustom = customUrl.trim();
+    if (selectedTargetId && !targets.some((target) => target.id === selectedTargetId)) {
+      setScanModalError("The selected target is no longer available. Choose a target again.");
+      setIsScanning(false);
+      return;
+    }
     try {
       const res = await fetch("/api/scans", {
         method: "POST",
@@ -208,15 +223,21 @@ export default function DashboardOverviewPage() {
   };
 
   const handleExportExecutiveBrief = async () => {
-    setDashboardError(null);
+    const exportScope = scopeTargetRef.current;
+    setExportError(null);
+    setExporting(true);
     try {
-      const res = await fetch("/api/reports?format=html");
+      const res = await fetch(scopedDashboardPath("/api/reports?format=html", exportScope));
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        setDashboardError(data?.error || `Export failed (HTTP ${res.status}).`);
+        setExportError(data?.error || `Export failed (HTTP ${res.status}).`);
         return;
       }
       const html = await res.text();
+      if (exportScope !== scopeTargetRef.current) {
+        setExportError("Scope changed during export. Request the report again for the selected scope.");
+        return;
+      }
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -227,7 +248,9 @@ export default function DashboardOverviewPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      setDashboardError(err instanceof Error ? err.message : "Failed to export executive brief.");
+      setExportError(err instanceof Error ? err.message : "Failed to export executive brief.");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -237,6 +260,7 @@ export default function DashboardOverviewPage() {
         { name: "High", value: stats.severityBreakdown.high, color: "#f97316" },
         { name: "Medium", value: stats.severityBreakdown.medium, color: "#eab308" },
         { name: "Low", value: stats.severityBreakdown.low, color: "#06b6d4" },
+        { name: "Info", value: stats.severityBreakdown.info, color: "#94a3b8" },
       ]
     : [];
 
@@ -244,14 +268,14 @@ export default function DashboardOverviewPage() {
   if (stats?.scopedTarget) {
     activeScopeLabel = `${stats.scopedTarget.name} (${stats.scopedTarget.url})`;
   } else if (targets.length > 0) {
-    activeScopeLabel = `All ${targets.length} Monitored Targets`;
+    activeScopeLabel = `All ${targets.length} registered targets`;
   }
 
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
         title="Security Operations Overview"
-        description="Continuous attack surface telemetry and active vulnerability triage"
+        description="Review registered assets, recorded findings and local engineering evidence"
         glossaryKey="devsecops"
         onNewScanClick={canOperate ? () => setIsScanModalOpen(true) : undefined}
       />
@@ -265,6 +289,8 @@ export default function DashboardOverviewPage() {
             </Button>
           </div>
         )}
+        <p className="text-sm text-slate-300" role="status">Live network scanning is paused. Simulations, local analysis and imported performance evidence remain available.</p>
+        {exportError && <p role="alert" className="text-sm text-rose-300">{exportError}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-navy-900 border border-navy-800 text-xs">
             <span className="text-white font-semibold">
@@ -280,7 +306,7 @@ export default function DashboardOverviewPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
-            {targets.length > 0 && (
+            {(targets.length > 0 || scopeTargetId !== "ALL") && (
               <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                 <label htmlFor="dashboard-scope-select" className="text-[11px] font-medium text-slate-400 shrink-0">
                   Target Scope:
@@ -290,12 +316,19 @@ export default function DashboardOverviewPage() {
                   value={scopeTargetId}
                   onChange={(e) => {
                     const nextScope = e.target.value;
+                    scopeTargetRef.current = nextScope;
                     setScopeTargetId(nextScope);
+                    setStats(null);
+                    setRecentScans([]);
+                    setExportError(null);
                     void fetchDashboardData(nextScope);
                   }}
                   className="h-9 px-2.5 rounded-lg bg-navy-900 border border-navy-700 text-xs text-white focus:outline-none focus:border-brand-500 w-full sm:w-auto max-w-full sm:max-w-[260px]"
                 >
-                  <option value="ALL">All Monitored Targets ({targets.length})</option>
+                  <option value="ALL">All registered targets ({targets.length})</option>
+                  {scopeTargetId !== "ALL" && !targets.some((t) => t.id === scopeTargetId) && (
+                    <option value={scopeTargetId}>Selected target unavailable</option>
+                  )}
                   {targets.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name} ({t.url})
@@ -308,14 +341,17 @@ export default function DashboardOverviewPage() {
               variant="outline"
               size="sm"
               onClick={handleExportExecutiveBrief}
+              disabled={!stats || loading}
+              isLoading={exporting}
               className="gap-1.5 text-xs border-navy-700 text-slate-200 hover:text-white"
             >
               <Download className="w-3.5 h-3.5 text-brand-400" />
-              <span>Export Executive Brief</span>
+              <span>Export selected scope</span>
             </Button>
           </div>
         </div>
 
+        <p role="status" className="text-xs text-slate-400">{loading ? "Loading selected scope…" : "Finding summaries reflect up to 5,000 stored records, not complete assessment coverage."}</p>
         {/* Multi-Tenant Quickstart Onboarding Card */}
         {targetsLoaded && targets.length === 0 && !dashboardError && (
           <Card className="border border-brand-500/30 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 sm:p-8 rounded-2xl shadow-xl">
@@ -400,7 +436,7 @@ export default function DashboardOverviewPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div className="space-y-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-medium text-slate-400">Monitored Targets</span>
+                  <span className="text-xs font-medium text-slate-400">Registered Targets</span>
                   <InfoTooltip glossaryKey="asm" />
                 </div>
                 <div className="text-2xl font-bold text-white">
@@ -408,11 +444,7 @@ export default function DashboardOverviewPage() {
                 </div>
                 <div className="flex items-center gap-1 text-[11px] text-emerald-400">
                   <TrendingUp className="w-3 h-3" />
-                  <span>
-                    {stats && stats.totalTargets > 0
-                      ? "Registered assets"
-                      : "Register an authorized asset"}
-                  </span>
+                  <span>Workspace inventory</span>
                 </div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-navy-800 border border-navy-700 flex items-center justify-center text-slate-300">
@@ -426,16 +458,16 @@ export default function DashboardOverviewPage() {
             <CardContent className="p-5 flex items-center justify-between">
               <div className="space-y-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-medium text-slate-400">Active Vulnerabilities</span>
+                  <span className="text-xs font-medium text-slate-400">Open finding records</span>
                   <InfoTooltip glossaryKey="dast" />
                 </div>
                 <div className="text-2xl font-bold text-white">
                   {stats ? stats.activeVulnerabilities : "—"}
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px]">
-                  <span className="text-red-400 font-semibold">{stats?.criticalVulnerabilities || 0} Critical</span>
+                  <span className="text-red-400 font-semibold">{stats?.criticalVulnerabilities ?? "—"} Critical</span>
                   <span className="text-slate-500">•</span>
-                  <span className="text-orange-400 font-semibold">{stats?.highVulnerabilities || 0} High</span>
+                  <span className="text-orange-400 font-semibold">{stats?.highVulnerabilities ?? "—"} High</span>
                 </div>
               </div>
               <div className="w-10 h-10 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400">
@@ -454,7 +486,7 @@ export default function DashboardOverviewPage() {
           <Card>
             <CardContent className="p-5 flex items-center justify-between">
               <div className="space-y-1">
-                <span className="text-xs font-medium text-slate-400">Remediated Findings</span>
+                <span className="text-xs font-medium text-slate-400">Recorded resolutions</span>
                 <div className="text-2xl font-bold text-white">
                   {stats ? stats.resolvedIssues : "—"}
                 </div>
@@ -472,7 +504,7 @@ export default function DashboardOverviewPage() {
         {/* Analytics Charts Section (Figma Row 2) */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Posture Trend Chart (2 cols) */}
-          <PostureTrendCard stats={stats} />
+          <PostureTrendCard stats={stats} loading={loading} />
 
           {/* Severity Distribution Donut */}
           <Card>
@@ -484,7 +516,8 @@ export default function DashboardOverviewPage() {
             </CardHeader>
             <CardContent className="p-5 flex flex-col items-center justify-center">
               <div className="h-44 w-full flex items-center justify-center">
-                {pieData.reduce((sum, item) => sum + item.value, 0) === 0 ? (
+                {!stats && <p className="text-xs text-slate-400">{loading ? "Loading records…" : "Records unavailable"}</p>}
+                {stats && (pieData.reduce((sum, item) => sum + item.value, 0) === 0 ? (
                   <p className="text-xs text-slate-400">Zero active vulnerabilities recorded.</p>
                 ) : (
                 <WidgetErrorBoundary title="Severity Distribution Chart">
@@ -514,26 +547,30 @@ export default function DashboardOverviewPage() {
                     </PieChart>
                   </ResponsiveContainer>
                 </WidgetErrorBoundary>
-                )}
+                ))}
               </div>
 
               {/* Legend */}
               <div className="w-full grid grid-cols-2 gap-2 text-xs pt-3 border-t border-navy-800">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-                  <span className="text-slate-300">Critical ({stats?.severityBreakdown.critical || 0})</span>
+                  <span className="text-slate-300">Critical ({stats?.severityBreakdown.critical ?? "—"})</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
-                  <span className="text-slate-300">High ({stats?.severityBreakdown.high || 0})</span>
+                  <span className="text-slate-300">High ({stats?.severityBreakdown.high ?? "—"})</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                  <span className="text-slate-300">Medium ({stats?.severityBreakdown.medium || 0})</span>
+                  <span className="text-slate-300">Medium ({stats?.severityBreakdown.medium ?? "—"})</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
-                  <span className="text-slate-300">Low ({stats?.severityBreakdown.low || 0})</span>
+                  <span className="text-slate-300">Low ({stats?.severityBreakdown.low ?? "—"})</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
+                  <span className="text-slate-300">Info ({stats?.severityBreakdown.info ?? "—"})</span>
                 </div>
               </div>
             </CardContent>
@@ -541,10 +578,10 @@ export default function DashboardOverviewPage() {
         </div>
 
         {/* Sonar Quality Gate & SAST Posture Widget */}
-        <SonarQualityGateBanner stats={stats} />
+        <RecordedCodeQualityBanner stats={stats} />
 
         {/* Recent Scan Jobs Table (Figma Row 3) */}
-        <RecentScansTable recentScans={recentScans} isLoading={stats === null && !dashboardError} />
+        <RecentScansTable recentScans={recentScans} isLoading={loading} unavailable={!stats && !loading} />
       </div>
 
       {/* New Scan Modal */}
@@ -572,7 +609,7 @@ export default function DashboardOverviewPage() {
   );
 }
 
-function SonarQualityGateBanner({ stats }: { stats: DashboardStatsDto | null }) {
+function RecordedCodeQualityBanner({ stats }: { stats: DashboardStatsDto | null }) {
   const cq = stats?.codeQuality;
   const hasAudits = Boolean(cq && cq.totalAudits > 0);
   const gateInfo = getQualityGateStatusInfo(cq);
@@ -587,32 +624,33 @@ function SonarQualityGateBanner({ stats }: { stats: DashboardStatsDto | null }) 
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Clean as You Code Posture
+                Recorded code analysis
               </span>
               <InfoTooltip glossaryKey="sast" />
-              <Badge variant="primary">Sonar SAST Engine</Badge>
-              {hasAudits && cq && (
+              <Badge variant="primary">Local analysis records</Badge>
+              {hasAudits && cq && cq.overallGateStatus === "NOT_CONFIGURED" && <Badge variant="neutral">Gate evidence incomplete</Badge>}
+              {hasAudits && cq && cq.overallGateStatus !== "NOT_CONFIGURED" && (
                 <Badge variant={cq.overallGateStatus === "PASSED" ? "success" : "danger"}>
                   Gate: {cq.overallGateStatus}
                 </Badge>
               )}
             </div>
             <h3 className="text-base font-bold text-white mt-0.5">
-              Automated Code Quality &amp; Security Vulnerability Triage
+              Code quality and finding review
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               {hasAudits && cq ? (
                 <>
-                  Audited <span className="text-slate-200 font-semibold">{cq.totalLinesOfCode.toLocaleString()} LOC</span> across{" "}
-                  <span className="text-slate-200 font-semibold">{cq.totalAudits} audits</span>. Found{" "}
-                  <span className="text-red-400 font-semibold">{cq.totalVulnerabilities} SAST vulns</span>,{" "}
+                  Recorded <span className="text-slate-200 font-semibold">{cq.totalLinesOfCode.toLocaleString()} LOC</span> across{" "}
+                  <span className="text-slate-200 font-semibold">{cq.totalAudits} analyses</span>. Reported{" "}
+                  <span className="text-red-400 font-semibold">{cq.totalVulnerabilities} finding matches</span>,{" "}
                   <span className="text-orange-400 font-semibold">{cq.totalBugs} bugs</span>, and{" "}
                   <span className="text-brand-400 font-semibold">
-                    {Math.round(cq.totalTechnicalDebtMinutes / 60)}h tech debt
+                    {Math.round(cq.totalTechnicalDebtMinutes / 60)}h estimated debt
                   </span>.
                 </>
               ) : (
-                "Continuously audits static codebases, detects SQLi/SSRF/CORS vectors, and measures technical debt."
+                "Run local code analysis or inspect supplied Sonar evidence. No continuous assessment is implied."
               )}
             </p>
           </div>
@@ -620,7 +658,7 @@ function SonarQualityGateBanner({ stats }: { stats: DashboardStatsDto | null }) 
 
         <div className="flex items-center gap-3 shrink-0 flex-wrap">
           <div className="text-right hidden sm:block">
-            <div className="text-xs text-slate-400">Quality Gate Standard</div>
+            <div className="text-xs text-slate-400">Recorded gate status</div>
             <div className={`text-xs font-mono font-bold ${gateInfo.textColor}`}>
               {gateInfo.text}
             </div>
@@ -638,7 +676,7 @@ function SonarQualityGateBanner({ stats }: { stats: DashboardStatsDto | null }) 
   );
 }
 
-function PostureTrendCard({ stats }: { stats: DashboardStatsDto | null }) {
+function PostureTrendCard({ stats, loading }: { stats: DashboardStatsDto | null; loading: boolean }) {
   return (
     <Card className="lg:col-span-2">
       <CardHeader>
@@ -650,9 +688,7 @@ function PostureTrendCard({ stats }: { stats: DashboardStatsDto | null }) {
       </CardHeader>
       <CardContent className="p-5">
         <div className="h-64 w-full flex items-center justify-center">
-          {!stats && (
-            <div className="h-full w-full rounded-lg bg-navy-950/60 border border-navy-850 animate-pulse" />
-          )}
+          {!stats && <p className="text-xs text-slate-400">{loading ? "Loading records…" : "Records unavailable"}</p>}
           {stats && stats.postureTrends.length === 0 && (
             <p className="text-xs text-slate-400">No complete recorded posture is available for this scope.</p>
           )}
@@ -752,6 +788,9 @@ function LaunchAuditModal({
             onChange={(e) => onSelectTarget(e.target.value)}
             className="w-full h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500"
           >
+            {selectedTargetId && !targets.some((t) => t.id === selectedTargetId) && (
+              <option value={selectedTargetId}>Selected target unavailable</option>
+            )}
             {targets.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.url})
@@ -777,13 +816,14 @@ function LaunchAuditModal({
         )}
 
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-300">Scan Profile Policy</label>
-          <div className="grid grid-cols-2 gap-2 text-xs">
+          <p id="overview-simulation-profile" className="text-xs font-medium text-slate-300">Sample profile</p>
+          <div role="group" aria-labelledby="overview-simulation-profile" className="grid grid-cols-2 gap-2 text-xs">
             {AUDIT_PROFILES.map((profile) => (
               <button
                 key={profile.id}
                 type="button"
                 onClick={() => onSelectProfile(profile.id)}
+                aria-pressed={selectedProfile === profile.id}
                 className={`p-3 rounded-lg border text-left transition-all ${
                   selectedProfile === profile.id
                     ? "bg-brand-600/10 border-brand-500 text-white font-semibold"

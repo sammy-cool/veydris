@@ -29,9 +29,9 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
   {
     id: "nav-overview",
     name: "Overview",
-    commandLabel: "Overview (DEFCON Command Center)",
+    commandLabel: "Overview (Recorded Evidence)",
     href: "/dashboard",
-    keywords: "home dashboard defcon posture",
+    keywords: "home dashboard records posture",
     icon: LayoutDashboard,
   },
   {
@@ -53,7 +53,7 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
   {
     id: "nav-scans",
     name: "Scans",
-    commandLabel: "Scans & DAST Orchestration",
+    commandLabel: "Scan Records & Simulations",
     href: "/dashboard/scans",
     keywords: "dast spider nuclei oast",
     icon: Radio,
@@ -77,9 +77,9 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
   {
     id: "nav-stress",
     name: "Traffic Simulation",
-    commandLabel: "Traffic & Threat Simulation (BAS)",
+    commandLabel: "Launch Readiness & Traffic Modeling",
     href: "/dashboard/stress-test",
-    keywords: "ddos sqli xss brute force sre",
+    keywords: "launch readiness k6 prometheus performance sre",
     icon: Zap,
   },
   {

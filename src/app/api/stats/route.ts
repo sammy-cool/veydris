@@ -9,16 +9,11 @@ import { safeParseJsonArray } from "@/lib/utils";
 import { summarizeRecordedPosture } from "@/lib/domain/targetAssessment";
 import { calculateSecurityScore } from "@/lib/domain/calculator";
 import { Severity, VulnerabilityStatus } from "@/types";
+import { summarizeRecordedGates } from "@/lib/dashboard/scope";
 
 function computeEffectiveScore(daysAgo: number, postureScore: number, vulnsCount: number, computedScore: number): number {
   if (daysAgo === 0 || vulnsCount === 0) return postureScore;
   return computedScore;
-}
-
-function resolveOverallGateStatus(totalAudits: number, failedGates: number): string {
-  if (totalAudits === 0) return "NOT_CONFIGURED";
-  if (failedGates > 0) return "FAILED";
-  return "PASSED";
 }
 
 export async function GET(req: Request) {
@@ -114,27 +109,26 @@ export async function GET(req: Request) {
       gateGroups.find((g) => g.qualityGate === "PASSED")?._count._all ?? 0;
     const failedGates =
       gateGroups.find((g) => g.qualityGate === "FAILED")?._count._all ?? 0;
-    const qualityGatePassRate = totalAudits > 0 ? Math.round((passedGates / totalAudits) * 100) : 100;
+    const gateSummary = summarizeRecordedGates(totalAudits, passedGates, failedGates);
     const totalLinesOfCode = codeTotals._sum.linesOfCode ?? 0;
     const totalTechnicalDebtMinutes = codeTotals._sum.technicalDebtMin ?? 0;
     const totalVulnerabilities = codeTotals._sum.vulnsCount ?? 0;
     const totalBugs = codeTotals._sum.bugsCount ?? 0;
     const totalSmells = codeTotals._sum.smellsCount ?? 0;
     const totalHotspots = codeTotals._sum.hotspotsCount ?? 0;
-    const overallGateStatus = resolveOverallGateStatus(totalAudits, failedGates);
 
     const codeQuality = {
       totalAudits,
       passedGates,
       failedGates,
-      qualityGatePassRate,
+      qualityGatePassRate: gateSummary.passRate,
       totalLinesOfCode,
       totalTechnicalDebtMinutes,
       totalVulnerabilities,
       totalBugs,
       totalSmells,
       totalHotspots,
-      overallGateStatus,
+      overallGateStatus: gateSummary.status,
     };
 
     return NextResponse.json({

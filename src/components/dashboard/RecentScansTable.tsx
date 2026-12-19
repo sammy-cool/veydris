@@ -8,12 +8,13 @@ import { Badge } from "@/components/ui/Badge";
 import { ScanJobDto } from "@/types";
 import { formatDuration, formatDate } from "@/lib/utils";
 
-function renderRecentScanRows(recentScans: ScanJobDto[], isLoading: boolean) {
+function renderRecentScanRows(recentScans: ScanJobDto[], isLoading: boolean, unavailable: boolean) {
+  if (unavailable) return <tr><td colSpan={7} className="py-8 text-center text-slate-300">Scan records unavailable for this scope.</td></tr>;
   if (isLoading && recentScans.length === 0) {
     return (
       <tr>
         <td colSpan={7} className="py-8 text-center text-slate-300">
-          Loading recent scan audits...
+          Loading scan records…
         </td>
       </tr>
     );
@@ -22,7 +23,7 @@ function renderRecentScanRows(recentScans: ScanJobDto[], isLoading: boolean) {
     return (
       <tr>
         <td colSpan={7} className="py-8 text-center text-slate-300">
-          No scans executed yet. Click &quot;New Scan&quot; to initiate audit.
+          No scan records in this scope. Simulations are available from the Scans page.
         </td>
       </tr>
     );
@@ -47,7 +48,7 @@ function renderRecentScanRows(recentScans: ScanJobDto[], isLoading: boolean) {
       <td className="py-3.5 px-5 font-mono text-slate-400">{formatDuration(scan.durationSec)}</td>
       <td className="py-3.5 px-5 text-slate-400">{formatDate(scan.completedAt || scan.createdAt)}</td>
       <td className="py-3.5 px-5 text-right">
-        {scan.status !== "SIMULATED" && <Link
+        {scan.status === "COMPLETED" && <Link
           href={`/dashboard/vulnerabilities?targetId=${encodeURIComponent(scan.targetId)}`}
           className="inline-flex items-center justify-center min-h-[44px] sm:min-h-0 sm:h-8 px-2.5 text-[11px] font-medium rounded-lg border border-navy-700 text-slate-300 hover:bg-navy-800 hover:text-white transition-colors"
         >
@@ -61,16 +62,18 @@ function renderRecentScanRows(recentScans: ScanJobDto[], isLoading: boolean) {
 export function RecentScansTable({
   recentScans,
   isLoading = false,
+  unavailable = false,
 }: {
   recentScans: ScanJobDto[];
   isLoading?: boolean;
+  unavailable?: boolean;
 }) {
   return (
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Recent Scan Audits &amp; Telemetry</CardTitle>
-          <p className="text-xs text-slate-400 mt-0.5">Execution logs from continuous heuristic probes</p>
+          <CardTitle>Recent scan records</CardTitle>
+          <p className="text-xs text-slate-400 mt-0.5">Stored execution history, including labelled simulations</p>
         </div>
         <Link
           href="/dashboard/scans"
@@ -94,7 +97,7 @@ export function RecentScansTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-navy-800">
-            {renderRecentScanRows(recentScans, isLoading)}
+            {renderRecentScanRows(recentScans, isLoading, unavailable)}
           </tbody>
         </table>
       </CardContent>

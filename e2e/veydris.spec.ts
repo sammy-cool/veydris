@@ -374,3 +374,38 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     }
   });
 });
+
+test("overview rejects mismatched target evidence and exports the selected scope", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "overview-scope");
+  const target = { id: "scope-a", name: "Scope A", url: "https://scope-a.test", environment: "staging" };
+  const stats = {
+    totalTargets: 1, activeVulnerabilities: 0, criticalVulnerabilities: 0,
+    highVulnerabilities: 0, mediumVulnerabilities: 0, lowVulnerabilities: 0,
+    resolvedIssues: 0, securityPostureScore: null, unassessedTargets: 1,
+    severityBreakdown: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+    postureTrends: [], recentScans: [], scopedTarget: null,
+  };
+  let mismatch = true;
+  await page.route("**/api/targets", (route) => route.fulfill({ json: [target] }));
+  await page.route("**/api/stats", (route) => route.fulfill({ json: stats }));
+  await page.route("**/api/stats?targetId=scope-a", (route) => route.fulfill({
+    json: { ...stats, scopedTarget: mismatch ? null : target },
+  }));
+  await page.route("**/api/reports?format=html&targetId=scope-a", (route) => route.fulfill({
+    contentType: "text/html", body: "<!doctype html><title>Scope A test record export</title>",
+  }));
+  await page.goto("/dashboard");
+  const exportButton = page.getByRole("button", { name: "Export selected scope" });
+  await expect(exportButton).toBeEnabled();
+  await page.getByLabel("Target Scope:").selectOption(target.id);
+  await expect(page.getByRole("alert").filter({ hasText: "Unable to load records for the selected scope" })).toBeVisible();
+  await expect(exportButton).toBeDisabled();
+  mismatch = false;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(exportButton).toBeEnabled();
+  const request = page.waitForRequest((req) => new URL(req.url()).pathname === "/api/reports");
+  const download = page.waitForEvent("download");
+  await exportButton.click();
+  expect(new URL((await request).url()).searchParams.get("targetId")).toBe(target.id);
+  await download;
+});

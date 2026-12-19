@@ -83,7 +83,7 @@ export interface CodeQualityStatsDto {
   totalAudits: number;
   passedGates: number;
   failedGates: number;
-  qualityGatePassRate: number;
+  qualityGatePassRate: number | null;
   totalLinesOfCode: number;
   totalTechnicalDebtMinutes: number;
   totalVulnerabilities: number;

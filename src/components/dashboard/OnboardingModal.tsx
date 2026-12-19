@@ -16,7 +16,7 @@ import {
   Clock,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
-import { Button } from "@/components/ui/Button";
+import { Button, getButtonClassName } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin } from "@/config/rbac";
@@ -32,9 +32,9 @@ const STEP_ITEMS = [
   {
     id: "step-target",
     stepNumber: "01",
-    title: "Add an Authorized Target (ASM)",
+    title: "Register an authorized asset",
     description:
-      "Register any web app, staging domain, or API you own or have written permission to assess. Everything in Veydris scopes cleanly to your registered targets.",
+      "Add a URL to your inventory. Registration alone does not verify ownership, reachability or permission to test.",
     href: "/dashboard/targets",
     cta: "Add Target",
     icon: Globe,
@@ -43,20 +43,20 @@ const STEP_ITEMS = [
   {
     id: "step-scan",
     stepNumber: "02",
-    title: "Run DAST & OAST Perimeter Audit",
+    title: "Explore a sample simulation",
     description:
-      "Execute real HTTP checks for TLS, HSTS/CSP/CORS headers, exposed files (.env/.git), and OWASP Top 10 vectors with verifiable PoC evidence.",
+      "Inspect labelled sample results. Live network assessments are paused; a simulation does not assess the target.",
     href: "/dashboard/scans",
-    cta: "Open Scans",
+    cta: "View scan records",
     icon: Radio,
     isComplete: (p: OnboardingProgress) => p.scansCount > 0,
   },
   {
     id: "step-sast",
     stepNumber: "03",
-    title: "Inspect Source Code (SAST) & CycloneDX SBOM",
+    title: "Inspect supplied source code",
     description:
-      "Audit local repositories or GitHub repos via Compiler AST SAST, Secret Detection, and CISA KEV vulnerability lookup across npm, PyPI & Go.",
+      "Review local analysis and rule matches. Separately inspect supplied Sonar evidence and dependency manifests; results are not comprehensive security assessments.",
     href: "/dashboard/code-analysis",
     cta: "Code & SAST",
     icon: Code2,
@@ -65,9 +65,9 @@ const STEP_ITEMS = [
   {
     id: "step-compliance",
     stepNumber: "04",
-    title: "Generate Compliance Scorecards & SARIF Reports",
+    title: "Review and export evidence",
     description:
-      "Export OWASP/SOC2/ISO/HIPAA readiness checks, ModSecurity/Nginx/Cloudflare virtual patches, and GitHub SARIF v2.1.0 security reports.",
+      "Review selected framework associations and export recorded findings. Missing evidence remains unassessed.",
     href: "/dashboard/compliance",
     cta: "View Compliance",
     icon: FileCheck,
@@ -81,21 +81,17 @@ export function OnboardingModal() {
   const canOperate = isOperatorOrAdmin(user.role);
 
   const [isOpen, setIsOpen] = useState(false);
-  const [progress, setProgress] = useState<OnboardingProgress>({
-    targetsCount: 0,
-    scansCount: 0,
-    sastCount: 0,
-  });
+  const [progress, setProgress] = useState<OnboardingProgress | null>(null);
 
-  const dismissKey = `veydris_onboarding_dismissed_${user.email}`;
-  const laterKey = `veydris_onboarding_later_${user.email}`;
+  const dismissKey = `veydris_onboarding_dismissed_${user.workspaceId}_${user.email}`;
+  const laterKey = `veydris_onboarding_later_${user.workspaceId}_${user.email}`;
 
   const loadProgress = async (signal?: AbortSignal) => {
     try {
       const res = await fetch("/api/stats", { signal });
       if (!res.ok) return null;
       const data = await res.json().catch(() => null);
-      if (!data) return null;
+      if (!data || signal?.aborted || typeof data.totalTargets !== "number") return null;
       const nextProgress: OnboardingProgress = {
         targetsCount: typeof data.totalTargets === "number" ? data.totalTargets : 0,
         scansCount: Array.isArray(data.recentScans) ? data.recentScans.length : 0,
@@ -110,17 +106,24 @@ export function OnboardingModal() {
 
   // Manual open via Sidebar, TopHeader, or Command Palette ("veydris:open-onboarding")
   useEffect(() => {
+    let controller: AbortController | undefined;
     const handleOpen = () => {
-      void loadProgress();
+      controller?.abort();
+      controller = new AbortController();
+      setProgress(null);
+      void loadProgress(controller.signal);
       setIsOpen(true);
     };
     window.addEventListener("veydris:open-onboarding", handleOpen);
-    return () => window.removeEventListener("veydris:open-onboarding", handleOpen);
+    return () => {
+      controller?.abort();
+      window.removeEventListener("veydris:open-onboarding", handleOpen);
+    };
   }, []);
 
   // Auto-open once for brand-new workspaces on Overview (/dashboard) unless reminded later or opted out
   useEffect(() => {
-    if (!user.loaded || pathname !== "/dashboard") return;
+    if (!user.loaded || !user.workspaceId || pathname !== "/dashboard") return;
     try {
       if (localStorage.getItem(dismissKey) === "1" || sessionStorage.getItem(laterKey) === "1") {
         return;
@@ -171,7 +174,7 @@ export function OnboardingModal() {
       isOpen={isOpen}
       onClose={handleRemindLater}
       title={`Welcome to ${BRAND.name} Security Console`}
-      description="Follow these 4 steps to audit your authorized web apps, APIs, code repositories, and dependencies."
+      description="Four ways to organize and review evidence. Live scanning is paused."
       className="max-w-2xl"
     >
       <div className="space-y-4">
@@ -185,14 +188,14 @@ export function OnboardingModal() {
             <Badge variant="INFO">{user.role}</Badge>
           </div>
           <span className="text-[11px] text-slate-400">
-            {progress.targetsCount} Target(s) &bull; {progress.scansCount} Scan(s) &bull; {progress.sastCount} SAST Audit(s)
+            {progress ? `${progress.targetsCount} targets · ${progress.scansCount} recent scan records · ${progress.sastCount} code analyses` : "Workspace record counts unavailable"}
           </span>
         </div>
 
         {/* Interactive 4-Step Guide */}
         <div className="space-y-2.5">
           {STEP_ITEMS.map((step) => {
-            const completed = step.isComplete(progress);
+            const completed = progress !== null && step.isComplete(progress);
             const Icon = step.icon;
             return (
               <div
@@ -223,21 +226,15 @@ export function OnboardingModal() {
                         STEP {step.stepNumber}
                       </span>
                       <span className="text-xs font-semibold text-white">{step.title}</span>
-                      {completed && <Badge variant="success">Done</Badge>}
+                      {completed && <Badge variant="INFO">Records exist</Badge>}
                     </div>
                     <p className="text-[11px] text-slate-400 leading-relaxed">{step.description}</p>
                   </div>
                 </div>
 
-                <Link href={step.href} onClick={() => setIsOpen(false)} className="shrink-0">
-                  <Button
-                    size="sm"
-                    variant={completed ? "outline" : "primary"}
-                    className="w-full sm:w-auto text-xs gap-1.5 min-h-[44px] sm:min-h-[38px]"
-                  >
+                <Link href={step.href} onClick={() => setIsOpen(false)} className={getButtonClassName({ size: "sm", variant: "outline", className: "shrink-0 w-full sm:w-auto gap-1.5 min-h-[44px]" })}>
                     <span>{step.cta}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
                 </Link>
               </div>
             );
@@ -249,7 +246,7 @@ export function OnboardingModal() {
           <ShieldCheck className="w-4 h-4 text-brand-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <p className="leading-relaxed">
-              <strong className="text-white">Authorized Targets &amp; Zero-Cost Notice:</strong> Always scan domains, APIs, and repos you own or hold permission to test. Tip: press{" "}
+              <strong className="text-white">Authorization and evidence:</strong> Only register assets you are authorized to manage. Recorded results and simulations are not proof of security. Tip: press{" "}
               <kbd className="px-1.5 py-0.5 rounded bg-navy-900 border border-navy-700 font-mono text-[10px] text-slate-200">
                 Ctrl+K
               </kbd>{" "}
@@ -300,15 +297,13 @@ export function OnboardingModal() {
           </div>
 
           <Link
-            href={progress.targetsCount === 0 ? "/dashboard/targets" : "/dashboard/scans"}
+            href={progress?.targetsCount ? "/dashboard/scans" : "/dashboard/targets"}
             onClick={() => setIsOpen(false)}
-            className="shrink-0"
+            className={getButtonClassName({ size: "sm", variant: "primary", className: "shrink-0 w-full sm:w-auto gap-1.5" })}
           >
-            <Button type="button" size="sm" variant="primary" className="w-full sm:w-auto text-xs gap-1.5">
               <PackageCheck className="w-3.5 h-3.5" />
-              <span>{progress.targetsCount === 0 ? "Start: Add First Target" : "Go to Active Scans"}</span>
+              <span>{progress?.targetsCount ? "View scan records" : "Open target inventory"}</span>
               <ArrowRight className="w-3.5 h-3.5" />
-            </Button>
           </Link>
         </div>
       </div>

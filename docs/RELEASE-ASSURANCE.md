@@ -1,6 +1,6 @@
 # Release assurance ledger
 
-This ledger tracks outstanding acceptance criteria after Patch 50. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
+This ledger tracks outstanding acceptance criteria after Patch 51. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
 
 | Priority | Boundary | Current implementation / remaining acceptance |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ This ledger tracks outstanding acceptance criteria after Patch 50. An implementa
 | P0 | Release gate | Run `npm run verify:release` on supported Node 24; it includes dependency audit, lint, typecheck, Vitest, production build, Playwright and strict release coverage. Separately verify Docker and deployment. No gate reductions or unverified release tag. |
 | P0 | Database reliability | Verify isolated test DBs, production remote DB connection, readiness, backup/restore and schema migration on disposable infrastructure. |
 | P1 | Benchmark validity | Use authorized actual k6/Prometheus evidence; verify summary, timeline, local watch, scenarios, comparison and infrastructure review. |
-| P1 | UX and accessibility | Consolidate workflows; verify responsive layouts, keyboard navigation, focus, screen reader states, loading/error/empty states, and supported browsers. |
+| P1 | UX and accessibility | Patch 51 corrects dashboard scope changes, stale request rejection, scoped report and triage routing, missing-record states, recorded gate summaries and onboarding/navigation/role copy. Browser and database tests remain to be executed. This is not a complete UX redesign or WCAG audit. Consolidate remaining workflows; verify responsive layouts, keyboard navigation, focus, screen reader states, loading/error/empty states, and supported browsers. |
 | P1 | Claims and documentation | Audit measured versus synthetic data, product security claims, evidence provenance, onboarding and limitations against deployed behavior. |
 | P1 | Observability and operations | Verify opt-in telemetry, incident handling, resource limits, service readiness, backup and recovery; document single-instance vs distributed constraints. |
 | P2 | Discovery and adoption | Verify sitemap, canonical metadata, actual indexing and discoverability; assess licensing, adoption and commercial readiness using evidence. |

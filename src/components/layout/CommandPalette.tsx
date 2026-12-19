@@ -49,7 +49,7 @@ const COMMAND_ITEMS: CommandItem[] = [
   },
   {
     id: "act-notifications",
-    label: "Open Active Security Notifications",
+    label: "Open workspace notifications",
     category: "Quick Actions",
     action: () => window.dispatchEvent(new CustomEvent("veydris:open-notifications")),
     keywords: "alerts bell live events scans",
@@ -60,7 +60,7 @@ const COMMAND_ITEMS: CommandItem[] = [
     label: "Filter Critical Vulnerabilities",
     category: "Quick Triage",
     href: "/dashboard/vulnerabilities?severity=CRITICAL",
-    keywords: "urgent emergency defcon 1",
+    keywords: "critical finding review",
     icon: ShieldAlert,
   },
   {
@@ -82,7 +82,7 @@ const COMMAND_ITEMS: CommandItem[] = [
   },
   {
     id: "ext-health",
-    label: "Live System Health Endpoint",
+    label: "System health endpoint",
     category: "Endpoints",
     href: "/api/health",
     external: true,
@@ -91,7 +91,7 @@ const COMMAND_ITEMS: CommandItem[] = [
   },
   {
     id: "ext-badge",
-    label: "Live Security Posture SVG Badge",
+    label: "Recorded Posture SVG Badge",
     category: "Endpoints",
     href: "/api/badge",
     external: true,
