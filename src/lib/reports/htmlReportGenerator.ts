@@ -13,7 +13,7 @@ export interface ReportDataPayload {
     totalAudits: number;
     passedGates: number;
     failedGates: number;
-    qualityGatePassRate: number;
+    qualityGatePassRate: number | null;
     totalLinesOfCode: number;
     totalTechnicalDebtHours: number;
   };
@@ -21,7 +21,9 @@ export interface ReportDataPayload {
     id: string;
     name: string;
     status: string;
-    complianceScore: number;
+    complianceScore: null;
+    reviewRequiredCount: number;
+    notAssessedCount: number;
     passingControls: number;
     totalControls: number;
     description: string;
@@ -81,19 +83,6 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
     minute: "2-digit",
     timeZoneName: "short",
   });
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "PASS":
-        return `<span style="background:#065f46;color:#6ee7b7;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">PASS</span>`;
-      case "WARN":
-        return `<span style="background:#78350f;color:#fcd34d;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">WARN</span>`;
-      case "FAIL":
-        return `<span style="background:#881337;color:#fda4af;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">FAIL</span>`;
-      default:
-        return `<span style="background:#1e293b;color:#94a3b8;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">${escapeHtml(status)}</span>`;
-    }
-  };
 
   const getSeverityBadge = (sev: string) => {
     switch (sev.toUpperCase()) {
@@ -226,49 +215,49 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
 
     <header class="header">
       <div>
-        <span class="badge-dossier">CONFIDENTIAL AUDIT DOSSIER</span>
-        <h1 class="title">Veydris Security & Compliance Audit</h1>
+        <span class="badge-dossier">WORKSPACE RECORD REVIEW</span>
+        <h1 class="title">Veydris Security &amp; Evidence Review</h1>
         <p class="subtitle">Platform: ${escapeHtml(data.platform)} • Generated: ${escapeHtml(dateStr)}</p>
       </div>
       <div class="meta-box">
-        <div><strong>Status:</strong> Formal Compliance Dossier</div>
-        <div><strong>Monitored Perimeters:</strong> ${data.summary.totalTargets}</div>
+        <div><strong>Status:</strong> Unverified recorded evidence</div>
+        <div><strong>Registered targets:</strong> ${data.summary.totalTargets}</div>
         <div><strong>Total Findings:</strong> ${data.summary.totalVulnerabilities}</div>
       </div>
     </header>
 
     <div class="grid">
       <div class="metric-card">
-        <div class="metric-label">Monitored Targets</div>
+        <div class="metric-label">Registered targets</div>
         <div class="metric-val">${data.summary.totalTargets}</div>
       </div>
       <div class="metric-card">
-        <div class="metric-label">Active Vulnerabilities</div>
+        <div class="metric-label">Active finding records</div>
         <div class="metric-val" style="color: ${data.summary.activeVulnerabilities > 0 ? '#f43f5e' : '#10b981'};">
           ${data.summary.activeVulnerabilities}
         </div>
       </div>
       <div class="metric-card">
-        <div class="metric-label">Resolved Issues</div>
+        <div class="metric-label">Marked resolved</div>
         <div class="metric-val" style="color: #10b981;">${data.summary.resolvedVulnerabilities}</div>
       </div>
       <div class="metric-card">
         <div class="metric-label">SAST Quality Gate</div>
         <div class="metric-val" style="color: #38bdf8;">
-          ${data.codeQuality ? `${data.codeQuality.qualityGatePassRate}%` : "100%"}
+          ${data.codeQuality?.qualityGatePassRate == null ? "Not assessed" : `${data.codeQuality.qualityGatePassRate}%`}
         </div>
       </div>
     </div>
 
-    <h2 class="section-title">1. Compliance Framework Benchmarks</h2>
+    <h2 class="section-title">1. Framework review associations</h2>
     <table>
       <thead>
         <tr>
           <th>Framework</th>
-          <th>Score</th>
-          <th>Passing Controls</th>
+          <th>Review required</th>
+          <th>Not assessed</th>
           <th>Status</th>
-          <th>Benchmark Scope</th>
+          <th>Mapping scope</th>
         </tr>
       </thead>
       <tbody>
@@ -277,14 +266,9 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
             (f) => `
           <tr>
             <td><strong>${escapeHtml(f.name)}</strong></td>
-            <td>
-              <span style="font-size:16px;font-weight:700;">${f.complianceScore}%</span>
-              <div class="progress-bar-bg">
-                <div class="progress-bar-fill" style="width: ${f.complianceScore}%;"></div>
-              </div>
-            </td>
-            <td>${f.passingControls} / ${f.totalControls}</td>
-            <td>${getStatusBadge(f.status === "Action Required" ? "WARN" : "PASS")}</td>
+            <td>${f.reviewRequiredCount} / ${f.totalControls}</td>
+            <td>${f.notAssessedCount}</td>
+            <td>${escapeHtml(f.status)}</td>
             <td><span style="font-size:12px;color:var(--text-muted);">${escapeHtml(f.description)}</span></td>
           </tr>
         `
@@ -293,15 +277,15 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
       </tbody>
     </table>
 
-    <h2 class="section-title">2. Target Perimeter Security Inventory</h2>
+    <h2 class="section-title">2. Recorded target inventory</h2>
     <table>
       <thead>
         <tr>
           <th>Target Name</th>
           <th>Endpoint URL</th>
           <th>Environment</th>
-          <th>Score</th>
-          <th>TLS / SSL</th>
+          <th>Stored score (unverified)</th>
+          <th>Stored TLS status</th>
           <th>Vulnerabilities</th>
         </tr>
       </thead>
@@ -323,7 +307,7 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
       </tbody>
     </table>
 
-    <h2 class="section-title">3. Active Vulnerability Findings Log</h2>
+    <h2 class="section-title">3. Finding records (first 50 in export)</h2>
     <table>
       <thead>
         <tr>
@@ -362,13 +346,8 @@ export function generateHtmlComplianceDossier(data: ReportDataPayload): string {
 
     <div class="audit-footer">
       <div>
-        <strong>Audit Attestation</strong>
-        <p>This automated dossier was generated in accordance with OWASP Top 10 (2021) and SOC 2 Type II trust criteria.</p>
-        <p style="margin-top:6px;font-family:monospace;font-size:10px;">Dossier Hash: SHA256-${Date.now().toString(16)}</p>
-      </div>
-      <div>
-        <div class="signature-line"></div>
-        <div>Chief Information Security Officer (CISO)</div>
+        <strong>Evidence limitations</strong>
+        <p>Stored records may include manual, historical or imported findings. Their provenance and accuracy are not verified. This review is not an audit, certification, signature or attestation. Missing findings are not proof of effective controls. Export limits: 500 targets, 2,000 findings per target, 1,000 code analyses.</p>
       </div>
     </div>
   </div>

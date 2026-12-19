@@ -298,11 +298,11 @@ export default function LandingPage() {
                   <FileCheck className="w-5 h-5" />
                 </div>
                 <h3 className="text-lg font-semibold text-white inline-flex items-center gap-1.5">
-                  <span>Compliance Readiness</span>
+                  <span>Compliance Review</span>
                   <InfoTooltip glossaryKey="compliance" />
                 </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Map findings to selected framework controls and export reports for review. Readiness scorecards support an audit; they do not establish compliance or certification.
+                  Map findings to selected framework controls and export reports for review. Review associations identify topics for investigation; they do not establish compliance or certification.
                 </p>
               </CardContent>
             </Card>

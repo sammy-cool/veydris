@@ -1,6 +1,8 @@
-import { VulnerabilityDto } from "@/types";
+import type { VulnerabilityDto } from "@/types";
 
 export type ComplianceFramework = "SOC2" | "ISO27001" | "PCIDSS" | "HIPAA";
+
+export type ControlReviewStatus = "REVIEW_REQUIRED" | "NOT_ASSESSED";
 
 export interface ComplianceControl {
   id: string;
@@ -9,7 +11,7 @@ export interface ComplianceControl {
   title: string;
   description: string;
   category: string;
-  status: "COMPLIANT" | "NON_COMPLIANT";
+  status: ControlReviewStatus;
   impactSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
   linkedVulnerabilities: {
     id: string;
@@ -24,7 +26,9 @@ export interface ComplianceFrameworkResult {
   framework: ComplianceFramework;
   name: string;
   version: string;
-  readinessPercentage: number;
+  readinessPercentage: null;
+  reviewRequiredCount: number;
+  notAssessedCount: number;
   compliantCount: number;
   nonCompliantCount: number;
   totalControls: number;
@@ -98,7 +102,7 @@ const SOC2_CONTROLS: ControlDefinition[] = [
     category: "Risk Management",
     impactSeverity: "HIGH",
     remediationSummary: "Establish SLA-backed remediation workflows for discovered critical and high severity flaws.",
-    matcher: (v) => v.status === "OPEN" && (v.severity === "CRITICAL" || v.severity === "HIGH"),
+    matcher: (v) => (v.severity === "CRITICAL" || v.severity === "HIGH"),
   },
   {
     code: "CC7.2",
@@ -121,7 +125,7 @@ const ISO27001_CONTROLS: ControlDefinition[] = [
     category: "Vulnerability Management",
     impactSeverity: "CRITICAL",
     remediationSummary: "Regular automated DAST/SAST assessments and prioritized patch deployment.",
-    matcher: (v) => v.status === "OPEN" && v.cvssScore >= 7.0,
+    matcher: (v) => v.cvssScore >= 7.0,
   },
   {
     code: "A.8.20",
@@ -165,7 +169,7 @@ const PCIDSS_CONTROLS: ControlDefinition[] = [
     category: "Software Development",
     impactSeverity: "CRITICAL",
     remediationSummary: "Address all CVE vulnerabilities scoring CVSS 7.0+ within 30 days of discovery.",
-    matcher: (v) => Boolean(v.cveId) && v.status === "OPEN" && v.cvssScore >= 7.0,
+    matcher: (v) => Boolean(v.cveId) && v.cvssScore >= 7.0,
   },
   {
     code: "Req 6.4",
@@ -247,7 +251,7 @@ const HIPAA_CONTROLS: ControlDefinition[] = [
     category: "Administrative Safeguards",
     impactSeverity: "HIGH",
     remediationSummary: "Maintain periodic continuous vulnerability scanning with formal risk scoring.",
-    matcher: (v) => v.status === "OPEN" && v.cvssScore >= 8.0,
+    matcher: (v) => v.cvssScore >= 8.0,
   },
 ];
 
@@ -259,9 +263,10 @@ function buildFrameworkResult(
   vulnerabilities: VulnerabilityDto[]
 ): ComplianceFrameworkResult {
   const controls: ComplianceControl[] = definitions.map((def, idx) => {
-    const matchedVulns = vulnerabilities.filter(def.matcher);
-    const hasOpenViolation = matchedVulns.some((v) => v.status === "OPEN");
-    const status: "COMPLIANT" | "NON_COMPLIANT" = hasOpenViolation ? "NON_COMPLIANT" : "COMPLIANT";
+    const matchedVulns = vulnerabilities.filter((v) =>
+      (v.status === "OPEN" || v.status === "IN_REVIEW") && def.matcher(v)
+    );
+    const status: ControlReviewStatus = matchedVulns.length > 0 ? "REVIEW_REQUIRED" : "NOT_ASSESSED";
 
     return {
       id: `${framework.toLowerCase()}_ctrl_${idx + 1}`,
@@ -283,17 +288,17 @@ function buildFrameworkResult(
   });
 
   const totalControls = controls.length;
-  const compliantCount = controls.filter((c) => c.status === "COMPLIANT").length;
-  const nonCompliantCount = totalControls - compliantCount;
-  const readinessPercentage = Math.round((compliantCount / Math.max(1, totalControls)) * 100);
+  const reviewRequiredCount = controls.filter((c) => c.status === "REVIEW_REQUIRED").length;
 
   return {
     framework,
     name,
     version,
-    readinessPercentage,
-    compliantCount,
-    nonCompliantCount,
+    readinessPercentage: null,
+    compliantCount: 0,
+    nonCompliantCount: 0,
+    reviewRequiredCount,
+    notAssessedCount: totalControls - reviewRequiredCount,
     totalControls,
     controls,
   };
@@ -320,7 +325,7 @@ export function evaluateCompliance(
     PCIDSS: buildFrameworkResult(
       "PCIDSS",
       "PCI-DSS",
-      "Version 4.0 Standard",
+      "Legacy v4.0 mapping (not v4.0.1 assessment)",
       PCIDSS_CONTROLS,
       vulnerabilities
     ),

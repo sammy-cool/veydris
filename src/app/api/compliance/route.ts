@@ -33,17 +33,19 @@ export async function GET(req: Request) {
     const frameworks = evaluateCompliance(vulnerabilities);
 
     const values = Object.values(frameworks);
-    const overallReadiness = Math.round(
-      values.reduce((sum, f) => sum + f.readinessPercentage, 0) / Math.max(1, values.length)
-    );
-    const totalCompliant = values.reduce((sum, f) => sum + f.compliantCount, 0);
-    const totalNonCompliant = values.reduce((sum, f) => sum + f.nonCompliantCount, 0);
+    const totalReviewRequired = values.reduce((sum, f) => sum + f.reviewRequiredCount, 0);
+    const totalNotAssessed = values.reduce((sum, f) => sum + f.notAssessedCount, 0);
     const totalControls = values.reduce((sum, f) => sum + f.totalControls, 0);
 
     return NextResponse.json({
-      overallReadiness,
-      totalCompliant,
-      totalNonCompliant,
+      overallReadiness: null,
+      totalCompliant: 0,
+      totalNonCompliant: 0,
+      totalReviewRequired,
+      totalNotAssessed,
+      evidenceBasis: "UNVERIFIED_RECORDED_FINDINGS",
+      findingLimit: 5000,
+      findingsReviewed: vulnerabilities.length,
       totalControls,
       evaluatedAt: new Date().toISOString(),
       frameworks,

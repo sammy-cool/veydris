@@ -5,11 +5,11 @@ import {
   ShieldCheck,
   ShieldAlert,
   AlertTriangle,
-  CheckCircle2,
+  CircleHelp,
   Download,
   RefreshCw,
   Layers,
-  Award,
+  ClipboardList,
 } from "lucide-react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
@@ -21,26 +21,14 @@ import {
 } from "@/lib/compliance/complianceEngine";
 
 interface ComplianceApiResponse {
-  overallReadiness: number;
-  totalCompliant: number;
-  totalNonCompliant: number;
+  overallReadiness: null;
+  totalReviewRequired: number;
+  totalNotAssessed: number;
+  findingsReviewed: number;
+  findingLimit: number;
   totalControls: number;
   evaluatedAt: string;
   frameworks: Record<ComplianceFramework, ComplianceFrameworkResult>;
-}
-
-function getReadinessColor(percentage: number): string {
-  if (percentage >= 85) return "text-emerald-400";
-  if (percentage >= 70) return "text-brand-400";
-  if (percentage >= 50) return "text-amber-400";
-  return "text-red-400";
-}
-
-function getReadinessBarColor(percentage: number): string {
-  if (percentage >= 85) return "bg-emerald-500";
-  if (percentage >= 70) return "bg-brand-500";
-  if (percentage >= 50) return "bg-amber-500";
-  return "bg-red-500";
 }
 
 export default function CompliancePage() {
@@ -57,6 +45,7 @@ export default function CompliancePage() {
     abortRef.current = controller;
     setIsLoading(true);
     setError(null);
+    setData(null);
     try {
       const res = await fetch("/api/compliance", { signal: controller.signal });
       const json = await res.json().catch(() => null);
@@ -67,9 +56,9 @@ export default function CompliancePage() {
         }
         throw new Error(json?.error || `Failed to load compliance audit data (HTTP ${res.status})`);
       }
-      setData(json);
+      if (!controller.signal.aborted) setData(json);
     } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "An unexpected error occurred");
     } finally {
       if (!controller.signal.aborted) {
@@ -93,7 +82,7 @@ export default function CompliancePage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `veydris-compliance-dossier-${Date.now()}.json`;
+    a.download = `veydris-control-review-${Date.now()}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -105,79 +94,35 @@ export default function CompliancePage() {
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader
-        title="Enterprise Compliance & Regulatory Audit Matrix"
-        description="Continuous mapping of technical vulnerabilities against SOC 2 Type II, ISO 27001, PCI-DSS v4.0, and HIPAA Security Rule controls"
+        title="Compliance review"
+        description="Selected finding-to-control associations for manual investigation"
         glossaryKey="compliance"
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
-        {/* KPI Posture Metrics */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <span className="text-xs text-slate-400">Overall Compliance Readiness</span>
-                <div
-                  className={`text-2xl font-bold mt-1 ${
-                    error ? "text-slate-500" : getReadinessColor(data?.overallReadiness ?? 0)
-                  }`}
-                >
-                  {isLoading && "..."}
-                  {!isLoading && (error || !data ? "—" : `${data.overallReadiness}%`)}
+        <p className="text-sm text-slate-300 max-w-3xl">
+          These are heuristic associations from stored records with unverified provenance. No matching finding does not establish a passing control. Applicability, effectiveness and compliance have not been assessed.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-live="polite">
+          {[
+            { label: "Compliance readiness", value: "Not assessed", detail: "No control verification", Icon: CircleHelp },
+            { label: "Review required", value: data?.totalReviewRequired, detail: "Matching active records", Icon: AlertTriangle },
+            { label: "Not assessed", value: data?.totalNotAssessed, detail: "No matching active record", Icon: ClipboardList },
+            { label: "Selected associations", value: data?.totalControls, detail: "Four framework mappings", Icon: Layers },
+          ].map(({ label, value, detail, Icon }) => (
+            <Card key={label}>
+              <CardContent className="p-5 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs text-slate-400">{label}</span>
+                  <div className="text-xl font-semibold text-white mt-1">{value ?? "—"}</div>
+                  <div className="text-xs text-slate-400 mt-1">{detail}</div>
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">Average across 4 standards</div>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-brand-500/10 flex items-center justify-center text-brand-400">
-                <Award className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <span className="text-xs text-slate-400">Compliant Controls</span>
-                <div className="text-2xl font-bold text-emerald-400 mt-1">
-                  {isLoading && "..."}
-                  {!isLoading && (error || !data ? "—" : data.totalCompliant)}
-                </div>
-                <div className="text-[11px] text-emerald-400/80 mt-0.5">Zero active violations</div>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <span className="text-xs text-slate-400">Non-Compliant Controls</span>
-                <div className="text-2xl font-bold text-rose-400 mt-1">
-                  {isLoading && "..."}
-                  {!isLoading && (error || !data ? "—" : data.totalNonCompliant)}
-                </div>
-                <div className="text-[11px] text-rose-400/80 mt-0.5">Blocked by open flaws</div>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-rose-500/10 flex items-center justify-center text-rose-400">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <span className="text-xs text-slate-400">Framework Coverage</span>
-                <div className="text-2xl font-bold text-white mt-1">4 Standards</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">SOC2, ISO, PCI, HIPAA</div>
-              </div>
-              <div className="w-10 h-10 rounded-lg bg-navy-800 flex items-center justify-center text-brand-400">
-                <Layers className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
+                <Icon className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />
+              </CardContent>
+            </Card>
+          ))}
         </div>
+        {data && <p className="text-xs text-slate-400">Reviewed {data.findingsReviewed} stored finding records (limit {data.findingLimit}); results may be incomplete.</p>}
 
         {/* Framework Tabs & Actions Header */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
@@ -186,12 +131,12 @@ export default function CompliancePage() {
               [
                 { id: "SOC2", label: "SOC 2 Type II" },
                 { id: "ISO27001", label: "ISO/IEC 27001" },
-                { id: "PCIDSS", label: "PCI-DSS v4.0" },
+                { id: "PCIDSS", label: "PCI DSS (legacy v4.0)" },
                 { id: "HIPAA", label: "HIPAA Security" },
               ] as const
             ).map((f) => {
               const isSelected = activeTab === f.id;
-              const readiness = data?.frameworks[f.id]?.readinessPercentage ?? 0;
+              const reviewCount = data?.frameworks[f.id]?.reviewRequiredCount;
               return (
                 <button
                   key={f.id}
@@ -207,15 +152,7 @@ export default function CompliancePage() {
                 >
                   <span>{f.label}</span>
                   {!isLoading && !error && data && (
-                    <span
-                      className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                        readiness >= 80
-                          ? "bg-emerald-500/20 text-emerald-300"
-                          : "bg-amber-500/20 text-amber-300"
-                      }`}
-                    >
-                      {readiness}%
-                    </span>
+                    <span className="text-[10px] text-slate-300">{reviewCount} to review</span>
                   )}
                 </button>
               );
@@ -241,7 +178,7 @@ export default function CompliancePage() {
               className="gap-1.5 text-xs h-9"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Export Audit Dossier (.json)</span>
+              <span>Export review (.json)</span>
             </Button>
           </div>
         </div>
@@ -280,29 +217,10 @@ export default function CompliancePage() {
                     <Badge variant="INFO">{activeFrameworkData.version}</Badge>
                   </div>
                   <p className="text-xs text-slate-400 mt-1">
-                    Continuous evaluation of technical controls mapped to discovered vulnerabilities.
+                    Selected associations only; no control testing performed.
                   </p>
                 </div>
-                <div className="flex items-center gap-3 w-full sm:w-auto">
-                  <div className="text-right hidden sm:block">
-                    <div className="text-xs text-slate-400">Framework Readiness</div>
-                    <div
-                      className={`text-xl font-extrabold ${getReadinessColor(
-                        activeFrameworkData.readinessPercentage
-                      )}`}
-                    >
-                      {activeFrameworkData.readinessPercentage}%
-                    </div>
-                  </div>
-                  <div className="w-full sm:w-32 bg-navy-950 h-3 rounded-full overflow-hidden border border-navy-800">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${getReadinessBarColor(
-                        activeFrameworkData.readinessPercentage
-                      )}`}
-                      style={{ width: `${activeFrameworkData.readinessPercentage}%` }}
-                    />
-                  </div>
-                </div>
+                <p className="text-xs text-slate-300">{activeFrameworkData.reviewRequiredCount} to review · {activeFrameworkData.notAssessedCount} not assessed</p>
               </CardHeader>
               <CardContent className="p-0 overflow-x-auto">
                 <table className="w-full text-left text-xs text-slate-300">
@@ -312,13 +230,13 @@ export default function CompliancePage() {
                       <th className="py-3 px-5">Control Title &amp; Description</th>
                       <th className="py-3 px-5">Category</th>
                       <th className="py-3 px-5">Status</th>
-                      <th className="py-3 px-5">Active Findings</th>
-                      <th className="py-3 px-5">Remediation Guidance</th>
+                      <th className="py-3 px-5">Matching records</th>
+                      <th className="py-3 px-5">Review guidance</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-navy-800">
                     {activeFrameworkData.controls.map((ctrl) => {
-                      const isCompliant = ctrl.status === "COMPLIANT";
+                      const needsReview = ctrl.status === "REVIEW_REQUIRED";
                       return (
                         <tr key={ctrl.id} className="hover:bg-navy-850/50 transition-colors">
                           <td className="py-3.5 px-5 font-mono font-bold text-white whitespace-nowrap">
@@ -336,21 +254,19 @@ export default function CompliancePage() {
                             <span className="text-slate-400 font-medium">{ctrl.category}</span>
                           </td>
                           <td className="py-3.5 px-5 whitespace-nowrap">
-                            {isCompliant ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Compliant</span>
+                            {needsReview ? (
+                              <span className="inline-flex items-center gap-1.5 text-amber-300">
+                                <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> Review required
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                                <ShieldAlert className="w-3.5 h-3.5" />
-                                <span>Non-Compliant</span>
+                              <span className="inline-flex items-center gap-1.5 text-slate-300">
+                                <CircleHelp className="w-3.5 h-3.5" aria-hidden="true" /> Not assessed
                               </span>
                             )}
                           </td>
                           <td className="py-3.5 px-5">
                             {ctrl.linkedVulnerabilities.length === 0 ? (
-                              <span className="text-slate-500 text-[11px]">No violations</span>
+                              <span className="text-slate-500 text-[11px]">No matching active records</span>
                             ) : (
                               <div className="space-y-1">
                                 {ctrl.linkedVulnerabilities.map((v) => (

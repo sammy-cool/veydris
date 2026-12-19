@@ -6,94 +6,14 @@ import { loadReportExportTargets } from "@/lib/repositories/systemRepository";
 import { enforceRbac } from "@/lib/auth/rbac";
 import { escapeCsvCell } from "@/lib/api/apiResponse";
 import { generateHtmlComplianceDossier } from "@/lib/reports/htmlReportGenerator";
-import {
-  ComplianceFrameworkResult,
-  evaluateCompliance,
-} from "@/lib/compliance/complianceEngine";
+import { evaluateCompliance } from "@/lib/compliance/complianceEngine";
 import { VulnerabilityDto } from "@/types";
+import { buildOwaspFramework, toReportFramework } from "@/lib/compliance/reportReview";
 
 function mapSarifLevel(severity: string): "error" | "warning" | "note" {
   if (severity === "CRITICAL" || severity === "HIGH") return "error";
   if (severity === "MEDIUM") return "warning";
   return "note";
-}
-
-interface ComplianceControl {
-  id: string;
-  name: string;
-  status: string;
-  note: string;
-}
-
-interface ComplianceFrameworkReport {
-  id: string;
-  name: string;
-  status: string;
-  complianceScore: number;
-  passingControls: number;
-  totalControls: number;
-  description: string;
-  controls: ComplianceControl[];
-}
-
-function buildOwaspFramework(
-  hasExposure: boolean,
-  hasCryptoFailure: boolean,
-  hasInjection: boolean,
-  hasMisconfig: boolean,
-  hasAuthFailure: boolean,
-  hasSupplyChainRisk: boolean
-): ComplianceFrameworkReport {
-  const controls: ComplianceControl[] = [
-    { id: "A01", name: "Broken Access Control", status: hasExposure ? "FAIL" : "PASS", note: hasExposure ? "Sensitive dotfile/repo exposure detected" : "Role-based verification enforced" },
-    { id: "A02", name: "Cryptographic Failures", status: hasCryptoFailure ? "FAIL" : "PASS", note: hasCryptoFailure ? "Insecure TLS/SSL cipher detected" : "TLS 1.3 enforced on perimeter" },
-    { id: "A03", name: "Injection Vulnerabilities", status: hasInjection ? "WARN" : "PASS", note: hasInjection ? "SQL query parameter injection flagged" : "Parameterized queries verified" },
-    { id: "A04", name: "Insecure Design", status: "PASS", note: "Design threat modeling validated" },
-    { id: "A05", name: "Security Misconfiguration", status: hasMisconfig ? "FAIL" : "PASS", note: hasMisconfig ? "Missing Content-Security-Policy or CORS wildcard" : "Hardened headers enforced" },
-    { id: "A06", name: "Vulnerable & Outdated Components", status: hasSupplyChainRisk ? "FAIL" : "PASS", note: hasSupplyChainRisk ? "Vulnerable dependency or CVE flagged via SBOM / SCA audit" : "Zero vulnerable packages detected" },
-    { id: "A07", name: "Identification & Authentication Failures", status: hasAuthFailure ? "WARN" : "PASS", note: hasAuthFailure ? "Rate limiting missing on login" : "Strong auth & tokens active" },
-    { id: "A08", name: "Software & Data Integrity Failures", status: "PASS", note: "Signed CI commits verified" },
-    { id: "A09", name: "Security Logging & Monitoring", status: "PASS", note: "Audit events logged to SQLite" },
-    { id: "A10", name: "Server-Side Request Forgery (SSRF)", status: "PASS", note: "Outbound SSRF validator active on webhooks & stress probes" },
-  ];
-  const passing = controls.filter((c) => c.status === "PASS").length;
-  const score = Math.round((passing / controls.length) * 100);
-  return {
-    id: "owasp",
-    name: "OWASP Top 10 (2021)",
-    status: score >= 80 ? "Evaluated" : "Action Required",
-    complianceScore: score,
-    passingControls: passing,
-    totalControls: controls.length,
-    description: "Standard security benchmark for web application risks and common vulnerabilities.",
-    controls,
-  };
-}
-
-function toReportFramework(
-  id: string,
-  description: string,
-  result: ComplianceFrameworkResult,
-  healthyLabel: string
-): ComplianceFrameworkReport {
-  return {
-    id,
-    name: result.name === "SOC 2 Type II" ? "SOC 2 Type II Security Readiness" : result.name,
-    status: result.readinessPercentage >= 80 ? healthyLabel : "Action Required",
-    complianceScore: result.readinessPercentage,
-    passingControls: result.compliantCount,
-    totalControls: result.totalControls,
-    description,
-    controls: result.controls.map((c) => ({
-      id: c.code,
-      name: c.title,
-      status: c.status === "COMPLIANT" ? "PASS" : "FAIL",
-      note:
-        c.linkedVulnerabilities.length > 0
-          ? `${c.linkedVulnerabilities.length} open finding(s): ${c.linkedVulnerabilities[0].title}`
-          : c.remediationSummary,
-    })),
-  };
 }
 
 interface ReportControl {
@@ -157,10 +77,10 @@ interface SarifResultEntry {
 
 function generateCsvResponse(reportData: ReportExportPayload, reportType: string | null): Response {
   if (reportType === "compliance" || reportType === "matrix") {
-    const rows: string[] = [["Framework", "Control ID", "Control Name", "Status", "Audit Notes"].join(",")];
+    const rows: string[] = [["Framework", "Control ID", "Control Name", "Status", "Review Notes", "Evidence Basis"].join(",")];
     for (const fw of reportData.frameworks) {
       for (const ctrl of fw.controls) {
-        rows.push([escapeCsvCell(fw.name), escapeCsvCell(ctrl.id), escapeCsvCell(ctrl.name), escapeCsvCell(ctrl.status), escapeCsvCell(ctrl.note)].join(","));
+        rows.push([escapeCsvCell(fw.name), escapeCsvCell(ctrl.id), escapeCsvCell(ctrl.name), escapeCsvCell(ctrl.status), escapeCsvCell(ctrl.note), "UNVERIFIED_RECORDED_FINDINGS"].join(","));
       }
     }
     return new Response(rows.join("\r\n"), {
@@ -172,14 +92,14 @@ function generateCsvResponse(reportData: ReportExportPayload, reportType: string
     });
   }
 
-  let csv = "Target Name,Target URL,Vulnerability Title,Severity,CVSS Score,Status,Affected Endpoint,Report Generated\n";
+  let csv = "Target Name,Target URL,Vulnerability Title,Severity,CVSS Score,Status,Affected Endpoint,Report Generated,Evidence Basis\n";
   const timestamp = new Date().toISOString();
   for (const t of reportData.targets) {
     if (t.vulnerabilities.length === 0) {
-      csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},"No Vulnerabilities Detected","NONE",0,"CLEAN",${escapeCsvCell(t.url)},"${timestamp}"\n`;
+      csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},"No finding records in export","NONE",,"NOT_ASSESSED",${escapeCsvCell(t.url)},"${timestamp}",UNVERIFIED_RECORDED_FINDINGS\n`;
     } else {
       for (const v of t.vulnerabilities) {
-        csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},${escapeCsvCell(v.title)},${escapeCsvCell(v.severity)},${v.cvssScore},${escapeCsvCell(v.status)},${escapeCsvCell(v.affectedUrl)},"${timestamp}"\n`;
+        csv += `${escapeCsvCell(t.name)},${escapeCsvCell(t.url)},${escapeCsvCell(v.title)},${escapeCsvCell(v.severity)},${v.cvssScore},${escapeCsvCell(v.status)},${escapeCsvCell(v.affectedUrl)},"${timestamp}",UNVERIFIED_RECORDED_FINDINGS\n`;
       }
     }
   }
@@ -216,7 +136,7 @@ function generateSarifResponse(reportData: ReportExportPayload): Response {
       sarifResults.push({
         ruleId,
         level,
-        message: { text: `[${v.severity}] ${v.title} detected at ${v.affectedUrl} (CVSS: ${v.cvssScore})` },
+        message: { text: `[${v.severity}] ${v.title} recorded at ${v.affectedUrl} (CVSS: ${v.cvssScore})` },
         locations: [
           {
             physicalLocation: {
@@ -242,12 +162,13 @@ function generateSarifResponse(reportData: ReportExportPayload): Response {
       {
         tool: {
           driver: {
-            name: `${BRAND.name} Security Scanner`,
+            name: `${BRAND.name} Finding Record Export`,
             version: APP_META.version,
             informationUri: BRAND.githubRepoUrl,
             rules: Array.from(rulesMap.values()),
           },
         },
+        properties: { evidenceBasis: "UNVERIFIED_RECORDED_FINDINGS" },
         results: sarifResults,
       },
     ],
@@ -302,14 +223,10 @@ export async function GET(req: Request) {
         /sbom|dependency|supply chain|cve-/i.test(v.title)
     );
 
-    const owaspFw = buildOwaspFramework(
-      hasExposure,
-      hasCryptoFailure,
-      hasInjection,
-      hasMisconfig,
-      hasAuthFailure,
-      hasSupplyChainRisk
-    );
+    const owaspFw = buildOwaspFramework({
+      exposure: hasExposure, cryptoFailure: hasCryptoFailure, injection: hasInjection,
+      misconfig: hasMisconfig, authFailure: hasAuthFailure, supplyChainRisk: hasSupplyChainRisk,
+    });
 
     const vulnsDto: VulnerabilityDto[] = allVulns.map((v) => ({
       id: v.id,
@@ -330,27 +247,23 @@ export async function GET(req: Request) {
     const evaluatedFrameworks = evaluateCompliance(vulnsDto);
     const soc2Fw = toReportFramework(
       "soc2",
-      "Trust Services Criteria evaluation for data confidentiality, integrity, and availability.",
-      evaluatedFrameworks.SOC2,
-      "Audited"
+      "Selected Trust Services Criteria finding associations; not an audit.",
+      evaluatedFrameworks.SOC2
     );
     const isoFw = toReportFramework(
       "iso27001",
-      "International standard for information security management systems (ISMS).",
-      evaluatedFrameworks.ISO27001,
-      "Audited"
+      "Selected ISO/IEC 27001:2022 finding associations; not ISMS assessment.",
+      evaluatedFrameworks.ISO27001
     );
     const pciFw = toReportFramework(
       "pci",
-      "Payment Card Industry Data Security Standard requirements for external perimeters.",
-      evaluatedFrameworks.PCIDSS,
-      "Compliant"
+      "Legacy PCI DSS v4.0 finding associations; not v4.0.1 assessment.",
+      evaluatedFrameworks.PCIDSS
     );
     const hipaaFw = toReportFramework(
       "hipaa",
-      "Technical safeguards for protecting electronic protected health information (ePHI).",
-      evaluatedFrameworks.HIPAA,
-      "Compliant"
+      "Selected HIPAA safeguard associations; applicability not determined.",
+      evaluatedFrameworks.HIPAA
     );
 
     const codeAnalyses = await listCodeAnalysesSummary(targetId, 1000, rbac.auth.workspaceId);
@@ -358,13 +271,15 @@ export async function GET(req: Request) {
     const totalAudits = codeAnalyses.length;
     const passedGates = codeAnalyses.filter((c) => c.qualityGate === "PASSED").length;
     const failedGates = codeAnalyses.filter((c) => c.qualityGate === "FAILED").length;
-    const qualityGatePassRate = totalAudits > 0 ? Math.round((passedGates / totalAudits) * 100) : 100;
+    const qualityGatePassRate = totalAudits > 0 ? Math.round((passedGates / totalAudits) * 100) : null;
     const totalLinesOfCode = codeAnalyses.reduce((sum, c) => sum + c.linesOfCode, 0);
     const totalTechnicalDebtMin = codeAnalyses.reduce((sum, c) => sum + c.technicalDebtMin, 0);
     const totalTechnicalDebtHours = Number((totalTechnicalDebtMin / 60).toFixed(1));
 
     const reportData = {
       generatedAt: new Date().toISOString(),
+      evidenceBasis: "UNVERIFIED_RECORDED_FINDINGS",
+      exportLimits: { targets: 500, findingsPerTarget: 2000, codeAnalyses: 1000 },
       platform: `${BRAND.name} Web Security & Vulnerability Platform`,
       summary: {
         totalTargets: targets.length,

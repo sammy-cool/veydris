@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   FileText,
   Printer,
@@ -10,7 +10,6 @@ import {
   Award,
   Globe,
   Layers,
-  UserCheck,
   Shield,
   Code2,
 } from "lucide-react";
@@ -26,14 +25,16 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 interface ControlItem {
   id: string;
   name: string;
-  status: "PASS" | "WARN" | "FAIL";
+  status: "REVIEW_REQUIRED" | "NOT_ASSESSED";
   note: string;
 }
 
 interface FrameworkItem {
   id: string;
   name: string;
-  complianceScore: number;
+  complianceScore: null;
+  reviewRequiredCount: number;
+  notAssessedCount: number;
   passingControls: number;
   totalControls: number;
   description: string;
@@ -47,9 +48,7 @@ interface ReportTargetItem {
   environment: string;
   securityScore: number;
   sslStatus: string;
-  _count?: {
-    vulnerabilities?: number;
-  };
+  vulnerabilities: Array<{ status: string }>;
 }
 
 interface ReportResponse {
@@ -64,24 +63,12 @@ interface ReportResponse {
     totalAudits: number;
     passedGates: number;
     failedGates: number;
-    qualityGatePassRate: number;
+    qualityGatePassRate: number | null;
     totalLinesOfCode: number;
     totalTechnicalDebtHours: number;
   };
   frameworks: FrameworkItem[];
-}
-
-function getDefconLevel(avgScore: number) {
-  if (avgScore >= 90) {
-    return { level: "DEFCON 5", status: "Optimal Normal Operations", color: "text-emerald-400 border-emerald-500/30 bg-emerald-500/10" };
-  }
-  if (avgScore >= 75) {
-    return { level: "DEFCON 4", status: "Elevated Security Watch", color: "text-blue-400 border-blue-500/30 bg-blue-500/10" };
-  }
-  if (avgScore >= 60) {
-    return { level: "DEFCON 3", status: "Substantial Threat Vector Alert", color: "text-amber-400 border-amber-500/30 bg-amber-500/10" };
-  }
-  return { level: "DEFCON 2", status: "Severe Risk / Imminent Incident", color: "text-red-400 border-red-500/30 bg-red-500/10" };
+  targets: ReportTargetItem[];
 }
 
 function getScoreColorClass(score: number): string {
@@ -97,10 +84,8 @@ function getSslBadgeVariant(sslStatus: string): "success" | "warning" | "danger"
   return "danger";
 }
 
-function getControlBadgeVariant(status: string): "success" | "warning" | "CRITICAL" {
-  if (status === "PASS") return "success";
-  if (status === "WARN") return "warning";
-  return "CRITICAL";
+function getControlBadgeVariant(status: string): "warning" | "neutral" {
+  return status === "REVIEW_REQUIRED" ? "warning" : "neutral";
 }
 
 function computeReportPosture(
@@ -111,9 +96,6 @@ function computeReportPosture(
   const hasTargets = posture.count > 0;
   const avgScore = posture.average ?? 0;
   const grade = hasTargets ? getScoreGrade(avgScore) : "—";
-  const defconLevel = hasTargets
-    ? getDefconLevel(avgScore)
-    : { level: "STANDBY", status: "No Recorded Posture", color: "text-slate-300 border-navy-700 bg-navy-900" };
   const validSslCount = posture.validTls;
   const tlsValidPct = posture.validTlsPercent ?? 0;
   const totalVulns = summary?.totalVulnerabilities ?? 0;
@@ -121,7 +103,7 @@ function computeReportPosture(
     totalVulns > 0 && summary
       ? Math.round(((summary.resolvedVulnerabilities ?? 0) / totalVulns) * 100)
       : 0;
-  return { hasTargets, avgScore, grade, defconLevel, validSslCount, tlsValidPct, remediationRate, recordedCount: posture.count };
+  return { hasTargets, avgScore, grade, validSslCount, tlsValidPct, remediationRate, recordedCount: posture.count };
 }
 
 export default function ReportsPage() {
@@ -131,45 +113,11 @@ export default function ReportsPage() {
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
   const [selectedTargetId, setSelectedTargetId] = useState("ALL");
   const [targetsList, setTargetsList] = useState<{ id: string; name: string }[]>([]);
-  const [allTargets, setAllTargets] = useState<ReportTargetItem[]>([]);
   const [activeReportTab, setActiveReportTab] = useState<"dossier" | "frameworks">("dossier");
   const [orgName, setOrgName] = useState(`${BRAND.name} Security Operations`);
-  const [reportDates, setReportDates] = useState({ long: "", iso: "", year: "2026" });
-  const [reportDigest, setReportDigest] = useState<string>("computing...");
   const [reportError, setReportError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!report || !globalThis.crypto?.subtle) {
-      setReportDigest("pending");
-      return;
-    }
-    let cancelled = false;
-    const encoded = new TextEncoder().encode(JSON.stringify(report.summary));
-    globalThis.crypto.subtle
-      .digest("SHA-256", encoded)
-      .then((buf) => {
-        if (cancelled) return;
-        const hex = Array.from(new Uint8Array(buf))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
-        setReportDigest(hex.slice(0, 40));
-      })
-      .catch(() => {
-        if (!cancelled) setReportDigest("unavailable");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [report]);
-
-  useEffect(() => {
-    const now = new Date();
-    setReportDates({
-      long: now.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
-      iso: now.toISOString().split("T")[0],
-      year: String(now.getFullYear()),
-    });
-  }, []);
+  const reportRequest = useRef<AbortController | null>(null);
 
   const fetchTargetsList = async (signal?: AbortSignal) => {
     try {
@@ -180,7 +128,6 @@ export default function ReportsPage() {
         return;
       }
       if (Array.isArray(data)) {
-        setAllTargets(data);
         setTargetsList(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })));
       }
     } catch (err) {
@@ -189,7 +136,12 @@ export default function ReportsPage() {
     }
   };
 
-  const fetchDynamicReport = async (targetId = selectedTargetId, signal?: AbortSignal) => {
+  const fetchDynamicReport = async (targetId = selectedTargetId) => {
+    reportRequest.current?.abort();
+    const controller = new AbortController();
+    reportRequest.current = controller;
+    const signal = controller.signal;
+    setReport(null);
     setReportError(null);
     try {
       setIsLoading(true);
@@ -203,29 +155,35 @@ export default function ReportsPage() {
         return;
       }
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok) {
         setReportError(data?.error || `Failed to load report (HTTP ${res.status}).`);
         return;
       }
-      if (data && !data.error && data.summary) {
+      if (data && !data.error && data.summary && Array.isArray(data.targets)) {
         setReport(data);
+      } else {
+        setReportError("Invalid report response.");
       }
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setReportError("Network error while loading compliance dossier.");
+      if (signal.aborted) return;
+      setReportError("Network error while loading report.");
     } finally {
-      if (!signal?.aborted) setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     const controller = new AbortController();
     fetchTargetsList(controller.signal);
-    fetchDynamicReport(selectedTargetId, controller.signal);
+    fetchDynamicReport(selectedTargetId);
     const saved = localStorage.getItem("veydris_org_name");
     if (saved) setOrgName(saved);
     else if (sessionUser.workspaceName) setOrgName(sessionUser.workspaceName);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      reportRequest.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionUser.workspaceName]);
 
@@ -310,15 +268,11 @@ export default function ReportsPage() {
     window.print();
   };
 
-  const scopedTargets =
-    selectedTargetId === "ALL"
-      ? allTargets
-      : allTargets.filter((t) => t.id === selectedTargetId);
+  const scopedTargets = report?.targets ?? [];
   const {
     hasTargets,
     avgScore,
     grade,
-    defconLevel,
     validSslCount,
     tlsValidPct,
     recordedCount,
@@ -330,7 +284,7 @@ export default function ReportsPage() {
       <div className="no-print">
         <TopHeader
           title="Compliance & Regulatory Reports"
-          description="Audit scorecards, gap analysis, and one-click compliance export engine"
+          description="Stored evidence, selected framework associations and export tools"
           glossaryKey="compliance"
         />
       </div>
@@ -350,21 +304,20 @@ export default function ReportsPage() {
             <div>
               <div className="text-xs font-bold text-slate-500 uppercase tracking-widest">{orgName}</div>
               <h1 className="text-xl font-black text-slate-900 tracking-tight mt-0.5">
-                CISO EXECUTIVE SECURITY AUDIT &amp; RISK DOSSIER
+                WORKSPACE SECURITY RECORD REVIEW
               </h1>
               <p className="text-xs font-semibold text-slate-600">
-                Continuous DAST Testing &bull; Attack Surface Posture &bull; Empirical Telemetry
+                Stored records · Provenance unverified · Not an audit
               </p>
             </div>
             <div className="text-right text-[11px] text-slate-600">
               <p className="font-bold text-slate-900 uppercase">CLASSIFICATION: CONFIDENTIAL</p>
-              <p>Generated: {reportDates.long}</p>
-              <p className="font-mono text-[10px]">Doc Ref: AUD-{BRAND.name.toUpperCase()}-{reportDates.year}-001</p>
+              <p>Generated: {report?.generatedAt ?? "Unavailable"}</p>
             </div>
           </div>
           <div className="mt-3 grid grid-cols-4 gap-2 text-xs border border-slate-300 p-2.5 rounded bg-slate-50">
             <div><span className="font-bold text-slate-800">Overall Grade:</span> {hasTargets ? `Grade ${grade} (${avgScore}/100)` : "Not assessed"}</div>
-            <div><span className="font-bold text-slate-800">Perimeter Scope:</span> {report?.summary?.totalTargets ?? 0} Targets</div>
+            <div><span className="font-bold text-slate-800">Export scope:</span> {report?.summary?.totalTargets ?? 0} Targets</div>
             <div><span className="font-bold text-slate-800">Active Findings:</span> {report?.summary?.activeVulnerabilities ?? 0}</div>
             <div><span className="font-bold text-slate-800">Remediation Rate:</span> {remediationRate}%</div>
           </div>
@@ -374,7 +327,7 @@ export default function ReportsPage() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 no-print">
           <Card>
             <CardContent className="p-4">
-              <span className="text-xs text-slate-400">Total Audited Targets</span>
+              <span className="text-xs text-slate-400">Registered targets</span>
               <div className="text-2xl font-bold text-white mt-1">
                 {report?.summary?.totalTargets ?? "—"}
               </div>
@@ -398,7 +351,7 @@ export default function ReportsPage() {
           </Card>
           <Card>
             <CardContent className="p-4">
-              <span className="text-xs text-slate-400">Remediated / Verified</span>
+              <span className="text-xs text-slate-400">Marked resolved</span>
               <div className="text-2xl font-bold text-emerald-400 mt-1">
                 {report?.summary?.resolvedVulnerabilities ?? "—"}
               </div>
@@ -412,10 +365,10 @@ export default function ReportsPage() {
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-brand-400" />
-                <h3 className="text-base font-bold text-white">Audit Dossier &amp; Compliance Center</h3>
+                <h3 className="text-base font-bold text-white">Evidence review &amp; exports</h3>
               </div>
               <p className="text-xs text-slate-400">
-                Generate formal compliance documentation with live verified findings and CVSS telemetry directly from persistent workspace storage.
+                Review stored findings and export selected framework associations. Manual, historical and imported records are not independently verified.
               </p>
             </div>
 
@@ -526,17 +479,17 @@ export default function ReportsPage() {
         {/* Loading State */}
         {isLoading && (
           <div className="text-center py-12 text-slate-300 text-sm">
-            Evaluating compliance controls against live workspace database...
+            Mapping stored records to review topics...
           </div>
         )}
 
         {!isLoading && report && report.summary.totalTargets === 0 && (
           <div className="no-print p-4 rounded-xl border border-navy-800 bg-navy-900/70 text-xs text-slate-300">
-            No monitored targets registered yet in this workspace. Register your first target in Targets &amp; ASM to populate target inventory metrics alongside compliance baselines.
+            No registered targets in this scope. No control assessment has been performed.
           </div>
         )}
 
-        {!isLoading && activeReportTab === "dossier" && (
+        {!isLoading && report && !reportError && activeReportTab === "dossier" && (
           /* CISO Executive Audit Dossier Mode */
           <div className="space-y-6">
             {/* Executive Posture Assessment Banner */}
@@ -550,14 +503,14 @@ export default function ReportsPage() {
                       </span>
                       <span className="text-xs text-slate-500">&bull;</span>
                       <span className="text-xs font-mono text-slate-400">
-                        Board &amp; Audit Committee Dossier
+                        Workspace record summary
                       </span>
                     </div>
                     <h2 className="text-xl font-bold text-white leading-snug">
-                      Perimeter Risk Governance &amp; Threat Posture Assessment
+                      Recorded security posture
                     </h2>
                     <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
-                      This formal security dossier consolidates continuous empirical dynamic application security testing (DAST), automated perimeter reconnaissance, and zero-day exposure monitoring across all production targets.
+                      This summary describes stored records, not current verified security conditions. Historical evidence provenance is unresolved.
                     </p>
                   </div>
 
@@ -568,7 +521,7 @@ export default function ReportsPage() {
                         {grade}
                       </div>
                       <div className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">
-                        Security Grade
+                        Stored grade
                       </div>
                     </div>
                     <div className="h-10 w-px bg-navy-800 hidden sm:block" />
@@ -577,11 +530,9 @@ export default function ReportsPage() {
                         <span className={hasTargets ? "text-emerald-400" : "text-slate-300"}>
                           {hasTargets ? avgScore : "—"}
                         </span>
-                        <span className="text-slate-400">/ 100 Posture Index</span>
+                        <span className="text-slate-400">/ 100 stored score</span>
                       </div>
-                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${defconLevel.color}`}>
-                        {defconLevel.level}: {defconLevel.status}
-                      </span>
+                      <span className="text-xs text-slate-400">Provenance unverified</span>
                     </div>
                   </div>
                 </div>
@@ -593,7 +544,7 @@ export default function ReportsPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Award className="w-4 h-4 text-brand-400" />
-                  CISO Executive Summary &amp; Risk Posture Narrative
+                  Recorded findings summary
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-6 space-y-4 text-xs text-slate-300 leading-relaxed">
@@ -618,16 +569,16 @@ export default function ReportsPage() {
                       {report?.summary?.activeVulnerabilities === 0 ? "0 Active" : `${report?.summary?.activeVulnerabilities ?? 0} Require Triage`}
                     </div>
                     <span className="text-[10px] text-slate-500">
-                      {report?.summary?.activeVulnerabilities === 0 ? "No unresolved findings in scope" : "Open security findings tracked"}
+                      {report?.summary?.activeVulnerabilities === 0 ? "No active records in export" : "Open security findings tracked"}
                     </span>
                   </div>
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
-                    <span className="text-slate-400 font-medium">Remediation Velocity</span>
+                    <span className="text-slate-400 font-medium">Recorded resolution</span>
                     <div className="text-lg font-bold text-emerald-400">{remediationRate}% Resolved</div>
                     <span className="text-[10px] text-slate-500">Based on recorded finding status</span>
                   </div>
                   <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
-                    <span className="text-slate-400 font-medium">Perimeter Resilience</span>
+                    <span className="text-slate-400 font-medium">Recorded TLS status</span>
                     <div className={`text-lg font-bold ${tlsValidPct === 100 || scopedTargets.length === 0 ? "text-blue-400" : "text-amber-400"}`}>
                       {!hasTargets ? "Not assessed" : `${tlsValidPct}% TLS Valid`}
                     </div>
@@ -645,18 +596,18 @@ export default function ReportsPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Code2 className="w-4 h-4 text-brand-400" />
-                    Sonar SAST &amp; Clean Code Quality Governance
+                    Recorded code analysis
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="p-6 space-y-4">
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Static Application Security Testing (SAST) and Clean as You Code audits were conducted across monitored codebases. Overall Quality Gate pass rate stands at <strong>{report.codeQuality.qualityGatePassRate}%</strong> across <strong>{report.codeQuality.totalAudits} audits</strong> covering <strong>{report.codeQuality.totalLinesOfCode} lines of code</strong>.
+                    Stored code analyses report a quality gate pass rate of <strong>{report.codeQuality.qualityGatePassRate ?? "—"}%</strong> across <strong>{report.codeQuality.totalAudits} analyses</strong> covering <strong>{report.codeQuality.totalLinesOfCode} lines of code</strong>.
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                     <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
                       <span className="text-slate-400 text-xs">Quality Gate Pass Rate</span>
-                      <div className={`text-lg font-bold font-mono ${report.codeQuality.qualityGatePassRate >= 80 ? "text-emerald-400" : "text-amber-400"}`}>
-                        {report.codeQuality.qualityGatePassRate}%
+                      <div className={`text-lg font-bold font-mono ${(report.codeQuality.qualityGatePassRate ?? 0) >= 80 ? "text-emerald-400" : "text-amber-400"}`}>
+                        {report.codeQuality.qualityGatePassRate ?? "—"}%
                       </div>
                       <span className="text-[10px] text-slate-500">{report.codeQuality.passedGates} Passed / {report.codeQuality.failedGates} Failed</span>
                     </div>
@@ -666,7 +617,7 @@ export default function ReportsPage() {
                       <div className="text-lg font-bold text-white font-mono">
                         {report.codeQuality.totalLinesOfCode}
                       </div>
-                      <span className="text-[10px] text-slate-500">Across verified repositories</span>
+                      <span className="text-[10px] text-slate-500">Across recorded analyses</span>
                     </div>
 
                     <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
@@ -678,11 +629,11 @@ export default function ReportsPage() {
                     </div>
 
                     <div className="p-3 rounded-lg bg-navy-950 border border-navy-800 space-y-1">
-                      <span className="text-slate-400 text-xs">Clean Code Standard</span>
+                      <span className="text-slate-400 text-xs">Recorded analyses</span>
                       <div className="text-lg font-bold text-emerald-400 font-mono">
-                        Active
+                        {report.codeQuality.totalAudits}
                       </div>
-                      <span className="text-[10px] text-slate-500">SonarQube / SAST aligned</span>
+                      <span className="text-[10px] text-slate-500">Provenance not independently verified</span>
                     </div>
                   </div>
                 </CardContent>
@@ -698,7 +649,7 @@ export default function ReportsPage() {
                     Monitored Attack Surface Inventory
                   </CardTitle>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Live endpoint perimeter health, SSL status, and target posture scores.
+                    Stored target status and scores; not verified current health.
                   </p>
                 </div>
                 <Badge variant="neutral">{scopedTargets.length} Endpoints in Scope</Badge>
@@ -712,7 +663,7 @@ export default function ReportsPage() {
                       <th className="py-3 px-5">Security Posture</th>
                       <th className="py-3 px-5">SSL / TLS Health</th>
                       <th className="py-3 px-5">Active Findings</th>
-                      <th className="py-3 px-5 text-right">Audit Status</th>
+                      <th className="py-3 px-5 text-right">Record status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-navy-800">
@@ -744,10 +695,10 @@ export default function ReportsPage() {
                           </Badge>
                         </td>
                         <td className="py-3.5 px-5 font-semibold text-white">
-                          {target._count?.vulnerabilities || 0} findings
+                          {target.vulnerabilities.length} records
                         </td>
                         <td className="py-3.5 px-5 text-right font-medium text-emerald-400">
-                          Active Monitoring
+                          Recorded inventory
                         </td>
                       </tr>
                     ))}
@@ -761,7 +712,7 @@ export default function ReportsPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Shield className="w-4 h-4 text-emerald-400" />
-                  Regulatory Framework Alignment Rollup
+                  Framework review associations
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-5">
@@ -773,90 +724,26 @@ export default function ReportsPage() {
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-white text-xs">{fw.name}</span>
-                        <span
-                          className={`font-bold text-xs ${
-                            fw.complianceScore >= 80 ? "text-emerald-400" : "text-amber-400"
-                          }`}
-                        >
-                          {fw.complianceScore}%
-                        </span>
                       </div>
-                      <div className="w-full bg-navy-900 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className="bg-brand-500 h-full rounded-full"
-                          style={{ width: `${fw.complianceScore}%` }}
-                        />
-                      </div>
-                      <div className="text-[11px] text-slate-400 flex items-center justify-between">
-                        <span>{fw.passingControls}/{fw.totalControls} Controls</span>
-                        <span className={fw.complianceScore >= 80 ? "text-emerald-400 font-medium" : "text-amber-400 font-medium"}>
-                          {fw.complianceScore >= 80 ? "Audit Compliant" : "Action Required"}
-                        </span>
-                      </div>
+                      <p className="text-xs text-amber-300">{fw.reviewRequiredCount} to review</p>
+                      <p className="text-xs text-slate-400">{fw.notAssessedCount} not assessed · {fw.totalControls} selected topics</p>
                     </div>
                   ))}
                 </div>
               </CardContent>
             </Card>
 
-            {/* Executive Sign-Off & Attestation Block */}
-            <Card className="border-navy-700 bg-navy-900/90">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-white">
-                  <UserCheck className="w-4 h-4 text-brand-400" />
-                  Executive Audit Sign-Off &amp; Formal Attestation
-                </CardTitle>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Formal sign-off blocks required for external auditor submission and SOC 2 / ISO 27001 auditor dossiers.
-                </p>
-              </CardHeader>
-              <CardContent className="p-6 space-y-6">
-                <div className="p-4 rounded-lg bg-navy-950 border border-navy-800 text-xs text-slate-300 leading-relaxed italic">
-                  &quot;I hereby attest that the risk metrics, dynamic application tests, and vulnerability disclosures documented within this CISO Executive Dossier reflect live empirical observations from the {BRAND.name} security testing suite. Deficiencies have been evaluated against OWASP Top 10 and applicable compliance frameworks.&quot;
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-2">
-                  <div className="space-y-3">
-                    <div className="border-b border-navy-700 pb-2">
-                      <div className="font-semibold text-white text-xs">Chief Information Security Officer</div>
-                      <div className="text-[11px] text-slate-400 mt-1">Signature: __________________________</div>
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-500">
-                      Date: {reportDates.iso}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="border-b border-navy-700 pb-2">
-                      <div className="font-semibold text-white text-xs">Lead Application Security Assessor</div>
-                      <div className="text-[11px] text-slate-400 mt-1">Signature: __________________________</div>
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-500">
-                      Date: {reportDates.iso}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="border-b border-navy-700 pb-2">
-                      <div className="font-semibold text-white text-xs">Governance &amp; Risk Compliance Officer</div>
-                      <div className="text-[11px] text-slate-400 mt-1">Signature: __________________________</div>
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-500">
-                      Date: {reportDates.iso}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-navy-800 flex items-center justify-between text-[11px] font-mono text-slate-500 flex-wrap gap-2">
-                  <span>Cryptographic Integrity Hash: SHA256: {reportDigest}</span>
-                  <span>Autonomous Engine: {BRAND.name} Enterprise DAST</span>
-                </div>
+            <Card>
+              <CardHeader><CardTitle>Evidence limitations</CardTitle></CardHeader>
+              <CardContent className="text-sm text-slate-300 space-y-2">
+                <p>These records do not establish compliance, control effectiveness, remediation verification or current target security. No audit or attestation has been performed.</p>
+                <p>Export limits: 500 targets, 2,000 findings per target, 1,000 code analyses. Results may be incomplete.</p>
               </CardContent>
             </Card>
           </div>
         )}
 
-        {!isLoading && activeReportTab !== "dossier" && (
+        {!isLoading && report && !reportError && activeReportTab !== "dossier" && (
           /* Regulatory Frameworks Detailed Tables View */
           <div className="space-y-6">
             {report?.frameworks.map((framework) => (
@@ -866,20 +753,7 @@ export default function ReportsPage() {
                     <CardTitle>{framework.name}</CardTitle>
                     <p className="text-xs text-slate-400 mt-0.5">{framework.description}</p>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-slate-400">
-                      Passing {framework.passingControls}/{framework.totalControls} Controls
-                    </span>
-                    <div
-                      className={`text-lg font-bold px-3 py-1 rounded-lg border ${
-                        framework.complianceScore >= 80
-                          ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
-                          : "text-amber-400 bg-amber-500/10 border-amber-500/20"
-                      }`}
-                    >
-                      {framework.complianceScore}%
-                    </div>
-                  </div>
+                  <p className="text-xs text-slate-300">{framework.reviewRequiredCount} to review · {framework.notAssessedCount} not assessed</p>
                 </CardHeader>
                 <CardContent className="p-0 overflow-x-auto">
                   <table className="w-full text-left text-xs text-slate-300">
@@ -887,8 +761,8 @@ export default function ReportsPage() {
                       <tr>
                         <th className="py-3 px-5">Control ID</th>
                         <th className="py-3 px-5">Requirement &amp; Control Name</th>
-                        <th className="py-3 px-5">Live Audit Status</th>
-                        <th className="py-3 px-5">Dynamic Evidence from Database</th>
+                        <th className="py-3 px-5">Live Record status</th>
+                        <th className="py-3 px-5">Recorded review signal</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-navy-800">
@@ -902,7 +776,7 @@ export default function ReportsPage() {
                           </td>
                           <td className="py-3.5 px-5">
                             <Badge variant={getControlBadgeVariant(ctrl.status)}>
-                              {ctrl.status}
+                              {ctrl.status === "REVIEW_REQUIRED" ? "Review required" : "Not assessed"}
                             </Badge>
                           </td>
                           <td className="py-3.5 px-5 text-slate-400 font-mono text-[11px]">

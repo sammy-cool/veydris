@@ -234,7 +234,7 @@ export async function GET() {
       "/api/reports": {
         get: {
           summary: "Export Executive & Compliance Reports",
-          description: "Generates real-time compliance dossiers in JSON, CSV, print-ready HTML, or standard OASIS SARIF v2.1.0 across OWASP Top 10, SOC 2, ISO 27001, PCI-DSS v4.0, and HIPAA Security Rule (45 CFR §164.312).",
+          description: "Exports stored records and selected review associations in JSON, CSV and HTML; SARIF exports unverified finding records. Scores are null, not compliance verdicts. OWASP 2021 and PCI DSS v4.0 mappings are legacy.",
           tags: ["Compliance & Reports"],
           parameters: [
             {
@@ -388,7 +388,7 @@ export async function GET() {
         post: { summary: "Verify Fix Live & Auto-Resolve", description: "Re-probes live HTTP/DNS endpoints or latest SAST audit to confirm remediation and mark RESOLVED.", tags: ["Vulnerability Management"], responses: { "200": { description: "Verification outcome and updated score" }, "404": { description: "Finding not found" } } },
       },
       "/api/compliance": {
-        get: { summary: "Evaluate Compliance Frameworks", description: "Evaluates workspace findings dynamically against SOC 2 Type II, ISO/IEC 27001, PCI-DSS v4.0, and HIPAA controls.", tags: ["Compliance & Reports"], responses: { "200": { description: "Framework readiness and control matrix" } } },
+        get: { summary: "Evaluate Compliance Frameworks", description: "Maps up to 5000 stored workspace findings to selected review topics. REVIEW_REQUIRED indicates a matching active record; NOT_ASSESSED indicates no matching record. Readiness is null; no control assessment is performed.", tags: ["Compliance & Reports"], responses: { "200": { description: "Selected control review associations" } } },
       },
       "/api/stats": {
         get: { summary: "Executive Posture Telemetry", description: "Aggregates target counts, open severities, posture timeline trends, recent scans, and code quality KPIs.", tags: ["System"], responses: { "200": { description: "Dashboard metrics snapshot" } } },

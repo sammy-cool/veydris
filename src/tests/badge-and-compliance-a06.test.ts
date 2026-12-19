@@ -32,7 +32,7 @@ describe("Dynamic Security Posture SVG Badge & OWASP A06 Compliance", () => {
     expect(svg).toContain("No Targets");
   });
 
-  it("dynamically marks OWASP A06 as FAIL when an active CVE/SBOM vulnerability exists", async () => {
+  it("marks legacy OWASP A06 for review when an active CVE/SBOM vulnerability exists", async () => {
     const target = await prisma.target.create({
       data: {
         name: "A06 Badge Test Target",
@@ -72,7 +72,8 @@ describe("Dynamic Security Posture SVG Badge & OWASP A06 Compliance", () => {
     const data = await res.json();
     const owasp = data.frameworks.find((fw: { id: string }) => fw.id === "owasp");
     const a06 = owasp.controls.find((c: { id: string }) => c.id === "A06");
-    expect(a06.status).toBe("FAIL");
+    expect(a06.status).toBe("REVIEW_REQUIRED");
+    expect(owasp.complianceScore).toBeNull();
     expect(a06.note).toContain("SBOM / SCA");
 
     await prisma.target.delete({ where: { id: target.id } });

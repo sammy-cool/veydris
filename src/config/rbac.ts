@@ -43,7 +43,7 @@ export const ROLE_CAPABILITIES: Record<RbacRole, RoleCapabilitySpec> = {
     permissions: [
       "View Security Overview & Attack Surface Topology",
       "Inspect vulnerabilities, scan telemetry & audit logs",
-      "View Compliance Readiness (SOC 2, ISO, PCI, HIPAA)",
+      "View Compliance Review (SOC 2, ISO, PCI, HIPAA)",
       "Export CSV, SARIF & HTML Compliance Dossiers",
     ],
     badgeClasses: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",

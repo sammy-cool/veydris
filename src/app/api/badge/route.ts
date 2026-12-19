@@ -3,7 +3,6 @@ import { findTargetScores } from "@/lib/repositories/targetRepository";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { BRAND } from "@/config/brand";
 import { AUTH_CONSTANTS } from "@/constants";
-import { getScoreGrade } from "@/lib/domain/calculator";
 
 function escapeXml(input: string): string {
   return input
@@ -12,20 +11,6 @@ function escapeXml(input: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-function getBadgeColor(score: number): string {
-  if (score >= 90) return "#10b981"; // emerald-500
-  if (score >= 80) return "#3b82f6"; // blue-500
-  if (score >= 70) return "#f59e0b"; // amber-500
-  return "#ef4444"; // red-500
-}
-
-function getDefconTag(score: number): string {
-  if (score >= 90) return "DEFCON 5";
-  if (score >= 75) return "DEFCON 4";
-  if (score >= 60) return "DEFCON 3";
-  return "DEFCON 2";
 }
 
 function renderSvgBadge(label: string, message: string, color: string): string {
@@ -96,13 +81,7 @@ export async function GET(req: Request) {
         },
       });
     }
-    const avgScore = summary.average;
-    const grade = getScoreGrade(avgScore);
-    const defcon = getDefconTag(avgScore);
-    const color = getBadgeColor(avgScore);
-    const message = `${grade} (${avgScore}/100) · ${defcon}`;
-
-    const svg = renderSvgBadge(customLabel, message, color);
+    const svg = renderSvgBadge(customLabel, "Recorded posture unverified", "#64748b");
 
     return new Response(svg, {
       headers: {

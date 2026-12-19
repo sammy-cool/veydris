@@ -62,7 +62,7 @@ export const SECURITY_GLOSSARY = {
   },
   compliance: {
     term: "Multi-Framework Compliance & SARIF",
-    shortDesc: "Maps active vulnerabilities and controls to OWASP Top 10, SOC 2, ISO 27001, PCI-DSS v4.0, and HIPAA.",
+    shortDesc: "Maps stored finding records to selected review topics (legacy OWASP 2021 and PCI DSS v4.0, SOC 2, ISO 27001 and HIPAA).",
     whyItMatters: "Exports JSON, CSV, printable HTML, and SARIF for review. Finding mappings do not establish regulatory compliance or certification.",
   },
   defcon: {
