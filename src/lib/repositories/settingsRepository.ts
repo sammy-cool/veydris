@@ -144,16 +144,18 @@ export async function getOrCreateWebhookConfig(
 }
 
 export async function upsertWebhookConfigAtomic(params: {
-  workspaceId?: string;
+  workspaceId: string;
   trimmedUrl: string | undefined;
-  enabled: boolean;
-  notifyOnCritical: boolean;
-  notifyOnHigh: boolean;
+  enabled?: boolean;
+  notifyOnCritical?: boolean;
+  notifyOnHigh?: boolean;
 }) {
-  const { trimmedUrl, enabled, notifyOnCritical, notifyOnHigh } = params;
-  const workspaceId = params.workspaceId || AUTH_CONSTANTS.DEFAULT_WORKSPACE_ID;
+  const { trimmedUrl, workspaceId } = params;
   return prisma.$transaction(async (tx) => {
     const current = await tx.webhookConfig.findFirst({ where: { workspaceId } });
+    const enabled = params.enabled ?? current?.enabled ?? false;
+    const notifyOnCritical = params.notifyOnCritical ?? current?.notifyOnCritical ?? true;
+    const notifyOnHigh = params.notifyOnHigh ?? current?.notifyOnHigh ?? true;
     const effectiveUrl = trimmedUrl !== undefined ? trimmedUrl : (current?.url ?? "");
 
     if (enabled && !effectiveUrl) {

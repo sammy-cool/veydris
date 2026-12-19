@@ -237,7 +237,7 @@ src/
 │   ├── repositories/     # Clean Architecture Prisma data-access & score recalculation repositories
 │   ├── reports/          # Multi-framework compliance dossiers (SARIF, HTML, Markdown)
 │   ├── scanner/          # DAST crawler, Nuclei YAML, OWASP, TLS, SSRF OAST, CORS PoC, CycloneDX SBOM
-│   ├── scheduler/        # Webhook retry daemon & log retention pruner (scheduled scans paused)
+│   ├── scheduler/        # Log retention pruner (scheduled scans and webhook retries paused)
 │   ├── security/         # SQLite persistent sliding-window rate limiter & SSRF firewall
 │   ├── sonar/            # AST-based SAST code analyzer & Secret Leak Scanner (CWE-798)
 │   └── stress/           # SRE Chaos Engine, L7 DDoS vectors, Error Budget Burn, Canary A/B
@@ -269,3 +269,5 @@ MIT © [sammy-cool](https://github.com/sammy-cool)
 Registering a target saves metadata only; it does not perform network probes or verify ownership. New targets are `Unassessed` (stored score 0 is a compatibility placeholder). Direct health refresh is paused pending verified target authorization and network isolation. See [release assurance](docs/RELEASE-ASSURANCE.md) for remaining evidence and network boundaries.
 
 **Scan simulation evidence:** `mockMode: true` records sample-only history (`SIMULATED`), returns `sampleFindings` separately from `findings`, and does not update stored vulnerabilities, TLS state, assessment time or posture. It does not dispatch a scan webhook. Existing and seeded records may contain historical or demonstration evidence; do not treat them as measured-only security assessments.
+
+**Outbound alert webhooks:** Saved endpoint preferences are retained, but alert delivery, test pings and retries are paused pending verified destination authorization and network isolation. Settings offer a local sample payload preview, not a delivery test.

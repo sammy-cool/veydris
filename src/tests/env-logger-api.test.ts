@@ -12,7 +12,6 @@ import { parseNucleiStyleTemplate } from "@/lib/scanner/customRulesEngine";
 import { isPrivateOrReservedIp, validateSsrfTarget } from "@/lib/security/ssrfValidator";
 import { createSignedSessionToken, verifySignedSessionToken } from "@/lib/auth/sessionToken";
 import { safeScannerFetch } from "@/lib/scanner/safeFetch";
-import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { verifyTotpToken } from "@/lib/auth/totp";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { enumerateSubdomains } from "@/lib/scanner/subdomainEnumerator";
@@ -227,14 +226,6 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
   it("blocks SSRF destinations in safeScannerFetch before issuing network requests", async () => {
     await expect(safeScannerFetch("https://127.0.0.1/secret")).rejects.toThrow(/SSRF Security Violation/);
     await expect(safeScannerFetch("https://169.254.169.254/latest/meta-data/")).rejects.toThrow(/SSRF Security Violation/);
-  });
-
-  it("dead-letters SSRF-blocked webhook DLQ items on processRetries", async () => {
-    const item = WebhookDlqManager.enqueue("https://127.0.0.1/webhook", { event: "test" }, "init");
-    item.nextRetryAt = Date.now() - 1000;
-    const result = await WebhookDlqManager.processRetries();
-    expect(result.deadLettered).toBeGreaterThanOrEqual(1);
-    expect(item.status).toBe("DEAD_LETTER");
   });
 
   it("rejects multi-byte UTF-8 TOTP tokens and short secrets without throwing", () => {

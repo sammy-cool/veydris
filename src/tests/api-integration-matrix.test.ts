@@ -217,15 +217,5 @@ describe("API Route Integration, RBAC, Validation & Security Matrix", () => {
     expect(generateTotpUri("sec@veydris.test", secret)).toContain("issuer=Veydris");
   });
 
-  it("verifies Webhook DLQ globalThis sharing in NODE_ENV=production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.resetModules();
-    const mod1 = await import("@/lib/notifications/webhookDlq");
-    const g = globalThis as unknown as { __veydris_webhook_dlq?: Map<string, unknown> };
-    expect(g.__veydris_webhook_dlq).toBeDefined();
-    const item = mod1.WebhookDlqManager.enqueue("https://hooks.example.com/dlq", { event: "TEST" }, "timeout");
-    expect(g.__veydris_webhook_dlq!.size).toBeGreaterThan(0);
-    g.__veydris_webhook_dlq!.delete(item.id);
-    vi.unstubAllEnvs();
-  });
+
 });

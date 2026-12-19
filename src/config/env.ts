@@ -93,11 +93,11 @@ export const ENV_MANIFEST: readonly EnvManifestEntry[] = [
     tier: "optional",
     purpose: "Allow self-service Workspace signup in prod ('true' SaaS / 'false' invite-only)",
   },
-  // Optional: signs outbound Slack/custom alert webhooks (`X-Veydris-Signature`); not needed unless verifying HMAC
+  // Reserved for future outbound signing; delivery is paused.
   {
     key: "WEBHOOK_SECRET",
     tier: "optional",
-    purpose: "HMAC-SHA256 signing secret for outbound alert webhooks (Optional)",
+    purpose: "Reserved outbound signing secret (delivery paused)",
   },
   // Optional: concurrency guard for 512 MiB pods (defaults cleanly to 2)
   {

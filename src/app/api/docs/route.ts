@@ -426,8 +426,8 @@ export async function GET() {
         delete: { summary: "Remove Workspace Member", description: "Deletes a non-last-admin user by ?id= (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Member deleted" } } },
       },
       "/api/settings/webhook": {
-        get: { summary: "Get Alert Webhook Configuration", description: "Returns configured Slack, Discord, or custom alert webhook settings (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook config" } } },
-        post: { summary: "Save Alert Webhook Configuration", description: "Validates SSRF policy and saves alert notification routing (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook config saved" } } },
+        get: { summary: "Get Alert Webhook Configuration", description: "Returns redacted saved preferences and effective paused state (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook config" } } },
+        post: { summary: "Save Alert Webhook Configuration", description: "Stores HTTPS endpoint metadata and preferences without DNS or delivery (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook config saved" } } },
       },
       "/api/settings/sonar": {
         get: { summary: "Get SonarQube Integration Settings", description: "Returns SonarQube URL and secret presence metadata (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Sonar config" } } },
@@ -435,7 +435,7 @@ export async function GET() {
         put: { summary: "Test SonarQube Connectivity", description: "Probes configured or submitted SonarQube endpoint for API health (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Connectivity probe result" } } },
       },
       "/api/webhook/test": {
-        post: { summary: "Send Test Alert Webhook Ping", description: "Dispatches a test alert payload to validate Slack/Discord/HTTP webhook delivery (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Webhook test ping outcome" } } },
+        post: { summary: "Test Alert Webhook (Paused)", description: "No network delivery or settings mutation (ADMIN).", tags: ["Settings & Administration"], responses: { "409": { description: "Delivery paused" } } },
       },
       "/api/backup": {
         get: { summary: "Export Workspace Records", description: "Bounded JSON snapshot of stored records with an unkeyed SHA-256 checksum, not a complete database backup or signature (ADMIN).", tags: ["Settings & Administration"], responses: { "200": { description: "Record snapshot" }, "413": { description: "Snapshot too large" } } },

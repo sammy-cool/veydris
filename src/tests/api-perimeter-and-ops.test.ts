@@ -103,7 +103,7 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
     expect(delRes.status).toBe(200);
   });
 
-  it("blocks SSRF webhook URLs and persists valid webhook settings on /api/settings/webhook", async () => {
+  it("rejects invalid webhook metadata and stores redacted paused preferences on /api/settings/webhook", async () => {
     const adminToken = await createSignedSessionToken({ email: "admin@veydris.test", role: "ADMIN" });
 
     const getRes = await webhookGet(
@@ -135,6 +135,12 @@ describe("Comprehensive API Perimeter, Operations & Integration Suite", () => {
       })
     );
     expect(validRes.status).toBe(200);
+    const saved = await validRes.json();
+    expect(saved).toMatchObject({ configuredEnabled: true, enabled: false, hasUrl: true, deliveryAvailable: false, notifyOnHigh: false });
+    expect(saved).not.toHaveProperty("url");
+    const readBack = await webhookGet(new Request("http://localhost/api/settings/webhook", { headers: { Cookie: `veydris_session=${adminToken}` } }));
+    expect(await readBack.json()).toMatchObject({ configuredEnabled: true, enabled: false, hasUrl: true });
+    expect(readBack.headers.get("Cache-Control")).toBe("no-store");
   });
 
   it("handles full Target CRUD, 409 duplicate check, paused health refresh & deletion on /api/targets", async () => {

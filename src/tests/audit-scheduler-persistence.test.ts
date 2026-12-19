@@ -64,23 +64,12 @@ describe("Phase 3: Architecture, Persistence & Audit Governance", () => {
     expect(found?.targetName).toBe("Test Perimeter API");
   });
 
-  it("should manage scheduler daemon lifecycle with singleton semantics", () => {
+  it("does not start a scheduler while scans and retries are paused", () => {
     stopSchedulerDaemon();
+    expect(startSchedulerDaemon(10000).started).toBe(false);
+    expect(startSchedulerDaemon(10000).started).toBe(false);
     expect(isSchedulerDaemonRunning()).toBe(false);
-
-    const firstStart = startSchedulerDaemon(10000);
-    expect(firstStart.started).toBe(true);
-    expect(isSchedulerDaemonRunning()).toBe(true);
-
-    // Second start attempt should return started: false
-    const secondStart = startSchedulerDaemon(10000);
-    expect(secondStart.started).toBe(false);
-    expect(isSchedulerDaemonRunning()).toBe(true);
-
-    // Stop daemon
-    const stopped = stopSchedulerDaemon();
-    expect(stopped).toBe(true);
-    expect(isSchedulerDaemonRunning()).toBe(false);
+    expect(stopSchedulerDaemon()).toBe(false);
   });
 
   it("should safely prune historical scan logs and audit logs without regression", async () => {

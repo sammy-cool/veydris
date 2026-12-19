@@ -34,6 +34,7 @@ import { CustomSecurityRule } from "@/lib/scanner/customRulesDefaults";
 import { copyTextToClipboard } from "@/lib/utils";
 import { isAdminRole, isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { parseWebhookEndpoint, previewWebhookPayload, webhookProvider } from "@/lib/notifications/webhookPolicy";
 import { MAX_BACKUP_BYTES, inspectBackupSnapshot } from "@/lib/backup/snapshotIntegrity";
 
 type RbacRole = "ADMIN" | "OPERATOR" | "AUDITOR";
@@ -604,7 +605,6 @@ export default function SettingsPage() {
   const [inspectionResult, setInspectionResult] = useState<string | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [testingWebhook, setTestingWebhook] = useState(false);
   const [webhookResult, setWebhookResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
@@ -629,7 +629,8 @@ export default function SettingsPage() {
   const [isSavedOrg, setIsSavedOrg] = useState(false);
 
   const [webhookUrl, setWebhookUrl] = useState("");
-  const [webhookEnabled, setWebhookEnabled] = useState(true);
+  const [webhookEnabled, setWebhookEnabled] = useState(false);
+  const [savedWebhook, setSavedWebhook] = useState<{ hasUrl: boolean; provider: ReturnType<typeof webhookProvider> | null }>({ hasUrl: false, provider: null });
   const [savingWebhook, setSavingWebhook] = useState(false);
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const scheduleResetTimer = (cb: () => void, ms: number) => {
@@ -934,12 +935,8 @@ export default function SettingsPage() {
         setSettingsError(data?.error || `Failed to load webhook settings (HTTP ${res.status}).`);
         return;
       }
-      if (typeof data?.url === "string") {
-        setWebhookUrl(data.url);
-      }
-      if (typeof data?.enabled === "boolean") {
-        setWebhookEnabled(data.enabled);
-      }
+      setSavedWebhook({ hasUrl: data?.hasUrl === true, provider: data?.provider ?? null });
+      setWebhookEnabled(data?.configuredEnabled === true);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setSettingsError("Network error while loading webhook settings.");
@@ -1284,7 +1281,7 @@ export default function SettingsPage() {
     }
   };
 
-  const handleSaveWebhook = async (enabledOverride?: boolean) => {
+  const handleSaveWebhook = async (enabledOverride?: boolean, urlOverride?: string) => {
     const nextEnabled = typeof enabledOverride === "boolean" ? enabledOverride : webhookEnabled;
     setSavingWebhook(true);
     setWebhookResult(null);
@@ -1292,7 +1289,7 @@ export default function SettingsPage() {
       const res = await fetch("/api/settings/webhook", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: webhookUrl, enabled: nextEnabled }),
+        body: JSON.stringify({ url: urlOverride ?? (webhookUrl.trim() || undefined), enabled: nextEnabled }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -1302,13 +1299,10 @@ export default function SettingsPage() {
         });
         return;
       }
-      setWebhookEnabled(nextEnabled);
-      setWebhookResult({
-        success: true,
-        message: nextEnabled
-          ? "Webhook endpoint saved and alerting enabled."
-          : "Webhook notifications paused (disabled).",
-      });
+      setWebhookEnabled(data?.configuredEnabled === true);
+      setSavedWebhook({ hasUrl: data?.hasUrl === true, provider: data?.provider ?? null });
+      setWebhookUrl("");
+      setWebhookResult({ success: true, message: "Preference saved. Delivery remains paused." });
       scheduleResetTimer(() => setWebhookResult(null), 5000);
     } catch (err: unknown) {
       setWebhookResult({
@@ -1317,49 +1311,6 @@ export default function SettingsPage() {
       });
     } finally {
       setSavingWebhook(false);
-    }
-  };
-
-  const handleTestWebhook = async () => {
-    setTestingWebhook(true);
-    setWebhookResult(null);
-    try {
-      const saveRes = await fetch("/api/settings/webhook", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: webhookUrl, enabled: true }),
-      });
-      if (!saveRes.ok) {
-        const saveErr = await saveRes.json().catch(() => null);
-        setWebhookResult({
-          success: false,
-          message: saveErr?.error || `Failed to save webhook (HTTP ${saveRes.status}).`,
-        });
-        return;
-      }
-      setWebhookEnabled(true);
-
-      const res = await fetch("/api/webhook/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: webhookUrl }),
-      });
-      const data = await res.json().catch(() => null);
-      setWebhookResult({
-        success: Boolean(res.ok && data?.success),
-        message:
-          data?.message ||
-          data?.error ||
-          (res.ok ? "Webhook test complete" : `Webhook test failed (HTTP ${res.status}).`),
-      });
-    } catch (err: unknown) {
-      setWebhookResult({
-        success: false,
-        message: `Network error: ${err instanceof Error ? err.message : "Unknown error"}`,
-      });
-    } finally {
-      setTestingWebhook(false);
-      scheduleResetTimer(() => setWebhookResult(null), 6000);
     }
   };
 
@@ -1620,12 +1571,12 @@ export default function SettingsPage() {
             webhookUrl={webhookUrl}
             webhookEnabled={webhookEnabled}
             savingWebhook={savingWebhook}
-            testingWebhook={testingWebhook}
+            savedWebhook={savedWebhook}
             webhookResult={webhookResult}
             onUrlChange={setWebhookUrl}
             onToggleEnabled={() => handleSaveWebhook(!webhookEnabled)}
             onSave={() => handleSaveWebhook()}
-            onTest={handleTestWebhook}
+            onClear={() => handleSaveWebhook(false, "")}
           />
         )}
 
@@ -2148,23 +2099,25 @@ function WebhookSettingsCard({
   webhookUrl,
   webhookEnabled,
   savingWebhook,
-  testingWebhook,
+  savedWebhook,
   webhookResult,
   onUrlChange,
   onToggleEnabled,
   onSave,
-  onTest,
+  onClear,
 }: {
   webhookUrl: string;
   webhookEnabled: boolean;
   savingWebhook: boolean;
-  testingWebhook: boolean;
+  savedWebhook: { hasUrl: boolean; provider: ReturnType<typeof webhookProvider> | null };
   webhookResult: { success: boolean; message: string } | null;
   onUrlChange: (url: string) => void;
   onToggleEnabled: () => void;
   onSave: () => void;
-  onTest: () => void;
+  onClear: () => void;
 }) {
+  const endpoint = parseWebhookEndpoint(webhookUrl);
+  const provider = endpoint ? webhookProvider(endpoint.hostname) : savedWebhook.provider ?? "Custom";
   return (
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
@@ -2174,7 +2127,7 @@ function WebhookSettingsCard({
             Alerting &amp; Notification Webhooks
           </CardTitle>
           <p className="text-xs text-slate-400 mt-0.5">
-            Automatically dispatch payloads when CRITICAL or HIGH vulnerabilities are detected.
+            Delivery and retries are paused. Saved preferences do not authorize network requests.
           </p>
         </div>
         <Button
@@ -2184,7 +2137,7 @@ function WebhookSettingsCard({
           onClick={onToggleEnabled}
           className="text-xs"
         >
-          {webhookEnabled ? "Alerts Active (Pause)" : "Alerts Paused (Enable)"}
+          {webhookEnabled ? "Saved preference: on" : "Saved preference: off"}
         </Button>
       </CardHeader>
       <CardContent className="p-5 space-y-4">
@@ -2193,33 +2146,35 @@ function WebhookSettingsCard({
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               id="settings-webhook-url"
-              type="url"
+              type="password"
+              autoComplete="off"
+              maxLength={2048}
               value={webhookUrl}
               onChange={(e) => onUrlChange(e.target.value)}
-              placeholder="https://hooks.slack.com/services/..."
+              placeholder={savedWebhook.hasUrl ? "Endpoint saved — enter a replacement" : "HTTPS endpoint"}
               className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white focus:outline-none focus:border-brand-500 font-mono"
             />
             <Button
               size="sm"
               variant="primary"
-              disabled={savingWebhook || testingWebhook}
+              disabled={savingWebhook}
               onClick={onSave}
               className="whitespace-nowrap min-h-[40px]"
             >
-              {savingWebhook ? "Saving..." : "Save Webhook"}
+              {savingWebhook ? "Saving..." : "Save preference"}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={testingWebhook || savingWebhook}
-              onClick={onTest}
-              className="whitespace-nowrap min-h-[40px]"
-            >
-              {testingWebhook ? "Pinging..." : "Send Test Ping"}
+            <Button size="sm" variant="secondary" disabled={savingWebhook || !savedWebhook.hasUrl} onClick={onClear}>
+              Clear saved endpoint
             </Button>
           </div>
+          <p className="text-xs text-slate-400">Endpoint secrets are not returned by the settings API. Leave the field blank to keep the saved endpoint.</p>
+          <details className="rounded-lg border border-navy-800 p-3">
+            <summary className="cursor-pointer text-xs font-medium text-slate-300">Preview sample {provider} payload (local only)</summary>
+            <pre className="mt-2 whitespace-pre-wrap break-all text-xs text-slate-300">{JSON.stringify(previewWebhookPayload(provider), null, 2)}</pre>
+            <p className="mt-2 text-xs text-slate-400">No request sent. No delivery or endpoint ownership verified.</p>
+          </details>
           {webhookResult && (
-            <div
+            <div role="status"
               className={`text-xs flex items-center gap-1.5 pt-1.5 p-2 rounded ${
                 webhookResult.success
                   ? "text-emerald-300 bg-emerald-950/30 border border-emerald-500/20"

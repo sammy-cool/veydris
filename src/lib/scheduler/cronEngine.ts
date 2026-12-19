@@ -1,57 +1,26 @@
 import { prisma } from "@/lib/db/prisma";
-import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 export { triggerScheduledAuditsIfDue } from "./schedulePolicy";
 
 const schedulerGlobal = globalThis as unknown as {
   __veydris_scheduler_timer?: NodeJS.Timeout | null;
-  __veydris_scheduler_busy?: boolean;
+  __veydris_webhook_dlq?: Map<string, unknown>;
 };
 
-/**
- * Starts the persistent in-process scheduler daemon.
- * Periodically processes webhook retries. Scheduled scan execution is paused.
- */
+/** No automated delivery timer is started while scans and webhook retries are paused. */
 export function startSchedulerDaemon(intervalMs = 60000): { started: boolean; intervalMs: number } {
-  if (schedulerGlobal.__veydris_scheduler_timer) {
-    return { started: false, intervalMs };
-  }
-
-  schedulerGlobal.__veydris_scheduler_timer = setInterval(async () => {
-    if (schedulerGlobal.__veydris_scheduler_busy) return;
-    try {
-      schedulerGlobal.__veydris_scheduler_busy = true;
-      await WebhookDlqManager.processRetries();
-    } catch (err) {
-      console.error("[SchedulerDaemon] Error during scheduled cycle:", err);
-    } finally {
-      schedulerGlobal.__veydris_scheduler_busy = false;
-    }
-  }, intervalMs);
-
-  // Unref in Node environment so background timer doesn't prevent graceful test/process shutdown
-  if (typeof schedulerGlobal.__veydris_scheduler_timer?.unref === "function") {
-    schedulerGlobal.__veydris_scheduler_timer.unref();
-  }
-
-  return { started: true, intervalMs };
+  stopSchedulerDaemon();
+  schedulerGlobal.__veydris_webhook_dlq?.clear();
+  return { started: false, intervalMs };
 }
 
-/**
- * Stops the scheduler daemon.
- */
+/** Clear a legacy timer if this module is loaded during development hot reload. */
 export function stopSchedulerDaemon(): boolean {
-  if (schedulerGlobal.__veydris_scheduler_timer) {
-    clearInterval(schedulerGlobal.__veydris_scheduler_timer);
-    schedulerGlobal.__veydris_scheduler_timer = null;
-    // An in-flight cycle owns the busy flag until its finally block runs.
-    return true;
-  }
-  return false;
+  if (!schedulerGlobal.__veydris_scheduler_timer) return false;
+  clearInterval(schedulerGlobal.__veydris_scheduler_timer);
+  schedulerGlobal.__veydris_scheduler_timer = null;
+  return true;
 }
 
-/**
- * Returns whether the daemon is currently active.
- */
 export function isSchedulerDaemonRunning(): boolean {
   return !!schedulerGlobal.__veydris_scheduler_timer;
 }

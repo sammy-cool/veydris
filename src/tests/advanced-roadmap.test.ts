@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { parseCliArgs, formatSarifOutput, runCli } from "@/cli/index";
 import { OastManager } from "@/lib/scanner/oastManager";
 import { WebSocketSecurityPlugin } from "@/lib/scanner/plugins/websocket";
-import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { WebAuthnManager } from "@/lib/auth/webauthn";
 import { GET as vulnsGet } from "@/app/api/vulnerabilities/route";
 import { GET as reportsGet } from "@/app/api/reports/route";
@@ -123,24 +122,7 @@ describe("Roadmap Features Suite: CLI, CSV, OAST, WebSocket, DLQ & WebAuthn", ()
     });
   });
 
-  describe("4. Reliability: Webhook DLQ & WebAuthn FIDO2", () => {
-    it("enqueues failed webhooks to DLQ and computes exponential backoff", async () => {
-      const item = WebhookDlqManager.enqueue(
-        "https://offline-siem.local/webhook",
-        { alert: "Critical finding" },
-        "Connection refused",
-        3
-      );
-
-      expect(item.id).toMatch(/^dlq-/);
-      expect(item.status).toBe("PENDING");
-      expect(item.attempts).toBe(1);
-      expect(item.nextRetryAt).toBeGreaterThan(Date.now());
-
-      const stats = WebhookDlqManager.getStats();
-      expect(stats.pending).toBeGreaterThanOrEqual(1);
-    });
-
+  describe("4. Reliability: WebAuthn FIDO2", () => {
     it("generates WebAuthn registration & assertion options and verifies challenge", () => {
       const user = { id: "usr_9988", email: "secops@veydris.io", name: "Security Officer" };
       const regOptions = WebAuthnManager.generateRegistrationOptions(user, "veydris.io");

@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { cn, formatDuration, formatDate, formatDateTime } from "@/lib/utils";
 import { generateRemediationPatches } from "@/lib/remediation/patchGenerator";
 import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
-import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
 import { WebCrawlerSpider } from "@/lib/scanner/spider";
 import { DnsSecurityPlugin } from "@/lib/scanner/plugins/dns";
 import { prisma } from "@/lib/db/prisma";
@@ -142,31 +141,6 @@ describe("Phase 1: Comprehensive Engine Audit & 100% Boundary Verification", () 
 
       // Clean up key
       await prisma.apiKey.delete({ where: { id: createdKey.id } });
-    });
-  });
-
-  describe("4. Webhook Dead-Letter Queue (DLQ) Engine (src/lib/notifications/webhookDlq.ts)", () => {
-    it("enqueues failed webhooks and calculates exponential backoff", () => {
-      const item = WebhookDlqManager.enqueue(
-        "https://webhook.site/test-endpoint",
-        { event: "VULN_ALERT", severity: "CRITICAL" },
-        "HTTP 500 Internal Server Error",
-        3
-      );
-
-      expect(item.id).toMatch(/^dlq-/);
-      expect(item.status).toBe("PENDING");
-      expect(item.attempts).toBe(1);
-      expect(item.nextRetryAt).toBeGreaterThan(Date.now());
-    });
-
-    it("reports DLQ statistics and purges aged records", () => {
-      const stats = WebhookDlqManager.getStats();
-      expect(stats.total).toBeGreaterThanOrEqual(1);
-      expect(stats.pending).toBeGreaterThanOrEqual(1);
-
-      const purged = WebhookDlqManager.purgeOldRecords(0);
-      expect(typeof purged).toBe("number");
     });
   });
 

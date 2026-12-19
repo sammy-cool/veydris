@@ -273,7 +273,7 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
     expect(webhookJson.qualityGate).toBe("PASSED");
   });
 
-  it("enforces custom rules CRUD, team RBAC validation, webhook test SSRF, and vulnerability verification", async () => {
+  it("enforces custom rules CRUD, team RBAC validation, paused webhook delivery, and vulnerability verification", async () => {
     const rulesList = await rulesGet(
       new Request("http://localhost/api/settings/rules", {
         headers: { cookie: `veydris_session=${auditorToken}` },
@@ -322,7 +322,7 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
         body: JSON.stringify({ url: "ftp://example.com" }),
       })
     );
-    expect(badWebhook.status).toBe(400);
+    expect(badWebhook.status).toBe(409);
 
     const ssrfWebhook = await webhookTestPost(
       new Request("http://localhost/api/webhook/test", {
@@ -331,21 +331,22 @@ describe("Deep API Routes Integration & Edge Case Suite", () => {
         body: JSON.stringify({ url: "http://127.0.0.1:8080/hook" }),
       })
     );
-    expect(ssrfWebhook.status).toBe(403);
+    expect(ssrfWebhook.status).toBe(409);
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ ok: true }), { status: 200 })
     );
     try {
-      const liveWebhook = await webhookTestPost(
+      const pausedWebhook = await webhookTestPost(
         new Request("http://localhost/api/webhook/test", {
           method: "POST",
           headers: { "Content-Type": "application/json", cookie: `veydris_session=${adminToken}` },
           body: JSON.stringify({ url: "https://webhook.example.test/webhook" }),
         })
       );
-      expect(liveWebhook.status).toBe(200);
-      expect((await liveWebhook.json()).success).toBe(true);
+      expect(pausedWebhook.status).toBe(409);
+      expect((await pausedWebhook.json()).delivered).toBe(false);
+      expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
     }

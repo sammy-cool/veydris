@@ -1,9 +1,5 @@
-import { prisma } from "@/lib/db/prisma";
-import { safeParseJsonObject } from "@/lib/utils";
-import { validateSsrfTarget } from "@/lib/security/ssrfValidator";
-import { WebhookDlqManager } from "@/lib/notifications/webhookDlq";
-import { ScanFindingInput } from "@/lib/domain/ports";
-import crypto from "node:crypto";
+import type { ScanFindingInput } from "@/lib/domain/ports";
+import { WEBHOOK_PAUSED_MESSAGE } from "./webhookPolicy";
 
 export interface WebhookPayload {
   event: "scan.completed" | "vulnerability.critical" | "vulnerability.high";
@@ -41,7 +37,7 @@ export function buildWebhookRequestBody(
           .join("\n")
       : "• No critical/high findings";
 
-  if (hostname.includes("hooks.slack.com")) {
+  if (hostname === "hooks.slack.com") {
     return {
       text: `🚨 *[Veydris Security Alert]* ${payload.criticalCount} Critical & ${payload.highCount} High vulnerabilities detected on *${payload.targetName}* (${payload.targetUrl}). Score: ${payload.newSecurityScore}/100.`,
       blocks: [
@@ -66,8 +62,9 @@ export function buildWebhookRequestBody(
     };
   }
 
-  if (hostname.includes("discord.com") || hostname.includes("discordapp.com")) {
+  if (hostname === "discord.com" || hostname === "discordapp.com") {
     return {
+      allowed_mentions: { parse: [] },
       content: `🚨 **[Veydris Security Alert]** ${payload.criticalCount} Critical & ${payload.highCount} High findings on **${payload.targetName}**`,
       embeds: [
         {
@@ -97,119 +94,13 @@ function targetUrlOrFallback(url: string): string {
   return url || "unknown";
 }
 
-async function sendSignedWebhookRequest(url: string, event: string, bodyString: string): Promise<Response> {
-  const signingSecret = process.env.WEBHOOK_SECRET?.trim();
-  const signature = signingSecret
-    ? crypto.createHmac("sha256", signingSecret).update(bodyString).digest("hex")
-    : undefined;
-  const timestamp = Math.floor(Date.now() / 1000).toString();
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 4000);
-  try {
-    return await fetch(url, {
-      method: "POST",
-      redirect: "manual",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "Veydris-Autonomous-Alerting/1.0",
-        "X-Veydris-Event": event,
-        "X-Veydris-Timestamp": timestamp,
-        ...(signature ? { "X-Veydris-Signature": `sha256=${signature}` } : {}),
-      },
-      body: bodyString,
-    });
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-/**
- * Dispatches an automated alerting payload to configured Webhook (Slack, Discord, Custom)
- * whenever CRITICAL or HIGH severity findings are detected during scans.
- */
-export async function dispatchScanWebhookAlert(
+/** Compatibility entry point: no network, storage, payload retention or retry. */
+export const dispatchScanWebhookAlert: (
   targetName: string,
   targetUrl: string,
   findings: ScanFindingInput[],
   newSecurityScore: number,
-  workspaceId = "ws_default"
-): Promise<{ dispatched: boolean; message: string }> {
-  let webhookUrl = "";
-  try {
-    const config = await prisma.webhookConfig.findFirst({
-      where: { workspaceId, enabled: true },
-    });
-
-    if (!config || !config.url) {
-      return { dispatched: false, message: "No active webhook endpoint configured." };
-    }
-    webhookUrl = config.url;
-
-    const criticalFindings = findings.filter((f) => f.severity === "CRITICAL");
-    const highFindings = findings.filter((f) => f.severity === "HIGH");
-
-    if (
-      (criticalFindings.length === 0 || !config.notifyOnCritical) &&
-      (highFindings.length === 0 || !config.notifyOnHigh)
-    ) {
-      return { dispatched: false, message: "No matching critical/high findings for webhook alert." };
-    }
-
-    const ssrfCheck = await validateSsrfTarget(webhookUrl);
-    if (!ssrfCheck.valid) {
-      return { dispatched: false, message: `Webhook URL blocked by SSRF filter: ${ssrfCheck.error}` };
-    }
-
-    const payload: WebhookPayload = {
-      event: criticalFindings.length > 0 ? "vulnerability.critical" : "vulnerability.high",
-      targetName,
-      targetUrl,
-      totalFindings: findings.length,
-      criticalCount: criticalFindings.length,
-      highCount: highFindings.length,
-      newSecurityScore,
-      timestamp: new Date().toISOString(),
-      findings: [...criticalFindings, ...highFindings].slice(0, 5).map((f) => ({
-        title: f.title,
-        severity: f.severity,
-        cvssScore: f.cvssScore,
-        affectedUrl: f.affectedUrl,
-        cweId: f.cweId,
-      })),
-    };
-
-    const bodyString = JSON.stringify(buildWebhookRequestBody(webhookUrl, payload));
-    const res = await sendSignedWebhookRequest(webhookUrl, payload.event, bodyString);
-    await res.body?.cancel().catch(() => {});
-
-    if (res.ok) {
-      await prisma.webhookConfig.update({
-        where: { id: config.id },
-        data: { lastDispatchedAt: new Date() },
-      });
-    } else {
-      const dlqPayload = safeParseJsonObject(bodyString, {
-        targetName,
-        targetUrl,
-        findingsCount: findings.length,
-      });
-      WebhookDlqManager.enqueue(webhookUrl, dlqPayload, `HTTP ${res.status}`);
-    }
-
-    return {
-      dispatched: res.ok,
-      message: res.ok
-        ? `Alert dispatched to ${webhookUrl} (HTTP ${res.status})`
-        : `Webhook server responded with HTTP ${res.status} (enqueued to DLQ for exponential retry)`,
-    };
-  } catch (err: unknown) {
-    const errMessage = err instanceof Error ? err.message : "Unknown dispatch error";
-    if (webhookUrl) {
-      WebhookDlqManager.enqueue(webhookUrl, { targetName, targetUrl, findingsCount: findings.length }, errMessage);
-    }
-
-    return { dispatched: false, message: `Webhook dispatch failed: ${errMessage} (enqueued to DLQ)` };
-  }
-}
+  workspaceId?: string,
+) => Promise<{ dispatched: boolean; message: string }> = async () => ({
+  dispatched: false, message: WEBHOOK_PAUSED_MESSAGE,
+});
