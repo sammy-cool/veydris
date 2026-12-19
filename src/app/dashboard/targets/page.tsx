@@ -29,6 +29,7 @@ import { formatDate } from "@/lib/utils";
 import { hasRecordedPosture, summarizeRecordedPosture } from "@/lib/domain/targetAssessment";
 import { getScoreGrade } from "@/lib/domain/calculator";
 import { AttackPathGraph } from "@/components/attack-surface/AttackPathGraph";
+import { TargetAuthorizationDossier } from "@/components/targets/TargetAuthorizationDossier";
 import { BRAND } from "@/config/brand";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isAdminRole, isOperatorOrAdmin } from "@/config/rbac";
@@ -422,7 +423,7 @@ export default function TargetsPage() {
     <div className="flex flex-col min-h-screen">
       <TopHeader
         title="Monitored Targets & Attack Surfaces"
-        description="Continuous asset discovery and perimeter health monitoring"
+        description="Registered assets, recorded observations and authorization planning"
         glossaryKey="asm"
         onNewScanClick={canOperate ? () => setIsModalOpen(true) : undefined}
       />
@@ -486,6 +487,10 @@ export default function TargetsPage() {
             </CardContent>
           </Card>
         </div>
+
+        {sessionUser.loaded && canAdmin && sessionUser.workspaceId && !isLoading && targets.length > 0 && (
+          <TargetAuthorizationDossier key={sessionUser.workspaceId} targets={targets} workspaceId={sessionUser.workspaceId} />
+        )}
 
         {/* Action Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

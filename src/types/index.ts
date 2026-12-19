@@ -12,6 +12,7 @@ export type ComplianceFramework = "OWASP_TOP_10" | "SOC_2" | "ISO_27001";
 
 export interface TargetDto {
   id: string;
+  workspaceId?: string;
   name: string;
   url: string;
   environment: Environment;
