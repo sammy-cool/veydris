@@ -38,3 +38,25 @@ export function stubWorkspaceFetch(handler: Handler) {
     },
   };
 }
+
+export function stubWorkspaceEventSource() {
+  const connections: WorkspaceEventSource[] = [];
+
+  class WorkspaceEventSource extends EventTarget {
+    readonly close = vi.fn();
+    readonly url: string;
+
+    constructor(url: string) {
+      super();
+      this.url = url;
+      connections.push(this);
+    }
+
+    emit(type: string, payload: object) {
+      this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(payload) }));
+    }
+  }
+
+  vi.stubGlobal("EventSource", WorkspaceEventSource);
+  return connections;
+}

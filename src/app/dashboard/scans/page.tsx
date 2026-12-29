@@ -18,7 +18,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { ScanJobDto, TargetDto, ScanProfile } from "@/types";
 import { formatDuration, formatDate, copyTextToClipboard } from "@/lib/utils";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useCurrentUser, type CurrentUserSession } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin } from "@/config/rbac";
 import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
 import { readScanStream, type ScanStreamEvent } from "@/components/scans/readScanStream";
@@ -173,6 +173,13 @@ function renderScanTableRows(
 
 export default function ScansPage() {
   const sessionUser = useCurrentUser();
+  if (!sessionUser.loaded) return <p role="status" className="p-6 text-slate-400">Loading workspace scan records…</p>;
+  if (!sessionUser.workspaceId) return <p role="alert" className="p-6 text-slate-300">Workspace context unavailable. Sign in again.</p>;
+  const sessionKey = JSON.stringify([sessionUser.workspaceId, sessionUser.email, sessionUser.role]);
+  return <ScansWorkspace key={sessionKey} sessionUser={sessionUser} />;
+}
+
+function ScansWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUserSession }>) {
   const canOperate = isOperatorOrAdmin(sessionUser.role);
   const [scans, setScans] = useState<ScanJobDto[]>([]);
   const [targets, setTargets] = useState<TargetDto[]>([]);
@@ -207,7 +214,7 @@ export default function ScansPage() {
   };
 
   const fetchScansAndTargets = async (silent = false) => {
-    if (fetchAbortRef.current) fetchAbortRef.current.abort();
+    fetchAbortRef.current?.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
     try {
@@ -216,6 +223,7 @@ export default function ScansPage() {
         fetch("/api/scans", { signal: controller.signal }),
         fetch("/api/targets", { signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
       if (scansRes.status === 401 || targetsRes.status === 401) {
         window.location.assign("/login");
         return;
@@ -243,7 +251,7 @@ export default function ScansPage() {
         setSelectedScan((prev) => scansData.find((scan: ScanJobDto) => scan.id === prev?.id) || scansData[0] || null);
       }
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setLoadError("Network error while loading scans. Previously loaded records are still shown.");
     } finally {
       if (!controller.signal.aborted) {
@@ -305,6 +313,10 @@ export default function ScansPage() {
         }),
       });
 
+      if (streamController.signal.aborted) {
+        void res.body?.cancel().catch(() => undefined);
+        return;
+      }
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
         throw new Error(errData?.error || `Stream connection failed with HTTP ${res.status}`);
@@ -312,10 +324,11 @@ export default function ScansPage() {
 
       setCustomUrl("");
       await readScanStream(res.body, (event) => {
+        streamController.signal.throwIfAborted();
         processScanStreamEvent(event, setLiveLogs, setLiveProgress, setSelectedScan, fetchScansAndTargets);
       });
     } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (streamController.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       const message = err instanceof Error ? err.message : "Unknown streaming error";
       setStreamFailed(true);
       setScanError(message);

@@ -35,7 +35,7 @@ import { DefconThreatBanner } from "@/components/dashboard/DefconThreatBanner";
 import { PostureMetricCard } from "@/components/dashboard/PostureMetricCard";
 import { RecentScansTable } from "@/components/dashboard/RecentScansTable";
 import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useCurrentUser, type CurrentUserSession } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin, ROLE_CAPABILITIES } from "@/config/rbac";
 import { subscribeWorkspaceEvents } from "@/lib/events/subscribeWorkspaceEvents";
 import { isCurrentDashboardRequest, matchesDashboardScope, scopedDashboardPath } from "@/lib/dashboard/scope";
@@ -76,6 +76,13 @@ async function loadStatsAndTargets(activeScope: string, signal: AbortSignal) {
 
 export default function DashboardOverviewPage() {
   const sessionUser = useCurrentUser();
+  if (!sessionUser.loaded) return <p role="status" className="p-6 text-slate-400">Loading workspace overview…</p>;
+  if (!sessionUser.workspaceId) return <p role="alert" className="p-6 text-slate-300">Workspace context unavailable. Sign in again.</p>;
+  const sessionKey = JSON.stringify([sessionUser.workspaceId, sessionUser.email, sessionUser.role]);
+  return <DashboardOverviewWorkspace key={sessionKey} sessionUser={sessionUser} />;
+}
+
+function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUserSession }>) {
   const canOperate = isOperatorOrAdmin(sessionUser.role);
   const roleSpec = ROLE_CAPABILITIES[sessionUser.role];
 
@@ -102,9 +109,11 @@ export default function DashboardOverviewPage() {
   const [isQuickScanning, setIsQuickScanning] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const lifetimeRef = useRef(new AbortController());
   const scopeTargetRef = useRef<string>("ALL");
 
   const fetchDashboardData = async (explicitScopeId?: string) => {
+    if (lifetimeRef.current.signal.aborted) return;
     const activeScope = explicitScopeId ?? scopeTargetRef.current;
     fetchAbortRef.current?.abort();
     const controller = new AbortController();
@@ -147,11 +156,13 @@ export default function DashboardOverviewPage() {
     e.preventDefault();
     const trimmed = quickUrl.trim();
     if (!trimmed) return;
+    const { signal } = lifetimeRef.current;
     setIsQuickScanning(true);
     setQuickError(null);
     try {
       const res = await fetch("/api/scans?wait=true", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           targetUrl: trimmed,
@@ -160,6 +171,7 @@ export default function DashboardOverviewPage() {
         }),
       });
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok) {
         setQuickError(data?.error || "Quick security scan failed.");
         return;
@@ -167,19 +179,22 @@ export default function DashboardOverviewPage() {
       setQuickUrl("");
       await fetchDashboardData();
     } catch (err) {
-      setQuickError(err instanceof Error ? err.message : "Failed to run quick scan");
+      if (!signal.aborted) setQuickError(err instanceof Error ? err.message : "Failed to run quick scan");
     } finally {
-      setIsQuickScanning(false);
+      if (!signal.aborted) setIsQuickScanning(false);
     }
   };
 
   useEffect(() => {
+    const lifetime = new AbortController();
+    lifetimeRef.current = lifetime;
     fetchDashboardData();
     const unsubscribe = subscribeWorkspaceEvents(() => {
       void fetchDashboardData();
     });
 
     return () => {
+      lifetime.abort();
       unsubscribe();
       if (fetchAbortRef.current) fetchAbortRef.current.abort();
     };
@@ -188,6 +203,7 @@ export default function DashboardOverviewPage() {
 
   const handleLaunchScan = async (e: React.FormEvent) => {
     e.preventDefault();
+    const { signal } = lifetimeRef.current;
     setIsScanning(true);
     setScanModalError(null);
     const trimmedCustom = customUrl.trim();
@@ -199,6 +215,7 @@ export default function DashboardOverviewPage() {
     try {
       const res = await fetch("/api/scans", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           targetId: selectedTargetId || undefined,
@@ -208,6 +225,7 @@ export default function DashboardOverviewPage() {
         }),
       });
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok) {
         setScanModalError(data?.error || `Failed to launch scan (HTTP ${res.status}).`);
         return;
@@ -216,24 +234,28 @@ export default function DashboardOverviewPage() {
       setIsScanModalOpen(false);
       await fetchDashboardData();
     } catch (err) {
-      setScanModalError(err instanceof Error ? err.message : "Network error launching scan.");
+      if (!signal.aborted) setScanModalError(err instanceof Error ? err.message : "Network error launching scan.");
     } finally {
-      setIsScanning(false);
+      if (!signal.aborted) setIsScanning(false);
     }
   };
 
   const handleExportExecutiveBrief = async () => {
     const exportScope = scopeTargetRef.current;
+    const { signal } = lifetimeRef.current;
     setExportError(null);
     setExporting(true);
     try {
-      const res = await fetch(scopedDashboardPath("/api/reports?format=html", exportScope));
+      const res = await fetch(scopedDashboardPath("/api/reports?format=html", exportScope), { signal });
+      if (signal.aborted) return;
       if (!res.ok) {
         const data = await res.json().catch(() => null);
+        if (signal.aborted) return;
         setExportError(data?.error || `Export failed (HTTP ${res.status}).`);
         return;
       }
       const html = await res.text();
+      if (signal.aborted) return;
       if (exportScope !== scopeTargetRef.current) {
         setExportError("Scope changed during export. Request the report again for the selected scope.");
         return;
@@ -248,9 +270,9 @@ export default function DashboardOverviewPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : "Failed to export executive brief.");
+      if (!signal.aborted) setExportError(err instanceof Error ? err.message : "Failed to export executive brief.");
     } finally {
-      setExporting(false);
+      if (!signal.aborted) setExporting(false);
     }
   };
 
