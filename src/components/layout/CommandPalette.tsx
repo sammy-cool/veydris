@@ -184,6 +184,7 @@ export function CommandPalette() {
   useEffect(() => {
     if (!open) return;
     setQuery("");
+    setActiveIndex(0);
     const timer = setTimeout(() => inputRef.current?.focus(), 10);
     return () => clearTimeout(timer);
   }, [open]);

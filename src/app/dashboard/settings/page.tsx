@@ -656,6 +656,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   // Scheduled Audit State
   const [scanSchedule, setScanSchedule] = useState("manual");
   const [scheduleSaved, setScheduleSaved] = useState(false);
+  const [savingSchedule, setSavingSchedule] = useState(false);
 
   // Saved Sonar configuration is read-only while external integration is paused.
   const [sonarConfig, setSonarConfig] = useState<{ hasServer: boolean; hasToken: boolean; configuredAutoSync: boolean } | null>(null);
@@ -932,8 +933,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   }, [sessionUser.loaded, sessionUser.email, sessionUser.role, sessionUser.workspaceName]);
 
   const handleSaveSchedule = async (freq: string) => {
-    const prevSchedule = scanSchedule;
-    setScanSchedule(freq);
+    setSavingSchedule(true);
     setSettingsError(null);
     try {
       const res = await fetch("/api/settings/schedule", {
@@ -943,15 +943,16 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
-        setScanSchedule(prevSchedule);
         setSettingsError(errData?.error || `Failed to save scan schedule (HTTP ${res.status}).`);
         return;
       }
+      setScanSchedule(freq);
       setScheduleSaved(true);
-      setTimeout(() => setScheduleSaved(false), 2000);
+      scheduleResetTimer(() => setScheduleSaved(false), 2000);
     } catch {
-      setScanSchedule(prevSchedule);
       setSettingsError("Network error while saving scan schedule.");
+    } finally {
+      setSavingSchedule(false);
     }
   };
 
@@ -1002,6 +1003,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     role?: string,
     disabled?: boolean
   ) => {
+    setTeamActionNotice(null);
     try {
       const res = await fetch("/api/settings/team", {
         method: "PATCH",
@@ -1030,6 +1032,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   };
 
   const handleRemoveTeamMember = async (id: string) => {
+    setTeamActionNotice(null);
     try {
       const res = await fetch(`/api/settings/team?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       const data = await res.json().catch(() => null);
@@ -1547,7 +1550,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
           </CardHeader>
           <CardContent className="p-5 space-y-3">
             <p className="text-sm text-slate-300">Saved preference: {scanSchedule === "manual" ? "Manual only" : scanSchedule}. No automatic scan will run from this preference.</p>
-            <Button variant="outline" disabled={!canOperate || scanSchedule === "manual"} onClick={() => handleSaveSchedule("manual")}>
+            <Button variant="outline" disabled={!canOperate || savingSchedule || scanSchedule === "manual"} onClick={() => handleSaveSchedule("manual")}>
               Set manual only
             </Button>
             {scheduleSaved && <p role="status" className="text-sm text-emerald-400">Manual-only preference saved.</p>}

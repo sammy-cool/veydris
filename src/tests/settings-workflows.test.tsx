@@ -362,3 +362,219 @@ describe("credentials and saved integrations", () => {
     expect(network.writes()).toEqual([]);
   });
 });
+
+describe("saved preferences and account administration", () => {
+  it("keeps the saved schedule visible until the manual-only preference is confirmed", async () => {
+    const pending = Promise.withResolvers<Response>();
+    let attempt = 0;
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/settings/schedule") return;
+      if (!init.method) return Response.json({ frequency: "manual", configuredFrequency: "weekly", configuredEnabled: true });
+      if (init.method === "POST") {
+        attempt += 1;
+        return attempt === 1 ? pending.promise : Response.json({ configuredEnabled: false });
+      }
+    });
+    render(<SettingsPage />);
+    const saved = await screen.findByText(/Saved preference: weekly/);
+    const manual = screen.getByRole<HTMLButtonElement>("button", { name: "Set manual only" });
+    fireEvent.click(manual);
+    expect(saved.textContent).toContain("Saved preference: weekly");
+    expect(manual.disabled).toBe(true);
+    expect(screen.queryByText("Manual-only preference saved.")).toBeNull();
+
+    await act(async () => pending.resolve(new Response(null, { status: 503 })));
+    expect(await screen.findByText("Failed to save scan schedule (HTTP 503).")).toBeTruthy();
+    expect(saved.textContent).toContain("Saved preference: weekly");
+    expect(manual.disabled).toBe(false);
+
+    fireEvent.click(manual);
+    await screen.findByText("Manual-only preference saved.");
+    expect(saved.textContent).toContain("Saved preference: Manual only");
+    expect(manual.disabled).toBe(true);
+    expect(api.writes()).toEqual(Array.from({ length: 2 }, () => ({
+      url: "/api/settings/schedule", method: "POST", body: { frequency: "manual", enabled: false },
+    })));
+  });
+
+  it("keeps external Sonar settings read-only and displays the saved presence flags", async () => {
+    const api = settingsRequests((url) => {
+      if (url.pathname === "/api/settings/sonar") {
+        return Response.json({ config: { hasServer: false, hasToken: false, configuredAutoSync: false } });
+      }
+    });
+    render(<SettingsPage />);
+    const card = (await screen.findByText("Saved auto-sync preference")).closest("dl")!;
+    expect(within(card).getAllByText("Not configured")).toHaveLength(2);
+    expect(within(card).getByText("Off")).toBeTruthy();
+    expect(screen.getByText(/Connection tests, configuration changes and automatic ingestion are paused/)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("shows a failed Sonar settings read without inventing configuration flags", async () => {
+    settingsRequests((url) => {
+      if (url.pathname === "/api/settings/sonar") return Response.json({ error: "Sonar settings unavailable." }, { status: 503 });
+    });
+    render(<SettingsPage />);
+    expect(await screen.findByText("Sonar settings unavailable.")).toBeTruthy();
+    expect(screen.getByText("Sonar integration")).toBeTruthy();
+    expect(screen.queryByText("Saved auto-sync preference")).toBeNull();
+  });
+
+  it("uses confirmed member state when suspending and reactivating an account", async () => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/team" && init.method === "PATCH") {
+        const { disabled } = JSON.parse(String(init.body));
+        return Response.json({ members: [owner, { ...teammate, disabled, status: disabled ? "Suspended" : "Active" }] });
+      }
+    });
+    render(<SettingsPage />);
+    const row = (await screen.findByText(teammate.email)).closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Suspend" }));
+    await within(row).findByText("Suspended");
+    fireEvent.click(within(row).getByRole("button", { name: "Activate" }));
+    await within(row).findByText("Active");
+    expect(within(row).getByRole("button", { name: "Suspend" })).toBeTruthy();
+    expect(api.writes().map(({ body }) => body)).toEqual([true, false].map((disabled) => ({
+      userId: teammate.id, action: "toggle_disabled", disabled,
+    })));
+  });
+
+  it("clears a displayed password reset link when the next team action starts", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const resetUrl = "/reset-password?token=fixture-reset";
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/settings/team" || init.method !== "PATCH") return;
+      const payload = JSON.parse(String(init.body));
+      return payload.action === "create_reset_link"
+        ? Response.json({ resetUrl, email: teammate.email })
+        : pending.promise;
+    });
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    fireEvent.click(screen.getByRole("button", { name: `Issue password reset link for ${teammate.email}` }));
+    const link = await screen.findByText(new URL(resetUrl, window.location.origin).href);
+    expect(link).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: `Revoke sessions for ${teammate.email}` }));
+    expect(screen.queryByText(new URL(resetUrl, window.location.origin).href)).toBeNull();
+    await act(async () => pending.resolve(Response.json({ members: [owner, teammate] })));
+    expect(await screen.findByText("All active sessions revoked for user.")).toBeTruthy();
+    expect(api.writes().map(({ body }) => body)).toEqual([
+      { userId: teammate.id, action: "create_reset_link" },
+      { userId: teammate.id, action: "revoke_sessions" },
+    ]);
+  });
+
+  it("keeps a denied removal visible and uses the returned membership after a successful retry", async () => {
+    let allowRemoval = false;
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/team" && init.method === "DELETE") {
+        return allowRemoval ? Response.json({ members: [owner] }) : Response.json({ error: "Removal denied." }, { status: 409 });
+      }
+    });
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    const remove = screen.getByRole("button", { name: `Delete user ${teammate.email}` });
+    fireEvent.click(remove);
+    await screen.findByText("Removal denied.");
+    expect(screen.getByText(teammate.email)).toBeTruthy();
+    allowRemoval = true;
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.queryByText(teammate.email)).toBeNull());
+    expect(screen.queryByText("Removal denied.")).toBeNull();
+    expect(api.writes()).toEqual(Array.from({ length: 2 }, () => ({
+      url: "/api/settings/team?id=member", method: "DELETE",
+    })));
+  });
+
+  it("retains the local session when signing out all devices is rejected", async () => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/auth/session" && init.method === "DELETE") {
+        return Response.json({ error: "Session revocation unavailable." }, { status: 503 });
+      }
+    });
+    localStorage.setItem("veydris_user", "fixture-user");
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out All Devices" }));
+    await screen.findByText("Session revocation unavailable.");
+    expect(localStorage.getItem("veydris_user")).toBe("fixture-user");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Sign Out All Devices" }).disabled).toBe(false);
+    expect(api.writes()).toEqual([{ url: "/api/auth/session?all=true", method: "DELETE" }]);
+  });
+});
+
+const headerPolicy = {
+  id: "fixture-policy", enabled: true, name: "Require permissions policy",
+  description: "Record whether the response includes the policy header", severity: "HIGH",
+  matchType: "header_missing", targetHeader: "permissions-policy", pattern: "",
+  remediation: "Set the Permissions-Policy response header.",
+};
+
+describe("custom policy configuration", () => {
+  it("keeps the draft when creation is rejected and renders the server's confirmed policy after retry", async () => {
+    let allow = false;
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/rules" && init.method === "POST") {
+        return allow ? Response.json({ rules: [headerPolicy] })
+          : Response.json({ error: "Policy already exists." }, { status: 409 });
+      }
+    });
+    render(<SettingsPage />);
+    await screen.findByText(/No custom rules configured/);
+    fireEvent.click(screen.getByRole("button", { name: "Create Rule" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Create Custom Security Rule" }));
+    const name = dialog.getByPlaceholderText(/Mandatory X-Enterprise/);
+    fireEvent.change(name, { target: { value: headerPolicy.name } });
+    fireEvent.change(dialog.getByPlaceholderText(/Explain the security rationale/), { target: { value: headerPolicy.description } });
+    fireEvent.change(dialog.getByPlaceholderText(/x-frame-options/), { target: { value: headerPolicy.targetHeader } });
+    fireEvent.change(dialog.getByPlaceholderText(/Recommended developer fix/), { target: { value: headerPolicy.remediation } });
+    expect(dialog.queryByPlaceholderText(/wildcard/)).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Save & Activate Rule" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Policy already exists.");
+    expect(dialog.getByDisplayValue(headerPolicy.name)).toBe(name);
+
+    allow = true;
+    fireEvent.click(dialog.getByRole("button", { name: "Save & Activate Rule" }));
+    const row = (await screen.findByText(headerPolicy.name)).closest("tr")!;
+    expect(within(row).getByRole("button", { name: "Active" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.writes()).toHaveLength(2);
+    const policy = {
+      name: headerPolicy.name, description: headerPolicy.description, severity: "HIGH",
+      matchType: "header_missing", targetHeader: "permissions-policy", pattern: "",
+      remediation: headerPolicy.remediation,
+    };
+    expect(api.writes().map(({ body }) => body)).toEqual([
+      { action: "create", rule: policy }, { action: "create", rule: policy },
+    ]);
+  });
+
+  it("restores a policy after a denied toggle or removal and removes it after confirmation", async () => {
+    let allow = false;
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/settings/rules") return;
+      if (!init.method) return Response.json({ rules: [headerPolicy] });
+      return allow ? Response.json({ rules: [] }) : Response.json({ error: "Policy update denied." }, { status: 409 });
+    });
+    render(<SettingsPage />);
+    const row = (await screen.findByText(headerPolicy.name)).closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Active" }));
+    expect(within(row).getByRole("button", { name: "Disabled" })).toBeTruthy();
+    await screen.findByText("Policy update denied.");
+    expect(within(row).getByRole("button", { name: "Active" })).toBeTruthy();
+
+    const removeName = `Delete rule ${headerPolicy.name}`;
+    fireEvent.click(screen.getByRole("button", { name: removeName }));
+    await screen.findByText("Policy update denied.");
+    expect(screen.getByRole("button", { name: removeName })).toBeTruthy();
+    allow = true;
+    fireEvent.click(screen.getByRole("button", { name: removeName }));
+    await screen.findByText(/No custom rules configured/);
+    await waitFor(() => expect(api.writes()).toHaveLength(3));
+    expect(screen.queryByText("Policy update denied.")).toBeNull();
+    expect(api.writes().map(({ body }) => body)).toEqual(["toggle", "delete", "delete"].map((action) => ({
+      action, ruleId: headerPolicy.id,
+    })));
+  });
+});

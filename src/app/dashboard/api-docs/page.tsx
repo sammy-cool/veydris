@@ -71,9 +71,8 @@ function buildExampleBody(op: OpenApiOperation): string | undefined {
 }
 
 function parseOpenApiPaths(
-  paths: Record<string, Record<string, OpenApiOperation>> | undefined
+  paths: Record<string, Record<string, OpenApiOperation>>
 ): ApiEndpointItem[] {
-  if (!paths) return [];
   const items: ApiEndpointItem[] = [];
 
   for (const [routePath, methods] of Object.entries(paths)) {
@@ -120,10 +119,15 @@ export default function ApiDocsPage() {
     fetch("/api/docs", { signal: controller.signal })
       .then(async (res) => {
         const data = await res.json().catch(() => null);
-        if (!res.ok || !data) {
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
           throw new Error(data?.error || `HTTP ${res.status}`);
         }
-        const parsed = parseOpenApiPaths(data.paths);
+        const paths = data?.paths;
+        if (!paths || typeof paths !== "object" || Array.isArray(paths)) {
+          throw new Error("Invalid OpenAPI paths.");
+        }
+        const parsed = parseOpenApiPaths(paths);
         setSpecVersion(data.openapi || APP_META.apiSpecVersion);
         setEndpoints(parsed);
         if (parsed[0]) {
@@ -188,11 +192,15 @@ export default function ApiDocsPage() {
                   <Badge variant="neutral" className="text-brand-400 border-brand-500/30 bg-brand-500/10 font-mono text-[10px]">
                     OpenAPI {specVersion}
                   </Badge>
-                  <span className="text-xs text-slate-500">&bull;</span>
-                  <span className="text-xs text-slate-400 font-mono flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                    {endpoints.length} Live Operations (Bearer + Cookie Auth)
-                  </span>
+                  {!loading && !error && (
+                    <>
+                      <span className="text-xs text-slate-500">&bull;</span>
+                      <span className="text-xs text-slate-400 font-mono flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                        {endpoints.length} Live Operations (Bearer + Cookie Auth)
+                      </span>
+                    </>
+                  )}
                 </div>
                 <h2 className="text-lg font-bold text-white tracking-tight">
                   Programmatic DevSecOps &amp; ASM Automation
@@ -218,7 +226,7 @@ export default function ApiDocsPage() {
         </Card>
 
         {error && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200 flex items-center gap-2">
+          <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
             <span>Failed to load live OpenAPI specification: {error}</span>
           </div>
@@ -230,6 +238,7 @@ export default function ApiDocsPage() {
               <button
                 key={t}
                 type="button"
+                aria-pressed={selectedTag === t}
                 onClick={() => setSelectedTag(t)}
                 className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                   selectedTag === t
@@ -257,9 +266,9 @@ export default function ApiDocsPage() {
 
         <div className="space-y-3">
           {loading && (
-            <div className="text-center py-12 text-slate-400 text-xs">Loading live OpenAPI endpoints...</div>
+            <div role="status" className="text-center py-12 text-slate-400 text-xs">Loading live OpenAPI endpoints...</div>
           )}
-          {!loading && filtered.length === 0 && (
+          {!loading && !error && filtered.length === 0 && (
             <div className="text-center py-12 text-slate-500 text-sm">
               No endpoints matching your search criteria.
             </div>
