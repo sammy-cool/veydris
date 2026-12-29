@@ -48,3 +48,7 @@ Homepage copy, metadata, structured data and social-card messaging now describe 
 ### Patch 60 — Release verification and public previews
 
 The release workflow covers rendered titles, descriptions, canonicals, sitemap membership, homepage structured data, auth metadata and social PNGs on desktop and 320 px Chromium. Public guides use the shared brand images in link previews. The browser suite runs against a production build and a disposable SQLite database. Deployment checks and the strict coverage gate remain separate acceptance criteria from individual passing checks.
+
+### Patch 61 — Workflow regression coverage
+
+The Vitest suite now renders account, inventory, findings, reports and performance-evidence workflows and exercises their controls with local fixtures. Tests cover scope changes, unavailable evidence, mutation outcomes, and report imports. Account recovery binds the form and pending requests to the active recovery link. The release runner still measures the complete configured source scope against the global 100% target.

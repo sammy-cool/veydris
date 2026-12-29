@@ -71,10 +71,13 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@vitest/coverage-v8": "4.1.12",
     "eslint": "^9.39.5",
     "eslint-config-next": "^15.5.28",
     "eslint-plugin-sonarjs": "^4.2.2",
+    "jsdom": "31.3.0",
     "vitest": "4.1.12"
   },
   "overrides": {

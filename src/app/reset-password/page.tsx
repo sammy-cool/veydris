@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Shield, Lock, ArrowRight, AlertCircle, CheckCircle2, KeyRound } from "lucide-react";
@@ -17,10 +17,25 @@ interface TokenMetadata {
   expiresAt: string;
 }
 
-function ResetPasswordForm() {
-  const searchParams = useSearchParams();
-  const token = searchParams.get("token") || "";
+function cacheRecoverySession(data: { requiresLogin?: boolean; email?: unknown; user?: unknown }) {
+  try {
+    if (data.requiresLogin) {
+      localStorage.removeItem("veydris_user");
+      if (typeof data.email === "string") localStorage.setItem("veydris_last_email", data.email);
+      return;
+    }
+    if (data.user) localStorage.setItem("veydris_user", JSON.stringify(data.user));
+  } catch {
+    // The server result remains valid when browser storage is unavailable.
+  }
+}
 
+function RecoveryLinkForm() {
+  const token = useSearchParams().get("token") || "";
+  return <ResetPasswordForm key={token} token={token} />;
+}
+
+function ResetPasswordForm({ token }: Readonly<{ token: string }>) {
   const [meta, setMeta] = useState<TokenMetadata | null>(null);
   const [validating, setValidating] = useState(true);
   const [password, setPassword] = useState("");
@@ -28,6 +43,7 @@ function ResetPasswordForm() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [passwordUpdated, setPasswordUpdated] = useState(false);
+  const submitRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!token) {
@@ -43,18 +59,24 @@ function ResetPasswordForm() {
         if (!res.ok) {
           throw new Error(data?.error || "Invalid or expired recovery token.");
         }
-        setMeta(data);
+        if (!controller.signal.aborted) setMeta(data);
       })
       .catch((err: unknown) => {
-        if (err instanceof Error && err.name === "AbortError") return;
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : "Failed to validate recovery link.");
       })
-      .finally(() => setValidating(false));
-    return () => controller.abort();
+      .finally(() => {
+        if (!controller.signal.aborted) setValidating(false);
+      });
+    return () => {
+      controller.abort();
+      submitRequest.current?.abort();
+    };
   }, [token]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitRequest.current) return;
     setError(null);
 
     if (password.length < 8) {
@@ -66,44 +88,37 @@ function ResetPasswordForm() {
       return;
     }
 
+    const controller = new AbortController();
+    submitRequest.current = controller;
     setSubmitting(true);
     try {
       const res = await fetch("/api/auth/recovery", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password }),
       });
       const data = await res.json().catch(() => null);
+      if (controller.signal.aborted) return;
       if (!res.ok || !data?.success) {
         setError(data?.error || "Failed to update password.");
         return;
       }
+      cacheRecoverySession(data);
       if (data.requiresLogin) {
-        try {
-          localStorage.removeItem("veydris_user");
-          if (typeof data.email === "string") {
-            localStorage.setItem("veydris_last_email", data.email);
-          }
-        } catch {
-          // The password update remains successful when browser storage is unavailable.
-        }
         setPassword("");
         setConfirmPassword("");
         setPasswordUpdated(true);
         return;
       }
-      if (data?.user) {
-        try {
-          localStorage.setItem("veydris_user", JSON.stringify(data.user));
-        } catch {
-          // Invitation acceptance succeeded even if browser storage is unavailable.
-        }
-      }
       window.location.assign("/dashboard");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Network error updating password.");
+      if (!controller.signal.aborted) {
+        setError(err instanceof Error ? err.message : "Network error updating password.");
+      }
     } finally {
-      setSubmitting(false);
+      submitRequest.current = null;
+      if (!controller.signal.aborted) setSubmitting(false);
     }
   };
 
@@ -261,7 +276,7 @@ export default function ResetPasswordPage() {
             <div className="p-6 text-center text-xs text-slate-400">Loading recovery workflow...</div>
           }
         >
-          <ResetPasswordForm />
+          <RecoveryLinkForm />
         </Suspense>
       </div>
     </main>
