@@ -2,9 +2,10 @@
 
 import { useRef, useState } from "react";
 import { CaptureReviewEvidence } from "@/components/stress/EngineeringReview";
-import { infrastructureReviewStatus } from "@/lib/stress/engineeringReview";
+import { infrastructureMatchesLaunchLimit, infrastructureReviewStatus } from "@/lib/stress/engineeringReview";
 import { Button } from "@/components/ui/Button";
 import { alignResourceEvidence, MAX_RESOURCE_BYTES, parseResourceSeries, RESOURCE_METRICS, validLimit, type ResourceMetric, type ResourceSeries } from "@/lib/stress/infrastructureEvidence";
+import { planLaunch, type LaunchPlan } from "@/lib/stress/launchReadiness";
 import type { K6Timeline } from "@/lib/stress/k6Timeline";
 
 const fieldClass = "min-h-11 min-w-0 rounded-lg border border-navy-700 bg-navy-950 px-3 text-white focus-visible:ring-2 focus-visible:ring-brand-400";
@@ -14,12 +15,13 @@ function format(value: number | null): string {
   return value === null ? "Unknown" : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
-export function InfrastructureReview({ timeline }: Readonly<{ timeline: K6Timeline }>) {
+export function InfrastructureReview({ timeline, plan }: Readonly<{ timeline: K6Timeline; plan: LaunchPlan }>) {
   const [metric, setMetric] = useState<ResourceMetric>("cpu");
   const [series, setSeries] = useState<ResourceSeries | null>(null);
   const [resourceLimit, setResourceLimit] = useState("");
   const [latencyLimit, setLatencyLimit] = useState("");
   const [scope, setScope] = useState("");
+  const [releaseScope, setReleaseScope] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -28,7 +30,9 @@ export function InfrastructureReview({ timeline }: Readonly<{ timeline: K6Timeli
   const latency = Number(latencyLimit);
   const limit = Number(resourceLimit);
   const limitsValid = latencyLimit.trim() !== "" && Number.isFinite(latency) && latency > 0 && resourceLimit.trim() !== "" && validLimit(limit, metric);
-  const result = series && reviewed && scope.trim() && limitsValid ? alignResourceEvidence(timeline, series, latency, limit) : null;
+  const matchesLaunch = !!planLaunch(plan) && infrastructureMatchesLaunchLimit(latency, plan.p95LimitMs);
+  const launchLimitLabel = Number.isFinite(plan.p95LimitMs) ? `${plan.p95LimitMs} ms` : "not set";
+  const result = series && reviewed && scope.trim() && releaseScope.trim() && limitsValid ? alignResourceEvidence(timeline, series, latency, limit) : null;
 
   function clear() {
     generation.current += 1;
@@ -55,7 +59,7 @@ export function InfrastructureReview({ timeline }: Readonly<{ timeline: K6Timeli
 
   function exportReport() {
     if (!result) return;
-    const report = { schema: "veydris.infrastructure-observation.v1", provenance: "USER_SUPPLIED_PROMETHEUS_RANGE_RESPONSE", scope: scope.trim(), scopeUserAttested: true, unit: config.unit, windowSeconds: timeline.windowSeconds, firstSample: timeline.firstSample, lastSample: timeline.lastSample, ...result, limitation: "Temporal overlap only; no causal, capacity or scaling verdict." };
+    const report = { schema: "veydris.infrastructure-observation.v1", provenance: "USER_SUPPLIED_PROMETHEUS_RANGE_RESPONSE", scope: scope.trim(), releaseScope: releaseScope.trim(), scopeUserAttested: true, unit: config.unit, windowSeconds: timeline.windowSeconds, firstSample: timeline.firstSample, lastSample: timeline.lastSample, ...result, limitation: "Temporal overlap only; no causal, capacity or scaling verdict." };
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -92,10 +96,13 @@ export function InfrastructureReview({ timeline }: Readonly<{ timeline: K6Timeli
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
       {series && <>
         <p className="text-sm text-slate-200">{series.samples.length} query evaluation samples imported. Original labels are not retained.</p>
+        <label className="flex flex-col gap-1 text-sm text-slate-200">Release scope (match the review scope above)
+          <input className={fieldClass} maxLength={300} value={releaseScope} onChange={(event) => { setReleaseScope(event.target.value); setReviewed(false); }} />
+        </label>
         <label className="flex flex-col gap-1 text-sm text-slate-200">Measurement scope and query meaning (included in export)
           <input className={fieldClass} maxLength={300} value={scope} onChange={(event) => { setScope(event.target.value); setReviewed(false); }} placeholder="Revision, environment, resource scope, aggregation and units" />
         </label>
-        <label className="flex min-h-11 items-start gap-2 text-sm text-slate-200"><input type="checkbox" className="mt-1" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />I checked the query meaning, units, test scope, revision, evaluation interval and clock alignment against the k6 recording.</label>
+        <label className="flex min-h-11 items-start gap-2 text-sm text-slate-200"><input type="checkbox" className="mt-1" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />I checked the release scope, query meaning, units, test revision, evaluation interval and clock alignment against the k6 recording.</label>
         {!result && <p className="text-sm text-slate-400">Enter valid limits and confirm the measurement scope to compare.</p>}
       </>}
       {result && <>
@@ -111,7 +118,7 @@ export function InfrastructureReview({ timeline }: Readonly<{ timeline: K6Timeli
         </div>
         <p className="text-sm text-slate-400">Use overlapping breaches to prioritize investigation of traces, queues, query plans, resource limits and generator health. They do not establish a bottleneck or justify a replica count. No breach in the reported samples does not prove headroom.</p>
         <Button type="button" variant="outline" onClick={exportReport}>Export infrastructure observation (JSON)</Button>
-        <CaptureReviewEvidence matchScope={false} item={{ area: "infrastructure", sourceScope: scope, status: infrastructureReviewStatus(result), explanation: "Reported windows evaluated against the selected limits; no causal or capacity verdict.", evidence: { ...result, unit: config.unit, firstSample: timeline.firstSample, lastSample: timeline.lastSample, windowSeconds: timeline.windowSeconds } }} />
+        {matchesLaunch ? <CaptureReviewEvidence item={{ area: "infrastructure", sourceScope: releaseScope, status: infrastructureReviewStatus(result), explanation: "Reported windows evaluated against the launch P95 objective and selected resource limit; no causal or capacity verdict.", evidence: { ...result, queryScope: scope.trim(), unit: config.unit, firstSample: timeline.firstSample, lastSample: timeline.lastSample, windowSeconds: timeline.windowSeconds } }} /> : <p className="text-sm text-amber-300">For engineering review, complete the launch plan and use its P95 limit ({launchLimitLabel}). You can still export this independent investigation.</p>}
       </>}
       {series && <Button type="button" variant="outline" onClick={clear}>Clear resource report</Button>}
       <p className="text-xs text-slate-400">References: <a className="text-brand-300 underline" href="https://prometheus.io/docs/prometheus/latest/querying/api/">Prometheus HTTP API</a> · <a className="text-brand-300 underline" href="https://sre.google/sre-book/monitoring-distributed-systems/">Google SRE monitoring guidance</a>. Evaluation timestamps can represent lookback or range aggregations, not instantaneous raw scrapes.</p>

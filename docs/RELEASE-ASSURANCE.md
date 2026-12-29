@@ -34,3 +34,8 @@ This ledger tracks outstanding acceptance criteria after Patch 55. An implementa
 | P2 | Discovery and adoption | Verify sitemap, canonical metadata, actual indexing and discoverability; assess licensing, adoption and commercial readiness using evidence. |
 
 References: [Security policy](../SECURITY.md), [product evidence](PRODUCT-EVIDENCE.md), [EUREKA design standard](EUREKA-DESIGN-STANDARD.md).
+
+
+### Patch 58: performance workflow integrity
+
+Manual review is bound to exact inputs and requires explicit application-check evidence. Infrastructure capture requires matching release scope and launch P95. The captured review/export follows the evidence tools; the separate synthetic model is collapsed by default. The performance workspace resets on displayed account/workspace/role changes. See [Product evidence](PRODUCT-EVIDENCE.md). Historical captures still require recapture; scope labels and reports are user-attested, not authenticated. Actual browser, supported runtime, k6/Prometheus evidence, performance benchmarks and secure execution restoration remain open.

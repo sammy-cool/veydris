@@ -25,6 +25,11 @@ export function regressionReviewStatus(comparison: "WITHIN_BUDGET" | "BUDGET_EXC
   return comparison === "WITHIN_BUDGET" && candidate === "MET_FOR_RUN" ? "met" : "incomplete";
 }
 
+/** A resource observation can be captured only with the current launch P95 objective. */
+export function infrastructureMatchesLaunchLimit(observedLimit: number, launchLimit: number): boolean {
+  return Number.isFinite(launchLimit) && launchLimit > 0 && observedLimit === launchLimit;
+}
+
 interface ResourceObservation {
   latencyLimit: number;
   resourceLimit: number;
@@ -52,13 +57,13 @@ export function evaluateEngineeringReview(scope: string, snapshots: ReviewSnapsh
   const releaseScope = scope.trim();
   const rows = REVIEW_AREAS.map((area) => {
     const snapshot = snapshots[area];
-    if (!releaseScope || !snapshot || snapshot.area !== area || snapshot.releaseScope.trim() !== releaseScope || !snapshot.sourceScope.trim()) {
+    if (!releaseScope || !snapshot || snapshot.area !== area || snapshot.releaseScope.trim() !== releaseScope || snapshot.sourceScope.trim() !== releaseScope) {
       return { area, status: "incomplete" as const, explanation: "Capture evidence for this exact release scope." };
     }
     if (area !== "security" && snapshot.policyKey !== policyKey) return { area, status: "incomplete" as const, explanation: "Launch assumptions changed. Review and capture this evidence again." };
     return { area, status: snapshot.status, explanation: snapshot.explanation };
   });
-  const confirmed = !!releaseScope && confirmation === reviewSignature(scope, snapshots, policyKey);
+  const confirmed = !!releaseScope && rows.every((row) => row.status !== "incomplete") && confirmation === reviewSignature(scope, snapshots, policyKey);
   let verdict: "BLOCKERS_RECORDED" | "INCOMPLETE" | "REVIEW_RECORDED" = "INCOMPLETE";
   if (rows.some((row) => row.status === "blocked")) verdict = "BLOCKERS_RECORDED";
   else if (confirmed && rows.every((row) => row.status === "met")) verdict = "REVIEW_RECORDED";

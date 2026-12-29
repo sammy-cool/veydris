@@ -32,6 +32,16 @@ export function planLaunch(plan: LaunchPlan) {
   return { peakRps, designRps };
 }
 
+/** Manual evidence must be reviewed again when any input or policy changes. */
+export function manualObservationSignature(plan: LaunchPlan, run: Omit<RunObservation, "representative">): string {
+  return JSON.stringify([plan, { ...run, businessChecks: run.businessChecks ?? "unknown" }]);
+}
+
+export function reviewedManualObservation(plan: LaunchPlan, run: Omit<RunObservation, "representative">, confirmation: string): RunObservation {
+  const observation = { ...run, businessChecks: run.businessChecks ?? "unknown" };
+  return { ...observation, representative: confirmation !== "" && confirmation === manualObservationSignature(plan, observation) };
+}
+
 function businessCheckPassed(status: RunObservation["businessChecks"]): boolean | null {
   if (status === "passed") return true;
   if (status === "failed") return false;

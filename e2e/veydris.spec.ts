@@ -176,7 +176,8 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
       await route.continue();
     });
 
-    await page.locator("select").first().selectOption("CUSTOM");
+    await page.getByText("Optional: offline threat-model demonstration", { exact: true }).click();
+    await page.locator("#stress-target-select").selectOption("CUSTOM");
     await page.locator('input[type="url"]').fill("https://simulation.veydris.test");
     await expect(page.getByText(/Illustrative offline simulation — model values only/i)).toBeVisible();
     await page.getByRole("button", { name: /SQLi Injection Storm/i }).click();
@@ -193,6 +194,35 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
       timeout: 20_000,
     });
     await expect(page.getByText(/Deflected\)/i)).toBeVisible();
+  });
+
+  test("Performance review requires renewed acknowledgement after input changes", async ({ page }) => {
+    await registerAndAuthenticateWorkspaceAdmin(page, "performance-review");
+    await page.goto("/dashboard/stress-test");
+    const assumptions = page.getByRole("region", { name: "Demand assumptions" });
+    const manual = page.getByRole("region", { name: "Measured observations" });
+    const decision = page.getByRole("region", { name: "Readiness decision" });
+    await expect(assumptions).toBeVisible();
+    await expect(page.getByRole("button", { name: /Execute Traffic Simulation/i })).toBeHidden();
+    await assumptions.getByLabel(/Peak visits/).fill("600");
+    await assumptions.getByLabel(/In-scope requests/).fill("4");
+    await assumptions.getByLabel(/Required observation/).fill("60");
+    await manual.getByLabel(/Evidence reference/).fill("Synthetic test fixture / staging");
+    await manual.getByLabel(/Observed duration/).fill("60");
+    await manual.getByLabel(/Completed request attempts/).fill("3600");
+    await manual.getByLabel(/Failed attempts/).fill("0");
+    await manual.getByLabel(/Reported P95/).fill("350");
+    await manual.getByRole("radio", { name: "No, checked the report" }).check();
+    const acknowledgement = manual.getByRole("checkbox", { name: /I reviewed the workload/ });
+    await acknowledgement.check();
+    await expect(decision.getByText("Evidence incomplete", { exact: true })).toBeVisible();
+    await manual.getByLabel(/Application-level checks/).selectOption("passed");
+    await expect(acknowledgement).not.toBeChecked();
+    await acknowledgement.check();
+    await expect(decision.getByText("Criteria met for this observation", { exact: true })).toBeVisible();
+    await assumptions.getByLabel(/P95 latency limit/).fill("400");
+    await expect(acknowledgement).not.toBeChecked();
+    await expect(decision.getByText("Evidence incomplete", { exact: true })).toBeVisible();
   });
 
   test("4b. Interactive SBOM & Supply Chain (OWASP A06) audits manifest & renders CVEs", async ({

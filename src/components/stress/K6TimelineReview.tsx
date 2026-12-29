@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import type { LaunchPlan } from "@/lib/stress/launchReadiness";
 import { Button } from "@/components/ui/Button";
 import { InfrastructureReview } from "@/components/stress/InfrastructureReview";
 import { useK6RecordingWatch } from "@/components/stress/useK6RecordingWatch";
@@ -37,7 +38,7 @@ function watchLabel(status: string): string {
   }
 }
 
-export function K6TimelineReview() {
+export function K6TimelineReview({ plan }: Readonly<{ plan: LaunchPlan }>) {
   const [windowSeconds, setWindowSeconds] = useState<TimelineWindowSeconds>(60);
   const [recording, setTimeline] = useState<K6Timeline | null>(null);
   const live = useK6RecordingWatch();
@@ -116,7 +117,7 @@ export function K6TimelineReview() {
       {timeline && <>
         <p className="text-sm text-slate-200">{timeline.windows.length} windows · First sample {timeline.firstSample} · Last sample {timeline.lastSample}</p>
         <TimelineTable timeline={timeline} />
-        {recording && !live.snapshot && <InfrastructureReview timeline={recording} />}
+        {recording && !live.snapshot && <InfrastructureReview timeline={recording} plan={plan} />}
         <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={exportTimeline}>Export window evidence (JSON)</Button><Button type="button" variant="outline" onClick={clear}>Clear recording</Button></div>
       </>}
       {!timeline && live.snapshot && <Button type="button" variant="outline" onClick={clear}>Clear recording</Button>}

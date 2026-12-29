@@ -28,7 +28,7 @@ import {
 } from "recharts";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { BRAND } from "@/config/brand";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useCurrentUser, type CurrentUserSession } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin } from "@/config/rbac";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
@@ -103,7 +103,7 @@ const TRAFFIC_PATTERNS: {
     id: "STEP_RAMP_UP",
     name: "Staircase Ramp-Up",
     tagline: "20% → 100% staged load",
-    description: "Discovers exact breaking point (knee of the curve) and socket saturation.",
+    description: "Illustrates staged model demand; no breaking point or saturation is measured.",
   },
   {
     id: "CHAOS_JITTER",
@@ -175,9 +175,9 @@ const GEO_REGIONS: {
   rtt: string;
 }[] = [
   { id: "GLOBAL_MIX", name: "Global Mesh (Weighted)", rtt: "Synthetic offsets" },
-  { id: "US_EAST", name: "US East (N. Virginia)", rtt: "22ms RTT" },
-  { id: "EU_WEST", name: "EU West (Frankfurt)", rtt: "82ms RTT" },
-  { id: "AP_SOUTH", name: "AP South (Mumbai)", rtt: "152ms RTT" },
+  { id: "US_EAST", name: "US East (N. Virginia)", rtt: "Model region" },
+  { id: "EU_WEST", name: "EU West (Frankfurt)", rtt: "Model region" },
+  { id: "AP_SOUTH", name: "AP South (Mumbai)", rtt: "Model region" },
 ];
 
 const TARGET_SLAS = [
@@ -186,8 +186,7 @@ const TARGET_SLAS = [
   { value: 99.99, label: "99.99% model target" },
 ];
 
-function StressTestContent() {
-  const sessionUser = useCurrentUser();
+function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserSession }>) {
   const canOperate = isOperatorOrAdmin(sessionUser.role);
   const searchParams = useSearchParams();
   const urlParam = searchParams.get("targetUrl") || searchParams.get("url") || "";
@@ -318,6 +317,9 @@ function StressTestContent() {
           <strong className="text-amber-300">Evidence boundary:</strong> The planner evaluates data you supply. The separate threat model generates illustrative data only. Active network traffic execution is unavailable through this console.
         </div>
         <LaunchReadinessPlanner />
+        <details className="space-y-4 rounded-xl border border-navy-800 p-3 sm:p-4">
+          <summary className="min-h-11 cursor-pointer font-semibold text-white focus-visible:ring-2 focus-visible:ring-brand-400">Optional: offline threat-model demonstration</summary>
+          <p className="text-sm text-slate-400">Separate from measured performance evidence. Model results cannot enter the engineering review.</p>
         {/* Simulation Configuration Card */}
         <Card className="border-brand-500/20">
           <CardHeader>
@@ -1044,15 +1046,22 @@ function StressTestContent() {
             )}
           </div>
         )}
+        </details>
       </div>
     </div>
   );
 }
 
+function ScopedStressTest() {
+  const sessionUser = useCurrentUser();
+  if (!sessionUser.loaded || !sessionUser.workspaceId) return <p role="status" className="p-6 text-sm text-slate-400">Performance workspace unavailable until the session context is loaded.</p>;
+  return <StressTestContent key={JSON.stringify([sessionUser.workspaceId, sessionUser.email, sessionUser.role])} sessionUser={sessionUser} />;
+}
+
 export default function StressTestPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading stress engine...</div>}>
-      <StressTestContent />
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading performance workspace...</div>}>
+      <ScopedStressTest />
     </Suspense>
   );
 }
