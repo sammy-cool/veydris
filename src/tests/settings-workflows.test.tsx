@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPage from "@/app/dashboard/settings/page";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { stubWorkspaceFetch, workspaceSession as session } from "./fixtures/workspace-screen";
+import { captureWorkspaceDownload, stubWorkspaceFetch, workspaceSession as session } from "./fixtures/workspace-screen";
 
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: vi.fn() }));
 vi.mock("@/components/layout/TopHeader", () => ({ TopHeader: () => null }));
@@ -576,5 +576,73 @@ describe("custom policy configuration", () => {
     expect(api.writes().map(({ body }) => body)).toEqual(["toggle", "delete", "delete"].map((action) => ({
       action, ruleId: headerPolicy.id,
     })));
+  });
+});
+
+describe("credential copy feedback and workspace member reads", () => {
+  it("confirms a new token was copied only after the clipboard accepts it", async () => {
+    const token = "fixture-token-only";
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValueOnce(new Error("Clipboard denied")).mockResolvedValueOnce(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    settingsRequests((url, init) => {
+      if (url.pathname === "/api/keys" && init.method === "POST") {
+        return Response.json({ token, name: "Fixture automation key" }, { status: 201 });
+      }
+    });
+    render(<SettingsPage />);
+    await screen.findByText(/No API key records returned/);
+    fireEvent.click(screen.getByRole("button", { name: "Generate API Key" }));
+    const copy = await screen.findByRole("button", { name: "Copy Token" });
+    await act(async () => fireEvent.click(copy));
+    expect(screen.queryByRole("button", { name: "Copied!" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy Token" })).toBeTruthy();
+    fireEvent.click(copy);
+    expect(await screen.findByRole("button", { name: "Copied!" })).toBeTruthy();
+    expect(writeText.mock.calls).toEqual([[token], [token]]);
+    expect(localStorage.getItem(token)).toBeNull();
+  });
+
+  it("confirms the authenticator seed copy and downloads only the returned recovery codes", async () => {
+    const seed = "SYNTHETIC-PENDING-SEED";
+    const recoveryCodes = ["FIXTURE-CODE-A", "FIXTURE-CODE-B"];
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValueOnce(new Error("Clipboard denied")).mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const { create, filenames } = captureWorkspaceDownload();
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/auth/2fa" || url.searchParams.has("status")) return;
+      if (init.method === "POST") return Response.json({ success: true, recoveryCodes });
+      return Response.json({ secret: seed, otpauthUri: "otpauth://totp/test-fixture" });
+    });
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Enroll 2FA Authenticator" }));
+    const copy = await screen.findByRole("button", { name: "Copy" });
+    await act(async () => fireEvent.click(copy));
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+    fireEvent.click(copy);
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    change("6-digit authenticator verification code", "123456");
+    fireEvent.click(screen.getByRole("button", { name: "Verify & Activate 2FA" }));
+    expect(await screen.findByText("FIXTURE-CODE-A")).toBeTruthy();
+    expect(screen.queryByText(seed)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Codes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download .txt" }));
+    expect(writeText.mock.calls).toEqual([[seed], [seed], [recoveryCodes.join("\n")]]);
+    expect(filenames).toEqual(["veydris-2fa-recovery-codes.txt"]);
+    expect(await create.mock.calls[0][0].text()).toBe(recoveryCodes.join("\n"));
+    expect(api.writes().map(({ body }) => body)).toEqual([{ email: session.email, secret: seed, token: "123456" }]);
+  });
+
+  it.each([
+    { status: 503, label: "Workspace member records unavailable. Refresh to retry." },
+    { status: 200, label: /No registered workspace accounts found/ },
+  ])("distinguishes unavailable and empty member reads (HTTP $status)", async ({ status, label }) => {
+    const api = settingsRequests((url) => {
+      if (url.pathname === "/api/settings/team") return status === 200 ? Response.json([]) : new Response(null, { status });
+    });
+    render(<SettingsPage />);
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.queryByText(teammate.email)).toBeNull();
+    expect(api.writes()).toEqual([]);
   });
 });

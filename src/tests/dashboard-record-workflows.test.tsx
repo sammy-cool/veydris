@@ -9,6 +9,7 @@ import { useCurrentUser, type CurrentUserSession } from "@/hooks/useCurrentUser"
 import type { ReportSnapshot } from "@/lib/reports/reportClient";
 import { REPORT_EVIDENCE_BASIS, REPORT_LIMITS, REPORT_SCOPE_HEADER, type ReportScope } from "@/lib/reports/reportScope";
 import type { TargetDto, VulnerabilityDto } from "@/types";
+import { captureWorkspaceDownload } from "./fixtures/workspace-screen";
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -374,4 +375,129 @@ describe("recorded findings", () => {
     expect(drawer.queryByRole("button", { name: "Delete" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Remediation" })).toBeNull();
   });
+  it("waits for a resolved workspace and discards the previous workspace's records and drawer", async () => {
+    let items = [finding];
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, loaded: false });
+    mockRequests((url) => {
+      if (url.pathname === "/api/targets") return Response.json([]);
+      if (url.pathname === "/api/vulnerabilities") return findings(items);
+    });
+    const view = render(<VulnerabilitiesPage />);
+    expect(screen.getByRole("status").textContent).toContain("Loading workspace findings");
+    expect(browserFetch).not.toHaveBeenCalled();
+    vi.mocked(useCurrentUser).mockReturnValue(session);
+    view.rerender(<VulnerabilitiesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    expect(screen.getByRole("dialog", { name: finding.title })).toBeTruthy();
+
+    items = [{ ...finding, id: "new-finding", title: "Second workspace finding" }];
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, workspaceId: "workspace-b" });
+    view.rerender(<VulnerabilitiesPage />);
+    expect(screen.queryByRole("dialog", { name: finding.title })).toBeNull();
+    expect(screen.queryByText(finding.title)).toBeNull();
+    expect(await screen.findByText("Second workspace finding")).toBeTruthy();
+  });
+
+  it("checks the committed page for CSV downloads and discards an export after filters change", async () => {
+    const late = Promise.withResolvers<Response>();
+    const csv = "Title,Status\nFixture,Open";
+    let held = true;
+    window.history.replaceState(null, "", "/dashboard/vulnerabilities?severity=LOW");
+    mockRequests((url) => {
+      if (url.pathname === "/api/targets") return Response.json([]);
+      if (url.pathname !== "/api/vulnerabilities") return;
+      if (url.searchParams.get("format") === "csv") {
+        expect(url.searchParams.get("severity")).toBe(held ? "LOW" : "HIGH");
+        return held ? late.promise : new Response(csv, { headers: { "Content-Type": "text/csv" } });
+      }
+      return findings([{ ...finding, severity: url.searchParams.get("severity") === "HIGH" ? "HIGH" : "LOW" }]);
+    });
+    const { create, revoke, filenames } = captureWorkspaceDownload();
+    const view = render(<VulnerabilitiesPage />);
+    await screen.findByText(finding.title);
+    fireEvent.click(screen.getByRole("button", { name: "Export page CSV" }));
+    const exportInit = browserFetch.mock.calls.find(([url]) => url.includes("format=csv"))?.[1];
+    fireEvent.click(screen.getByRole("button", { name: "High" }));
+    view.rerender(<VulnerabilitiesPage />);
+    expect(window.location.search).toContain("severity=HIGH");
+    expect(exportInit?.signal?.aborted).toBe(true);
+    await act(async () => late.resolve(new Response(csv, { headers: { "Content-Type": "text/csv" } })));
+    expect(create).not.toHaveBeenCalled();
+    held = false;
+    await screen.findByText(finding.title);
+    fireEvent.click(screen.getByRole("button", { name: "Export page CSV" }));
+    await waitFor(() => expect(filenames).toEqual([expect.stringMatching(/^veydris-findings-page-1-.*\.csv$/)]));
+    expect(await create.mock.calls[0][0].text()).toBe(csv);
+    expect(revoke).toHaveBeenCalledWith("blob:fixture-export");
+  });
+
+  it("requires confirmation before deleting a finding and reloads the confirmed inventory", async () => {
+    let items = [finding];
+    mockRequests((url, init) => {
+      if (url.pathname === "/api/targets") return Response.json([]);
+      if (url.pathname !== "/api/vulnerabilities") return;
+      if (init.method !== "DELETE") return findings(items);
+      expect(url.searchParams.get("id")).toBe(finding.id);
+      items = [];
+      return Response.json({ ok: true });
+    });
+    render(<VulnerabilitiesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const drawer = within(screen.getByRole("dialog", { name: finding.title }));
+    fireEvent.click(drawer.getByRole("button", { name: "Delete" }));
+    const confirmation = () => within(screen.getByRole("dialog", { name: "Delete Vulnerability Record" }));
+    fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
+    expect(browserFetch.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    fireEvent.click(drawer.getByRole("button", { name: "Delete" }));
+    fireEvent.click(confirmation().getByRole("button", { name: "Delete Finding" }));
+    await screen.findByText(/0 records on page 1/);
+    expect(screen.queryByText(finding.title)).toBeNull();
+    expect(browserFetch.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("opens remediation for a finding without opening its review drawer", async () => {
+    mockRequests((url) => {
+      if (url.pathname === "/api/targets") return Response.json([]);
+      if (url.pathname === "/api/vulnerabilities") return findings([finding]);
+    });
+    render(<VulnerabilitiesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remediation" }));
+    const studio = screen.getByRole("dialog", { name: "Interactive Remediation Studio" });
+    expect(within(studio).getAllByText(new RegExp(finding.title))[0]).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: finding.title })).toBeNull();
+    fireEvent.click(within(studio).getByRole("button", { name: "Close remediation studio" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the search draft local and resets pagination when a trimmed search is committed", async () => {
+    window.history.replaceState(null, "", "/dashboard/vulnerabilities?severity=LOW&status=OPEN");
+    mockRequests((url) => {
+      if (url.pathname === "/api/targets") return Response.json([]);
+      if (url.pathname !== "/api/vulnerabilities") return;
+      const page = Number(url.searchParams.get("page"));
+      const searched = url.searchParams.has("q");
+      expect(url.searchParams.get("severity")).toBe("LOW");
+      expect(url.searchParams.get("status")).toBe("OPEN");
+      return Response.json({ items: [finding], page, limit: 50, total: searched ? 1 : 51, totalPages: searched ? 1 : 2 });
+    });
+    const view = render(<VulnerabilitiesPage />);
+    await screen.findByText(/1 records on page 1/);
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    view.rerender(<VulnerabilitiesPage />);
+    const summary = await screen.findByText(/1 records on page 2/);
+    expect(document.activeElement).toBe(summary);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next page" }).disabled).toBe(true);
+    const draft = screen.getByRole("textbox", { name: "Search vulnerabilities by CVE, title, or URL" });
+    const before = browserFetch.mock.calls.length;
+    fireEvent.change(draft, { target: { value: "  recorded issue  " } });
+    expect(browserFetch).toHaveBeenCalledTimes(before);
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    view.rerender(<VulnerabilitiesPage />);
+    await screen.findByText(/1 records on page 1/);
+    expect(new URLSearchParams(window.location.search).get("q")).toBe("recorded issue");
+    expect(new URLSearchParams(window.location.search).has("page")).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Previous page" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next page" }).disabled).toBe(true);
+  });
+
 });

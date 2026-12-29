@@ -172,8 +172,8 @@ function TwoFactorAuthCard({
                 <span className="flex-1 break-all select-all">{totpSecret}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    void copyTextToClipboard(totpSecret);
+                  onClick={async () => {
+                    if (!await copyTextToClipboard(totpSecret)) return;
                     setCopiedTotpSecret(true);
                     setTimeout(() => setCopiedTotpSecret(false), 2000);
                   }}
@@ -1071,16 +1071,16 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     }
   };
 
-  const handleCopy = (id: string, text: string) => {
-    void copyTextToClipboard(text);
+  const handleCopy = async (id: string, text: string) => {
+    if (!await copyTextToClipboard(text)) return;
     setCopiedKey(id);
-    setTimeout(() => setCopiedKey(null), 2000);
+    scheduleResetTimer(() => setCopiedKey(current => current === id ? null : current), 2000);
   };
 
-  const handleCopyNewToken = (token: string) => {
-    void copyTextToClipboard(token);
+  const handleCopyNewToken = async (token: string) => {
+    if (!await copyTextToClipboard(token)) return;
     setCopiedNewToken(true);
-    setTimeout(() => setCopiedNewToken(false), 2500);
+    scheduleResetTimer(() => setCopiedNewToken(false), 2500);
   };
 
   const handleCreateKey = async () => {
@@ -1089,6 +1089,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     setCreatingKey(true);
     setSettingsError(null);
     setNewlyGeneratedToken(null);
+    setCopiedNewToken(false);
     try {
       const expiresInDays = newKeyExpiresDays === "never" ? null : Number.parseInt(newKeyExpiresDays, 10);
       const res = await fetch("/api/keys", {

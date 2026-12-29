@@ -136,36 +136,37 @@ export function RemediationStudioModal({
   const [wafError, setWafError] = useState<string | null>(null);
   const [isLoadingWaf, setIsLoadingWaf] = useState(false);
   const [copiedWaf, setCopiedWaf] = useState(false);
-  const prGeneration = useRef(0);
+  const operationGeneration = useRef(0);
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wafTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
-      if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     setRepo("");
     setTargetFilePath("");
     setReplacementContent("");
-    setIsDryRun(true);
     setExpectedBaseSha("");
     setExpectedFileSha("");
     setGithubToken("");
   }, [vulnerability?.id]);
 
   useEffect(() => {
-    prGeneration.current += 1;
+    setIsSubmittingPr(false);
     setPrResult(null);
+    setIsDryRun(true);
+    setIsLoadingWaf(false);
     setWafBundle(null);
     setWafError(null);
     setStudioTab("code");
-    if (!isOpen) {
-      setGithubToken("");
-    }
+    setWafPlatform("nginx");
+    setCopiedPatch(false);
+    setCopiedWaf(false);
+    if (!isOpen) setGithubToken("");
+
+    return () => {
+      operationGeneration.current += 1;
+      if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
+      if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
+    };
   }, [isOpen, vulnerability?.id]);
 
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -176,9 +177,10 @@ export function RemediationStudioModal({
   const diffLines = generateDiffLines(vulnerability);
 
   const handleCopyUnifiedDiff = async () => {
+    const generation = operationGeneration.current;
     const patchText = diffLines.map((l) => l.text).join("\n");
     const ok = await copyTextToClipboard(patchText);
-    if (!ok) return;
+    if (!ok || generation !== operationGeneration.current) return;
     setCopiedPatch(true);
     if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
     patchTimerRef.current = setTimeout(() => setCopiedPatch(false), 2000);
@@ -188,7 +190,7 @@ export function RemediationStudioModal({
     e.preventDefault();
     if (!canOperate) return;
     if (isSubmittingPr) return;
-    const generation = prGeneration.current;
+    const generation = operationGeneration.current;
     setIsSubmittingPr(true);
     setPrResult(null);
     try {
@@ -210,28 +212,31 @@ export function RemediationStudioModal({
 
       const data = await res.json().catch(() => null);
       if (!data || typeof data.success !== "boolean") throw new Error("No confirmed response. Inspect GitHub before retrying a live operation.");
-      if (generation !== prGeneration.current) return;
+      if (generation !== operationGeneration.current) return;
       setPrResult({
         ...data,
         success: res.ok && data.success,
         mode: data.mode === "LIVE" ? "LIVE_PR" : "DRY_RUN",
       });
     } catch (err: unknown) {
-      if (generation !== prGeneration.current) return;
+      if (generation !== operationGeneration.current) return;
       setPrResult({
         success: false,
         error: err instanceof Error ? err.message : "Failed to dispatch Pull Request",
       });
     } finally {
-      setGithubToken("");
-      setIsDryRun(true);
-      setIsSubmittingPr(false);
+      if (generation === operationGeneration.current) {
+        setGithubToken("");
+        setIsDryRun(true);
+        setIsSubmittingPr(false);
+      }
     }
   };
 
   const handleSelectWafTab = async () => {
     setStudioTab("waf");
     if (!canOperate || wafBundle || isLoadingWaf) return;
+    const generation = operationGeneration.current;
     setIsLoadingWaf(true);
     setWafError(null);
     try {
@@ -251,15 +256,18 @@ export function RemediationStudioModal({
         }),
       });
       const data = await res.json().catch(() => null);
+      if (generation !== operationGeneration.current) return;
       if (res.ok && data?.bundle) {
         setWafBundle(data.bundle);
       } else {
         setWafError(data?.error || `Failed to generate WAF rule (HTTP ${res.status})`);
       }
     } catch (err: unknown) {
-      setWafError(err instanceof Error ? err.message : "Failed to connect to WAF generator.");
+      if (generation === operationGeneration.current) {
+        setWafError(err instanceof Error ? err.message : "Failed to connect to WAF generator.");
+      }
     } finally {
-      setIsLoadingWaf(false);
+      if (generation === operationGeneration.current) setIsLoadingWaf(false);
     }
   };
 
@@ -347,8 +355,9 @@ export function RemediationStudioModal({
               copiedWaf={copiedWaf}
               onCopyWaf={async () => {
                 if (!wafBundle) return;
+                const generation = operationGeneration.current;
                 const ok = await copyTextToClipboard(wafBundle[wafPlatform]);
-                if (!ok) return;
+                if (!ok || generation !== operationGeneration.current) return;
                 setCopiedWaf(true);
                 if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
                 wafTimerRef.current = setTimeout(() => setCopiedWaf(false), 2000);

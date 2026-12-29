@@ -343,3 +343,114 @@ describe("saved history and offline Sonar evidence", () => {
     expect(network.fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("analysis deletion and export", () => {
+  it("retains the inspection after a rejected deletion and refreshes history on confirmed retry", async () => {
+    let allowed = false;
+    let records = [persisted];
+    const api = analysisRequests((url, init) => {
+      if (url.pathname !== "/api/code-analysis") return;
+      if (init.method !== "DELETE") return history(null, records);
+      if (!allowed) return Response.json({ error: "Deletion refused." }, { status: 409 });
+      records = [];
+      return Response.json({ success: true });
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    render(<CodeAnalysisPage />);
+    chooseTab(/Recent history/);
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect" }));
+    const dialog = within(screen.getByRole("dialog", { name: /Audit Inspection/ }));
+    const remove = dialog.getByRole("button", { name: "Delete Audit" });
+    fireEvent.click(remove);
+    expect(api.writes()).toEqual([]);
+    fireEvent.click(remove);
+    expect(await screen.findByText("Deletion refused.")).toBeTruthy();
+    expect(dialog.getByText(issue.message)).toBeTruthy();
+    allowed = true;
+    fireEvent.click(remove);
+    expect(await screen.findByText("No code quality analysis runs recorded yet.")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: /Audit Inspection/ })).toBeNull();
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(api.writes()).toEqual(Array.from({ length: 2 }, () => ({
+      url: "/api/code-analysis?id=review-1", method: "DELETE",
+    })));
+  });
+
+  it("ignores a completed deletion from the previous workspace without refreshing history", async () => {
+    const pending = Promise.withResolvers<Response>();
+    let workspaceId = session.workspaceId;
+    const api = analysisRequests((url, init) => {
+      if (url.pathname !== "/api/code-analysis") return;
+      if (init.method === "DELETE") return pending.promise;
+      return history(null, workspaceId === session.workspaceId ? [persisted] : [], workspaceId);
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const view = render(<CodeAnalysisPage />);
+    chooseTab(/Recent history/);
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Audit" }));
+    expect(api.writes()).toHaveLength(1);
+    const mutation = api.fetch.mock.calls.find(([, init]) => init?.method === "DELETE")?.[1];
+    workspaceId = "workspace-b";
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, workspaceId });
+    view.rerender(<CodeAnalysisPage />);
+    chooseTab(/Recent history/);
+    await screen.findByText("No code quality analysis runs recorded yet.");
+    expect(mutation?.signal?.aborted).toBe(true);
+    const before = api.fetch.mock.calls.length;
+    await act(async () => pending.resolve(Response.json({ success: true })));
+    expect(api.fetch).toHaveBeenCalledTimes(before);
+    expect(screen.queryByText(filename)).toBeNull();
+  });
+
+  it("exports the scope-bound local issues in Sonar generic format", async () => {
+    analysisRequests((url, init) => {
+      if (url.pathname === "/api/code-analysis" && init.method === "POST") return result();
+    });
+    const { create, downloads } = captureDownloads();
+    render(<CodeAnalysisPage />);
+    await fillAnalysis();
+    fireEvent.click(screen.getByRole("button", { name: "Run SAST & Quality Gate" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Sonar JSON|Sonar Issues/i }));
+    expect(downloads).toEqual(["subtotal-sonar-issues.json"]);
+    const payload = JSON.parse(await create.mock.calls[0][0].text());
+    expect(payload.issues).toEqual([expect.objectContaining({
+      ruleId: issue.ruleId,
+      primaryLocation: expect.objectContaining({ filePath: filename, message: `${issue.title}: ${issue.message}` }),
+    })]);
+  });
+});
+
+it("retains a batch draft after a server refusal and exports only a confirmed batch report", async () => {
+  const projectName = "Currency review";
+  const file = { path: "src/currency.js", language: "javascript", content: "export const currency = 'USD';\n" };
+  let allow = false;
+  const api = analysisRequests((url, init) => {
+    if (url.pathname !== "/api/code-analysis/batch" || init.method !== "POST") return;
+    if (!allow) return Response.json({ error: "Batch unavailable." }, { status: 503 });
+    const report = BatchCodeQualityAnalyzer.analyzeProject([file], projectName);
+    return Response.json({ report, scope: { workspaceId: session.workspaceId, targetId: null }, evidence: { sha256: digest } });
+  });
+  const { create, downloads } = captureDownloads();
+  render(<CodeAnalysisPage />);
+  chooseTab(/Multi-File Project/);
+  change("Project / Repository Name", projectName);
+  fireEvent.click(screen.getByRole("button", { name: "Add File" }));
+  change("Batch file 4 path", file.path);
+  change("Batch file 4 language", file.language);
+  fireEvent.change(screen.getAllByRole("textbox").filter(element => element.tagName === "TEXTAREA")[3], {
+    target: { value: file.content },
+  });
+  for (const remove of screen.getAllByRole("button", { name: /^Remove file/ }).slice(0, 3)) fireEvent.click(remove);
+  fireEvent.click(screen.getByRole("button", { name: "Run Batch Project SAST" }));
+  expect(await screen.findByText("Batch unavailable.")).toBeTruthy();
+  expect(screen.getByDisplayValue(file.path)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Export Project SARIF" })).toBeNull();
+  allow = true;
+  fireEvent.click(screen.getByRole("button", { name: "Run Batch Project SAST" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Export Project SARIF" }));
+  const output = JSON.parse(await create.mock.calls[0][0].text());
+  expect(downloads).toEqual(["veydris_batch_project.sarif"]);
+  expect(output.runs).toHaveLength(1);
+  expect(api.writes().map(({ body }) => body)).toEqual(Array.from({ length: 2 }, () => ({ files: [file], projectName })));
+});

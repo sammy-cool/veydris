@@ -19,7 +19,7 @@ import { RemediationStudioModal } from "@/components/remediation/RemediationStud
 import { VulnerabilityDto, VulnerabilityStatus } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { isAdminRole, isOperatorOrAdmin } from "@/config/rbac";
+import { isAdminRole, isOperatorOrAdmin, type RbacRole } from "@/config/rbac";
 import { findingQuery, nextFindingFilters, parseFindingPage, readFindingFilters, MAX_FINDING_PAGE, type FindingFilters, type FindingPage } from "@/lib/dashboard/findingPage";
 
 function renderVulnerabilityTableRows(
@@ -129,6 +129,7 @@ function renderVulnerabilityTableRows(
 }
 
 function FindingsScope() {
+  const sessionUser = useCurrentUser();
   const params = useSearchParams();
   const filters = readFindingFilters(new URLSearchParams(params.toString()));
   const scopeKey = findingQuery(filters).toString();
@@ -139,14 +140,17 @@ function FindingsScope() {
       document.getElementById("finding-page-summary")?.focus();
     }
   }, [scopeKey]);
-  // A committed filter or page change disposes old requests, dialogs and export state.
-  return <VulnerabilitiesContent key={scopeKey} filters={filters} />;
+  if (!sessionUser.loaded) return <p role="status" className="p-6 text-sm text-slate-400">Loading workspace findings…</p>;
+  if (!sessionUser.workspaceId) return <p role="alert" className="p-6 text-sm text-slate-300">Workspace context unavailable. Sign in again.</p>;
+
+  // Scope changes dispose the previous requests, dialogs and export state.
+  const contentKey = JSON.stringify([sessionUser.workspaceId, sessionUser.email, sessionUser.role, scopeKey]);
+  return <VulnerabilitiesContent key={contentKey} filters={filters} role={sessionUser.role} />;
 }
 
-function VulnerabilitiesContent({ filters }: { filters: FindingFilters }) {
-  const sessionUser = useCurrentUser();
-  const canOperate = isOperatorOrAdmin(sessionUser.role);
-  const canAdmin = isAdminRole(sessionUser.role);
+function VulnerabilitiesContent({ filters, role }: Readonly<{ filters: FindingFilters; role: RbacRole }>) {
+  const canOperate = isOperatorOrAdmin(role);
+  const canAdmin = isAdminRole(role);
   const { severity: selectedSeverity, status: selectedStatus, targetId: selectedTargetId } = filters;
   const [pageData, setPageData] = useState<FindingPage | null>(null);
   const vulnerabilities = pageData?.items ?? [];

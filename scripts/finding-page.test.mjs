@@ -50,7 +50,8 @@ test('malformed records and wrong target, severity or status fail closed in the 
 });
 test('UI uses one paginated read, committed scope key and checks export scope before download', () => {
   const source = readFileSync(new URL('../src/app/dashboard/vulnerabilities/page.tsx',import.meta.url),'utf8');
-  assert.match(source,/key=\{scopeKey\}/);
+  assert.match(source,/JSON\.stringify\(\[sessionUser\.workspaceId, sessionUser\.email, sessionUser\.role, scopeKey\]\)/);
+  assert.match(source,/key=\{contentKey\}/);
   assert.match(source,/findingQuery\(filters, "paginated"\)/);
   assert.match(source,/findingQuery\(filters, "csv"\)/);
   assert.match(source,/findingQuery\(current\).toString\(\) !== findingQuery\(filters\).toString\(\)/);

@@ -478,6 +478,7 @@ function CodeAnalysisWorkspace({ sessionUser }: Readonly<{ sessionUser: ReturnTy
   };
 
   const fetchHistory = async (targetIdFilter = historyFilterRef.current) => {
+    if (mutationAbortRef.current.signal.aborted) return;
     historyAbortRef.current?.abort();
     const controller = new AbortController();
     historyAbortRef.current = controller;
