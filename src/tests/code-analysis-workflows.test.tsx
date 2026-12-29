@@ -1,0 +1,345 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import CodeAnalysisPage from "@/app/dashboard/code-analysis/page";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { BatchCodeQualityAnalyzer, type SourceFilePayload } from "@/lib/sonar/batchAnalyzer";
+import { CodeQualityAnalyzer } from "@/lib/sonar/codeQualityAnalyzer";
+import type { CodeIssue } from "@/lib/sonar/types";
+import { stubWorkspaceFetch, workspaceSession as session } from "./fixtures/workspace-screen";
+
+vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: vi.fn() }));
+vi.mock("@/components/layout/TopHeader", () => ({ TopHeader: () => null }));
+
+const service = { id: "service-a", name: "Checkout staging", url: "https://checkout.example.test" };
+const serviceB = { id: "service-b", name: "Catalog staging", url: "https://catalog.example.test" };
+const source = "export function subtotal(price: number, quantity: number) {\n  return price * quantity;\n}";
+const filename = "subtotal.ts";
+const digest = "e".repeat(64);
+const issue: CodeIssue = {
+  id: "fixture-1", ruleId: "fixture:readability", category: "CODE_SMELL", severity: "MINOR",
+  title: "Document the currency contract", message: "Specify currency units at the API boundary.",
+  line: 1, column: 1, snippet: "export function subtotal", effortMin: 1,
+  remediation: "Describe the units in the interface documentation.",
+};
+const persisted = {
+  id: "review-1", workspaceId: session.workspaceId, targetId: service.id, target: service,
+  fileName: filename, language: "typescript", linesOfCode: 3, cyclomaticComplexity: 1,
+  cognitiveComplexity: 0, technicalDebtMin: 1, qualityGate: "PASSED", securityRating: "A",
+  reliabilityRating: "A", maintainabilityRating: "A", hotspotsRating: "A", bugsCount: 0,
+  vulnsCount: 0, smellsCount: 1, hotspotsCount: 0, analyzedAt: "2026-01-01T00:00:00Z",
+  issuesJson: JSON.stringify([{ ...issue, snippet: undefined }]), detailsAvailable: true,
+};
+let requests: ReturnType<typeof stubWorkspaceFetch> | undefined;
+
+function history(targetId: string | null, analyses: unknown[] = [], workspaceId = session.workspaceId, truncated = false) {
+  return Response.json({ workspaceId, targetId, analyses, truncated });
+}
+
+function result(workspaceId = session.workspaceId, targetId: string | null = service.id) {
+  const base = CodeQualityAnalyzer.analyzeCode(source, filename, "typescript");
+  return Response.json({
+    scope: { workspaceId, targetId }, evidence: { sha256: digest },
+    report: { ...base, issues: [issue], counts: { ...base.counts, codeSmells: 1, totalIssues: 1 } },
+  });
+}
+
+function analysisRequests(
+  override: (url: URL, init: RequestInit) => Response | Promise<Response> | undefined = () => undefined,
+) {
+  requests = stubWorkspaceFetch((url, init) => {
+    const response = override(url, init);
+    if (response) return response;
+    if (!init.method && url.pathname === "/api/targets") return Response.json([service, serviceB]);
+    if (!init.method && url.pathname === "/api/code-analysis") return history(url.searchParams.get("targetId"));
+  });
+  return requests;
+}
+
+function change(label: string | RegExp, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+function chooseTab(name: string | RegExp) {
+  fireEvent.click(screen.getByRole("tab", { name }));
+}
+
+async function fillAnalysis() {
+  await screen.findByRole("option", { name: service.name });
+  change("File Name", filename);
+  change("Language", "typescript");
+  change("Source code to analyze", source);
+  change("Attach Target (Optional)", service.id);
+}
+
+function captureDownloads() {
+  const create = vi.fn<(_blob: Blob) => string>(() => "blob:fixture-export");
+  const revoke = vi.fn();
+  const downloads: string[] = [];
+  vi.stubGlobal("URL", class extends URL {
+    static override readonly createObjectURL = create;
+    static override readonly revokeObjectURL = revoke;
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    downloads.push(this.download);
+  });
+  return { create, revoke, downloads };
+}
+
+beforeEach(() => {
+  vi.mocked(useCurrentUser).mockReturnValue(session);
+  requests = undefined;
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  requests?.assertExpectedRequests();
+});
+
+describe("submitting source and reading analysis evidence", () => {
+  it("does not load workspace records until a workspace has been resolved", () => {
+    const network = analysisRequests();
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, loaded: false });
+    const view = render(<CodeAnalysisPage />);
+    expect(screen.getByRole("status").textContent).toContain("Loading workspace context");
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, workspaceId: undefined });
+    view.rerender(<CodeAnalysisPage />);
+    expect(screen.getByRole("alert").textContent).toContain("Workspace context unavailable");
+    expect(network.fetch).not.toHaveBeenCalled();
+  });
+
+  it("displays scope-bound results, filters issues, and downloads the supplied file's actual SARIF", async () => {
+    const network = analysisRequests((url, init) => {
+      if (url.pathname === "/api/code-analysis" && init.method === "POST") return result();
+    });
+    const { create, downloads, revoke } = captureDownloads();
+    render(<CodeAnalysisPage />);
+    await fillAnalysis();
+    fireEvent.click(screen.getByRole("button", { name: "Run SAST & Quality Gate" }));
+    expect(await screen.findByRole("heading", { name: /Configured local checks passed/ })).toBeTruthy();
+    expect(screen.getByText(new RegExp(digest))).toBeTruthy();
+    expect(network.writes()).toEqual([{
+      method: "POST", url: "/api/code-analysis",
+      body: { code: source, fileName: filename, language: "typescript", targetId: service.id },
+    }]);
+    expect(screen.getByText(issue.title)).toBeTruthy();
+    change("Filter issues by category", "BUG");
+    expect(screen.queryByText(issue.title)).toBeNull();
+    change("Filter issues by category", "CODE_SMELL");
+    expect(screen.getByText(issue.title)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "SARIF" }));
+    const exported = JSON.parse(await create.mock.calls[0][0].text());
+    expect(downloads).toEqual(["subtotal.sarif"]);
+    expect(exported.runs[0].results).toEqual([expect.objectContaining({
+      ruleId: issue.ruleId,
+      locations: [expect.objectContaining({
+        physicalLocation: expect.objectContaining({ artifactLocation: { uri: filename } }),
+      })],
+    })]);
+    expect(revoke).toHaveBeenCalledWith("blob:fixture-export");
+
+    change("Source code to analyze", source + "\n// reviewed");
+    expect(screen.queryByText(new RegExp(digest))).toBeNull();
+    expect(screen.queryByRole("button", { name: "SARIF" })).toBeNull();
+  });
+
+  it("rejects an otherwise valid analysis response for a different asset and supports retry", async () => {
+    let matches = false;
+    const network = analysisRequests((url, init) => {
+      if (url.pathname === "/api/code-analysis" && init.method === "POST") {
+        return result(session.workspaceId, matches ? service.id : serviceB.id);
+      }
+    });
+    render(<CodeAnalysisPage />);
+    await fillAnalysis();
+    const submit = screen.getByRole("button", { name: "Run SAST & Quality Gate" });
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toContain("Code analysis failed");
+    expect(screen.queryByRole("button", { name: "SARIF" })).toBeNull();
+    matches = true;
+    fireEvent.click(submit);
+    expect(await screen.findByRole("heading", { name: /Configured local checks passed/ })).toBeTruthy();
+    expect(network.writes()).toHaveLength(2);
+  });
+
+  it("aborts analysis on workspace change and discards a late previous-workspace report", async () => {
+    const pending = Promise.withResolvers<Response>();
+    let activeWorkspace = session.workspaceId;
+    const network = analysisRequests((url, init) => {
+      if (url.pathname === "/api/code-analysis" && init.method === "POST") return pending.promise;
+      if (url.pathname === "/api/code-analysis" && !init.method) {
+        return history(null, [], activeWorkspace);
+      }
+    });
+    const view = render(<CodeAnalysisPage />);
+    await fillAnalysis();
+    fireEvent.click(screen.getByRole("button", { name: "Run SAST & Quality Gate" }));
+    const signal = network.fetch.mock.calls.find(([, options]) => options?.method === "POST")?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    activeWorkspace = "workspace-b";
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, workspaceId: activeWorkspace });
+    view.rerender(<CodeAnalysisPage />);
+    await screen.findByRole("option", { name: service.name });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => pending.resolve(result()));
+    expect(screen.queryByText(new RegExp(digest))).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((screen.getByLabelText("File Name") as HTMLInputElement).value).toBe("Dockerfile");
+  });
+
+  it("submits only the remaining batch files and hides batch reports after the project inputs change", async () => {
+    const file = { path: "src/currency.ts", language: "typescript", content: source };
+    const network = analysisRequests((url, init) => {
+      if (url.pathname === "/api/code-analysis/batch" && init.method === "POST") {
+        const report = BatchCodeQualityAnalyzer.analyzeProject([file] satisfies SourceFilePayload[], "Currency project");
+        return Response.json({ report, scope: { workspaceId: session.workspaceId, targetId: service.id }, evidence: { sha256: digest } });
+      }
+    });
+    render(<CodeAnalysisPage />);
+    await screen.findByRole("option", { name: service.name });
+    chooseTab(/Multi-File Project/);
+    change("Project / Repository Name", "Currency project");
+    change(/Attach Monitored Target/, service.id);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove file/ })[2]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove file/ })[1]);
+    change("Batch file 1 path", file.path);
+    const sourceEditor = screen.getAllByRole("textbox").find((element) => element.tagName === "TEXTAREA");
+    expect(sourceEditor).toBeDefined();
+    fireEvent.change(sourceEditor!, { target: { value: source } });
+    fireEvent.click(screen.getByRole("button", { name: "Run Batch Project SAST" }));
+    expect(await screen.findByRole("button", { name: "Export Project SARIF" })).toBeTruthy();
+    expect(network.writes()).toEqual([{
+      url: "/api/code-analysis/batch", method: "POST",
+      body: { files: [file], projectName: "Currency project", targetId: service.id },
+    }]);
+    change("Batch file 1 path", "src/modified.ts");
+    expect(screen.queryByRole("button", { name: "Export Project SARIF" })).toBeNull();
+  });
+});
+
+describe("saved history and offline Sonar evidence", () => {
+  it("discards a late history response for the previously selected target", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const newer = { ...persisted, id: "review-new", fileName: "catalog.ts", target: serviceB, targetId: serviceB.id };
+    const network = analysisRequests((url) => {
+      if (url.pathname !== "/api/code-analysis") return;
+      const filter = url.searchParams.get("targetId");
+      if (filter === service.id) return pending.promise;
+      if (filter === serviceB.id) return history(serviceB.id, [newer]);
+      return history(null);
+    });
+    render(<CodeAnalysisPage />);
+    await screen.findByRole("option", { name: service.name });
+    chooseTab(/Recent history/);
+    change("Filter audit history by target", service.id);
+    const previous = network.fetch.mock.calls.find(([url]) => url.endsWith(`targetId=${service.id}`))?.[1]?.signal;
+    expect(previous?.aborted).toBe(false);
+    change("Filter audit history by target", serviceB.id);
+    expect(await screen.findByText(newer.fileName)).toBeTruthy();
+    expect(previous?.aborted).toBe(true);
+    await act(async () => pending.resolve(history(service.id, [persisted])));
+    expect(screen.queryByText(filename)).toBeNull();
+    expect(screen.getByText(newer.fileName)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("rejects a foreign record envelope and recovers with the target filter still applied", async () => {
+    let matching = false;
+    const network = analysisRequests((url) => {
+      if (url.pathname !== "/api/code-analysis") return;
+      const targetId = url.searchParams.get("targetId");
+      if (targetId === null) return history(null);
+      const record = matching ? persisted : { ...persisted, workspaceId: "workspace-b" };
+      return history(targetId, [record], session.workspaceId, true);
+    });
+    render(<CodeAnalysisPage />);
+    await screen.findByRole("option", { name: service.name });
+    chooseTab(/Recent history/);
+    change("Filter audit history by target", service.id);
+    expect((await screen.findByRole("alert")).textContent).toContain("History unavailable.");
+    expect(screen.queryByText(filename)).toBeNull();
+    matching = true;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(filename)).toBeTruthy();
+    expect(screen.getByText(/only the latest 20 are returned/)).toBeTruthy();
+    const reads = network.fetch.mock.calls.filter(([url]) => url.includes("targetId"));
+    expect(reads.map(([url, init]) => [url, init?.cache])).toEqual([
+      [`/api/code-analysis?targetId=${service.id}`, "no-store"],
+      [`/api/code-analysis?targetId=${service.id}`, "no-store"],
+    ]);
+  });
+
+  it("lets auditors inspect and export a saved record while blocking both analysis modes and record deletion", async () => {
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, role: "AUDITOR" });
+    const network = analysisRequests((url) => {
+      if (url.pathname === "/api/code-analysis") return history(null, [persisted]);
+    });
+    const { create, downloads } = captureDownloads();
+    render(<CodeAnalysisPage />);
+    expect((screen.getByRole("button", { name: "Run SAST & Quality Gate" }) as HTMLButtonElement).disabled).toBe(true);
+    chooseTab(/Multi-File Project/);
+    expect((screen.getByRole("button", { name: "Run Batch Project SAST" }) as HTMLButtonElement).disabled).toBe(true);
+
+    chooseTab(/Recent history/);
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect" }));
+    const dialog = within(screen.getByRole("dialog", { name: `Audit Inspection: ${filename}` }));
+    expect(dialog.getByText(issue.message)).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: /Delete/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear All Audits" })).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Record JSON" }));
+    expect(downloads).toEqual(["analysis-record.json"]);
+    expect(JSON.parse(await create.mock.calls[0][0].text())).toEqual(persisted);
+    expect(network.writes()).toEqual([]);
+  });
+
+  it("requires a separate bulk-delete confirmation and reloads records after deletion", async () => {
+    let records = [persisted];
+    const network = analysisRequests((url, init) => {
+      if (url.pathname !== "/api/code-analysis") return;
+      if (init.method !== "DELETE") return history(null, records);
+      records = [];
+      return Response.json({ success: true });
+    });
+    render(<CodeAnalysisPage />);
+    chooseTab(/Recent history/);
+    fireEvent.click(await screen.findByRole("button", { name: "Clear All Audits" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Clear All Code Analysis Audits" })).getByRole("button", { name: "Cancel" }));
+    expect(network.writes()).toEqual([]);
+    expect(screen.getByText(filename)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear All Audits" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Clear All Code Analysis Audits" })).getByRole("button", { name: "Clear All Audits" }));
+    expect(await screen.findByText("No code quality analysis runs recorded yet.")).toBeTruthy();
+    expect(screen.queryByText(filename)).toBeNull();
+    expect(network.writes()).toEqual([{ url: "/api/code-analysis?confirm=true", method: "DELETE", body: undefined }]);
+  });
+
+  it("preserves the reported Sonar status locally and clears displayed evidence when edited", async () => {
+    const network = analysisRequests();
+    render(<CodeAnalysisPage />);
+    chooseTab("Sonar evidence");
+    await waitFor(() => expect(network.fetch).toHaveBeenCalledTimes(2));
+    change(/Webhook JSON/, "{invalid");
+    fireEvent.click(screen.getByRole("button", { name: "Inspect report" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Malformed JSON payload.");
+
+    change(/Webhook JSON/, JSON.stringify({
+      project: { key: "workspace-fixture" },
+      analysedAt: "2026-01-01T00:00:00Z", status: "SUCCESS",
+      qualityGate: { status: "ERROR", conditions: [{ metric: "coverage", status: "NO_VALUE" }] },
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspect report" }));
+    const report = within(screen.getByRole("region", { name: "Reported evidence" }));
+    expect(report.getByText("workspace-fixture")).toBeTruthy();
+    expect(report.getByText("Unverified provenance")).toBeTruthy();
+    expect(report.getByText("ERROR")).toBeTruthy();
+    expect(report.getByRole("cell", { name: "NO_VALUE" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.queryByRole("region", { name: "Reported evidence" })).toBeNull();
+    expect(network.fetch).toHaveBeenCalledTimes(2);
+  });
+});
