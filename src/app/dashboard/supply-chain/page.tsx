@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useCurrentUser, type CurrentUserSession } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin } from "@/config/rbac";
 import {
   PackageCheck,
@@ -100,6 +100,14 @@ function getA06BadgeVariant(status: "NOT_ASSESSED" | "WARN" | "FAIL") {
 
 export default function SupplyChainPage() {
   const sessionUser = useCurrentUser();
+  if (!sessionUser.loaded) return <p role="status" className="p-6 text-slate-400">Loading workspace supply chain…</p>;
+  if (!sessionUser.workspaceId) return <p role="alert" className="p-6 text-slate-300">Workspace context unavailable. Sign in again.</p>;
+  const sessionKey = JSON.stringify([sessionUser.workspaceId, sessionUser.email, sessionUser.role]);
+  return <SupplyChainWorkspace key={sessionKey} sessionUser={sessionUser} />;
+}
+
+function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUserSession }>) {
+  const auditController = useRef<AbortController | null>(null);
   const canOperate = isOperatorOrAdmin(sessionUser.role);
   const [audit, setAudit] = useState<SupplyChainResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -126,32 +134,36 @@ export default function SupplyChainPage() {
         return r.json().catch(() => []);
       })
       .then((list) => {
-        if (Array.isArray(list)) {
+        if (!controller.signal.aborted && Array.isArray(list)) {
           setTargets(list);
         }
       })
       .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
         setError(err instanceof Error ? err.message : "Failed to load monitored targets.");
       });
     return () => controller.abort();
   }, []);
 
-  const loadWorkspaceAudit = useCallback(async (signal?: AbortSignal) => {
+  const loadWorkspaceAudit = useCallback(async () => {
+    const signal = auditController.current?.signal;
     setIsLoading(true);
     setError(null);
     try {
       const res = await fetch("/api/supply-chain", { signal });
+      if (signal?.aborted) return;
       if (res.status === 401) {
         window.location.assign("/login");
         return;
       }
       const data = await res.json().catch(() => null);
+      if (signal?.aborted) return;
       if (!res.ok) throw new Error(data?.error || `Failed to load supply chain audit (HTTP ${res.status}).`);
       setAuditSource("workspace");
       setReviewedPayload(null);
       setAudit(data);
     } catch (err: unknown) {
+      if (signal?.aborted) return;
       if (err instanceof Error && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Failed to load audit");
     } finally {
@@ -161,7 +173,8 @@ export default function SupplyChainPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadWorkspaceAudit(controller.signal);
+    auditController.current = controller;
+    loadWorkspaceAudit();
     return () => controller.abort();
   }, [loadWorkspaceAudit]);
 
@@ -182,6 +195,7 @@ export default function SupplyChainPage() {
   }
 
   const handleCustomManifestAudit = async () => {
+    const signal = auditController.current?.signal;
     setIsLoading(true);
     setError(null);
     setPromotionMsg(null);
@@ -191,10 +205,12 @@ export default function SupplyChainPage() {
       const payload = buildAuditPayload();
       const res = await fetch("/api/supply-chain", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => null);
+      if (signal?.aborted) return;
       if (!res.ok) throw new Error(data?.error || "Custom manifest audit failed");
       setAuditSource("custom");
       if (!Object.values(SAMPLE_MANIFESTS).some(sample => sample.trim() === manifestInput.trim())) {
@@ -202,20 +218,23 @@ export default function SupplyChainPage() {
       }
       setAudit(data);
     } catch (err: unknown) {
+      if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : "Invalid manifest input");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   };
 
   const handlePromoteToBacklog = async () => {
     if (!selectedTargetId || !audit || !reviewedPayload) return;
+    const signal = auditController.current?.signal;
     setIsLoading(true);
     setError(null);
     setPromotionMsg(null);
     try {
       const res = await fetch("/api/supply-chain", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...reviewedPayload,
@@ -225,6 +244,7 @@ export default function SupplyChainPage() {
         }),
       });
       const data = await res.json().catch(() => null);
+      if (signal?.aborted) return;
       if (!res.ok) throw new Error(data?.error || `Failed to promote CVEs to backlog (HTTP ${res.status}).`);
       const p = data.promotion;
       if (p) {
@@ -233,9 +253,10 @@ export default function SupplyChainPage() {
         );
       }
     } catch (err: unknown) {
+      if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : "Promotion failed");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   };
 
@@ -273,7 +294,7 @@ export default function SupplyChainPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <Button
-              onClick={() => loadWorkspaceAudit()}
+              onClick={loadWorkspaceAudit}
               disabled={isLoading}
               className="gap-2 min-h-[44px]"
             >
@@ -303,7 +324,7 @@ export default function SupplyChainPage() {
           </Button>
         </div>
 
-        {!canOperate && sessionUser.loaded && (
+        {!canOperate && (
           <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200">
             Read-only <span className="font-mono font-semibold">{sessionUser.role}</span> access: workspace inventory and versioned component exports remain available; custom manifest review requires OPERATOR or ADMIN role.
           </div>

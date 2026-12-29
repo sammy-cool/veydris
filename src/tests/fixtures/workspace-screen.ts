@@ -60,3 +60,17 @@ export function stubWorkspaceEventSource() {
   vi.stubGlobal("EventSource", WorkspaceEventSource);
   return connections;
 }
+
+export function captureWorkspaceDownload() {
+  const create = vi.fn<(blob: Blob) => string>(() => "blob:fixture-export");
+  const revoke = vi.fn();
+  const filenames: string[] = [];
+  vi.stubGlobal("URL", class extends URL {
+    static override readonly createObjectURL = create;
+    static override readonly revokeObjectURL = revoke;
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    filenames.push(this.download);
+  });
+  return { create, revoke, filenames };
+}

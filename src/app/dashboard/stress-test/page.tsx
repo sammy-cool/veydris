@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Zap,
@@ -188,6 +188,8 @@ const TARGET_SLAS = [
 
 function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserSession }>) {
   const canOperate = isOperatorOrAdmin(sessionUser.role);
+  const simulation = useRef<AbortController | null>(null);
+  useEffect(() => () => simulation.current?.abort(), []);
   const searchParams = useSearchParams();
   const urlParam = searchParams.get("targetUrl") || searchParams.get("url") || "";
 
@@ -211,6 +213,7 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
     const controller = new AbortController();
     fetch("/api/targets", { signal: controller.signal })
       .then(async (res) => {
+        if (controller.signal.aborted) return null;
         if (res.status === 401) {
           window.location.assign("/login");
           return null;
@@ -222,7 +225,7 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
         return res.json().catch(() => []);
       })
       .then((data) => {
-        if (!data) return;
+        if (controller.signal.aborted || !data) return;
         const list = Array.isArray(data) ? data : [];
         setTargets(list);
         if (list.length > 0 && !urlParam) {
@@ -230,7 +233,7 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
         }
       })
       .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
         setError(err instanceof Error ? err.message : "Failed to load targets inventory.");
         setTargets([]);
       });
@@ -248,8 +251,11 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
       return;
     }
 
+    const controller = new AbortController();
+    simulation.current = controller;
     try {
       const res = await fetch("/api/stress-test", {
+        signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -265,28 +271,31 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
           baselineResult: baselineResult || undefined,
         }),
       });
+      if (controller.signal.aborted) return;
       if (res.status === 401) {
         window.location.assign("/login");
         return;
       }
       const data = await res.json().catch(() => null);
+      if (controller.signal.aborted) return;
       if (!res.ok || data?.error) {
         setError(data?.error || `Simulation failed to execute (HTTP ${res.status}).`);
         setResult(null);
         return;
       }
-      if (data.totalRequests === undefined || !data.latency || !data.statusCodes) {
+      if (typeof data?.totalRequests !== "number" || !data.latency || !data.statusCodes) {
         setError("Invalid response format received from stress simulation engine.");
         setResult(null);
         return;
       }
       setResult(data);
     } catch (err: unknown) {
+      if (controller.signal.aborted) return;
       const msg = err instanceof Error ? err.message : "Failed to connect to simulation engine.";
       setError(msg);
       setResult(null);
     } finally {
-      setIsRunning(false);
+      if (!controller.signal.aborted) setIsRunning(false);
     }
   };
 
