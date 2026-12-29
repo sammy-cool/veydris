@@ -61,7 +61,8 @@ describe("Remediation requests preserve explicit file content", () => {
   );
 
   it("defaults to dry-run and discards submitted credentials in previews", async () => {
-    const { dryRun: _mode, ...body } = completeRequest;
+    const body: Record<string, unknown> = { ...completeRequest };
+    delete body.dryRun;
     expect((await POST(request({ ...body, githubToken: "never-forward" }))).status).toBe(200);
     expect(createSecurityPr).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true, githubToken: undefined }));
   });

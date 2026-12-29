@@ -38,6 +38,13 @@ export function hasPersistentSessionClaims(claims: SessionClaims): boolean {
     Number.isSafeInteger(claims.tv) && claims.tv >= 0;
 }
 
+function resolveFixtureScope(claims: SessionClaims, testWorkspaceId: string) {
+  if (claims.uid !== undefined || claims.tv !== undefined) return null;
+  const role = persistedRole(claims.role);
+  const workspaceId = claims.wid ?? testWorkspaceId;
+  return role && isScopeIdentifier(workspaceId) ? { workspaceId, role } : null;
+}
+
 export function resolveSessionScope(
   claims: SessionClaims,
   user: PersistedUser | null,
@@ -47,10 +54,7 @@ export function resolveSessionScope(
   if (!allowTestFixture && !hasPersistentSessionClaims(claims)) return null;
   if (!user) {
     // Existing stateless fixtures are supported only by the test runner.
-    if (!allowTestFixture || claims.uid !== undefined || claims.tv !== undefined) return null;
-    const role = persistedRole(claims.role);
-    const workspaceId = claims.wid ?? testWorkspaceId;
-    return role && isScopeIdentifier(workspaceId) ? { workspaceId, role } : null;
+    return allowTestFixture ? resolveFixtureScope(claims, testWorkspaceId) : null;
   }
   if (user.disabled || !isScopeIdentifier(user.id) || !isScopeIdentifier(user.workspaceId)) return null;
   if (claims.uid !== undefined && claims.uid !== user.id) return null;

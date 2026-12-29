@@ -65,7 +65,11 @@ export async function loadTargetPage(page: number, workspaceId: string, signal: 
 export function createTargetActionLock() {
   let active = false;
   return {
-    acquire() { if (active) return false; active = true; return true; },
+    acquire() {
+      if (active) return false;
+      active = true;
+      return true;
+    },
     release() { active = false; },
   };
 }

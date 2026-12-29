@@ -149,7 +149,7 @@ export function OnboardingModal() {
       controller.abort();
       if (timerId) clearTimeout(timerId);
     };
-  }, [user.loaded, pathname, dismissKey, laterKey]);
+  }, [user.loaded, user.workspaceId, pathname, dismissKey, laterKey]);
 
   const handleRemindLater = () => {
     try {

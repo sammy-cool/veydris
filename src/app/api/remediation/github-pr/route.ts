@@ -23,6 +23,10 @@ function liveAdmission(req: Request, auth: RbacCheckResult["auth"], repo: string
   return undefined;
 }
 
+function failedPrStatus(stage: string | undefined): number {
+  return stage === "NOT_STARTED" ? 409 : 502;
+}
+
 export async function POST(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN", "OPERATOR"]);
@@ -113,9 +117,8 @@ export async function POST(req: Request) {
       dryRun,
     });
 
-    let status = 200;
-    if (!result.success) status = result.stage === "NOT_STARTED" ? 409 : 502;
-    return NextResponse.json(result, { status });
+    if (result.success) return NextResponse.json(result);
+    return NextResponse.json(result, { status: failedPrStatus(result.stage) });
   } catch {
     return NextResponse.json(
       { success: false, error: "Failed to process PR creation request." },

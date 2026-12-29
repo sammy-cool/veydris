@@ -2131,7 +2131,7 @@ function DatabaseMaintenanceCard({
             <ShieldCheck className="w-4 h-4 text-brand-400" />
             Workspace reset and restore paused
           </div>
-          <p className="text-xs text-slate-400">Existing records and credentials are preserved. Demo fixtures are restricted to isolated verification databases. Use your database provider's tested backup and recovery process for operational recovery.</p>
+          <p className="text-xs text-slate-400">Existing records and credentials are preserved. Demo fixtures are restricted to isolated verification databases. Use your database provider&rsquo;s tested backup and recovery process for operational recovery.</p>
         </div>
       </CardContent>
     </Card>

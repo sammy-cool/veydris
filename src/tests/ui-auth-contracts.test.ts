@@ -461,7 +461,7 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
     }
   });
 
-  it("enforces UX clarity glossary tooltips, onboarding controls, live TopHeader notifications & safe email prefill", () => {
+  it("enforces UX clarity glossary tooltips, onboarding controls, on-demand TopHeader notifications & safe email prefill", () => {
     expect(Object.keys(SECURITY_GLOSSARY)).toEqual(
       expect.arrayContaining(["devsecops", "dast", "sast", "sbom", "asm", "nextjs"])
     );
@@ -474,7 +474,8 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
     expect(onboardingSource).toContain("Remind Me Later");
     expect(onboardingSource).toContain("Show Automatically");
     expect(topHeaderSource).toContain("subscribeWorkspaceEvents");
-    expect(topHeaderSource).toContain("activeVulnerabilities");
+    expect(topHeaderSource).toContain("createNotificationRefresh(setNoticeState)");
+    expect(topHeaderSource).toContain("noticeState.snapshot.findings");
     expect(loginSource).toContain('localStorage.getItem("veydris_last_email")');
     expect(loginSource).toContain('autoComplete="current-password"');
     expect(registerSource).toContain('localStorage.getItem("veydris_last_email")');

@@ -240,6 +240,16 @@ export async function POST(req: Request) {
     const signal = AbortSignal.any([req.signal, cancellation.signal]);
     let streamClosed = false;
 
+    function closeStream(controller: ReadableStreamDefaultController<Uint8Array>) {
+      if (streamClosed) return;
+      streamClosed = true;
+      try {
+        controller.close();
+      } catch {
+        // The controller may already be closed on client abort.
+      }
+    }
+
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         let guard: ReturnType<ScanExecutionBoundary["active"]> | undefined;
@@ -248,7 +258,7 @@ export async function POST(req: Request) {
           streamClosed = true;
           controller.error(new Error("Scan progress stream closed"));
         }
-        function emit(data: Record<string, unknown>) {
+        const emit = (data: Record<string, unknown>) => {
           if (streamClosed || signal.aborted || guard?.signal.aborted) return;
           try {
             const frame = encoder.encode(`data: ${JSON.stringify(labelScanStreamEvent(mockMode, data))}\n\n`);
@@ -262,7 +272,7 @@ export async function POST(req: Request) {
             streamClosed = true;
             cancellation.abort();
           }
-        }
+        };
 
         let scanJob: { id: string } | null = null;
         let slotAcquired = false;
@@ -406,14 +416,7 @@ export async function POST(req: Request) {
           if (slotAcquired && scanJob?.id) {
             releaseScanSlot(scanJob.id);
           }
-          if (!streamClosed) {
-            streamClosed = true;
-            try {
-              controller.close();
-            } catch {
-              // Stream controller may already be closed on client abort
-            }
-          }
+          closeStream(controller);
         }
       },
       cancel() {

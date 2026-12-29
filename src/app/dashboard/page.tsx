@@ -440,7 +440,7 @@ export default function DashboardOverviewPage() {
                   <InfoTooltip glossaryKey="asm" />
                 </div>
                 <div className="text-2xl font-bold text-white">
-                  {stats ? stats.totalTargets : "—"}
+                  {stats?.totalTargets ?? "—"}
                 </div>
                 <div className="flex items-center gap-1 text-[11px] text-emerald-400">
                   <TrendingUp className="w-3 h-3" />
@@ -462,7 +462,7 @@ export default function DashboardOverviewPage() {
                   <InfoTooltip glossaryKey="dast" />
                 </div>
                 <div className="text-2xl font-bold text-white">
-                  {stats ? stats.activeVulnerabilities : "—"}
+                  {stats?.activeVulnerabilities ?? "—"}
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px]">
                   <span className="text-red-400 font-semibold">{stats?.criticalVulnerabilities ?? "—"} Critical</span>
@@ -488,7 +488,7 @@ export default function DashboardOverviewPage() {
               <div className="space-y-1">
                 <span className="text-xs font-medium text-slate-400">Recorded resolutions</span>
                 <div className="text-2xl font-bold text-white">
-                  {stats ? stats.resolvedIssues : "—"}
+                  {stats?.resolvedIssues ?? "—"}
                 </div>
                 <div className="text-[11px] text-brand-400 font-medium">
                   Marked resolved in records

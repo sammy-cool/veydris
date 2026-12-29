@@ -161,6 +161,15 @@ function mutationError(result: Awaited<ReturnType<typeof mutateWorkspaceMember>>
   return null;
 }
 
+async function issueMemberResetLink(workspaceId: string, userId: string, actor: string) {
+  const member = await findUserById(userId);
+  if (!member || member.workspaceId !== workspaceId || member.disabled) {
+    return reply({ error: "Active user not found" }, { status: 404 });
+  }
+  const { rawToken, expiresAt } = await createPasswordResetTokenRecord(member.id, "RESET", 15, { workspaceId, actor });
+  return reply({ success: true, resetUrl: `/reset-password?token=${encodeURIComponent(rawToken)}`, expiresAt: expiresAt.toISOString(), email: member.email });
+}
+
 export async function PATCH(req: Request) {
   try {
     const rbac = await enforceRbac(req, ["ADMIN"]);
@@ -190,10 +199,7 @@ export async function PATCH(req: Request) {
     }
 
     if (action === "create_reset_link") {
-      const member = await findUserById(userId.trim());
-      if (!member || member.workspaceId !== rbac.auth.workspaceId || member.disabled) return reply({ error: "Active user not found" }, { status: 404 });
-      const { rawToken, expiresAt } = await createPasswordResetTokenRecord(member.id, "RESET", 15, { workspaceId: rbac.auth.workspaceId, actor });
-      return reply({ success: true, resetUrl: `/reset-password?token=${encodeURIComponent(rawToken)}`, expiresAt: expiresAt.toISOString(), email: member.email });
+      return await issueMemberResetLink(rbac.auth.workspaceId, userId.trim(), actor);
     }
     let change: MemberChange | null;
     try { change = parseMemberChange(action, role, disabled); }

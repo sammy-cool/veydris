@@ -106,7 +106,7 @@ export function InfrastructureReview({ timeline, plan }: Readonly<{ timeline: K6
         {!result && <p className="text-sm text-slate-400">Enter valid limits and confirm the measurement scope to compare.</p>}
       </>}
       {result && <>
-        <p className="text-sm text-slate-200">{result.windows.filter((row) => row.status === "overlap").length} windows with both limits exceeded. {result.excludedSamples} resource samples outside the recording's observed time range were excluded.</p>
+        <p className="text-sm text-slate-200">{result.windows.filter((row) => row.status === "overlap").length} windows with both limits exceeded. {result.excludedSamples} resource samples outside the recording&rsquo;s observed time range were excluded.</p>
         <div className="overflow-x-auto rounded-lg border border-navy-700" role="region" aria-label="Aligned infrastructure windows" tabIndex={0}>
           <table className="w-full text-left text-sm text-slate-200">
             <caption className="p-3 text-left text-xs text-slate-400">Maximum reported query value per window, not a continuous peak. Equality with a limit is not a breach.</caption>

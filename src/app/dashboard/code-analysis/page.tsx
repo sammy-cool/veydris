@@ -19,7 +19,6 @@ import {
   FolderTree,
   FilePlus,
   Trash2,
-  Plus,
   Download,
   Eye,
 } from "lucide-react";
@@ -611,54 +610,26 @@ function CodeAnalysisWorkspace({ sessionUser }: Readonly<{ sessionUser: ReturnTy
 
         {/* View Switcher */}
         <div role="tablist" aria-label="Code analysis views" className="flex flex-wrap items-center gap-2 bg-navy-900 border border-navy-800 p-1 rounded-lg max-w-full w-fit">
-          <button
-            role="tab"
-            aria-selected={activeTab === "analysis"}
-            onClick={() => setActiveTab("analysis")}
-            className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
-              activeTab === "analysis"
-                ? "bg-brand-500 text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Code Analyzer
-          </button>
-          <button
-            role="tab"
-            aria-selected={activeTab === "batch"}
-            onClick={() => setActiveTab("batch")}
-            className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
-              activeTab === "batch"
-                ? "bg-brand-500 text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Multi-File Project ({batchFiles.length})
-          </button>
-          <button
-            role="tab"
-            aria-selected={activeTab === "webhook"}
-            onClick={() => setActiveTab("webhook")}
-            className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
-              activeTab === "webhook"
-                ? "bg-brand-500 text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Sonar evidence
-          </button>
-          <button
-            role="tab"
-            aria-selected={activeTab === "history"}
-            onClick={() => setActiveTab("history")}
-            className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
-              activeTab === "history"
-                ? "bg-brand-500 text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Recent history ({history.length})
-          </button>
+          {([
+            ["analysis", "Code Analyzer"],
+            ["batch", `Multi-File Project (${batchFiles.length})`],
+            ["webhook", "Sonar evidence"],
+            ["history", `Recent history (${history.length})`],
+          ] as const).map(([tab, label]) => (
+            <button
+              key={tab}
+              role="tab"
+              aria-selected={activeTab === tab}
+              onClick={() => setActiveTab(tab)}
+              className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-md transition-all ${
+                activeTab === tab
+                  ? "bg-brand-500 text-white shadow-sm"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
       {activeTab === "analysis" && (

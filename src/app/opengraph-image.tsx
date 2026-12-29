@@ -1,10 +1,11 @@
 import React from "react";
 import { ImageResponse } from "next/og";
 import { BRAND } from "@/config/brand";
+import { PUBLIC_SOCIAL_CARD } from "@/config/discovery";
 import { PUBLIC_POSITIONING } from "@/config/public-capabilities";
 
-export const alt = `${BRAND.name} — ${BRAND.tagline}`;
-export const size = { width: 1200, height: 630 };
+export const alt = PUBLIC_SOCIAL_CARD.alt;
+export const size = { width: PUBLIC_SOCIAL_CARD.width, height: PUBLIC_SOCIAL_CARD.height };
 export const contentType = "image/png";
 
 const PILLARS = [
@@ -116,7 +117,11 @@ export function createBrandSocialCard(): ImageResponse {
         </div>
       </div>
     ),
-    { ...size }
+    {
+      ...size,
+      // Documentation uses stable image URLs, so updates need to become visible to returning clients.
+      headers: { "Cache-Control": "public, max-age=86400, no-transform" },
+    }
   );
 }
 

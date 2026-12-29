@@ -2,6 +2,12 @@ import type { Metadata } from "next";
 import { BRAND } from "./brand";
 import { PUBLIC_POSITIONING } from "./public-capabilities";
 
+export const PUBLIC_SOCIAL_CARD = {
+  alt: `${BRAND.name} — ${BRAND.tagline}`,
+  width: 1200,
+  height: 630,
+} as const;
+
 /** Public, indexable content only. Authentication and console routes are excluded. */
 export const PUBLIC_PAGES = {
   home: {
@@ -49,11 +55,13 @@ export function publicMetadata(page: PublicPage): Metadata {
       siteName: BRAND.name,
       type: "website",
       locale: "en_US",
+      images: [{ url: "/opengraph-image", ...PUBLIC_SOCIAL_CARD }],
     },
     twitter: {
       card: "summary_large_image",
       title: page.title,
       description: page.description,
+      images: [{ url: "/twitter-image", ...PUBLIC_SOCIAL_CARD }],
     },
   };
 }

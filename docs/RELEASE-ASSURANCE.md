@@ -44,3 +44,7 @@ Manual review is bound to exact inputs and requires explicit application-check e
 ### Patch 59 — Public product and discovery assurance
 
 Homepage copy, metadata, structured data and social-card messaging now describe current evidence workflows instead of live scanning. The public capability selector presents availability rather than synthetic security scores; arrow/Home/End navigation moves focus with selection. The public performance evidence guide joins the sitemap and documentation navigation. Homepage metadata is scoped to the homepage server route rather than the shared root layout. Existing noindex auth and console layouts remain. Historical screenshots are labelled; public self-hosting guidance no longer suggests destructive demo reset. See [Public discovery](PUBLIC-DISCOVERY.md). Native checks verify configuration and source contracts, not actual rendered pages, social images, search indexing, rankings, accessibility or production acceptance. No live execution restored.
+
+### Patch 60 — Release verification and public previews
+
+The release workflow covers rendered titles, descriptions, canonicals, sitemap membership, homepage structured data, auth metadata and social PNGs on desktop and 320 px Chromium. Public guides use the shared brand images in link previews. The browser suite runs against a production build and a disposable SQLite database. Deployment checks and the strict coverage gate remain separate acceptance criteria from individual passing checks.
