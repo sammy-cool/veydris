@@ -21,7 +21,7 @@ export default function SecurityScanningPage() {
       </section>
       <section>
         <h2>Dependency and SBOM auditing</h2>
-        <p>The supply-chain console accepts supported manifests for npm, Python and Go, produces CycloneDX SBOMs, and can match dependency information against advisory sources including OSV and CISA KEV where configured or available. Inventory completeness and advisory freshness affect the results.</p>
+        <p>The supply-chain console accepts supported manifests for npm, Python and Go, produces CycloneDX SBOMs, and matches exact supplied versions against limited bundled advisory data, including historical KEV references. Explicit custom manifest submissions can request OSV references separately. A missing match does not establish dependency safety. Inventory completeness and advisory freshness affect the results.</p>
       </section>
       <section>
         <h2>Versioned references and limitations</h2>
@@ -34,7 +34,7 @@ export default function SecurityScanningPage() {
           <li>Review the evidence and affected target or source location.</li>
           <li>Assess the severity and business impact in context; check for false positives.</li>
           <li>Review suggested code changes or WAF rules before applying them in the target environment.</li>
-          <li>Test the change, run the relevant assessment again, and update the finding status based on evidence.</li>
+          <li>Test the change independently against the relevant source revision or authorized environment, and update the finding status based on evidence. A recorded disposition is not independently verified remediation.</li>
         </ol>
         <p>Veydris can assist with triage and proposed remediation. It does not guarantee vulnerability elimination, deploy a verified patch on your behalf, or certify compliance.</p>
       </section>

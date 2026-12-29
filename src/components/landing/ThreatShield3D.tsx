@@ -2,15 +2,9 @@
 
 import Image from "next/image";
 
-export type HeroTabId = "dast" | "sast" | "sbom";
+import { CAPABILITY_IDS, CAPABILITY_VIEWS, type CapabilityView } from "@/config/public-capabilities";
 
-const ENGINE_NODES: { label: string; tab: HeroTabId }[] = [
-  { label: "DAST", tab: "dast" },
-  { label: "SAST", tab: "sast" },
-  { label: "SBOM", tab: "sbom" },
-  { label: "WAF", tab: "sast" },
-  { label: "BAS", tab: "sbom" },
-];
+export type HeroTabId = CapabilityView;
 
 export function ThreatShield3D({
   activeTab,
@@ -31,25 +25,25 @@ export function ThreatShield3D({
         className="w-full h-auto"
       />
       <div role="group" aria-label="Explore security capabilities" className="flex flex-wrap justify-center gap-2">
-        {ENGINE_NODES.map((node) => (
+        {CAPABILITY_IDS.map((id) => (
           <button
-            key={node.label}
+            key={CAPABILITY_VIEWS[id].label}
             type="button"
-            onClick={() => onSelectTab(node.tab)}
-            aria-label={`Inspect ${node.label} engine`}
-            aria-pressed={activeTab === node.tab}
+            onClick={() => onSelectTab(id)}
+            aria-label={`Explore ${CAPABILITY_VIEWS[id].label}`}
+            aria-pressed={activeTab === id}
             className={`min-h-[44px] px-3 rounded-lg border text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
-              activeTab === node.tab
+              activeTab === id
                 ? "bg-brand-600 text-white border-brand-400"
                 : "bg-navy-900 text-slate-200 border-navy-700 hover:border-brand-400 hover:text-white"
             }`}
           >
-            {node.label}
+            {CAPABILITY_VIEWS[id].label}
           </button>
         ))}
       </div>
       <figcaption className="mt-3 text-center text-xs leading-relaxed text-slate-400">
-        Conceptual security illustration. Select a capability to explore the sample console below.
+        Conceptual security illustration. Select a capability to explore the availability guide below.
       </figcaption>
     </figure>
   );

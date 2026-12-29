@@ -6,7 +6,7 @@ export const BRAND = {
   name: "Veydris",
   shortMark: "V",
   logoPath: "/icon.svg",
-  tagline: "Autonomous DevSecOps & Attack Surface Security Platform",
+  tagline: "Open-source AppSec & Launch Readiness",
   productionUrl: process.env.NEXT_PUBLIC_APP_URL || "https://veydris.onrender.com",
   productionHost: "veydris.onrender.com",
   githubRepoUrl: "https://github.com/sammy-cool/veydris",

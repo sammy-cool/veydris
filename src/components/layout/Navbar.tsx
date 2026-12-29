@@ -8,7 +8,7 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const NAV_LINKS = [
   { href: "#features", label: "Platform Features" },
-  { href: "#engine", label: "Scanning Engine" },
+  { href: "#engine", label: "Simulation API" },
   { href: "/docs/self-hosting", label: "Self-Hosting" },
   { href: "/docs", label: "Docs" },
 ] as const;
@@ -29,6 +29,13 @@ export function Navbar() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isMobileMenuOpen]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => { if (query.matches) setIsMobileMenuOpen(false); };
+    query.addEventListener("change", closeOnDesktop);
+    return () => query.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   return (
     <nav aria-label="Primary site navigation" className="fixed top-0 left-0 right-0 z-40 bg-navy-950/80 backdrop-blur-md border-b border-navy-800">

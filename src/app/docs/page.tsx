@@ -8,19 +8,19 @@ export default function DocsPage() {
   return (
     <>
       <h1>Veydris documentation</h1>
-      <p>Veydris is an MIT-licensed, self-hostable application security console for developers and security teams. It combines dynamic web scanning, static source-code analysis, secret detection, dependency auditing and finding management. The source code is available on <a href={BRAND.githubRepoUrl}>GitHub</a>.</p>
+      <p>Veydris is an MIT-licensed, self-hostable application security console for developers and security teams. It combines static source-code analysis, secret detection, dependency auditing, finding management and performance evidence review. Live network scanning is paused; sample DAST workflows remain available. The source code is available on <a href={BRAND.githubRepoUrl}>GitHub</a>.</p>
       <section>
         <h2>Choose your workflow</h2>
         <p><Link href={PUBLIC_PAGES.hosting.path}>Self-host Veydris</Link> to configure storage, secrets and team registration on infrastructure you control.</p>
-        <p><Link href={PUBLIC_PAGES.scanning.path}>Run a security assessment</Link> to understand the differences between DAST, SAST and SBOM auditing, review evidence, and track remediation.</p>
+        <p><Link href={PUBLIC_PAGES.scanning.path}>Review security evidence</Link> to understand the differences between DAST, SAST and SBOM auditing, review evidence, and track remediation.</p>
       </section>
       <section>
         <h2>Launch readiness and performance</h2>
-        <p>The console includes a planner that translates expected traffic into a request-rate target and evaluates supplied test measurements against your chosen latency, success and duration criteria. Start with an authorized staging test. See <a href="https://grafana.com/docs/k6/latest/testing-guides/load-testing-websites/">k6 website load-testing guidance</a> and the <a href={`${BRAND.githubRepoUrl}/blob/main/docs/PRODUCT-EVIDENCE.md`}>measurement and evidence guide</a>. Offline threat-model results are illustrative, not measurements of your website.</p>
+        <p>The console includes a planner that translates expected traffic into a request-rate target and evaluates supplied test measurements against your chosen latency, success and duration criteria. Read the <Link href={PUBLIC_PAGES.performance.path}>performance evidence guide</Link> before reviewing results from an authorized staging test. See <a href="https://grafana.com/docs/k6/latest/testing-guides/load-testing-websites/">k6 website load-testing guidance</a> and the <a href={`${BRAND.githubRepoUrl}/blob/main/docs/PRODUCT-EVIDENCE.md`}>measurement and evidence guide</a>. Offline threat-model results are illustrative, not measurements of your website.</p>
       </section>
       <section>
         <h2>API and automation</h2>
-        <p>The REST API uses session authentication or supported API keys. Use the <a href="/api/docs">OpenAPI JSON specification</a> for endpoint contracts. The CLI supports code analysis and dynamic scans from a local checkout. The <a href={`${BRAND.githubRepoUrl}#drop-in-github-code-scanning-sarif-v210`}>repository guide</a> documents SARIF exports for CI.</p>
+        <p>The REST API uses session authentication or supported API keys. Use the <a href="/api/docs">OpenAPI JSON specification</a> for endpoint contracts. The CLI supports local code analysis. Sample scan jobs must not be used as release gates. The <a href={`${BRAND.githubRepoUrl}#drop-in-github-code-scanning-sarif-v210`}>repository guide</a> documents SARIF exports for CI.</p>
       </section>
       <section>
         <h2>What Veydris does not guarantee</h2>

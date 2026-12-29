@@ -13,6 +13,9 @@ import { createElement } from "react";
 import DocsPage, { metadata as docsMetadata } from "@/app/docs/page";
 import SelfHostingPage, { metadata as hostingMetadata } from "@/app/docs/self-hosting/page";
 import SecurityScanningPage, { metadata as scanningMetadata } from "@/app/docs/security-scanning/page";
+import PerformanceEvidencePage, { metadata as performanceMetadata } from "@/app/docs/performance-evidence/page";
+import { metadata as rootMetadata } from "@/app/layout";
+import { metadata as homeMetadata } from "@/app/page";
 import DocsLayout from "@/app/docs/layout";
 import { vi } from "vitest";
 
@@ -43,8 +46,10 @@ describe("Robots & Sitemap Metadata Generation", () => {
   });
 
   it("uses unique public canonicals, titles and source-backed structured data", () => {
-    const metadata = [publicMetadata(PUBLIC_PAGES.home), docsMetadata, hostingMetadata, scanningMetadata];
-    expect(new Set(metadata.map((entry) => entry.title)).size).toBe(4);
+    const metadata = [homeMetadata, docsMetadata, hostingMetadata, performanceMetadata, scanningMetadata];
+    expect(rootMetadata.alternates?.canonical).toBeUndefined();
+    expect(homeMetadata).toEqual(publicMetadata(PUBLIC_PAGES.home));
+    expect(new Set(metadata.map((entry) => entry.title)).size).toBe(5);
     expect(metadata.map((entry) => entry.alternates?.canonical)).toEqual(sitemap().map((entry) => entry.url));
     const graph = homepageStructuredData("1.0.0")["@graph"];
     expect(graph.map((entry) => entry["@type"])).toEqual(["WebSite", "SoftwareApplication"]);
@@ -59,13 +64,14 @@ describe("Robots & Sitemap Metadata Generation", () => {
   });
 
   it("renders all public guides with meaningful content and navigation without an account", () => {
-    const pages = [DocsPage, SelfHostingPage, SecurityScanningPage];
-    const headings = ["Veydris documentation", "Self-host Veydris", "Security scanning with Veydris"];
+    const pages = [DocsPage, SelfHostingPage, PerformanceEvidencePage, SecurityScanningPage];
+    const headings = ["Veydris documentation", "Self-host Veydris", "Launch readiness and performance evidence", "Security scanning with Veydris"];
     pages.forEach((Page, index) => {
       const html = renderToStaticMarkup(createElement(DocsLayout, null, createElement(Page)));
       expect(html).toContain(`<h1>${headings[index]}</h1>`);
       expect(html).toContain('href="/docs/self-hosting"');
       expect(html).toContain('href="/docs/security-scanning"');
+      expect(html).toContain('href="/docs/performance-evidence"');
       expect(html).toContain('id="main-content"');
       expect(html).not.toContain('name="password"');
     });

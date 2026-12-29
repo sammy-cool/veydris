@@ -69,9 +69,15 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
     await expect(page).toHaveTitle(/Veydris/i);
     await expect(page.locator("h1").first()).toBeVisible();
-    await expect(page.getByRole("tab", { name: "SAST & WAF Patch" })).toBeVisible();
-    await page.getByRole("tab", { name: "SAST & WAF Patch" }).click();
-    await expect(page.getByText("0 Blockers")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Source analysis" })).toBeVisible();
+    await page.getByRole("tab", { name: "Source analysis" }).click();
+    await expect(page.getByRole("tabpanel")).toContainText("Local rule matches");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Dependency review" })).toBeFocused();
+    await expect(page.getByRole("tabpanel")).toContainText("Explicit opt-in");
+    await page.keyboard.press("Home");
+    await expect(page.getByRole("tab", { name: "Asset & scan review" })).toBeFocused();
+    await expect(page.getByRole("tabpanel")).toContainText("Paused");
 
     const tooltipBtn = page.locator('button[aria-label^="What is "]').first();
     await expect(tooltipBtn).toBeVisible();

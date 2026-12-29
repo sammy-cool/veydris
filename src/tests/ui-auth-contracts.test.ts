@@ -23,7 +23,7 @@ function readRepoFile(relPath: string): string {
 
 describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
   it("prevents Router Cache auth loops: public /dashboard links disable prefetch and auth pages use full navigation", () => {
-    const pageSource = readRepoFile("src/app/page.tsx");
+    const pageSource = readRepoFile("src/components/landing/LandingPage.tsx");
     const navbarSource = readRepoFile("src/components/layout/Navbar.tsx");
     const registerSource = readRepoFile("src/app/register/page.tsx");
     const loginSource = readRepoFile("src/app/login/page.tsx");

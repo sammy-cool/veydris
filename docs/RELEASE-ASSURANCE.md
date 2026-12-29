@@ -1,6 +1,6 @@
 # Release assurance ledger
 
-This ledger tracks outstanding acceptance criteria after Patch 55. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
+This ledger tracks outstanding acceptance criteria after Patch 59. An implementation or a native policy test is not a production acceptance result. Update the evidence reference only after executing the corresponding verification in the actual supported environment.
 
 | Priority | Boundary | Current implementation / remaining acceptance |
 | --- | --- | --- |
@@ -39,3 +39,8 @@ References: [Security policy](../SECURITY.md), [product evidence](PRODUCT-EVIDEN
 ### Patch 58: performance workflow integrity
 
 Manual review is bound to exact inputs and requires explicit application-check evidence. Infrastructure capture requires matching release scope and launch P95. The captured review/export follows the evidence tools; the separate synthetic model is collapsed by default. The performance workspace resets on displayed account/workspace/role changes. See [Product evidence](PRODUCT-EVIDENCE.md). Historical captures still require recapture; scope labels and reports are user-attested, not authenticated. Actual browser, supported runtime, k6/Prometheus evidence, performance benchmarks and secure execution restoration remain open.
+
+
+### Patch 59 — Public product and discovery assurance
+
+Homepage copy, metadata, structured data and social-card messaging now describe current evidence workflows instead of live scanning. The public capability selector presents availability rather than synthetic security scores; arrow/Home/End navigation moves focus with selection. The public performance evidence guide joins the sitemap and documentation navigation. Homepage metadata is scoped to the homepage server route rather than the shared root layout. Existing noindex auth and console layouts remain. Historical screenshots are labelled; public self-hosting guidance no longer suggests destructive demo reset. See [Public discovery](PUBLIC-DISCOVERY.md). Native checks verify configuration and source contracts, not actual rendered pages, social images, search indexing, rankings, accessibility or production acceptance. No live execution restored.

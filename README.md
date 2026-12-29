@@ -1,4 +1,4 @@
-# Veydris — Open-source AppSec & Security Scanner
+# Veydris — Open-source AppSec & Launch Readiness
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -6,15 +6,17 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1.0-6BA539.svg)](https://veydris.onrender.com/api/docs)
 
-**Veydris** is an open-source application security console for dynamic web scanning, static code analysis, dependency auditing and vulnerability triage. Self-host with SQLite or configure remote libSQL storage. External integrations and hosting may incur costs.
+**Veydris** is an open-source application security console for static code analysis, dependency auditing, finding triage and performance evidence review. Live network scanning is paused; DAST simulations are sample-only. Self-host with SQLite or configure remote libSQL storage. External integrations and hosting may incur costs.
 
-[Live instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+[Live instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [Performance evidence](https://veydris.onrender.com/docs/performance-evidence) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
 Only scan systems you own or have explicit permission to test. Findings and compliance mappings are review aids, not guarantees of security or certification. The hosted instance is not a substitute for an isolated test environment.
 
 ---
 
-## Visual Showcase
+## Historical interface examples
+
+These screenshots predate the current review workflow. They are not current capability evidence, verified posture or measured attack outcomes.
 
 | DEFCON SOC Command Center | Cyber Attack & Threat Scorecard (BAS) |
 | :---: | :---: |
@@ -79,7 +81,7 @@ Only scan systems you own or have explicit permission to test. Findings and comp
 - **SQLite High Concurrency**: Configured with Write-Ahead Logging (`PRAGMA journal_mode = WAL`), `busy_timeout = 5000ms`, and `synchronous = NORMAL`.
 - **Production Nginx & Docker Compose Stack**: Production reverse proxy configuration (`deploy/nginx/nginx.conf`) with modern TLS ciphers, rate-limiting zones, and multi-service orchestration (`deploy/docker-compose.yml`).
 - **Server-Sent Events (SSE)**: Real-time broadcast channel (`/api/events`) for instant client-side scan logs and system alerts.
-- **Live SVG Security Posture Badge (`GET /api/badge`)**: Public Shields.io-style SVG badge reflecting real fleet or target posture grade and DEFCON tier for GitHub `README.md` embedding.
+- **Recorded posture badge (`GET /api/badge`)**: SVG status labels describe available records, not a verified grade or emergency threat tier.
 - **Global Command Palette (`Ctrl+K` / `Cmd+K`)**: Instant keyboard-accessible quick switcher across all 11 SecOps modules, triage filters, and API endpoints.
 - **Enterprise Architecture**: Complete C4 architectural models, component flowcharts, and UI wireframes available in [docs/ENTERPRISE_ARCHITECTURE.md](docs/ENTERPRISE_ARCHITECTURE.md).
 

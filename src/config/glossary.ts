@@ -18,7 +18,7 @@ export const SECURITY_GLOSSARY = {
   dast: {
     term: "DAST (Dynamic Application Security Testing)",
     shortDesc: "Black-box security testing that probes your live HTTP/HTTPS app or API from the outside like an attacker.",
-    whyItMatters: "Detects missing security headers, exposed .env/.git files, CORS leaks, TLS flaws, SQLi, and XSS at runtime.",
+    whyItMatters: "DAST can reveal runtime security issues. Veydris live network checks are paused; sample findings are not observations.",
   },
   sast: {
     term: "SAST (Static Application Security Testing)",
@@ -32,7 +32,7 @@ export const SECURITY_GLOSSARY = {
   },
   asm: {
     term: "Attack Surface Management (ASM)",
-    shortDesc: "Tracks configured targets, discovered endpoints, and their recorded security findings.",
+    shortDesc: "Tracks registered asset metadata and recorded findings. Live discovery is paused.",
     whyItMatters: "Helps teams review the assets they monitor. An inventory is limited by the targets and discovery checks that have run.",
   },
   nextjs: {
@@ -47,13 +47,13 @@ export const SECURITY_GLOSSARY = {
   },
   oast: {
     term: "OAST (Out-of-Band SSRF Canary)",
-    shortDesc: "Injects unique correlation callback tokens into parameters to verify blind Server-Side Request Forgery safely.",
-    whyItMatters: "Correlates a callback with a scan token. Review the callback evidence and target context before confirming a vulnerability.",
+    shortDesc: "Out-of-band testing uses correlated observations to investigate blind vulnerabilities. Veydris live OAST checks are paused.",
+    whyItMatters: "A verified observation and authorized target context are needed before confirming a vulnerability.",
   },
   bas: {
     term: "BAS & Traffic Stress Simulation",
-    shortDesc: "Breach & Attack Simulation replays SQLi, XSS, brute-force, and L7 traffic bursts to verify WAF & rate-limit defenses.",
-    whyItMatters: "Measures responses to the configured test traffic. Status codes and simulated traffic alone cannot establish that an attack was prevented.",
+    shortDesc: "The Veydris threat model is illustrative; active traffic execution is paused.",
+    whyItMatters: "Use independently measured, authorized test results to investigate defenses. Model outcomes are not measurements.",
   },
   waf: {
     term: "Virtual Patching (WAF Rules)",
@@ -67,8 +67,8 @@ export const SECURITY_GLOSSARY = {
   },
   defcon: {
     term: "SOC DEFCON Posture Tier",
-    shortDesc: "Real-time fleet threat level from DEF-5 (Hardened) down to DEF-1 (Critical Emergency) derived from open findings.",
-    whyItMatters: "Summarizes urgency at a glance across all monitored targets or a specific selected asset.",
+    shortDesc: "Legacy finding-derived labels do not establish actual emergency threat levels.",
+    whyItMatters: "Review actual finding evidence and business context instead of treating legacy labels as verified risk.",
   },
   zeroCc: {
     term: "Open Source & Self-Hosting",

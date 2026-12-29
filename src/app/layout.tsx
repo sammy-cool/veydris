@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { getTelemetryConfig } from "@/config/telemetry";
-import { PUBLIC_PAGES, publicMetadata, publicUrl, siteVerification } from "@/config/discovery";
+import { publicUrl, siteVerification } from "@/config/discovery";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -14,7 +14,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(publicUrl("/")),
   verification: siteVerification(process.env.GOOGLE_SITE_VERIFICATION, process.env.BING_SITE_VERIFICATION),
-  ...publicMetadata(PUBLIC_PAGES.home),
+  title: "Veydris",
 };
 
 export default function RootLayout({

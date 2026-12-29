@@ -1,17 +1,17 @@
 import React from "react";
 import { ImageResponse } from "next/og";
 import { BRAND } from "@/config/brand";
+import { PUBLIC_POSITIONING } from "@/config/public-capabilities";
 
 export const alt = `${BRAND.name} — ${BRAND.tagline}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 const PILLARS = [
-  "DAST & Web Spider",
-  "AST SAST & Secrets",
-  "CycloneDX SBOM & KEV",
-  "BAS & WAF Patching",
-  "Compliance mappings",
+  "Source analysis",
+  "Dependency review",
+  "Finding triage",
+  "Performance evidence",
 ] as const;
 
 export function createBrandSocialCard(): ImageResponse {
@@ -55,7 +55,7 @@ export function createBrandSocialCard(): ImageResponse {
                 {BRAND.name}
               </span>
               <span style={{ fontSize: "15px", color: "#38bdf8" }}>
-                {BRAND.productionHost}
+                {new URL(BRAND.productionUrl).host}
               </span>
             </div>
           </div>
@@ -87,10 +87,10 @@ export function createBrandSocialCard(): ImageResponse {
               color: "#ffffff",
             }}
           >
-            Open-source AppSec &amp; Security Scanner
+            {PUBLIC_POSITIONING.title}
           </div>
           <div style={{ fontSize: "22px", lineHeight: 1.45, color: "#cbd5e1" }}>
-            DAST web scanning, AST code analysis, secret detection, dependency auditing and vulnerability triage in one self-hosted workspace.
+            {PUBLIC_POSITIONING.description}
           </div>
         </div>
 

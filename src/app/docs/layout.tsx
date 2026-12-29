@@ -16,6 +16,7 @@ export default function DocsLayout({ children }: Readonly<{ children: React.Reac
         <nav aria-label="Documentation" className="flex flex-col gap-1 text-sm md:border-r md:border-navy-800 md:pr-4">
           <Link href={PUBLIC_PAGES.docs.path} className="min-h-[44px] flex items-center text-brand-300 underline underline-offset-4">Overview</Link>
           <Link href={PUBLIC_PAGES.hosting.path} className="min-h-[44px] flex items-center text-brand-300 underline underline-offset-4">Self-hosting</Link>
+          <Link href={PUBLIC_PAGES.performance.path} className="min-h-[44px] flex items-center text-brand-300 underline underline-offset-4">Performance evidence</Link>
           <Link href={PUBLIC_PAGES.scanning.path} className="min-h-[44px] flex items-center text-brand-300 underline underline-offset-4">Security scanning</Link>
         </nav>
         <main id="main-content" tabIndex={-1} className="min-w-0 max-w-3xl space-y-8 text-base leading-relaxed [&_h1]:text-3xl sm:[&_h1]:text-4xl [&_h1]:font-semibold [&_h1]:tracking-tight [&_h1]:text-white [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-white [&_section]:space-y-3 [&_a]:text-brand-300 [&_a]:underline [&_a]:underline-offset-4 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-navy-800 [&_pre]:bg-navy-900 [&_pre]:p-4 [&_pre]:text-sm [&_code]:break-words [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:pl-1 [&_li]:mb-2">

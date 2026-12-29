@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { BRAND } from "./brand";
+import { PUBLIC_POSITIONING } from "./public-capabilities";
 
 /** Public, indexable content only. Authentication and console routes are excluded. */
 export const PUBLIC_PAGES = {
   home: {
     path: "/",
-    title: `${BRAND.name} | Open-source AppSec & Security Scanner`,
-    description: "Self-hosted application security: DAST web scanning, AST-based code analysis, secret detection, SBOM dependency auditing and vulnerability triage in one workspace.",
+    title: `${BRAND.name} | ${PUBLIC_POSITIONING.title}`,
+    description: PUBLIC_POSITIONING.description,
   },
   docs: {
     path: "/docs",
@@ -18,10 +19,15 @@ export const PUBLIC_PAGES = {
     title: `Self-host ${BRAND.name} | Docker, SQLite & libSQL`,
     description: "Set up Veydris from source or Docker, choose persistent SQLite or remote libSQL, configure secrets and registration, and verify your deployment.",
   },
+  performance: {
+    path: "/docs/performance-evidence",
+    title: `Launch readiness & performance evidence | ${BRAND.name}`,
+    description: "Plan expected demand, review supplied k6 and Prometheus evidence, compare revisions and document release criteria without generating active traffic.",
+  },
   scanning: {
     path: "/docs/security-scanning",
     title: `DAST, SAST & SBOM scanning guide | ${BRAND.name}`,
-    description: "Use Veydris to assess authorized web applications, review source code, audit dependencies, and triage findings. Understand scan lifecycle and limitations.",
+    description: "Review supplied source, dependency manifests and recorded findings. Explore sample DAST workflows; live network scanning is paused.",
   },
 } as const;
 

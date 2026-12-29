@@ -3,6 +3,7 @@ import React from "react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 
 export const metadata: Metadata = {
+  title: "Workspace | Veydris",
   robots: { index: false, follow: false },
 };
 
