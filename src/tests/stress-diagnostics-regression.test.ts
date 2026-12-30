@@ -50,3 +50,23 @@ it("still locates the first real latency breach after an empty interval", () => 
   expect(diagnostics.kneeOfCurveRps).toBe(40);
   expect(diagnostics.maxStableRps).toBe(34);
 });
+
+it("keeps latency-only diagnostics from inventing a bottleneck or throughput figure", () => {
+  const diagnostics = generateSreDiagnostics({ latency: recorded.latency });
+  expect(diagnostics).toMatchObject({ bottlenecksDetected: [], maxStableRps: 0 });
+  expect(diagnostics.summary).toContain("Estimate with unverified provenance");
+  expect(diagnostics.summary).toContain("reported P95 latency is 14 ms");
+});
+
+it("retains recorded origin failures and timeouts as separate diagnostic signals", () => {
+  const diagnostics = generateSreDiagnostics({
+    ...recorded, evidenceMode: "LEGACY_MIXED", rateLimitEnforced: true,
+    statusCodes: { ...recorded.statusCodes, success2xx: 8, serverError5xx: 1, timeouts: 1 },
+  });
+  expect(diagnostics.capacityGrade).toBe("F");
+  expect(diagnostics.bottlenecksDetected).toEqual([
+    expect.stringContaining("Server Saturation: 10%"),
+    expect.stringContaining("Socket Exhaustion: 10%"),
+    expect.stringContaining("Edge Rate Limiting Engaged"),
+  ]);
+});

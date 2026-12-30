@@ -1,0 +1,43 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import { CyberThreatScorecardCard } from "@/components/stress/CyberThreatScorecardCard";
+import { calculateThreatScorecard } from "@/lib/stress/threatSimulationEngine";
+import type { ThreatPayloadAudit } from "@/lib/stress/types";
+
+const record: ThreatPayloadAudit = {
+  id: "record", category: "DOS", payload: "", targetParameterOrPort: "",
+  mitreTactic: "T1498", blocked: true, httpStatus: 429, latencyMs: 12,
+  threatVerdict: "RATE_LIMITED_429", cweReference: "", recommendation: "",
+  telemetryMode: "CALIBRATED_MODEL",
+};
+
+afterEach(cleanup);
+
+it("leaves techniques without observations unassessed in the scorecard and its display", () => {
+  const scorecard = calculateThreatScorecard([record]);
+  expect(scorecard.mitreCoverage.find(row => row.tacticId === "T1498")?.status).toBe("PROTECTED");
+  expect(scorecard.mitreCoverage.filter(row => row.status === "UNASSESSED")).toHaveLength(3);
+  render(<CyberThreatScorecardCard scorecard={scorecard} />);
+  expect(screen.getAllByText("UNASSESSED")).toHaveLength(3);
+});
+
+it("shows an empty scorecard without an outcome grade or observed ratio", () => {
+  const scorecard = calculateThreatScorecard([]);
+  expect(scorecard).toMatchObject({ totalAttacksSimulated: 0, blockedCount: 0, bypassedCount: 0, securityPostureGrade: "UNASSESSED" });
+  render(<CyberThreatScorecardCard scorecard={scorecard} />);
+  expect(screen.getByText("No recorded samples")).toBeTruthy();
+  expect(screen.queryByText(/% Deflected/)).toBeNull();
+});
+
+it("aggregates a mixed recorded category at the adequate threshold", () => {
+  const records = [
+    ...Array.from({ length: 3 }, (_, index) => ({ ...record, id: `record-${index}` })),
+    { ...record, id: "other-record", blocked: false, httpStatus: 503, threatVerdict: "ORIGIN_ERROR_5XX" as const },
+  ];
+  const scorecard = calculateThreatScorecard(records);
+  expect(scorecard).toMatchObject({ deflectionRatePct: 75, blockedCount: 3, bypassedCount: 1, securityPostureGrade: "ADEQUATE" });
+  expect(scorecard.mitreCoverage.find(row => row.tacticId === "T1498")?.status).toBe("PARTIALLY_SHIELDED");
+  expect(scorecard.criticalThreatAlerts).toEqual([]);
+});

@@ -479,7 +479,9 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   const deflectionRatePct = total === 0 ? 0 : Math.round((blockedCount / total) * 1000) / 10;
 
   let securityPostureGrade: CyberThreatScorecard["securityPostureGrade"] = "HIGHLY_VULNERABLE";
-  if (deflectionRatePct >= 90) {
+  if (total === 0) {
+    securityPostureGrade = "UNASSESSED";
+  } else if (deflectionRatePct >= 90) {
     securityPostureGrade = "SECURE_HARDENED";
   } else if (deflectionRatePct >= 70) {
     securityPostureGrade = "ADEQUATE";
@@ -497,7 +499,7 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   const mitreCoverage = mitreTactics.map((t) => {
     const matchingAudits = audits.filter((a) => a.mitreTactic.startsWith(t.tacticId));
     if (matchingAudits.length === 0) {
-      return { tacticId: t.tacticId, name: t.name, status: "PROTECTED" as const };
+      return { tacticId: t.tacticId, name: t.name, status: "UNASSESSED" as const };
     }
     const allBlocked = matchingAudits.every((a) => a.blocked);
     const anyBlocked = matchingAudits.some((a) => a.blocked);

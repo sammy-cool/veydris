@@ -90,7 +90,10 @@ describe("Threat Simulation Engine: calculateThreatScorecard", () => {
     expect(scorecard.blockedCount).toBe(audits.length);
     expect(scorecard.bypassedCount).toBe(0);
     expect(scorecard.criticalThreatAlerts.length).toBe(0);
-    expect(scorecard.mitreCoverage.every((m) => m.status === "PROTECTED")).toBe(true);
+    for (const row of scorecard.mitreCoverage) {
+      const observed = audits.some(audit => audit.mitreTactic.startsWith(row.tacticId));
+      expect(row.status).toBe(observed ? "PROTECTED" : "UNASSESSED");
+    }
   });
 
   it("grades PERIMETER_AT_RISK and surfaces actionable alerts on bypassed exploits", () => {

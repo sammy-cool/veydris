@@ -28,27 +28,33 @@ interface DrawerProps {
   onOpenRemediationStudio?: (vuln: VulnerabilityDto) => void;
 }
 
-export function VulnerabilityDrawer({ isOpen, onClose, vulnerability, onStatusChange, onDelete, onOpenRemediationStudio }: DrawerProps) {
+export function VulnerabilityDrawer({ isOpen, vulnerability, ...actions }: DrawerProps) {
+  if (!isOpen || !vulnerability) return null;
+  return <VulnerabilityDetails key={vulnerability.id} vulnerability={vulnerability} {...actions} />;
+}
+
+function VulnerabilityDetails({ onClose, vulnerability, onStatusChange, onDelete, onOpenRemediationStudio }: Omit<DrawerProps, "isOpen" | "vulnerability"> & { vulnerability: VulnerabilityDto }) {
   const [copied, setCopied] = useState(false);
   const [selectedFramework, setSelectedFramework] = useState<FrameworkKey>("nextjs");
-  const [copiedPatch, setCopiedPatch] = useState(false);
+  const [copiedFramework, setCopiedFramework] = useState<FrameworkKey | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(false);
 
   useEffect(() => {
+    mounted.current = true;
     return () => {
+      mounted.current = false;
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
       if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
     };
   }, []);
   const drawerRef = useRef<HTMLDivElement>(null);
-  useDialogLifecycle(isOpen && Boolean(vulnerability), onClose, drawerRef);
-
-  if (!isOpen || !vulnerability) return null;
+  useDialogLifecycle(true, onClose, drawerRef);
 
   const handleCopy = async (text: string) => {
     const ok = await copyTextToClipboard(text);
-    if (!ok) return;
+    if (!ok || !mounted.current) return;
     setCopied(true);
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
     copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
@@ -233,6 +239,7 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
             {/* Automated Remediation Patch Generator (Framework Diffs) */}
             {(() => {
               const patches = generateRemediationPatches(vulnerability.title, vulnerability.cweId);
+              const copiedPatch = copiedFramework === selectedFramework;
               return (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -244,10 +251,10 @@ ${vulnerability.remediation || "Apply standard secure coding practices and patch
                       type="button"
                       onClick={async () => {
                         const ok = await copyTextToClipboard(patches[selectedFramework]);
-                        if (!ok) return;
-                        setCopiedPatch(true);
+                        if (!ok || !mounted.current) return;
+                        setCopiedFramework(selectedFramework);
                         if (patchTimerRef.current) clearTimeout(patchTimerRef.current);
-                        patchTimerRef.current = setTimeout(() => setCopiedPatch(false), 2000);
+                        patchTimerRef.current = setTimeout(() => setCopiedFramework(null), 2000);
                       }}
                       className="min-h-[44px] text-xs flex items-center gap-1.5 px-3 py-1.5 rounded bg-navy-800 text-slate-300 hover:text-white hover:bg-navy-700 transition-colors"
                     >

@@ -562,3 +562,41 @@ it("opens the selected issue from its line marker and clears the report when a d
   expect(screen.queryByText(issue.remediation!)).toBeNull();
   expect(screen.getByLabelText<HTMLInputElement>("File Name").value).not.toBe(filename);
 });
+
+it("keeps batch inputs available when a disconnected response leaves the write outcome unknown", async () => {
+  const api = analysisRequests((url, init) => {
+    if (url.pathname === "/api/code-analysis/batch" && init.method === "POST") {
+      return Promise.reject(new TypeError("Disconnected"));
+    }
+  });
+  render(<CodeAnalysisPage />);
+  chooseTab(/Multi-File Project/);
+  change("Project / Repository Name", "Offline review fixture");
+  fireEvent.click(screen.getByRole("button", { name: "Run Batch Project SAST" }));
+  expect(await screen.findByText("Batch analysis interrupted. A record may have been saved; refresh history before retrying.")).toBeTruthy();
+  expect(screen.getByDisplayValue("Offline review fixture")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Export Project SARIF" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText(/Batch analysis interrupted/)).toBeNull();
+  expect(api.writes()).toHaveLength(1);
+});
+
+it("keeps the selected history row and its details when a per-record delete loses its response", async () => {
+  const api = analysisRequests((url, init) => {
+    if (url.pathname !== "/api/code-analysis") return;
+    if (init.method === "DELETE") return Promise.reject(new TypeError("Disconnected"));
+    return history(null, [persisted]);
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<CodeAnalysisPage />);
+  chooseTab(/Recent history/);
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect" }));
+  const dialog = within(screen.getByRole("dialog", { name: /Audit Inspection/ }));
+  fireEvent.click(dialog.getByRole("button", { name: "Delete Audit" }));
+  expect(await screen.findByText("Deletion outcome uncertain. Refresh history before retrying.")).toBeTruthy();
+  expect(dialog.getByText(issue.message)).toBeTruthy();
+  fireEvent.keyDown(dialog.getByText(issue.message), { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: /Audit Inspection/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Inspect" })).toBeTruthy();
+  expect(api.writes()).toHaveLength(1);
+});

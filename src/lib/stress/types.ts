@@ -34,11 +34,11 @@ export interface CyberThreatScorecard {
   blockedCount: number;
   bypassedCount: number;
   deflectionRatePct: number;
-  securityPostureGrade: "SECURE_HARDENED" | "ADEQUATE" | "PERIMETER_AT_RISK" | "HIGHLY_VULNERABLE";
+  securityPostureGrade: "SECURE_HARDENED" | "ADEQUATE" | "PERIMETER_AT_RISK" | "HIGHLY_VULNERABLE" | "UNASSESSED";
   mitreCoverage: {
     tacticId: string;
     name: string;
-    status: "PROTECTED" | "PARTIALLY_SHIELDED" | "EXPOSED";
+    status: "PROTECTED" | "PARTIALLY_SHIELDED" | "EXPOSED" | "UNASSESSED";
   }[];
   criticalThreatAlerts: string[];
   telemetryMode?: "LIVE_WIRE" | "CALIBRATED_MODEL";

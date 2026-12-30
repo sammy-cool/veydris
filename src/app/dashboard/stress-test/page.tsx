@@ -242,6 +242,7 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
 
   const handleRunSimulation = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canOperate || simulation.current) return;
     setIsRunning(true);
     setError(null);
     const activeTarget = (isCustomUrl ? customUrl : targetUrl).trim();
@@ -295,6 +296,7 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
       setError(msg);
       setResult(null);
     } finally {
+      if (simulation.current === controller) simulation.current = null;
       if (!controller.signal.aborted) setIsRunning(false);
     }
   };

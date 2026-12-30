@@ -238,3 +238,50 @@ describe("Stress Test workspace and offline model results", () => {
     expect(runButton().disabled).toBe(false);
   });
 });
+
+it("uses the selected worker count, window and traffic pattern for a single offline request", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const api = requests((url, init) => {
+    if (url.pathname === "/api/stress-test" && init.method === "POST") return pending.promise;
+  });
+  render(<StressTestPage />);
+  openModel();
+  await screen.findByRole("option", { name: /Catalog staging/ });
+  fireEvent.change(screen.getByRole("slider", { name: /Concurrency Workers/ }), { target: { value: "35" } });
+  fireEvent.click(screen.getByRole("button", { name: "10s" }));
+  fireEvent.click(screen.getByRole("button", { name: /Staircase Ramp-Up/ }));
+  const form = runButton().closest("form")!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  await act(() => pending.resolve(Response.json(modelResult)));
+  expect(api.writes()).toEqual([{
+    url: "/api/stress-test", method: "POST",
+    body: expect.objectContaining({ concurrency: 35, durationSec: 10, trafficPattern: "STEP_RAMP_UP", mockMode: true }),
+  }]);
+  expect(screen.getByRole("button", { name: "Download model report (.md)" })).toBeTruthy();
+});
+
+it("blocks form submissions outside an operator session even when the form is submitted directly", async () => {
+  vi.mocked(useCurrentUser).mockReturnValue({ ...session, role: "AUDITOR" });
+  const api = requests((url, init) => {
+    if (url.pathname === "/api/stress-test" && init.method === "POST") return Response.json(modelResult);
+  });
+  render(<StressTestPage />);
+  openModel();
+  await screen.findByRole("option", { name: /Catalog staging/ });
+  await act(async () => fireEvent.submit(runButton().closest("form")!));
+  expect(api.writes()).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Download model report (.md)" })).toBeNull();
+});
+
+it("requires a nonblank offline model label and leaves the form usable after rejection", async () => {
+  const api = requests();
+  render(<StressTestPage />);
+  openModel();
+  await screen.findByRole("option", { name: /Catalog staging/ });
+  fireEvent.change(screen.getByPlaceholderText("https://api.domain.com/v1"), { target: { value: "" } });
+  fireEvent.submit(runButton().closest("form")!);
+  expect(await screen.findByText("Target URL is required to execute traffic simulation.")).toBeTruthy();
+  expect(runButton().disabled).toBe(false);
+  expect(api.writes()).toEqual([]);
+});

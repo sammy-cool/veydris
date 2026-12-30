@@ -911,3 +911,70 @@ describe("settings request failures", () => {
     expect(api.writes()).toHaveLength(1);
   });
 });
+
+describe("account settings feedback", () => {
+  it("announces an enrollment refusal as an error even when the response contains success wording", async () => {
+    const message = "Enrollment was not activated. Retry when the service recovers.";
+    settingsRequests(url => {
+      if (url.pathname === "/api/auth/2fa" && !url.searchParams.has("status")) {
+        return Response.json({ error: message }, { status: 503 });
+      }
+    });
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Enroll 2FA Authenticator" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(screen.getByText("Not Enrolled")).toBeTruthy();
+    expect(screen.queryByText(/Save Seed Key/)).toBeNull();
+  });
+
+  it("aborts an enrollment response when the workspace changes before reading its body", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const previous = Response.json({ secret: "old-workspace-seed", otpauthUri: "otpauth://totp/fixture" });
+    const decode = vi.spyOn(previous, "json");
+    const api = settingsRequests(url => {
+      if (url.pathname === "/api/auth/2fa" && !url.searchParams.has("status")) return pending.promise;
+    });
+    const view = render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    fireEvent.click(screen.getByRole("button", { name: "Enroll 2FA Authenticator" }));
+    const signal = api.fetch.mock.calls.find(([path]) => path.startsWith("/api/auth/2fa?email="))?.[1]?.signal;
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, workspaceId: "workspace-b" });
+    view.rerender(<SettingsPage />);
+    await act(() => pending.resolve(previous));
+    expect(signal?.aborted).toBe(true);
+    expect(decode).not.toHaveBeenCalled();
+    expect(screen.queryByText("old-workspace-seed")).toBeNull();
+  });
+
+  it("copies only the API key prefix from the recorded inventory", async () => {
+    const key = { id: "automation-key", name: "Read-only automation", role: "AUDITOR", prefix: "fixture_prefix", createdAt: "2026-01-01", lastUsed: "Never" };
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const api = settingsRequests(url => url.pathname === "/api/keys" ? Response.json([key]) : undefined);
+    render(<SettingsPage />);
+    const copy = await screen.findByRole("button", { name: `Copy key prefix for ${key.name}` });
+    await act(async () => fireEvent.click(copy));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(key.prefix);
+    expect(api.writes()).toEqual([]);
+  });
+
+  it.each([
+    ["Role", "Update", "PATCH"],
+    ["Delete", "Removal", "DELETE"],
+  ])("retains membership after a disconnected %s request", async (action, notice, method) => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/team" && init.method === method) {
+        return Promise.reject(new TypeError("Disconnected"));
+      }
+    });
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    if (action === "Role") change(`Role for ${teammate.email}`, "OPERATOR");
+    else fireEvent.click(screen.getByRole("button", { name: `Delete user ${teammate.email}` }));
+    expect(await screen.findByText(`${notice} outcome unknown. Refresh member records before retrying.`)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLSelectElement>(`Role for ${teammate.email}`).value).toBe("AUDITOR");
+    expect(api.writes()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/outcome unknown/)).toBeNull();
+  });
+});

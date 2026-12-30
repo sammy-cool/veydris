@@ -26,6 +26,8 @@ function getPostureBadge(posture: CyberThreatScorecard["securityPostureGrade"]) 
       return "bg-sky-500/20 text-sky-400 border-sky-500/40";
     case "PERIMETER_AT_RISK":
       return "bg-amber-500/20 text-amber-400 border-amber-500/40";
+    case "UNASSESSED":
+      return "bg-slate-800 text-slate-300 border-slate-700";
     case "HIGHLY_VULNERABLE":
     default:
       return "bg-rose-500/20 text-rose-400 border-rose-500/40";
@@ -46,12 +48,14 @@ function getVerdictBadgeVariant(verdict: ThreatPayloadAudit["threatVerdict"]) {
   }
 }
 
-function getMitreStatusBadge(status: "PROTECTED" | "PARTIALLY_SHIELDED" | "EXPOSED") {
+function getMitreStatusBadge(status: CyberThreatScorecard["mitreCoverage"][number]["status"]) {
   switch (status) {
     case "PROTECTED":
       return "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
     case "PARTIALLY_SHIELDED":
       return "bg-amber-500/15 text-amber-300 border-amber-500/30";
+    case "UNASSESSED":
+      return "bg-slate-800 text-slate-300 border-slate-700";
     case "EXPOSED":
     default:
       return "bg-rose-500/15 text-rose-300 border-rose-500/30";
@@ -59,6 +63,7 @@ function getMitreStatusBadge(status: "PROTECTED" | "PARTIALLY_SHIELDED" | "EXPOS
 }
 
 export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreatScorecardCardProps) {
+  const hasSamples = scorecard.totalAttacksSimulated > 0;
   return (
     <Card className="border-brand-500/40 bg-navy-900/70">
       <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -81,10 +86,12 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
           <span className="text-xs text-slate-400">Model outcome:</span>
           <span
             className={`text-xs font-bold px-2.5 py-1 rounded-md border ${getPostureBadge(
-              scorecard.securityPostureGrade
+              hasSamples ? scorecard.securityPostureGrade : "UNASSESSED"
             )}`}
           >
-            {scorecard.securityPostureGrade.replace(/_/g, " ")} ({scorecard.deflectionRatePct}% Deflected)
+            {hasSamples
+              ? `${scorecard.securityPostureGrade.replace(/_/g, " ")} (${scorecard.deflectionRatePct}% Deflected)`
+              : "No recorded samples"}
           </span>
         </div>
       </CardHeader>
@@ -94,7 +101,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
           <div>
             <span className="text-[11px] text-slate-400">Threat Deflection Ratio</span>
             <div className="text-2xl font-bold font-mono text-emerald-400 mt-0.5">
-              {scorecard.deflectionRatePct}%
+              {hasSamples ? `${scorecard.deflectionRatePct}%` : "—"}
             </div>
             <span className="text-[10px] text-slate-500">
               Model-assigned ratio, not a verified block rate

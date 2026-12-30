@@ -77,7 +77,7 @@ interface TwoFactorCardProps {
   setCopiedTotpSecret: (copied: boolean) => void;
   handleGenerate2fa: () => void;
   handleVerify2fa: (e: React.FormEvent) => void;
-  mfaMessage: string | null;
+  mfaMessage: { text: string; succeeded: boolean } | null;
   recoveryCodes: string[] | null;
   remainingRecoveryCodes: number | null;
   revokingAllSessions: boolean;
@@ -105,7 +105,7 @@ function TwoFactorAuthCard({
   revokingAllSessions,
   handleRevokeAllOwnSessions,
 }: TwoFactorCardProps) {
-  const isSuccessMessage = mfaMessage?.includes("activated") || mfaMessage?.includes("success");
+  const isSuccessMessage = mfaMessage?.succeeded;
 
   return (
     <Card className="border-brand-500/20">
@@ -236,6 +236,7 @@ function TwoFactorAuthCard({
 
         {mfaMessage && (
           <div
+            role={isSuccessMessage ? "status" : "alert"}
             className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
               isSuccessMessage
                 ? "bg-emerald-950/40 text-emerald-300 border border-emerald-500/30"
@@ -247,7 +248,7 @@ function TwoFactorAuthCard({
             ) : (
               <AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-400" />
             )}
-            <span>{mfaMessage}</span>
+            <span>{mfaMessage.text}</span>
           </div>
         )}
 
@@ -602,7 +603,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   const [ruleModalError, setRuleModalError] = useState<string | null>(null);
   const [keyPendingDelete, setKeyPendingDelete] = useState<string | null>(null);
   const [mfaStatus, setMfaStatus] = useState<"ACTIVE" | "INACTIVE">("INACTIVE");
-  const [mfaMessage, setMfaMessage] = useState<string | null>(null);
+  const [mfaMessage, setMfaMessage] = useState<TwoFactorCardProps["mfaMessage"]>(null);
   const [enrolling2fa, setEnrolling2fa] = useState(false);
   const [verifying2fa, setVerifying2fa] = useState(false);
   const [copiedTotpSecret, setCopiedTotpSecret] = useState(false);
@@ -1176,34 +1177,42 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   };
 
   const handleGenerate2fa = async () => {
+    const signal = workspaceLifetimeRef.current?.signal;
+    if (!signal || signal.aborted) return;
     setEnrolling2fa(true);
     setMfaMessage(null);
     try {
       const email = currentUserEmail || BRAND.defaultAdminEmail;
-      const res = await fetch(`/api/auth/2fa?email=${encodeURIComponent(email)}`);
+      const res = await fetch(`/api/auth/2fa?email=${encodeURIComponent(email)}`, { signal });
+      if (signal.aborted) return;
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (res.ok && data?.secret) {
         setTotpSecret(data.secret);
         setTotpUri(data.otpauthUri);
       } else {
-        setMfaMessage(data?.error || `Failed to generate 2FA credentials (HTTP ${res.status}).`);
+        setMfaMessage({ text: data?.error || `Failed to generate 2FA credentials (HTTP ${res.status}).`, succeeded: false });
       }
     } catch (err: unknown) {
-      setMfaMessage(err instanceof Error ? err.message : "Network error generating 2FA credentials");
+      if (!signal.aborted) {
+        setMfaMessage({ text: err instanceof Error ? err.message : "Network error generating 2FA credentials", succeeded: false });
+      }
     } finally {
-      setEnrolling2fa(false);
+      if (!signal.aborted) setEnrolling2fa(false);
     }
   };
 
   const handleVerify2fa = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!totpSecret || !totpCode.trim()) return;
+    const signal = workspaceLifetimeRef.current?.signal;
+    if (!signal || signal.aborted || !totpSecret || !totpCode.trim()) return;
     setVerifying2fa(true);
     setMfaMessage(null);
     try {
       const email = currentUserEmail || BRAND.defaultAdminEmail;
       const res = await fetch("/api/auth/2fa", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
@@ -1212,10 +1221,12 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
           ...(mfaStatus === "ACTIVE" && currentPasswordFor2fa ? { currentPassword: currentPasswordFor2fa } : {}),
         }),
       });
+      signal.throwIfAborted();
       const data = await res.json().catch(() => null);
+      signal.throwIfAborted();
       if (res.ok && data?.success) {
         setMfaStatus("ACTIVE");
-        setMfaMessage(data.message || "Two-Factor Authentication successfully activated!");
+        setMfaMessage({ text: data.message || "Two-Factor Authentication successfully activated!", succeeded: true });
         setTotpSecret(null);
         setTotpUri(null);
         setTotpCode("");
@@ -1225,12 +1236,14 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
           setRemainingRecoveryCodes(data.recoveryCodes.length);
         }
       } else {
-        setMfaMessage(data?.error || "Invalid 2FA verification code.");
+        setMfaMessage({ text: data?.error || "Invalid 2FA verification code.", succeeded: false });
       }
     } catch (err: unknown) {
-      setMfaMessage(err instanceof Error ? err.message : "Failed to verify 2FA code.");
+      if (!signal.aborted) {
+        setMfaMessage({ text: err instanceof Error ? err.message : "Failed to verify 2FA code.", succeeded: false });
+      }
     } finally {
-      setVerifying2fa(false);
+      if (!signal.aborted) setVerifying2fa(false);
     }
   };
 
