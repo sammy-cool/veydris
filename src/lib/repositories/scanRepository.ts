@@ -299,7 +299,7 @@ export async function persistScanCompletion(params: {
       where: { id: scanJobId },
       data: {
         status: "COMPLETED",
-        findingsCount: findings.length,
+        findingsCount: uniqueFindingsMap.size,
         durationSec,
         logs: JSON.stringify(logs),
         completedAt: new Date(),

@@ -127,3 +127,30 @@ it("discards a finding when its review is canceled while the fixture body is pen
   stream.close();
   expect((await result).findings).toEqual([]);
 });
+
+it("ignores an invalid saved header name and continues checking the remaining response policies", async () => {
+  const cancel = vi.fn();
+  vi.mocked(safeScannerFetch).mockResolvedValue(new Response(new ReadableStream({ cancel })));
+  const rules: CustomSecurityRule[] = [
+    { ...policy, id: "invalid-header", targetHeader: "invalid header name" },
+    policy,
+  ];
+  const result = await new CustomRulesScannerPlugin(rules).execute({ targetUrl });
+  expect(result.findings.map(finding => finding.title)).toEqual(["[Policy] Require Permissions-Policy"]);
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it("keeps read failures from generating body findings while allowing response-header checks", async () => {
+  const response = new Response(new ReadableStream({
+    pull(controller) { controller.error(new Error("Fixture interrupted")); },
+  }));
+  vi.mocked(safeScannerFetch).mockResolvedValue(response);
+  const rules: CustomSecurityRule[] = [
+    { ...policy, id: "body-marker", matchType: "body_contains", pattern: "review required" },
+    { ...policy, id: "empty-pattern", matchType: "regex", pattern: "   " },
+    policy,
+  ];
+  const result = await new CustomRulesScannerPlugin(rules).execute({ targetUrl });
+  expect(result.findings.map(finding => finding.title)).toEqual(["[Policy] Require Permissions-Policy"]);
+  expect(response.body?.locked).toBe(false);
+});

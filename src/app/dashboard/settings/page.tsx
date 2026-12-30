@@ -664,17 +664,19 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
 
   // Saved Sonar configuration is read-only while external integration is paused.
   const [sonarConfig, setSonarConfig] = useState<{ hasServer: boolean; hasToken: boolean; configuredAutoSync: boolean } | null>(null);
-  const fetchSonarConfig = async (signal?: AbortSignal) => {
+  const fetchSonarConfig = async (signal: AbortSignal) => {
     try {
       const res = await fetch("/api/settings/sonar", { signal });
+      if (signal.aborted) return;
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok) {
         setSettingsError(data?.error || "Failed to load Sonar configuration.");
         return;
       }
       setSonarConfig(data?.config ?? null);
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setSettingsError("Network error loading Sonar configuration.");
     }
   };
@@ -828,39 +830,42 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     }
   };
 
-  const fetchTeam = async (signal?: AbortSignal) => {
+  const fetchTeam = async (signal: AbortSignal) => {
     try {
       setIsTeamLoading(true);
       const res = await fetch("/api/settings/team", { signal });
+      if (signal.aborted) return;
       if (res.status === 401) {
         window.location.assign("/login");
         return;
       }
       const data = await res.json().catch(() => null);
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to load workspace members (HTTP ${res.status}).`);
         setTeamMembers(null);
         return;
       }
-      if (!signal?.aborted) setTeamMembers(Array.isArray(data) ? data : null);
+      setTeamMembers(Array.isArray(data) ? data : null);
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setSettingsError("Network error while loading workspace members.");
       setTeamMembers(null);
     } finally {
-      if (!signal?.aborted) setIsTeamLoading(false);
+      if (!signal.aborted) setIsTeamLoading(false);
     }
   };
 
-  const fetchSchedule = async (signal?: AbortSignal) => {
+  const fetchSchedule = async (signal: AbortSignal) => {
     try {
       const res = await fetch("/api/settings/schedule", { signal });
+      if (signal.aborted) return;
       if (res.status === 401) {
         window.location.assign("/login");
         return;
       }
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to load scan schedule (HTTP ${res.status}).`);
         return;
@@ -869,19 +874,21 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
         setScanSchedule(data.configuredEnabled ? data.configuredFrequency : "manual");
       }
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setSettingsError("Network error while loading scan schedule.");
     }
   };
 
-  const fetchWebhook = async (signal?: AbortSignal) => {
+  const fetchWebhook = async (signal: AbortSignal) => {
     try {
       const res = await fetch("/api/settings/webhook", { signal });
+      if (signal.aborted) return;
       if (res.status === 401) {
         window.location.assign("/login");
         return;
       }
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to load webhook settings (HTTP ${res.status}).`);
         return;
@@ -889,7 +896,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
       setSavedWebhook({ hasUrl: data?.hasUrl === true, provider: data?.provider ?? null });
       setWebhookEnabled(data?.configuredEnabled === true);
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setSettingsError("Network error while loading webhook settings.");
     }
   };

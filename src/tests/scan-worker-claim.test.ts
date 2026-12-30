@@ -87,3 +87,48 @@ describe("Persisted scan-worker claim", () => {
     });
   });
 });
+
+describe("completed scan records", () => {
+  it("counts each deduplicated finding once and preserves an existing review", async () => {
+    await withQueuedJob(async (scope) => {
+      const prior = await prisma.vulnerability.create({ data: {
+        targetId: scope.targetId, title: "Recorded transport review", severity: "HIGH", cvssScore: 7,
+        affectedUrl: scope.targetUrl, httpMethod: "GET", description: "Manual evidence", status: "IN_REVIEW",
+        remediation: "Keep the operator's review notes.",
+      } });
+      expect(await claimQueuedScan(scope)).toBe(true);
+      const record = { title: prior.title, severity: "HIGH", cvssScore: 7,
+        affectedUrl: scope.targetUrl, httpMethod: "GET", description: "Fixture observation" };
+      const additional = { ...record, title: "Configuration review", severity: "MEDIUM", cvssScore: 5 };
+      const result = await persistScanCompletion({
+        scanJobId: scope.scanJobId, targetId: scope.targetId, mockMode: false, completionScope: scope,
+        durationSec: 2, sslStatus: "Valid", logs: ["Stored observations"], findings: [record, additional, additional, record],
+      });
+      expect(result.updatedScan).toMatchObject({ status: "COMPLETED", findingsCount: 2, durationSec: 2 });
+      expect(result.newScore).toBe(80);
+      const records = await prisma.vulnerability.findMany({ where: { targetId: scope.targetId }, orderBy: { title: "asc" } });
+      expect(records).toEqual([
+        expect.objectContaining({ title: additional.title, status: "OPEN", scanJobId: scope.scanJobId }),
+        expect.objectContaining({ id: prior.id, status: "IN_REVIEW", scanJobId: scope.scanJobId, remediation: prior.remediation }),
+      ]);
+      expect(await prisma.target.findUniqueOrThrow({ where: { id: scope.targetId } }))
+        .toMatchObject({ securityScore: 80, sslStatus: "Valid", lastScannedAt: expect.any(Date) });
+    });
+  });
+
+  it("leaves the scan and target unchanged when completion has been canceled", async () => {
+    await withQueuedJob(async (scope) => {
+      expect(await claimQueuedScan(scope)).toBe(true);
+      const before = await prisma.target.findUniqueOrThrow({ where: { id: scope.targetId } });
+      const stopped = new AbortController();
+      stopped.abort();
+      await expect(persistScanCompletion({
+        scanJobId: scope.scanJobId, targetId: scope.targetId, mockMode: false, completionScope: scope,
+        durationSec: 2, sslStatus: "Valid", logs: [], findings: [], completionSignal: stopped.signal,
+      })).rejects.toMatchObject({ name: "AbortError" });
+      expect(await prisma.target.findUniqueOrThrow({ where: { id: scope.targetId } })).toEqual(before);
+      expect(await prisma.scanJob.findUniqueOrThrow({ where: { id: scope.scanJobId } }))
+        .toMatchObject({ status: "RUNNING", completedAt: null, findingsCount: 0 });
+    });
+  });
+});

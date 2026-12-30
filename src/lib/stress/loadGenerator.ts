@@ -362,7 +362,9 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
   const latencyPenalty = Math.min(30, (latency.p95 / 1000) * 15);
   const mttrResilienceScore = Math.max(0, Math.round(100 - failurePenalty - latencyPenalty));
 
-  const summary = `System demonstrated ${capacityGrade} tier resilience under ${result.concurrency || 0} concurrent workers with ${Math.round(result.rps || 0)} req/s throughput. P95 latency settled at ${latency.p95}ms.`;
+  const evidenceLabels = { MODELLED: "Offline model estimate", LEGACY_MIXED: "Legacy mixed estimate" };
+  const evidenceLabel = result.evidenceMode ? evidenceLabels[result.evidenceMode] : "Estimate with unverified provenance";
+  const summary = `${evidenceLabel}. Grade ${capacityGrade} for ${result.concurrency || 0} workers. Reported throughput is ${Math.round(result.rps || 0)} req/s and reported P95 latency is ${latency.p95} ms.`;
 
   return {
     capacityGrade,

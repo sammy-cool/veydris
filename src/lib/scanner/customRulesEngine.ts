@@ -218,13 +218,13 @@ function evaluateHeaderOrStatusRule(
   ruleStatus: number
 ): { triggered: boolean; evidence: string } | null {
   const h = rule.targetHeader?.trim().toLowerCase() || "";
-  const headerVal = h ? ruleHeaders.get(h) || "" : "";
+  const checksHeader = rule.matchType.startsWith("header_");
+  if (checksHeader && !/^[!#$%&'*+.^_\x60|~0-9a-z-]+$/.test(h)) return { triggered: false, evidence: "" };
+  const headerVal = checksHeader ? ruleHeaders.get(h) || "" : "";
   const pattern = rule.pattern;
 
   if (rule.matchType === "header_missing") {
-    return h && !ruleHeaders.get(h)
-      ? { triggered: true, evidence: `Missing required enterprise security header: '${rule.targetHeader}'` }
-      : { triggered: false, evidence: "" };
+    return { triggered: !headerVal, evidence: `Missing required enterprise security header: '${rule.targetHeader}'` };
   }
   if (rule.matchType === "status_code_equals") {
     return ruleStatus.toString() === pattern.trim()

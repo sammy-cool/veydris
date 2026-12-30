@@ -269,11 +269,13 @@ async function collectSbomIssues(scanDir: string): Promise<CodeIssue[]> {
 async function collectSastAndSecretIssues(scanDir: string): Promise<{ filesCount: number; issues: CodeIssue[] }> {
   const files = findSourceFiles(scanDir);
   const allIssues: CodeIssue[] = [];
+  let filesCount = 0;
 
   for (const file of files) {
     const relPath = path.relative(process.cwd(), file);
     if (relPath.startsWith(`src${path.sep}tests${path.sep}`)) continue;
     const code = fs.readFileSync(file, "utf8");
+    filesCount += 1;
     const issues = AstQualityAnalyzer.analyzeAst(code, relPath);
     const isSastDemoPage = relPath.endsWith(path.join("dashboard", "code-analysis", "page.tsx"));
     const secretIssues = isSastDemoPage ? [] : scanForHardcodedSecrets(code, relPath);
@@ -281,7 +283,7 @@ async function collectSastAndSecretIssues(scanDir: string): Promise<{ filesCount
   }
 
   const sbomIssues = await collectSbomIssues(scanDir);
-  return { filesCount: files.length, issues: [...allIssues, ...sbomIssues] };
+  return { filesCount, issues: [...allIssues, ...sbomIssues] };
 }
 
 async function disconnectPrismaSafely(): Promise<void> {
@@ -341,6 +343,9 @@ function formatSastTableOutput(scanDir: string, filesCount: number, allIssues: C
 
 async function executeSastCommand(opts: CliOptions): Promise<{ exitCode: number; output: string }> {
   const scanDir = path.resolve(opts.dir || process.cwd());
+  if (!fs.statSync(scanDir, { throwIfNoEntry: false })?.isDirectory()) {
+    return { exitCode: 1, output: `Error: SAST directory does not exist or is not a directory: ${scanDir}` };
+  }
   const { filesCount, issues: allIssues } = await collectSastAndSecretIssues(scanDir);
 
   const failOnSeverity = opts.failOn || "BLOCKER";

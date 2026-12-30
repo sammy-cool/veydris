@@ -787,3 +787,43 @@ describe("workspace readiness and local profile cache", () => {
     expect(api.writes()).toEqual([]);
   });
 });
+
+describe("Settings read cancellation and failure states", () => {
+  it.each([
+    "/api/settings/team", "/api/settings/schedule", "/api/settings/webhook", "/api/settings/sonar",
+  ])("discards the old workspace's %s response before reading it", async endpoint => {
+    const pending = Promise.withResolvers<Response>();
+    let isOldWorkspace = true;
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === endpoint && !init.method && isOldWorkspace) return pending.promise;
+    });
+    const view = render(<SettingsPage />);
+    const signal = api.fetch.mock.calls.find(([url]) => url === endpoint)?.[1]?.signal;
+    isOldWorkspace = false;
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, workspaceId: "next-workspace", workspaceName: "Next workspace" });
+    view.rerender(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    expect(signal?.aborted).toBe(true);
+    const response = Response.json({ error: "Old workspace fixture" }, { status: 503 });
+    const decode = vi.spyOn(response, "json");
+    await act(async () => pending.resolve(response));
+    expect(decode).not.toHaveBeenCalled();
+    expect(screen.queryByText("Old workspace fixture")).toBeNull();
+  });
+
+  it.each([
+    ["/api/settings/team", "Network error while loading workspace members."],
+    ["/api/settings/schedule", "Network error while loading scan schedule."],
+    ["/api/settings/webhook", "Network error while loading webhook settings."],
+    ["/api/settings/sonar", "Network error loading Sonar configuration."],
+    ["/api/keys", "Network error while loading API keys."],
+    ["/api/settings/rules", "Network error while fetching custom security rules."],
+  ])("reports the live %s read error without sending a write", async (endpoint, message) => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === endpoint && !init.method) return Promise.reject(new Error("Fixture offline"));
+    });
+    render(<SettingsPage />);
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+});
