@@ -48,12 +48,15 @@ function parseScan(value: unknown): NotificationScan {
 
 export async function loadNotificationSnapshot(signal: AbortSignal, request = fetch): Promise<NotificationSnapshot> {
   const options: RequestInit = { signal, cache: "no-store" };
-  const [findingsResponse, scansResponse] = await Promise.all([
-    request("/api/vulnerabilities?status=OPEN&limit=4", options),
-    request("/api/scans?limit=3", options),
+  async function read(path: string): Promise<unknown> {
+    const response = await request(path, options);
+    if (!response.ok) throw new Error("Workspace records unavailable");
+    return response.json();
+  }
+  const [findings, scans] = await Promise.all([
+    read("/api/vulnerabilities?status=OPEN&limit=4"),
+    read("/api/scans?limit=3"),
   ]);
-  if (!findingsResponse.ok || !scansResponse.ok) throw new Error("Workspace records unavailable");
-  const [findings, scans]: unknown[] = await Promise.all([findingsResponse.json(), scansResponse.json()]);
   signal.throwIfAborted();
   if (!Array.isArray(findings) || findings.length > 4 || !Array.isArray(scans) || scans.length > 3) {
     throw new Error("Invalid workspace record response");

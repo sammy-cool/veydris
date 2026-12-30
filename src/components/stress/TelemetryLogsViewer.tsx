@@ -40,13 +40,14 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
   }, []);
 
   const filteredLogs = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
     return logs.filter((log) => {
       const matchesPhase = phaseFilter === "ALL" || log.phase === phaseFilter;
       const matchesSearch =
-        searchTerm === "" ||
-        log.logMessage.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        log.geoRegion.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        log.phase.toLowerCase().includes(searchTerm.toLowerCase());
+        query === "" ||
+        log.logMessage.toLowerCase().includes(query) ||
+        log.geoRegion.toLowerCase().includes(query) ||
+        log.phase.toLowerCase().includes(query);
       return matchesPhase && matchesSearch;
     });
   }, [logs, phaseFilter, searchTerm]);
@@ -129,6 +130,7 @@ export function TelemetryLogsViewer({ logs }: TelemetryLogsViewerProps) {
               <button
                 key={phase}
                 type="button"
+                aria-pressed={phaseFilter === phase}
                 onClick={() => setPhaseFilter(phase)}
                 className={`text-[10px] font-semibold min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded border transition-colors ${
                   phaseFilter === phase

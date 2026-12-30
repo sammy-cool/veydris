@@ -479,7 +479,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
     }
 
     const { triggered, evidence } = await evaluateRuleCondition(rule, ruleHeaders, ruleStatus, ruleRes, cachedBody);
-    if (!triggered) return;
+    if (!triggered || ctx.signal?.aborted) return;
 
     logs.push(`[CustomRules] Rule triggered: ${rule.name}`);
     findings.push({

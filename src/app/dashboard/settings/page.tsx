@@ -631,6 +631,8 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[] | null>(null);
   const [isKeysLoading, setIsKeysLoading] = useState(true);
   const keyCreationInFlight = useRef(false);
+  const workspaceLifetimeRef = useRef<AbortController | null>(null);
+  const [revokingKey, setRevokingKey] = useState(false);
   const [creatingKey, setCreatingKey] = useState(false);
   const [newKeyRole, setNewKeyRole] = useState<RbacRole>("OPERATOR");
   const [newKeyExpiresDays, setNewKeyExpiresDays] = useState<string>("90");
@@ -803,6 +805,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     try {
       setIsKeysLoading(true);
       const res = await fetch("/api/keys", { signal });
+      if (signal?.aborted) return;
       if (res.status === 401) {
         window.location.assign("/login");
         return;
@@ -816,7 +819,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
       }
       if (!signal?.aborted) setApiKeys(Array.isArray(data) ? data : null);
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (signal?.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setApiKeys(null);
       setSettingsError("Network error while loading API keys.");
     } finally {
@@ -892,6 +895,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
 
   useEffect(() => {
     const controller = new AbortController();
+    workspaceLifetimeRef.current = controller;
     fetchRules(controller.signal);
     fetchTeam(controller.signal);
     fetchSchedule(controller.signal);
@@ -1087,7 +1091,8 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   };
 
   const handleCreateKey = async () => {
-    if (keyCreationInFlight.current) return;
+    const signal = workspaceLifetimeRef.current?.signal;
+    if (!signal || signal.aborted || keyCreationInFlight.current) return;
     keyCreationInFlight.current = true;
     setCreatingKey(true);
     setSettingsError(null);
@@ -1097,6 +1102,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
       const expiresInDays = newKeyExpiresDays === "never" ? null : Number.parseInt(newKeyExpiresDays, 10);
       const res = await fetch("/api/keys", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: `CI/CD ${newKeyRole} Token`,
@@ -1105,6 +1111,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
         }),
       });
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to create API token (HTTP ${res.status}).`);
         return;
@@ -1112,12 +1119,12 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
       if (data?.token) {
         setNewlyGeneratedToken({ name: data.name, token: data.token });
       }
-      await fetchKeys();
+      await fetchKeys(signal);
     } catch {
-      setSettingsError("Creation outcome unknown. Refresh the key inventory before retrying.");
+      if (!signal.aborted) setSettingsError("Creation outcome unknown. Refresh the key inventory before retrying.");
     } finally {
       keyCreationInFlight.current = false;
-      setCreatingKey(false);
+      if (!signal.aborted) setCreatingKey(false);
     }
   };
 
@@ -1126,19 +1133,24 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   };
 
   const confirmDeleteKey = async () => {
-    if (!keyPendingDelete) return;
+    const signal = workspaceLifetimeRef.current?.signal;
+    if (!keyPendingDelete || revokingKey || !signal || signal.aborted) return;
+    setRevokingKey(true);
     setSettingsError(null);
     try {
-      const res = await fetch(`/api/keys?id=${encodeURIComponent(keyPendingDelete)}`, { method: "DELETE" });
+      const res = await fetch(`/api/keys?id=${encodeURIComponent(keyPendingDelete)}`, { method: "DELETE", signal });
+      if (signal.aborted) return;
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        setSettingsError(data?.error || `Failed to revoke API key (HTTP ${res.status}).`);
+        if (!signal.aborted) setSettingsError(data?.error || `Failed to revoke API key (HTTP ${res.status}).`);
         return;
       }
-      setKeyPendingDelete(null);
-      await fetchKeys();
+      setKeyPendingDelete(current => current === keyPendingDelete ? null : current);
+      await fetchKeys(signal);
     } catch {
-      setSettingsError("Network error revoking API key.");
+      if (!signal.aborted) setSettingsError("Network error revoking API key.");
+    } finally {
+      if (!signal.aborted) setRevokingKey(false);
     }
   };
 
@@ -1933,7 +1945,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
               <Button variant="ghost" size="sm" onClick={() => setKeyPendingDelete(null)}>
                 Cancel
               </Button>
-              <Button variant="danger" size="sm" onClick={confirmDeleteKey}>
+              <Button variant="danger" size="sm" isLoading={revokingKey} onClick={confirmDeleteKey}>
                 Revoke Token
               </Button>
             </div>

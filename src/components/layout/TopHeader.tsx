@@ -55,6 +55,7 @@ export function TopHeader({
       setRefreshVersion((version) => version + 1);
     };
     const handleSessionUpdate = () => {
+      if (notifRef.current?.contains(document.activeElement)) noticeTriggerRef.current?.focus();
       setShowNotifications(false);
       setNoticeState({ status: "loading" });
     };

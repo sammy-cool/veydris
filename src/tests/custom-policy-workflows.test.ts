@@ -80,3 +80,50 @@ it("skips the endpoint when cancellation happens during policy lookup", async ()
   expect((await result).findings).toEqual([]);
   expect(safeScannerFetch).not.toHaveBeenCalled();
 });
+
+it("reads one bounded response for ordinary text and regex policy checks", async () => {
+  const file = "catalog policy: REVIEW REQUIRED";
+  const response = new Response(file);
+  const reader = vi.spyOn(response.body!, "getReader");
+  vi.mocked(safeScannerFetch).mockResolvedValue(response);
+  const rules: CustomSecurityRule[] = [
+    { ...policy, id: "text-note", name: "Review marker", matchType: "body_contains", pattern: "review required" },
+    { ...policy, id: "regex-note", name: "Structured policy marker", matchType: "regex", pattern: "policy: review required" },
+    { ...policy, id: "invalid-pattern", name: "Malformed policy expression", matchType: "regex", pattern: "[" },
+    { ...policy, id: "absent-note", name: "Unavailable marker", matchType: "body_contains", pattern: "unavailable" },
+  ];
+  const result = await new CustomRulesScannerPlugin(rules).execute({ targetUrl });
+  expect(result.findings.map(finding => finding.title)).toEqual(["[Policy] Review marker", "[Policy] Structured policy marker"]);
+  expect(reader).toHaveBeenCalledOnce();
+  expect(response.body?.locked).toBe(false);
+});
+
+it("uses enabled stored policies instead of default rules for the fixture workspace", async () => {
+  const stored = {
+    ...policy, workspaceId, name: "Recorded status review", targetHeader: null, severity: "LOW",
+    matchType: "status_code_equals", pattern: " 203 ", createdAt: new Date(0), updatedAt: new Date(0),
+  };
+  vi.mocked(prisma.customRule.findMany).mockResolvedValue([stored]);
+  const signal = new AbortController().signal;
+  vi.mocked(safeScannerFetch).mockResolvedValue(new Response(null, { status: 203 }));
+  const result = await new CustomRulesScannerPlugin([policy]).execute({ targetUrl, workspaceId, signal });
+  expect(result.findings).toEqual([expect.objectContaining({
+    title: "[Policy] Recorded status review", severity: "LOW", cvssScore: 3.1,
+  })]);
+  expect(vi.mocked(safeScannerFetch).mock.calls[0][1]?.signal).toBe(signal);
+});
+
+it("discards a finding when its review is canceled while the fixture body is pending", async () => {
+  const controller = new AbortController();
+  const reading = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  vi.mocked(safeScannerFetch).mockResolvedValue(new Response(new ReadableStream<Uint8Array>({
+    pull(stream) { reading.resolve(stream); },
+  }, { highWaterMark: 0 })));
+  const plugin = new CustomRulesScannerPlugin([{ ...policy, matchType: "body_contains", pattern: "review required" }]);
+  const result = plugin.execute({ targetUrl, signal: controller.signal });
+  const stream = await reading.promise;
+  controller.abort();
+  stream.enqueue(new TextEncoder().encode("review required"));
+  stream.close();
+  expect((await result).findings).toEqual([]);
+});

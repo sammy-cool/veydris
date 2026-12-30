@@ -692,3 +692,63 @@ describe("stored policy and recovery settings", () => {
     expect(api.writes()).toEqual([]);
   });
 });
+
+describe("API key request lifetime", () => {
+  it("aborts issuance and skips the follow-up inventory read after a workspace change", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/keys") return;
+      if (init.method === "POST") return pending.promise;
+      return Response.json([]);
+    });
+    const view = render(<SettingsPage />);
+    await screen.findByText(/No API key records returned/);
+    fireEvent.click(screen.getByRole("button", { name: "Generate API Key" }));
+    const signal = api.fetch.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.signal;
+    const workspace = { ...session, workspaceId: "another-workspace", workspaceName: "New workspace" };
+    vi.mocked(useCurrentUser).mockReturnValue(workspace);
+    view.rerender(<SettingsPage />);
+    await screen.findByText(/No API key records returned/);
+    expect(signal?.aborted).toBe(true);
+    const reads = () => api.fetch.mock.calls.filter(([url, init]) => url === "/api/keys" && !init?.method).length;
+    const previousReads = reads();
+    await act(async () => pending.resolve(Response.json({ name: "Old token", token: "fixture-old-token" })));
+    expect(screen.queryByText("fixture-old-token")).toBeNull();
+    expect(reads()).toBe(previousReads);
+  });
+
+  it("keeps one revocation in flight per confirmation and reloads the inventory once", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const key = { id: "key-fixture", name: "Fixture read-only token", role: "AUDITOR", prefix: "fixture", createdAt: "2026-01-01", lastUsed: "Never" };
+    let revoked = false;
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/keys") return;
+      if (init.method === "DELETE") return pending.promise;
+      return Response.json(revoked ? [] : [key]);
+    });
+    render(<SettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: `Revoke token ${key.name}` }));
+    const confirm = within(screen.getByRole("dialog", { name: "Revoke API Access Token" })).getByRole<HTMLButtonElement>("button", { name: "Revoke Token" });
+    fireEvent.click(confirm);
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(api.writes()).toEqual([{ url: "/api/keys?id=key-fixture", method: "DELETE" }]);
+    revoked = true;
+    await act(async () => pending.resolve(Response.json({ success: true })));
+    expect(await screen.findByText(/No API key records returned/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.fetch.mock.calls.filter(([url, init]) => url === "/api/keys" && !init?.method)).toHaveLength(2);
+  });
+
+  it("reports a rejected issuance without showing a one-time token or refreshing inventory", async () => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/keys" && init.method === "POST") return new Response(null, { status: 503 });
+    });
+    render(<SettingsPage />);
+    await screen.findByText(/No API key records returned/);
+    fireEvent.click(screen.getByRole("button", { name: "Generate API Key" }));
+    expect(await screen.findByText("Failed to create API token (HTTP 503).")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy Token" })).toBeNull();
+    expect(api.fetch.mock.calls.filter(([url, init]) => url === "/api/keys" && !init?.method)).toHaveLength(1);
+  });
+});

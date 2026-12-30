@@ -454,3 +454,75 @@ it("retains a batch draft after a server refusal and exports only a confirmed ba
   expect(output.runs).toHaveLength(1);
   expect(api.writes().map(({ body }) => body)).toEqual(Array.from({ length: 2 }, () => ({ files: [file], projectName })));
 });
+
+describe("code analysis recovery and editor controls", () => {
+  it("keeps history after a refused purge and reports an unknown outcome when the retry is interrupted", async () => {
+    let attempt = 0;
+    const api = analysisRequests((url, init) => {
+      if (url.pathname !== "/api/code-analysis") return;
+      if (init.method !== "DELETE") return history(null, [persisted]);
+      return ++attempt === 1 ? new Response(null, { status: 503 }) : Promise.reject(new Error("Offline"));
+    });
+    render(<CodeAnalysisPage />);
+    chooseTab(/Recent history/);
+    const confirm = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Clear All Audits" }));
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Clear All Code Analysis Audits" })).getByRole("button", { name: "Clear All Audits" }));
+    };
+    await screen.findByText(filename);
+    confirm();
+    expect(await screen.findByText("Failed to clear audits (HTTP 503).")).toBeTruthy();
+    expect(screen.getByText(filename)).toBeTruthy();
+    confirm();
+    expect(await screen.findByText("Purge outcome uncertain. Refresh history before retrying.")).toBeTruthy();
+    expect(screen.getByText(filename)).toBeTruthy();
+    expect(api.writes()).toEqual(Array.from({ length: 2 }, () => ({ url: "/api/code-analysis?confirm=true", method: "DELETE" })));
+  });
+
+  it("reports target inventory failure without disabling unscoped source review", async () => {
+    let interrupted = true;
+    const api = analysisRequests((url, init) => {
+      if (url.pathname === "/api/targets") return Response.json({ error: "Target choices unavailable." }, { status: 503 });
+      if (url.pathname === "/api/code-analysis" && init.method === "POST") {
+        return interrupted ? Promise.reject(new Error("Offline")) : result(session.workspaceId, null);
+      }
+    });
+    render(<CodeAnalysisPage />);
+    expect(await screen.findByText("Target choices unavailable.")).toBeTruthy();
+    change("File Name", filename);
+    change("Language", "typescript");
+    change("Source code to analyze", source);
+    const run = screen.getByRole("button", { name: "Run SAST & Quality Gate" });
+    fireEvent.click(run);
+    expect(await screen.findByText(/Code analysis interrupted/)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Source code to analyze").value).toBe(source);
+    interrupted = false;
+    fireEvent.click(run);
+    await screen.findByText(issue.title);
+    expect(api.writes().map(({ body }) => body)).toEqual(Array.from({ length: 2 }, () => ({ code: source, fileName: filename, language: "typescript" })));
+    change("Filter issues by severity", "CRITICAL");
+    expect(screen.queryByText(issue.title)).toBeNull();
+    change("Filter issues by severity", "MINOR");
+    expect(screen.getByText(issue.title)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear Editor" }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Source code to analyze").value).toBe("");
+    expect(screen.queryByRole("button", { name: "SARIF" })).toBeNull();
+    expect((run as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("renders the wrapped target inventory and keeps a malformed historical issue list inspectable", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    analysisRequests((url) => {
+      if (url.pathname === "/api/targets") return Response.json({ targets: [service] });
+      if (url.pathname === "/api/code-analysis") return history(null, [{ ...persisted, issuesJson: "invalid-json" }]);
+    });
+    render(<CodeAnalysisPage />);
+    expect(await screen.findByRole("option", { name: service.name })).toBeTruthy();
+    chooseTab(/Recent history/);
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect" }));
+    const modal = within(screen.getByRole("dialog", { name: /Audit Inspection/ }));
+    expect(modal.queryByText(issue.title)).toBeNull();
+    expect(warning).toHaveBeenCalledWith("Failed to parse persisted audit issues JSON", expect.any(Error));
+    expect(modal.getByRole("button", { name: "Record JSON" })).toBeTruthy();
+  });
+});
