@@ -499,7 +499,7 @@ function renderTeamMemberRows(
 
 function renderCustomRuleRows(
   isRulesLoading: boolean,
-  customRules: CustomSecurityRule[],
+  customRules: CustomSecurityRule[] | null,
   isAdmin: boolean,
   handleToggleRule: (id: string) => void,
   handleDeleteRule: (id: string) => void
@@ -513,6 +513,7 @@ function renderCustomRuleRows(
       </tr>
     );
   }
+  if (customRules === null) return <tr><td colSpan={5} className="py-6 text-center text-slate-400" role="status">Custom policy records unavailable. Refresh to retry.</td></tr>;
   if (customRules.length === 0) {
     return (
       <tr>
@@ -676,7 +677,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
   };
 
   // Custom Enterprise Rules Engine State
-  const [customRules, setCustomRules] = useState<CustomSecurityRule[]>([]);
+  const [customRules, setCustomRules] = useState<CustomSecurityRule[] | null>(null);
   const [isRulesLoading, setIsRulesLoading] = useState(false);
   const [isRuleModalOpen, setIsRuleModalOpen] = useState(false);
   const [newRuleName, setNewRuleName] = useState("");
@@ -693,20 +694,22 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     try {
       setIsRulesLoading(true);
       const res = await fetch("/api/settings/rules", { signal });
+      if (signal?.aborted) return;
       if (res.status === 401) {
         window.location.assign("/login");
         return;
       }
       const data = await res.json().catch(() => null);
+      if (signal?.aborted) return;
       if (!res.ok) {
+        setCustomRules(null);
         setSettingsError(data?.error || `Failed to fetch custom security rules (HTTP ${res.status}).`);
         return;
       }
-      if (data?.rules && Array.isArray(data.rules)) {
-        setCustomRules(data.rules);
-      }
+      setCustomRules(Array.isArray(data?.rules) ? data.rules : null);
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (signal?.aborted || (err instanceof Error && err.name === "AbortError")) return;
+      setCustomRules(null);
       setSettingsError("Network error while fetching custom security rules.");
     } finally {
       if (!signal?.aborted) setIsRulesLoading(false);
@@ -718,7 +721,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     setSettingsError(null);
     try {
       setCustomRules((prev) =>
-        prev.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r))
+        prev?.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r)) ?? null
       );
       const res = await fetch("/api/settings/rules", {
         method: "POST",
@@ -740,7 +743,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     const prevRules = customRules;
     setSettingsError(null);
     try {
-      setCustomRules((prev) => prev.filter((r) => r.id !== ruleId));
+      setCustomRules((prev) => prev?.filter((r) => r.id !== ruleId) ?? null);
       const res = await fetch("/api/settings/rules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -292,6 +292,7 @@ async function fetchCustomRuleTarget(
       ruleTargetUrl,
       {
         method: ruleMethod,
+        signal: ctx.signal,
         headers: {
           "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0",
           ...(rule.headers || {}),
@@ -371,7 +372,9 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
     const findings: ScanFindingInput[] = [];
     const logs: string[] = [];
 
+    if (ctx.signal?.aborted) return { pluginName: this.name, findings, logs, durationMs: Date.now() - startTime };
     const activeRules = (await loadActiveRules(this.rules, ctx.workspaceId)).filter((r) => r.enabled);
+    if (ctx.signal?.aborted) return { pluginName: this.name, findings, logs, durationMs: Date.now() - startTime };
     logs.push(`[CustomRules] Running ${activeRules.length} enabled enterprise security rules`);
 
     if (ctx.mockMode) {
@@ -396,6 +399,8 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
       };
     }
 
+    if (activeRules.length === 0) return { pluginName: this.name, findings, logs, durationMs: Date.now() - startTime };
+
     try {
       const targetParsed = new URL(ctx.targetUrl);
       if (targetParsed.protocol !== "http:" && targetParsed.protocol !== "https:") {
@@ -407,6 +412,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
         ctx.targetUrl,
         {
           method: "GET",
+          signal: ctx.signal,
           headers: { "User-Agent": "Veydris-Enterprise-Policy-Scanner/1.0" },
         },
         ctx.timeoutMs || 5000
@@ -420,6 +426,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
       const cachedDefaultBody = { text: null as string | null };
       try {
         for (const rule of activeRules) {
+          if (ctx.signal?.aborted) break;
           await this.evaluateSingleRule(rule, res, cachedDefaultBody, ctx, findings, logs);
         }
       } finally {
@@ -482,7 +489,7 @@ export class CustomRulesScannerPlugin implements ISecurityScannerPlugin {
       affectedUrl: ruleTargetUrl,
       httpMethod: rule.method || "GET",
       cweId: "CWE-16",
-      cvssScore: CUSTOM_RULE_CVSS[rule.severity] || 5.0,
+      cvssScore: CUSTOM_RULE_CVSS[rule.severity] ?? 5.0,
       remediation: rule.remediation,
       proofOfConcept: evidence,
     });

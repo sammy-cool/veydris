@@ -15,6 +15,7 @@ import { TopHeader } from "@/components/layout/TopHeader";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
   ComplianceFramework,
   ComplianceFrameworkResult,
@@ -32,6 +33,13 @@ interface ComplianceApiResponse {
 }
 
 export default function CompliancePage() {
+  const user = useCurrentUser();
+  if (!user.loaded) return <p role="status" className="p-6 text-sm text-slate-400">Loading workspace compliance…</p>;
+  if (!user.workspaceId) return <p role="alert" className="p-6 text-sm text-slate-300">Workspace context unavailable. Sign in again.</p>;
+  return <ComplianceWorkspace key={JSON.stringify([user.workspaceId, user.email, user.role])} />;
+}
+
+function ComplianceWorkspace() {
   const [data, setData] = useState<ComplianceApiResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +57,7 @@ export default function CompliancePage() {
     try {
       const res = await fetch("/api/compliance", { signal: controller.signal });
       const json = await res.json().catch(() => null);
+      if (controller.signal.aborted) return;
       if (!res.ok) {
         if (res.status === 401) {
           window.location.assign("/login");
@@ -56,7 +65,7 @@ export default function CompliancePage() {
         }
         throw new Error(json?.error || `Failed to load compliance audit data (HTTP ${res.status})`);
       }
-      if (!controller.signal.aborted) setData(json);
+      setData(json);
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "An unexpected error occurred");

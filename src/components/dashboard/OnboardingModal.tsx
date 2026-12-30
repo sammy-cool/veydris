@@ -18,7 +18,7 @@ import {
 import { Modal } from "@/components/ui/Modal";
 import { Button, getButtonClassName } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useCurrentUser, type CurrentUserSession } from "@/hooks/useCurrentUser";
 import { isOperatorOrAdmin } from "@/config/rbac";
 import { BRAND } from "@/config/brand";
 
@@ -75,81 +75,81 @@ const STEP_ITEMS = [
   },
 ] as const;
 
-export function OnboardingModal() {
-  const pathname = usePathname();
-  const user = useCurrentUser();
-  const canOperate = isOperatorOrAdmin(user.role);
+async function readProgress(signal: AbortSignal): Promise<OnboardingProgress | null> {
+  try {
+    const res = await fetch("/api/stats", { signal });
+    if (!res.ok || signal.aborted) return null;
+    const data = await res.json();
+    if (!Number.isSafeInteger(data?.totalTargets) || data.totalTargets < 0) return null;
+    return {
+      targetsCount: data.totalTargets,
+      scansCount: Array.isArray(data.recentScans) ? data.recentScans.length : 0,
+      sastCount: typeof data.codeQuality?.totalAudits === "number" ? data.codeQuality.totalAudits : 0,
+    };
+  } catch {
+    return null;
+  }
+}
 
+export function OnboardingModal() {
+  const user = useCurrentUser();
+  if (!user.loaded || !user.workspaceId) return null;
+  return <OnboardingWorkspace key={JSON.stringify([user.workspaceId, user.email, user.role])} user={user} />;
+}
+
+function OnboardingWorkspace({ user }: Readonly<{ user: CurrentUserSession }>) {
+  const pathname = usePathname();
+  const canOperate = isOperatorOrAdmin(user.role);
   const [isOpen, setIsOpen] = useState(false);
   const [progress, setProgress] = useState<OnboardingProgress | null>(null);
-
   const dismissKey = `veydris_onboarding_dismissed_${user.workspaceId}_${user.email}`;
   const laterKey = `veydris_onboarding_later_${user.workspaceId}_${user.email}`;
 
-  const loadProgress = async (signal?: AbortSignal) => {
-    try {
-      const res = await fetch("/api/stats", { signal });
-      if (!res.ok) return null;
-      const data = await res.json().catch(() => null);
-      if (!data || signal?.aborted || typeof data.totalTargets !== "number") return null;
-      const nextProgress: OnboardingProgress = {
-        targetsCount: typeof data.totalTargets === "number" ? data.totalTargets : 0,
-        scansCount: Array.isArray(data.recentScans) ? data.recentScans.length : 0,
-        sastCount: typeof data.codeQuality?.totalAudits === "number" ? data.codeQuality.totalAudits : 0,
-      };
-      setProgress(nextProgress);
-      return nextProgress;
-    } catch {
-      return null;
-    }
-  };
-
-  // Manual open via Sidebar, TopHeader, or Command Palette ("veydris:open-onboarding")
   useEffect(() => {
     let controller: AbortController | undefined;
-    const handleOpen = () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const cancelProgress = () => {
       controller?.abort();
-      controller = new AbortController();
+      clearTimeout(timer);
+    };
+
+    async function loadProgress(autoOpen: boolean) {
+      cancelProgress();
+      const request = new AbortController();
+      controller = request;
       setProgress(null);
-      void loadProgress(controller.signal);
-      setIsOpen(true);
-    };
-    window.addEventListener("veydris:open-onboarding", handleOpen);
-    return () => {
-      controller?.abort();
-      window.removeEventListener("veydris:open-onboarding", handleOpen);
-    };
-  }, []);
-
-  // Auto-open once for brand-new workspaces on Overview (/dashboard) unless reminded later or opted out
-  useEffect(() => {
-    if (!user.loaded || !user.workspaceId || pathname !== "/dashboard") return;
-    try {
-      if (localStorage.getItem(dismissKey) === "1" || sessionStorage.getItem(laterKey) === "1") {
-        return;
-      }
-    } catch {
-      return;
-    }
-
-    const controller = new AbortController();
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-
-    void loadProgress(controller.signal).then((stats) => {
-      if (!controller.signal.aborted && stats && stats.targetsCount === 0) {
-        timerId = setTimeout(() => {
-          // Do not interrupt if the user already opened Command Palette or another dialog
-          if (document.querySelector('[role="dialog"]')) return;
-          setIsOpen(true);
+      const stats = await readProgress(request.signal);
+      if (request.signal.aborted) return;
+      setProgress(stats);
+      if (autoOpen && stats?.targetsCount === 0) {
+        timer = setTimeout(() => {
+          if (!document.querySelector('[role="dialog"]')) setIsOpen(true);
         }, 350);
       }
-    });
+    }
+
+    const handleOpen = () => {
+      void loadProgress(false);
+      setIsOpen(true);
+    };
+
+    window.addEventListener("veydris:open-onboarding", handleOpen);
+    if (pathname === "/dashboard") {
+      try {
+        if (localStorage.getItem(dismissKey) !== "1" && sessionStorage.getItem(laterKey) !== "1") {
+          void loadProgress(true);
+        }
+      } catch {
+        // Manual opening is available when browser storage is restricted.
+      }
+    }
 
     return () => {
-      controller.abort();
-      if (timerId) clearTimeout(timerId);
+      cancelProgress();
+      window.removeEventListener("veydris:open-onboarding", handleOpen);
     };
-  }, [user.loaded, user.workspaceId, pathname, dismissKey, laterKey]);
+  }, [pathname, dismissKey, laterKey]);
 
   const handleRemindLater = () => {
     try {

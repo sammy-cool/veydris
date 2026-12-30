@@ -646,3 +646,49 @@ describe("credential copy feedback and workspace member reads", () => {
     expect(api.writes()).toEqual([]);
   });
 });
+
+describe("stored policy and recovery settings", () => {
+  it.each([
+    [503, { error: "Fixture rules unavailable." }],
+    [200, { rules: null }],
+  ] as const)("distinguishes an unavailable policy inventory from an empty one (HTTP %s)", async (status, payload) => {
+    const api = settingsRequests((url) => {
+      if (url.pathname === "/api/settings/rules") return Response.json(payload, { status });
+    });
+    render(<SettingsPage />);
+    expect(await screen.findByText("Custom policy records unavailable. Refresh to retry.")).toBeTruthy();
+    expect(screen.queryByText(/No custom rules configured/)).toBeNull();
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("keeps a saved schedule and retries after a network failure", async () => {
+    let available = false;
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/settings/schedule") return;
+      if (!init.method) return Response.json({ frequency: "manual", configuredFrequency: "daily", configuredEnabled: true });
+      return available ? Response.json({ configuredEnabled: false }) : Promise.reject(new Error("Offline"));
+    });
+    render(<SettingsPage />);
+    await screen.findByText(/Saved preference: daily/);
+    const manual = screen.getByRole("button", { name: "Set manual only" });
+    fireEvent.click(manual);
+    await screen.findByText("Network error while saving scan schedule.");
+    expect(screen.getByText(/Saved preference: daily/)).toBeTruthy();
+    available = true;
+    fireEvent.click(manual);
+    expect(await screen.findByText("Manual-only preference saved.")).toBeTruthy();
+    expect(api.writes()).toHaveLength(2);
+  });
+
+  it("rejects an oversized snapshot before reading it and keeps the operation local", async () => {
+    const api = settingsRequests();
+    render(<SettingsPage />);
+    const file = new File(["fixture"], "records.json", { type: "application/json" });
+    Object.defineProperty(file, "size", { value: 5 * 1024 * 1024 + 1 });
+    const read = vi.spyOn(file, "text");
+    fireEvent.change(screen.getByLabelText("Choose JSON record snapshot to inspect"), { target: { files: [file] } });
+    expect(await screen.findByText(/Snapshot exceeds 5 MiB/)).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
+    expect(api.writes()).toEqual([]);
+  });
+});
