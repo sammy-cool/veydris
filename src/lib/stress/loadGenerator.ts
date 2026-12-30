@@ -324,6 +324,10 @@ export function buildSreRecommendations(
   return recommendations;
 }
 
+function isNonNegativeFinite(value: number | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDiagnostics {
   const status = result.statusCodes || {
     success2xx: 0,
@@ -333,7 +337,8 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
     serverError5xx: 0,
     timeouts: 0,
   };
-  const latency = result.latency || { min: 0, avg: 0, p50: 0, p90: 0, p95: 0, p99: 0, max: 0 };
+  const measuredLatency = isNonNegativeFinite(result.latency?.p95) ? result.latency : undefined;
+  const latency = measuredLatency ?? { min: 0, avg: 0, p50: 0, p90: 0, p95: 0, p99: 0, max: 0 };
   const total =
     status.success2xx +
     status.wafMitigated403 +
@@ -344,7 +349,7 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
   const totalReq = Math.max(1, total);
   const errorRatio = (status.serverError5xx + status.timeouts) / totalReq;
 
-  const hasCapacityEvidence = total > 0 && (Boolean(result.latency) || errorRatio > 0.01);
+  const hasCapacityEvidence = total > 0 && (Boolean(measuredLatency) || errorRatio > 0.01);
   const capacityGrade = hasCapacityEvidence ? determineCapacityGrade(errorRatio, latency.p95, Boolean(result.rateLimitEnforced)) : "UNASSESSED";
   const bottlenecksDetected = detectBottlenecks(status, latency, Boolean(result.rateLimitEnforced));
   const recommendations = capacityGrade === "UNASSESSED" ? [] : buildSreRecommendations(bottlenecksDetected, capacityGrade);
@@ -352,7 +357,7 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
   let kneeOfCurveRps: number | undefined = undefined;
   if (result.timeline && result.timeline.length > 1) {
     const sampled = result.timeline.filter(({ rps, p95Latency }) =>
-      rps > 0 && Number.isFinite(p95Latency) && p95Latency > 0
+      Number.isFinite(rps) && rps > 0 && Number.isFinite(p95Latency) && p95Latency > 0
     );
     const minP95 = sampled.reduce((lowest, { p95Latency }) => Math.min(lowest, p95Latency), Infinity);
     const breachPoint = sampled.find((t) => t.p95Latency > minP95 * 1.8 && t.p95Latency > 200);
@@ -361,18 +366,19 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
     }
   }
 
-  const maxStableRps = kneeOfCurveRps ? Math.round(kneeOfCurveRps * 0.85) : Math.round(result.rps || 0);
+  const recordedRps = isNonNegativeFinite(result.rps) ? result.rps : undefined;
+  const maxStableRps = Math.round(kneeOfCurveRps ? kneeOfCurveRps * 0.85 : (recordedRps ?? 0));
   const failurePenalty = errorRatio * 60;
   const latencyPenalty = Math.min(30, (latency.p95 / 1000) * 15);
-  const mttrResilienceScore = capacityGrade === "UNASSESSED" || !result.latency
+  const mttrResilienceScore = capacityGrade === "UNASSESSED" || !measuredLatency
     ? null
     : Math.max(0, Math.round(100 - failurePenalty - latencyPenalty));
 
   const evidenceLabels = { MODELLED: "Offline model estimate", LEGACY_MIXED: "Legacy mixed estimate" };
   const evidenceLabel = result.evidenceMode ? evidenceLabels[result.evidenceMode] : "Estimate with unverified provenance";
   const gradeSummary = capacityGrade === "UNASSESSED" ? "Capacity unassessed" : `Grade ${capacityGrade}`;
-  const throughput = result.rps === undefined ? "throughput unavailable" : `reported throughput is ${Math.round(result.rps)} req/s`;
-  const p95 = result.latency ? `reported P95 latency is ${latency.p95} ms` : "P95 latency unavailable";
+  const throughput = recordedRps === undefined ? "throughput unavailable" : `reported throughput is ${Math.round(recordedRps)} req/s`;
+  const p95 = measuredLatency ? `reported P95 latency is ${latency.p95} ms` : "P95 latency unavailable";
   const summary = `${evidenceLabel}. ${gradeSummary} for ${result.concurrency || 0} workers, ${throughput}, ${p95}.`;
 
   return {

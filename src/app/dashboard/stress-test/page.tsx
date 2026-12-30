@@ -284,7 +284,8 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
         setResult(null);
         return;
       }
-      if (typeof data?.totalRequests !== "number" || !data.latency || !data.statusCodes) {
+      if (data?.evidenceMode !== "MODELLED" || !Number.isFinite(data.totalRequests) ||
+          !Number.isFinite(data.latency?.p95) || !data.statusCodes || !Array.isArray(data.timeline)) {
         setError("Invalid response format received from stress simulation engine.");
         setResult(null);
         return;

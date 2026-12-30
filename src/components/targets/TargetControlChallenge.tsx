@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 
 type ChallengeView = {
@@ -24,32 +24,55 @@ const statusLabels: Record<string, string> = {
 };
 
 export function TargetControlChallenge({ targetId }: Readonly<{ targetId: string }>) {
+  return <TargetControlRecord key={targetId} targetId={targetId} />;
+}
+
+function TargetControlRecord({ targetId }: Readonly<{ targetId: string }>) {
   const [view, setView] = useState<ChallengeView | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const endpoint = `/api/targets/control?targetId=${encodeURIComponent(targetId)}`;
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
 
   async function run(action: "load" | "issue" | "check" | "revoke") {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
+    let accepted = false;
     setBusy(true);
     setError("");
     setMessage("");
     setView(null);
     try {
       if (action !== "load") {
-        const response = await fetch(`${endpoint}&action=${action}`, { method: "POST", cache: "no-store" });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "The operation was not accepted.");
-        setMessage("Operation accepted. The current server record is shown below after refresh.");
+        const response = await fetch(`${endpoint}&action=${action}`, { method: "POST", cache: "no-store", signal });
+        signal.throwIfAborted();
+        if (!response.ok) {
+          const result = await response.json().catch(() => null);
+          throw new Error(result?.error || "The operation was not accepted.");
+        }
+        accepted = true;
       }
-      const response = await fetch(endpoint, { cache: "no-store" });
+      const response = await fetch(endpoint, { cache: "no-store", signal });
+      signal.throwIfAborted();
       if (!response.ok) throw new Error("Unable to load the server record.");
-      setView(await response.json());
+      const record: ChallengeView | null = await response.json();
+      signal.throwIfAborted();
+      if (typeof record?.status !== "string" || record.executionAuthorization !== "NOT_GRANTED") {
+        throw new Error("The server returned an invalid control record.");
+      }
+      setView(record);
+      if (accepted) setMessage("Operation accepted. The current server record is shown below after refresh.");
     } catch (cause) {
-      setMessage("");
+      if (signal.aborted) return;
+      if (accepted) setMessage("Operation accepted. Refresh to load the current server record.");
       setError(cause instanceof Error ? cause.message : "Unable to complete the request.");
     } finally {
-      setBusy(false);
+      active.current = null;
+      if (!signal.aborted) setBusy(false);
     }
   }
 

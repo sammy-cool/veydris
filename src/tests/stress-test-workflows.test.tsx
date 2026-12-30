@@ -285,3 +285,27 @@ it("requires a nonblank offline model label and leaves the form usable after rej
   expect(runButton().disabled).toBe(false);
   expect(api.writes()).toEqual([]);
 });
+
+it.each([
+  { evidenceMode: "LEGACY_MIXED" },
+  { timeline: null },
+  { latency: { p95: null } },
+])("rejects unusable offline evidence without exporting it (%j)", async (override) => {
+  let valid = false;
+  const api = requests((url, init) => {
+    if (url.pathname === "/api/stress-test" && init.method === "POST") {
+      return Response.json(valid ? modelResult : { ...modelResult, ...override });
+    }
+  });
+  render(<StressTestPage />);
+  openModel();
+  await screen.findByRole("option", { name: /Catalog staging/ });
+  fireEvent.click(runButton());
+  expect(await screen.findByText("Invalid response format received from stress simulation engine.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Download model report (.md)" })).toBeNull();
+  valid = true;
+  fireEvent.click(runButton());
+  expect(await screen.findByRole("button", { name: "Download model report (.md)" })).toBeTruthy();
+  expect(api.writes().every(({ body }) => body.mockMode === true)).toBe(true);
+  expect(api.writes()).toHaveLength(2);
+});

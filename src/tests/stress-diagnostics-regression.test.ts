@@ -117,3 +117,23 @@ it("keeps positive throughput separate from unavailable latency in an empty obse
   expect(diagnostic.summary).toContain("P95 latency unavailable");
   expect(diagnostic.capacityGrade).toBe("UNASSESSED");
 });
+
+it("does not grade a nonfinite P95 or publish a nonfinite throughput estimate", () => {
+  const result = generateSreDiagnostics({
+    ...recorded, evidenceMode: "MODELLED", rps: Infinity, latency: { ...recorded.latency, p95: NaN },
+  });
+  expect(result).toMatchObject({ capacityGrade: "UNASSESSED", mttrResilienceScore: null, maxStableRps: 0 });
+  expect(result.summary).toContain("throughput unavailable");
+  expect(result.summary).toContain("P95 latency unavailable");
+  expect(result.summary).not.toMatch(/NaN|Infinity/);
+});
+
+it("ignores a timeline interval with invalid throughput while locating a later usable interval", () => {
+  const result = generateSreDiagnostics({
+    ...recorded, evidenceMode: "MODELLED",
+    timeline: [{ second: 1, rps: 10, p95Latency: 120 }, { second: 2, rps: Infinity, p95Latency: 250 },
+      { second: 3, rps: 35, p95Latency: 300 }],
+  });
+  expect(result.kneeOfCurveRps).toBe(35);
+  expect(result.maxStableRps).toBe(30);
+});

@@ -474,7 +474,10 @@ export function buildThreatPayloadAudits(
 
 export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThreatScorecard {
   const total = audits.length;
-  const assessed = audits.filter((a) => a.threatVerdict !== "ORIGIN_ERROR_5XX");
+  const assessed = audits.filter(({ blocked, threatVerdict }) => {
+    if (blocked) return threatVerdict === "BLOCKED_BY_WAF" || threatVerdict === "RATE_LIMITED_429";
+    return threatVerdict === "POTENTIAL_EXPLOIT_LEAK";
+  });
   const blockedCount = assessed.filter((a) => a.blocked).length;
   const bypassedCount = assessed.length - blockedCount;
   const deflectionRatePct = assessed.length === 0 ? 0 : Math.round((blockedCount / assessed.length) * 1000) / 10;

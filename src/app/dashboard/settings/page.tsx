@@ -978,6 +978,11 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     }
   };
 
+  const closeInviteModal = () => {
+    setIsInviteModalOpen(false);
+    setInviteModalError(null);
+  };
+
   const handleAddTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteName.trim() || !inviteEmail.trim()) return;
@@ -1721,10 +1726,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
         {/* Invite Team Member Modal */}
         <Modal
           isOpen={isInviteModalOpen}
-          onClose={() => {
-            setIsInviteModalOpen(false);
-            setInviteModalError(null);
-          }}
+          onClose={closeInviteModal}
           title="Provision RBAC User Account"
           description="Create a real authenticated user account and generate a 24-hour single-use password activation link."
         >
@@ -1776,7 +1778,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setIsInviteModalOpen(false)}
+                onClick={closeInviteModal}
               >
                 Cancel
               </Button>

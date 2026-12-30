@@ -96,3 +96,18 @@ it("keeps unconfirmed recorded authentication and service outcomes labelled for 
     "Service exposure category recorded an unblocked outcome. Review the supporting evidence.",
   ]);
 });
+
+it("marks contradictory imported outcomes as inconclusive before calculating counts", () => {
+  const inconsistent: ThreatPayloadAudit = { ...record, blocked: false };
+  const result = calculateThreatScorecard([inconsistent, record]);
+  expect(result).toMatchObject({ totalAttacksSimulated: 2, blockedCount: 1, bypassedCount: 0, inconclusiveCount: 1, deflectionRatePct: 100 });
+  expect(result.mitreCoverage.find(row => row.tacticId === "T1498")?.status).toBe("PROTECTED");
+});
+
+it.each([[4, "PERIMETER_AT_RISK"], [9, "SECURE_HARDENED"]] as const)("assigns the recorded grade at %s out of ten blocked", (blocked, expected) => {
+  const samples = Array.from({ length: 10 }, (_, index): ThreatPayloadAudit => ({
+    ...record, id: String(index), blocked: index < blocked,
+    threatVerdict: index < blocked ? "RATE_LIMITED_429" : "POTENTIAL_EXPLOIT_LEAK",
+  }));
+  expect(calculateThreatScorecard(samples).securityPostureGrade).toBe(expected);
+});

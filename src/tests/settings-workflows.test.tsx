@@ -1136,3 +1136,48 @@ describe("session and authenticator interruptions", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enroll 2FA Authenticator" }).disabled).toBe(false);
   });
 });
+
+it.each(["Cancel", "Escape"])("dismisses a rejected invitation via %s while preserving the draft", async (via) => {
+  const api = settingsRequests((url, init) => {
+    if (url.pathname === "/api/settings/team" && init.method === "POST") {
+      return Response.json({ error: "The fixture invitation was refused." }, { status: 409 });
+    }
+  });
+  render(<SettingsPage />);
+  await screen.findByText(teammate.email);
+  const invite = screen.getByRole("button", { name: "Invite Member" });
+  fireEvent.click(invite);
+  const form = within(screen.getByRole("dialog", { name: "Provision RBAC User Account" }));
+  fireEvent.change(form.getByPlaceholderText("e.g. Rachel Adams"), { target: { value: "Fixture Reviewer" } });
+  const email = form.getByPlaceholderText("secops@yourcompany.com");
+  fireEvent.change(email, { target: { value: "draft@example.test" } });
+  fireEvent.click(form.getByRole("button", { name: "Add Team Member" }));
+  await form.findByRole("alert");
+  if (via === "Cancel") fireEvent.click(form.getByRole("button", { name: via }));
+  else fireEvent.keyDown(email, { key: via });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(invite);
+  expect(screen.getByDisplayValue("draft@example.test")).toBeTruthy();
+  expect(screen.queryByText("The fixture invitation was refused.")).toBeNull();
+  expect(api.writes()).toHaveLength(1);
+});
+
+it("keeps the authenticator confirmation recoverable after the verification connection closes", async () => {
+  const api = settingsRequests((url, init) => {
+    if (url.pathname !== "/api/auth/2fa" || url.searchParams.has("status")) return;
+    if (init.method === "POST") return Promise.reject(new Error("Fixture verification disconnected."));
+    return Response.json({ secret: "synthetic-test-seed", otpauthUri: "otpauth://totp/fixture" });
+  });
+  render(<SettingsPage />);
+  await screen.findByText(teammate.email);
+  fireEvent.click(screen.getByRole("button", { name: "Enroll 2FA Authenticator" }));
+  await screen.findByText("synthetic-test-seed");
+  const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Verify & Activate 2FA" });
+  const field = confirm.closest("form")!.querySelector("input")!;
+  fireEvent.change(field, { target: { value: "123456" } });
+  fireEvent.click(confirm);
+  expect((await screen.findByRole("alert")).textContent).toBe("Fixture verification disconnected.");
+  expect(screen.getByText("synthetic-test-seed")).toBeTruthy();
+  expect(confirm.disabled).toBe(false);
+  expect(api.writes()).toHaveLength(1);
+});
