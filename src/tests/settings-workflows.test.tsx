@@ -827,3 +827,87 @@ describe("Settings read cancellation and failure states", () => {
     expect(api.writes()).toEqual([]);
   });
 });
+
+describe("settings request failures", () => {
+  it.each([
+    ["/api/settings/rules", "Failed to fetch custom security rules (HTTP 503)."],
+    ["/api/settings/schedule", "Failed to load scan schedule (HTTP 503)."],
+  ])("surfaces a non-JSON error from %s and clears it on dismissal", async (path, message) => {
+    const api = settingsRequests(url => url.pathname === path ? new Response("unavailable", { status: 503 }) : undefined);
+    render(<SettingsPage />);
+    await screen.findByText(message);
+    const alert = within(screen.getByRole("alert"));
+    fireEvent.click(alert.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(message)).toBeNull();
+    expect(api.writes()).toEqual([]);
+  });
+
+  it.each(["toggle", "delete"] as const)("restores the recorded rule after a network error during %s", async (action) => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/settings/rules") return;
+      if (!init.method) return Response.json({ rules: [headerPolicy] });
+      return Promise.reject(new TypeError("Disconnected"));
+    });
+    render(<SettingsPage />);
+    const row = (await screen.findByText(headerPolicy.name)).closest("tr")!;
+    const actionLabel = action === "toggle" ? "Active" : `Delete rule ${headerPolicy.name}`;
+    fireEvent.click(within(row).getByRole("button", { name: actionLabel }));
+    await screen.findByText(`Network error while ${action === "toggle" ? "toggling" : "deleting"} custom rule.`);
+    const restored = screen.getByText(headerPolicy.name).closest("tr")!;
+    expect(within(restored).getByRole("button", { name: "Active" })).toBeTruthy();
+    expect(api.writes()).toEqual([{ url: "/api/settings/rules", method: "POST", body: { action, ruleId: headerPolicy.id } }]);
+  });
+
+  it("keeps a status rule draft when the server returns an unusable confirmation", async () => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/rules" && init.method === "POST") {
+        return Response.json({ rules: null }, { status: 201 });
+      }
+    });
+    render(<SettingsPage />);
+    await screen.findByText(/No custom rules configured/);
+    fireEvent.click(screen.getByRole("button", { name: "Create Rule" }));
+    const form = within(screen.getByRole("dialog", { name: "Create Custom Security Rule" }));
+    const name = form.getByPlaceholderText(/Mandatory X-Enterprise/);
+    fireEvent.change(name, { target: { value: "Unexpected catalog status" } });
+    const [severity, matcher] = form.getAllByRole("combobox");
+    fireEvent.change(severity, { target: { value: "MEDIUM" } });
+    fireEvent.change(matcher, { target: { value: "status_code_equals" } });
+    expect(form.queryByPlaceholderText(/x-frame-options/)).toBeNull();
+    const pattern = form.getByPlaceholderText("e.g., 500");
+    fireEvent.change(pattern, { target: { value: "203" } });
+    fireEvent.click(form.getByRole("button", { name: "Save & Activate Rule" }));
+    await act(async () => {});
+
+    expect(screen.getByRole("dialog", { name: "Create Custom Security Rule" })).toBeTruthy();
+    expect(form.getByRole("alert").textContent).toBe("Creation outcome unknown. Refresh custom policy records before retrying.");
+    expect(form.getByDisplayValue("203")).toBe(pattern);
+    expect(api.writes()[0].body).toEqual({
+      action: "create", rule: {
+        name: "Unexpected catalog status", description: "", severity: "MEDIUM",
+        matchType: "status_code_equals", targetHeader: "", pattern: "203", remediation: "",
+      },
+    });
+    fireEvent.click(form.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the invite draft when the provisioning request loses its response", async () => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/team" && init.method === "POST") {
+        return Promise.reject(new TypeError("Disconnected"));
+      }
+    });
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    fireEvent.click(screen.getByRole("button", { name: "Invite Member" }));
+    const form = within(screen.getByRole("dialog", { name: "Provision RBAC User Account" }));
+    fireEvent.change(form.getByPlaceholderText("e.g. Rachel Adams"), { target: { value: "New Reviewer" } });
+    fireEvent.change(form.getByPlaceholderText("secops@yourcompany.com"), { target: { value: "new@example.test" } });
+    fireEvent.click(form.getByRole("button", { name: "Add Team Member" }));
+    expect((await form.findByRole("alert")).textContent).toBe("Provisioning outcome unknown. Refresh member records before retrying.");
+    expect(form.getByDisplayValue("new@example.test")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy Link" })).toBeNull();
+    expect(api.writes()).toHaveLength(1);
+  });
+});

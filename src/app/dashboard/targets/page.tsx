@@ -168,6 +168,11 @@ function Inventory({ user, workspaceId }: Readonly<{ user: CurrentUserSession; w
     void runAction("waf", async signal => {
       const response = await fetch("/api/remediation/waf", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targetId: target.id, format: "nginx", download: true }) });
       await requireSuccess(response);
+      signal.throwIfAborted();
+      const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+      if (contentType !== "text/plain") {
+        throw new Error("The server did not return a configuration file.");
+      }
       const text = await response.text();
       signal.throwIfAborted();
       downloadWaf(text, target);

@@ -790,9 +790,11 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
         setRuleModalError(data?.error || `Failed to create custom rule (HTTP ${res.status}).`);
         return;
       }
-      if (data?.rules) {
-        setCustomRules(data.rules);
+      if (!Array.isArray(data?.rules)) {
+        setRuleModalError("Creation outcome unknown. Refresh custom policy records before retrying.");
+        return;
       }
+      setCustomRules(data.rules);
       setIsRuleModalOpen(false);
       setNewRuleName("");
       setNewRuleDesc("");

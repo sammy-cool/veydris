@@ -26,3 +26,27 @@ it.each([
   expect(result.summary).not.toContain("System demonstrated");
   expect(result.summary).toContain("P95");
 });
+
+it("excludes empty intervals from the latency baseline before estimating capacity", () => {
+  const timeline = [
+    { second: 1, rps: 0, p95Latency: 0 },
+    { second: 2, rps: 20, p95Latency: 190 },
+    { second: 3, rps: 32, p95Latency: 225 },
+  ];
+  const diagnostics = generateSreDiagnostics({ ...recorded, rps: 26, timeline, evidenceMode: "MODELLED" });
+  expect(diagnostics.kneeOfCurveRps).toBeUndefined();
+  expect(diagnostics.maxStableRps).toBe(26);
+});
+
+it("still locates the first real latency breach after an empty interval", () => {
+  const timeline = [
+    { second: 1, rps: 0, p95Latency: 0 },
+    { second: 2, rps: 20, p95Latency: 140 },
+    { second: 3, rps: 30, p95Latency: 225 },
+    { second: 4, rps: 40, p95Latency: 340 },
+    { second: 5, rps: 50, p95Latency: 430 },
+  ];
+  const diagnostics = generateSreDiagnostics({ ...recorded, timeline, evidenceMode: "MODELLED" });
+  expect(diagnostics.kneeOfCurveRps).toBe(40);
+  expect(diagnostics.maxStableRps).toBe(34);
+});

@@ -350,8 +350,11 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
 
   let kneeOfCurveRps: number | undefined = undefined;
   if (result.timeline && result.timeline.length > 1) {
-    const minP95 = Math.min(...result.timeline.map((t) => t.p95Latency || 1));
-    const breachPoint = result.timeline.find((t) => t.p95Latency > minP95 * 1.8 && t.p95Latency > 200);
+    const sampled = result.timeline.filter(({ rps, p95Latency }) =>
+      rps > 0 && Number.isFinite(p95Latency) && p95Latency > 0
+    );
+    const minP95 = sampled.reduce((lowest, { p95Latency }) => Math.min(lowest, p95Latency), Infinity);
+    const breachPoint = sampled.find((t) => t.p95Latency > minP95 * 1.8 && t.p95Latency > 200);
     if (breachPoint) {
       kneeOfCurveRps = breachPoint.rps;
     }

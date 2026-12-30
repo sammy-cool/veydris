@@ -29,10 +29,12 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const currentUser = useCurrentUser();
   const [showRoleDetails, setShowRoleDetails] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const roleSpec = ROLE_CAPABILITIES[currentUser.role];
 
   const handleLogout = async () => {
     setLogoutError(null);
+    setSigningOut(true);
     try {
       const res = await fetch("/api/auth/session", { method: "DELETE" });
       if (!res.ok) {
@@ -48,6 +50,8 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
       window.location.assign("/login");
     } catch {
       setLogoutError("Network error during sign out. Please retry.");
+    } finally {
+      setSigningOut(false);
     }
   };
 
@@ -204,6 +208,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         <button
           type="button"
           onClick={handleLogout}
+          disabled={signingOut}
           title="Sign out of console"
           aria-label="Sign out of console"
           className="text-slate-400 hover:text-red-400 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-navy-850 transition-colors flex-shrink-0"

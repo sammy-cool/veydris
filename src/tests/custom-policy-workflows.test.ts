@@ -154,3 +154,59 @@ it("keeps read failures from generating body findings while allowing response-he
   expect(result.findings.map(finding => finding.title)).toEqual(["[Policy] Require Permissions-Policy"]);
   expect(response.body?.locked).toBe(false);
 });
+
+it("uses the same-origin document's own headers and disposes both unneeded bodies", async () => {
+  const cancelRoot = vi.fn();
+  const cancelPolicy = vi.fn();
+  vi.mocked(safeScannerFetch)
+    .mockResolvedValueOnce(new Response(new ReadableStream({ cancel: cancelRoot }), {
+      headers: { "Permissions-Policy": "geolocation=()" },
+    }))
+    .mockResolvedValueOnce(new Response(new ReadableStream({ cancel: cancelPolicy })));
+  const definitions = [policy, { ...policy, id: "staff-policy", name: "Staff page header policy", path: "/staff" }];
+  const result = await new CustomRulesScannerPlugin(definitions).execute({ targetUrl });
+  expect(result.findings).toEqual([expect.objectContaining({
+    title: "[Policy] Staff page header policy", affectedUrl: new URL("/staff", targetUrl).href,
+  })]);
+  expect(vi.mocked(safeScannerFetch).mock.calls.map(([url, init]) => [url, init?.method]))
+    .toEqual([[targetUrl, "GET"], [new URL("/staff", targetUrl).href, "GET"]]);
+  expect(cancelRoot).toHaveBeenCalledOnce();
+  expect(cancelPolicy).toHaveBeenCalledOnce();
+});
+
+it("skips an unavailable policy document and an invalid saved path while keeping later checks", async () => {
+  vi.mocked(safeScannerFetch)
+    .mockResolvedValueOnce(new Response(null))
+    .mockRejectedValueOnce(new Error("Fixture document unavailable"));
+  const rules = [
+    { ...policy, id: "invalid-path", name: "Invalid recorded path", path: "https://[" },
+    { ...policy, id: "unavailable-document", name: "Archived policy", path: "/archive" },
+    policy,
+  ];
+  const result = await new CustomRulesScannerPlugin(rules).execute({ targetUrl });
+  expect(result.findings.map(finding => finding.title)).toEqual(["[Policy] Require Permissions-Policy"]);
+  expect(result.logs).toContain("[CustomRules] Skipping rule 'Invalid recorded path': invalid path 'https://['");
+  expect(safeScannerFetch).toHaveBeenCalledTimes(2);
+});
+
+it("does not request a document when the input uses a non-HTTP scheme", async () => {
+  const result = await new CustomRulesScannerPlugin([policy]).execute({ targetUrl: "file:///fixture/catalog.html" });
+  expect(result.findings).toEqual([]);
+  expect(result.logs).toContain("[CustomRules] Invalid target protocol: file:");
+  expect(safeScannerFetch).not.toHaveBeenCalled();
+});
+
+it("keeps an isolated response-policy review available when stored policies cannot be loaded", async () => {
+  vi.mocked(prisma.customRule.findMany).mockRejectedValue(new Error("Fixture store unavailable"));
+  vi.mocked(safeScannerFetch).mockResolvedValue(new Response(null));
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const result = await new CustomRulesScannerPlugin([policy]).execute({ targetUrl, workspaceId });
+    expect(result.findings.map(finding => finding.title)).toEqual(["[Policy] Require Permissions-Policy"]);
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      "[CustomRules] DB load failed, falling back to default rules:", "Fixture store unavailable",
+    );
+  } finally {
+    warning.mockRestore();
+  }
+});
