@@ -128,6 +128,24 @@ describe("Scan execution reliability", () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    [{ mockMode: "true" }, 400, "'mockMode' must be a boolean."],
+    [{ targetId: "", targetUrl: "" }, 400, "Valid targetId or targetUrl is required"],
+    [{ targetId: "missing-fixture" }, 404, "Target not found"],
+  ] as const)("rejects invalid stream admission without creating a record (%j)", async (body, status, message) => {
+    mocks.findTargetById.mockResolvedValueOnce(null);
+    try {
+      const response = await postStreamScan(scanRequest("/api/scans/stream", body));
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error: message });
+      expect(mocks.createScanJobRecord).not.toHaveBeenCalled();
+      expect(mocks.validateSsrfTarget).not.toHaveBeenCalled();
+      expect(mocks.safeScannerFetch).not.toHaveBeenCalled();
+    } finally {
+      mocks.findTargetById.mockReset();
+    }
+  });
+
   it("records QUEUED before enqueue, then RUNNING when the worker acquires capacity", async () => {
     await acquireScanSlotWithWait("occupied");
     const header = deferred<typeof emptyPluginResult>();

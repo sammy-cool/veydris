@@ -195,3 +195,41 @@ describe("account recovery", () => {
     expect(localStorage.getItem("veydris_last_email")).toBeNull();
   });
 });
+
+describe("sign-in response recovery", () => {
+  it("surfaces a successful HTTP response with no confirmed session and allows retry", async () => {
+    request.mockResolvedValueOnce(Response.json({ publicRegistrationEnabled: false }))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ requires2fa: true }));
+    render(<LoginPage />);
+    setField("Work Email Address", email);
+    setField("Password", password);
+    const submit = screen.getByRole("button", { name: "Sign In to Dashboard" });
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe("Authentication response did not confirm a session. Please try again.");
+    expect(localStorage.getItem("veydris_user")).toBeNull();
+    fireEvent.click(submit);
+    expect(await screen.findByRole("heading", { name: "Two-Factor Verification" })).toBeTruthy();
+    expect(postCalls()).toHaveLength(2);
+  });
+
+  it("keeps the form available when the gateway rejects without an Error object", async () => {
+    request.mockResolvedValueOnce(Response.json({ publicRegistrationEnabled: false }))
+      .mockRejectedValueOnce(null);
+    render(<LoginPage />);
+    setField("Work Email Address", email);
+    setField("Password", password);
+    fireEvent.click(screen.getByRole("button", { name: "Sign In to Dashboard" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Failed to connect to authentication gateway.");
+    expect(inputValue("Work Email Address")).toBe(email);
+    expect(localStorage.getItem("veydris_user")).toBeNull();
+  });
+
+  it("shows setup guidance when the instance needs its first workspace", async () => {
+    request.mockResolvedValueOnce(Response.json({ setupRequired: true, publicRegistrationEnabled: false }));
+    render(<LoginPage />);
+    expect(await screen.findByText("First-Run Setup Required")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "First-run setup" }).getAttribute("href")).toBe("/register");
+    expect(postCalls()).toEqual([]);
+  });
+});

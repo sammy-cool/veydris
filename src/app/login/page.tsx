@@ -110,14 +110,16 @@ export default function LoginPage() {
         return;
       }
 
-      if (data.user) {
-        persistSignedInUser(data.user, effectiveEmail);
-        // Full document navigation guarantees middleware & RSC receive the new HttpOnly cookie cleanly
-        const dest = resolveSafeRedirectDestination();
-        window.location.assign(dest);
+      if (typeof data.user?.email !== "string" || !data.user.email.trim()) {
+        setError("Authentication response did not confirm a session. Please try again.");
+        return;
       }
+      persistSignedInUser(data.user, effectiveEmail);
+      // Full document navigation guarantees middleware & RSC receive the new HttpOnly cookie cleanly
+      const dest = resolveSafeRedirectDestination();
+      window.location.assign(dest);
     } catch (err: unknown) {
-      setError((err as Error).message || "Failed to connect to authentication gateway.");
+      setError(err instanceof Error && err.message ? err.message : "Failed to connect to authentication gateway.");
     } finally {
       setIsLoading(false);
     }

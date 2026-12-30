@@ -33,6 +33,7 @@ export interface CyberThreatScorecard {
   totalAttacksSimulated: number;
   blockedCount: number;
   bypassedCount: number;
+  inconclusiveCount?: number;
   deflectionRatePct: number;
   securityPostureGrade: "SECURE_HARDENED" | "ADEQUATE" | "PERIMETER_AT_RISK" | "HIGHLY_VULNERABLE" | "UNASSESSED";
   mitreCoverage: {

@@ -1086,8 +1086,14 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
         setSettingsError(data?.error || `Failed to save workspace profile (HTTP ${res.status}).`);
         return;
       }
+      const confirmedName = data?.workspace?.name;
+      if (typeof confirmedName !== "string" || !confirmedName.trim()) {
+        setSettingsError("Save outcome unknown. Refresh the workspace profile before retrying.");
+        return;
+      }
+      setOrgName(current => current === orgName ? confirmedName : current);
       try {
-        localStorage.setItem("veydris_org_name", orgName.trim());
+        localStorage.setItem("veydris_org_name", confirmedName);
         localStorage.setItem("veydris_org_domain", primaryDomain);
       } catch {
         // A blocked browser cache does not change the server result.

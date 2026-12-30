@@ -34,10 +34,11 @@ it("shows an empty scorecard without an outcome grade or observed ratio", () => 
 it("aggregates a mixed recorded category at the adequate threshold", () => {
   const records = [
     ...Array.from({ length: 3 }, (_, index) => ({ ...record, id: `record-${index}` })),
-    { ...record, id: "other-record", blocked: false, httpStatus: 503, threatVerdict: "ORIGIN_ERROR_5XX" as const },
+    { ...record, id: "other-record", blocked: false, httpStatus: 200, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" as const },
+    { ...record, id: "unavailable-record", blocked: false, httpStatus: 503, threatVerdict: "ORIGIN_ERROR_5XX" as const },
   ];
   const scorecard = calculateThreatScorecard(records);
-  expect(scorecard).toMatchObject({ deflectionRatePct: 75, blockedCount: 3, bypassedCount: 1, securityPostureGrade: "ADEQUATE" });
+  expect(scorecard).toMatchObject({ deflectionRatePct: 75, blockedCount: 3, bypassedCount: 1, inconclusiveCount: 1, securityPostureGrade: "ADEQUATE" });
   expect(scorecard.mitreCoverage.find(row => row.tacticId === "T1498")?.status).toBe("PARTIALLY_SHIELDED");
   expect(scorecard.criticalThreatAlerts).toEqual([]);
 });
@@ -59,4 +60,19 @@ it("requires provenance for every row before describing the scorecard as observe
   expect(calculateThreatScorecard([stored, unknown]).telemetryMode).toBe("MIXED_OR_UNVERIFIED");
   expect(calculateThreatScorecard([stored]).telemetryMode).toBe("LIVE_WIRE");
   expect(calculateThreatScorecard([record]).telemetryMode).toBe("CALIBRATED_MODEL");
+});
+
+it("keeps an upstream error out of the confirmed alert list", () => {
+  const origin = {
+    ...record, mitreTactic: "T1190", category: "SQLI" as const, blocked: false,
+    httpStatus: 503, threatVerdict: "ORIGIN_ERROR_5XX" as const,
+  };
+  const scorecard = calculateThreatScorecard([origin]);
+  expect(scorecard.criticalThreatAlerts).toEqual([]);
+  expect(scorecard.mitreCoverage.find(row => row.tacticId === "T1190")?.status).toBe("UNASSESSED");
+  expect(scorecard.securityPostureGrade).toBe("UNASSESSED");
+  expect(scorecard).toMatchObject({ inconclusiveCount: 1, bypassedCount: 0 });
+  render(<CyberThreatScorecardCard scorecard={scorecard} />);
+  expect(screen.getByText("No conclusive outcomes")).toBeTruthy();
+  expect(screen.getByText("1 inconclusive")).toBeTruthy();
 });

@@ -766,7 +766,7 @@ describe("workspace readiness and local profile cache", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new DOMException("Storage disabled", "SecurityError"); });
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Storage disabled", "SecurityError"); });
     const api = settingsRequests((url, init) => {
-      if (url.pathname === "/api/settings/team" && init.method === "PATCH") return Response.json({ workspaceName: "Updated fixture team" });
+      if (url.pathname === "/api/settings/team" && init.method === "PATCH") return Response.json({ workspace: { name: "Updated fixture team" } });
     });
     render(<SettingsPage />);
     await screen.findByText(teammate.email);
@@ -1035,5 +1035,55 @@ describe("settings write recovery", () => {
     expect(screen.queryByRole("dialog", { name: "Revoke API Access Token" })).toBeNull();
     expect(screen.getByText(key.name)).toBeTruthy();
     expect(api.writes()).toEqual([{ url: "/api/keys?id=retained-key", method: "DELETE" }]);
+  });
+});
+
+describe("workspace profile confirmation", () => {
+  it.each(["lost response", "incomplete response"])("preserves the existing browser cache after a %s", async (mode) => {
+    const network = settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/team" && init.method === "PATCH") {
+        return mode === "lost response" ? Promise.reject(new Error("Disconnected")) : Response.json({ success: true });
+      }
+    });
+    localStorage.setItem("veydris_org_name", "Previously recorded name");
+    const refreshed = vi.fn();
+    window.addEventListener("veydris:session-updated", refreshed);
+    try {
+      render(<SettingsPage />);
+      await screen.findByText(teammate.email);
+      change("Workspace / Organization Name", "Edited workspace name");
+      fireEvent.click(screen.getByRole("button", { name: "Save Organization Settings" }));
+      const message = mode === "lost response" ? "Network error while saving workspace profile."
+        : "Save outcome unknown. Refresh the workspace profile before retrying.";
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(screen.getByDisplayValue("Edited workspace name")).toBeTruthy();
+      expect(localStorage.getItem("veydris_org_name")).toBe("Previously recorded name");
+      expect(refreshed).not.toHaveBeenCalled();
+      expect(network.writes()).toHaveLength(1);
+    } finally {
+      window.removeEventListener("veydris:session-updated", refreshed);
+    }
+  });
+
+  it("caches the confirmed workspace name and expires the save message", async () => {
+    const result = Promise.withResolvers<Response>();
+    settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/team" && init.method === "PATCH") return result.promise;
+    });
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    change("Workspace / Organization Name", "Draft workspace name");
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Save Organization Settings" }));
+      await act(() => result.resolve(Response.json({ workspace: { name: "Confirmed workspace name" } })));
+      expect(localStorage.getItem("veydris_org_name")).toBe("Confirmed workspace name");
+      expect(screen.getByDisplayValue("Confirmed workspace name")).toBeTruthy();
+      expect(screen.getByText("Organization profile updated!")).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(2_501));
+      expect(screen.queryByText("Organization profile updated!")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -87,3 +87,14 @@ it("still reports failure when requests were recorded but all of them timed out"
   expect(diagnostic.capacityGrade).toBe("F");
   expect(diagnostic.bottlenecksDetected).toEqual([expect.stringContaining("Socket Exhaustion: 100%")]);
 });
+
+it("describes the absence of a limiting signal in a completed offline observation", () => {
+  const diagnostic = generateSreDiagnostics({
+    ...recorded, evidenceMode: "MODELLED",
+    statusCodes: { ...recorded.statusCodes, success2xx: 160 },
+  });
+  expect(diagnostic.bottlenecksDetected).toEqual([
+    "Rate limiting unobserved: no throttling or mitigation responses were recorded in this sample.",
+  ]);
+  expect(diagnostic.recommendations).toContain("Review configured rate limits and corroborate them with recorded observations.");
+});

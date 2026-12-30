@@ -288,7 +288,7 @@ export function detectBottlenecks(
   if (rateLimitEnforced) {
     bottlenecks.push(`Edge Rate Limiting Engaged: Excess load throttled to protect application stability.`);
   } else if (total > 150 && status.throttled429 === 0 && status.wafMitigated403 === 0) {
-    bottlenecks.push(`Unshielded Endpoint: Target lacks adaptive rate limiting, vulnerable to volumetric spikes.`);
+    bottlenecks.push("Rate limiting unobserved: no throttling or mitigation responses were recorded in this sample.");
   }
 
   return bottlenecks;
@@ -303,7 +303,7 @@ export function buildSreRecommendations(
   const hasSaturation = bottlenecks.some((b) => b.includes("Server Saturation"));
   const hasTimeouts = bottlenecks.some((b) => b.includes("Socket Exhaustion"));
   const hasTailLatency = bottlenecks.some((b) => b.includes("Tail Latency"));
-  const hasUnshielded = bottlenecks.some((b) => b.includes("Unshielded Endpoint"));
+  const noLimitingSignal = bottlenecks.some((b) => b.startsWith("Rate limiting unobserved:"));
 
   if (hasSaturation) {
     recommendations.push("Implement Leaky Bucket token algorithm and circuit breakers to prevent 5xx cascade failures.");
@@ -314,11 +314,11 @@ export function buildSreRecommendations(
   if (hasTailLatency) {
     recommendations.push("Introduce distributed Redis caching for hot paths to prevent thread-pool saturation.");
   }
-  if (hasUnshielded) {
-    recommendations.push("Deploy perimeter WAF rate limiting (Cloudflare / AWS WAF / Nginx limit_req) to shield origin.");
+  if (noLimitingSignal) {
+    recommendations.push("Review configured rate limits and corroborate them with recorded observations.");
   }
   if (grade === "A+" || grade === "A") {
-    recommendations.push("Maintain current defense parameters; system demonstrates resilient load shedding.");
+    recommendations.push("Retain these observations as a comparison baseline for later runs.");
   }
 
   return recommendations;

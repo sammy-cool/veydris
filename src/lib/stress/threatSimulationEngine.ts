@@ -474,12 +474,13 @@ export function buildThreatPayloadAudits(
 
 export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThreatScorecard {
   const total = audits.length;
-  const blockedCount = audits.filter((a) => a.blocked).length;
-  const bypassedCount = total === 0 ? 0 : total - blockedCount;
-  const deflectionRatePct = total === 0 ? 0 : Math.round((blockedCount / total) * 1000) / 10;
+  const assessed = audits.filter((a) => a.threatVerdict !== "ORIGIN_ERROR_5XX");
+  const blockedCount = assessed.filter((a) => a.blocked).length;
+  const bypassedCount = assessed.length - blockedCount;
+  const deflectionRatePct = assessed.length === 0 ? 0 : Math.round((blockedCount / assessed.length) * 1000) / 10;
 
   let securityPostureGrade: CyberThreatScorecard["securityPostureGrade"] = "HIGHLY_VULNERABLE";
-  if (total === 0) {
+  if (assessed.length === 0) {
     securityPostureGrade = "UNASSESSED";
   } else if (deflectionRatePct >= 90) {
     securityPostureGrade = "SECURE_HARDENED";
@@ -497,7 +498,7 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   ];
 
   const mitreCoverage = mitreTactics.map((t) => {
-    const matchingAudits = audits.filter((a) => a.mitreTactic.startsWith(t.tacticId));
+    const matchingAudits = assessed.filter((a) => a.mitreTactic.startsWith(t.tacticId));
     if (matchingAudits.length === 0) {
       return { tacticId: t.tacticId, name: t.name, status: "UNASSESSED" as const };
     }
@@ -512,13 +513,13 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   });
 
   const criticalThreatAlerts: string[] = [];
-  const bypassedSql = audits.find((a) => !a.blocked && a.category === "SQLI");
-  const bypassedXss = audits.find((a) => !a.blocked && a.category === "XSS");
-  const bypassedAuth = audits.find((a) => !a.blocked && a.category === "BRUTE_FORCE");
-  const bypassedPort = audits.find((a) => !a.blocked && a.category === "PORT_RECON");
+  const bypassedSql = assessed.find((a) => !a.blocked && a.category === "SQLI");
+  const bypassedXss = assessed.find((a) => !a.blocked && a.category === "XSS");
+  const bypassedAuth = assessed.find((a) => !a.blocked && a.category === "BRUTE_FORCE");
+  const bypassedPort = assessed.find((a) => !a.blocked && a.category === "PORT_RECON");
 
   if (bypassedSql) {
-    criticalThreatAlerts.push("Active SQL Injection vulnerability detected: Upstream perimeter failed to deflect stacked quotes.");
+    criticalThreatAlerts.push("SQL Injection category recorded an unblocked outcome. Review the supporting evidence.");
   }
   if (bypassedXss) {
     criticalThreatAlerts.push("XSS payload bypassed perimeter filters: Enforce Content-Security-Policy and edge WAF XSS filtering.");
@@ -538,6 +539,7 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
     totalAttacksSimulated: total,
     blockedCount,
     bypassedCount,
+    inconclusiveCount: total - assessed.length,
     deflectionRatePct,
     securityPostureGrade,
     mitreCoverage,

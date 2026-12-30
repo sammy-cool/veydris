@@ -63,7 +63,9 @@ function getMitreStatusBadge(status: CyberThreatScorecard["mitreCoverage"][numbe
 }
 
 export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreatScorecardCardProps) {
-  const hasSamples = scorecard.totalAttacksSimulated > 0;
+  const inconclusiveCount = scorecard.inconclusiveCount ?? 0;
+  const hasSamples = scorecard.totalAttacksSimulated > inconclusiveCount;
+  const emptyOutcome = inconclusiveCount > 0 ? "No conclusive outcomes" : "No recorded samples";
   const telemetryLabels = {
     LIVE_WIRE: "LIVE WIRE TELEMETRY",
     CALIBRATED_MODEL: "ILLUSTRATIVE MODEL",
@@ -96,7 +98,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
           >
             {hasSamples
               ? `${scorecard.securityPostureGrade.replace(/_/g, " ")} (${scorecard.deflectionRatePct}% Deflected)`
-              : "No recorded samples"}
+              : emptyOutcome}
           </span>
         </div>
       </CardHeader>
@@ -120,6 +122,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
               <span>{scorecard.totalAttacksSimulated} Payloads</span>
             </div>
             <span className="text-[10px] text-slate-500">SQLi, XSS, Brute Force &amp; Port Sweeps</span>
+            {inconclusiveCount > 0 && <p className="text-[10px] text-slate-400">{inconclusiveCount} inconclusive</p>}
           </div>
 
           <div>

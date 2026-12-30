@@ -600,3 +600,29 @@ it("keeps the selected history row and its details when a per-record delete lose
   expect(screen.getByRole("button", { name: "Inspect" })).toBeTruthy();
   expect(api.writes()).toHaveLength(1);
 });
+
+it("resets a batch draft back to the documented fixture without submitting analysis", async () => {
+  const api = analysisRequests();
+  render(<CodeAnalysisPage />);
+  await screen.findByRole("option", { name: service.name });
+  chooseTab(/Multi-File Project/);
+  const path = screen.getByLabelText<HTMLInputElement>("Batch file 1 path");
+  const initial = path.value;
+  change("Batch file 1 path", "custom/saved-path.ts");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Microservices Preset" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Batch file 1 path").value).toBe(initial);
+  expect(screen.queryByDisplayValue("custom/saved-path.ts")).toBeNull();
+  expect(api.writes()).toEqual([]);
+});
+
+it("keeps the editor usable when the monitored-target read disconnects", async () => {
+  const api = analysisRequests(url => {
+    if (url.pathname === "/api/targets") return Promise.reject(new Error("Disconnected"));
+  });
+  render(<CodeAnalysisPage />);
+  expect(await screen.findByText("Failed to load monitored targets.")).toBeTruthy();
+  change("Source code to analyze", source);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Source code to analyze").value).toBe(source);
+  expect(screen.queryByRole("option", { name: service.name })).toBeNull();
+  expect(api.writes()).toEqual([]);
+});
