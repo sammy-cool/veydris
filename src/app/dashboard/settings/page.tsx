@@ -1303,8 +1303,17 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
         });
         return;
       }
-      setWebhookEnabled(data?.configuredEnabled === true);
-      setSavedWebhook({ hasUrl: data?.hasUrl === true, provider: data?.provider ?? null });
+      const provider = data?.provider;
+      if (typeof data?.configuredEnabled !== "boolean" || typeof data?.hasUrl !== "boolean" ||
+          (provider !== null && provider !== "Slack" && provider !== "Discord" && provider !== "Custom")) {
+        setWebhookResult({
+          success: false,
+          message: "Save outcome unknown. Refresh saved webhook settings before retrying.",
+        });
+        return;
+      }
+      setWebhookEnabled(data.configuredEnabled);
+      setSavedWebhook({ hasUrl: data.hasUrl, provider });
       setWebhookUrl("");
       setWebhookResult({ success: true, message: "Preference saved. Delivery remains paused." });
       scheduleResetTimer(() => setWebhookResult(null), 5000);

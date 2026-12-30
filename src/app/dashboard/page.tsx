@@ -64,6 +64,7 @@ async function loadStatsAndTargets(activeScope: string, signal: AbortSignal) {
     fetch(statsUrl, { signal }),
     fetch("/api/targets", { signal }),
   ]);
+  signal.throwIfAborted();
   if (statsRes.status === 401 || targetsRes.status === 401) {
     return { unauthorized: true as const };
   }

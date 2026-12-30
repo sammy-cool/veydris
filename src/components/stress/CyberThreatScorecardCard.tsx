@@ -64,6 +64,11 @@ function getMitreStatusBadge(status: CyberThreatScorecard["mitreCoverage"][numbe
 
 export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreatScorecardCardProps) {
   const hasSamples = scorecard.totalAttacksSimulated > 0;
+  const telemetryLabels = {
+    LIVE_WIRE: "LIVE WIRE TELEMETRY",
+    CALIBRATED_MODEL: "ILLUSTRATIVE MODEL",
+    MIXED_OR_UNVERIFIED: "MIXED OR UNVERIFIED EVIDENCE",
+  };
   return (
     <Card className="border-brand-500/40 bg-navy-900/70">
       <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -81,7 +86,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
             variant={scorecard.telemetryMode === "LIVE_WIRE" ? "success" : "primary"}
             className="text-[11px]"
           >
-            {scorecard.telemetryMode === "LIVE_WIRE" ? "LIVE WIRE TELEMETRY" : "ILLUSTRATIVE MODEL"}
+            {telemetryLabels[scorecard.telemetryMode ?? "MIXED_OR_UNVERIFIED"]}
           </Badge>
           <span className="text-xs text-slate-400">Model outcome:</span>
           <span

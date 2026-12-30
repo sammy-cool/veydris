@@ -70,3 +70,20 @@ it("retains recorded origin failures and timeouts as separate diagnostic signals
     expect.stringContaining("Edge Rate Limiting Engaged"),
   ]);
 });
+
+it("leaves capacity and resilience unassessed when there are no request observations", () => {
+  const diagnostic = generateSreDiagnostics({ concurrency: 3, evidenceMode: "MODELLED" });
+  expect(diagnostic).toMatchObject({
+    capacityGrade: "UNASSESSED", mttrResilienceScore: null, recommendations: [], maxStableRps: 0,
+  });
+  expect(diagnostic.summary).toContain("Capacity unassessed");
+});
+
+it("still reports failure when requests were recorded but all of them timed out", () => {
+  const diagnostic = generateSreDiagnostics({
+    evidenceMode: "LEGACY_MIXED",
+    statusCodes: { ...recorded.statusCodes, success2xx: 0, timeouts: 8 },
+  });
+  expect(diagnostic.capacityGrade).toBe("F");
+  expect(diagnostic.bottlenecksDetected).toEqual([expect.stringContaining("Socket Exhaustion: 100%")]);
+});

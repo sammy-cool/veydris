@@ -101,7 +101,7 @@ export async function inspectTargetTlsAndHealth(urlStr: string): Promise<TargetH
   const httpProbe = await probeHttpStatus(parsed, true);
 
   let finalScore = tlsResult.securityScore;
-  if (tlsResult.sslStatus === "Valid" && !httpProbe.hsts) {
+  if (tlsResult.sslStatus === "Valid" && httpProbe.hsts === false) {
     finalScore = Math.max(70, finalScore - 10); // Deduct for missing HSTS
   }
 
@@ -142,8 +142,9 @@ function evaluateConnectedCert(socket: tls.TLSSocket): TlsHandshakeResult {
 
   const validTo = cert.valid_to ? new Date(cert.valid_to) : null;
   const validMs = validTo?.getTime() ?? Number.NaN;
-  const daysRemaining = Number.isFinite(validMs)
-    ? Math.round((validMs - Date.now()) / (1000 * 60 * 60 * 24))
+  const remainingMs = validMs - Date.now();
+  const daysRemaining = Number.isFinite(remainingMs)
+    ? Math.ceil(remainingMs / (1000 * 60 * 60 * 24))
     : -1;
 
   let sslStatus: "Valid" | "Expiring" | "Invalid" = "Valid";
@@ -232,7 +233,7 @@ function performTlsHandshake(
 async function probeHttpStatus(
   parsedUrl: URL,
   isHttps: boolean
-): Promise<{ status?: number; server?: string; hsts: boolean }> {
+): Promise<{ status?: number; server?: string; hsts?: boolean }> {
   return new Promise((resolve) => {
     const client = isHttps ? https : http;
     const isIpv6Literal = parsedUrl.hostname.includes(":");
@@ -255,10 +256,10 @@ async function probeHttpStatus(
       }
     );
 
-    req.on("error", () => resolve({ hsts: false }));
+    req.on("error", () => resolve({}));
     req.on("timeout", () => {
       req.destroy();
-      resolve({ hsts: false });
+      resolve({});
     });
     req.end();
   });

@@ -283,3 +283,62 @@ describe("overview simulation controls", () => {
     expect(api.writes()).toEqual([]);
   });
 });
+
+it("does not decode data from an overview read invalidated by a scope change", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const old = overview({ scopedTarget: checkout });
+  const decode = vi.spyOn(old, "json");
+  const api = requests(url => {
+    if (url.pathname === "/api/targets") return Response.json([checkout, catalog]);
+    if (url.pathname !== "/api/stats") return;
+    if (url.searchParams.get("targetId") === checkout.id) return pending.promise;
+    return overview({ scopedTarget: url.searchParams.has("targetId") ? catalog : null });
+  });
+  render(<DashboardOverviewPage />);
+  await screen.findByRole("option", { name: /Checkout staging/ });
+  chooseScope(checkout.id);
+  const oldSignal = api.fetch.mock.calls.find(([path]) => path.includes("checkout%20"))?.[1]?.signal;
+  chooseScope(catalog.id);
+  await act(() => pending.resolve(old));
+  expect(oldSignal?.aborted).toBe(true);
+  expect(decode).not.toHaveBeenCalled();
+  expect(screen.getByLabelText<HTMLSelectElement>("Target Scope:").value).toBe(catalog.id);
+});
+
+it("distinguishes an unavailable overview read from a workspace with no records and supports retry", async () => {
+  let unavailable = true;
+  const api = requests(url => {
+    if (url.pathname === "/api/targets") return Response.json([catalog]);
+    if (url.pathname === "/api/stats") {
+      return unavailable ? Promise.reject(new Error("Fixture service disconnected")) : overview();
+    }
+  });
+  render(<DashboardOverviewPage />);
+  expect(await screen.findByText("Network error while loading workspace records.")).toBeTruthy();
+  expect(exportButton().disabled).toBe(true);
+  expect(screen.queryByRole("heading", { name: "Explore a Sample Security Scan" })).toBeNull();
+  unavailable = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(exportButton().disabled).toBe(false));
+  expect(screen.queryByText("Network error while loading workspace records.")).toBeNull();
+  expect(api.writes()).toEqual([]);
+});
+
+it.each([
+  [() => Response.json({ error: "Fixture export was refused." }, { status: 409 }), "Fixture export was refused."],
+  [() => Promise.reject(new Error("Fixture export disconnected.")), "Fixture export disconnected."],
+] as const)("keeps the export button available after a failed read", async (outcome, message) => {
+  const api = requests(url => {
+    if (url.pathname === "/api/targets") return Response.json([catalog]);
+    if (url.pathname === "/api/stats") return overview();
+    if (url.pathname === "/api/reports") return outcome();
+  });
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  render(<DashboardOverviewPage />);
+  await waitFor(() => expect(exportButton().disabled).toBe(false));
+  fireEvent.click(exportButton());
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(download).not.toHaveBeenCalled();
+  expect(exportButton().disabled).toBe(false);
+  expect(api.fetch.mock.calls.filter(([path]) => path.startsWith("/api/reports"))).toHaveLength(1);
+});

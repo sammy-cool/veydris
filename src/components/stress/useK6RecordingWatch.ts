@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { watchK6Recording, type K6FileSource, type LiveK6Snapshot, type LiveK6Update, type TimelineWindowSeconds } from "@/lib/stress/k6Timeline";
+import { isK6FileError, watchK6Recording, type K6FileSource, type LiveK6Snapshot, type LiveK6Update, type TimelineWindowSeconds } from "@/lib/stress/k6Timeline";
 
 type PickerWindow = Window & { showOpenFilePicker?: (options: { multiple: boolean; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<K6FileSource[]> };
 type WatchStatus = "idle" | "choosing" | "watching" | "retrying" | "stopped";
@@ -65,7 +65,7 @@ export function useK6RecordingWatch() {
     } catch (cause) {
       if (request !== generation.current) return;
       setStatus("idle");
-      if (!(cause instanceof Error && cause.name === "AbortError")) setMessage("Could not open the recording. Check browser permissions or use the recording import.");
+      if (!isK6FileError(cause, "AbortError")) setMessage("Could not open the recording. Check browser permissions or use the recording import.");
     }
   }
 

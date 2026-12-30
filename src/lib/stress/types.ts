@@ -41,7 +41,7 @@ export interface CyberThreatScorecard {
     status: "PROTECTED" | "PARTIALLY_SHIELDED" | "EXPOSED" | "UNASSESSED";
   }[];
   criticalThreatAlerts: string[];
-  telemetryMode?: "LIVE_WIRE" | "CALIBRATED_MODEL";
+  telemetryMode?: "LIVE_WIRE" | "CALIBRATED_MODEL" | "MIXED_OR_UNVERIFIED";
 }
 
 export type GeoRegion =
@@ -109,14 +109,14 @@ export interface StressTelemetryLogEntry {
 }
 
 export interface SreDiagnostics {
-  capacityGrade: "A+" | "A" | "B" | "C" | "D" | "F";
+  capacityGrade: "A+" | "A" | "B" | "C" | "D" | "F" | "UNASSESSED";
   summary: string;
   bottlenecksDetected: string[];
   recommendations: string[];
   maxStableRps: number;
   kneeOfCurveRps?: number;
   detectedEdgeProtection?: string;
-  mttrResilienceScore: number; // 0 to 100
+  mttrResilienceScore: number | null; // 0 to 100 when request observations are available
 }
 
 export interface WafEvasionProbe {

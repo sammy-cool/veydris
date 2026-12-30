@@ -41,3 +41,22 @@ it("aggregates a mixed recorded category at the adequate threshold", () => {
   expect(scorecard.mitreCoverage.find(row => row.tacticId === "T1498")?.status).toBe("PARTIALLY_SHIELDED");
   expect(scorecard.criticalThreatAlerts).toEqual([]);
 });
+
+it("labels recorded and modelled rows as mixed regardless of order", () => {
+  const stored = { ...record, id: "stored", telemetryMode: "LIVE_WIRE" as const };
+  const first = calculateThreatScorecard([stored, record]);
+  const second = calculateThreatScorecard([record, stored]);
+  expect(first.telemetryMode).toBe("MIXED_OR_UNVERIFIED");
+  expect(second.telemetryMode).toBe(first.telemetryMode);
+  render(<CyberThreatScorecardCard scorecard={first} />);
+  expect(screen.getByText("MIXED OR UNVERIFIED EVIDENCE")).toBeTruthy();
+  expect(screen.queryByText("LIVE WIRE TELEMETRY")).toBeNull();
+});
+
+it("requires provenance for every row before describing the scorecard as observed telemetry", () => {
+  const stored = { ...record, id: "stored", telemetryMode: "LIVE_WIRE" as const };
+  const unknown = { ...record, id: "unknown", telemetryMode: undefined };
+  expect(calculateThreatScorecard([stored, unknown]).telemetryMode).toBe("MIXED_OR_UNVERIFIED");
+  expect(calculateThreatScorecard([stored]).telemetryMode).toBe("LIVE_WIRE");
+  expect(calculateThreatScorecard([record]).telemetryMode).toBe("CALIBRATED_MODEL");
+});

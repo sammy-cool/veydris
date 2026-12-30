@@ -173,8 +173,8 @@ export interface K6FileSource { getFile(): Promise<Blob> }
 export const LIVE_K6_POLL_MS = 5000;
 const MAX_READ_RETRIES = 3;
 
-function isReadRace(cause: unknown): boolean {
-  return cause instanceof Error && cause.name === "NotReadableError";
+export function isK6FileError(cause: unknown, name: "AbortError" | "NotReadableError"): boolean {
+  return cause !== null && typeof cause === "object" && "name" in cause && cause.name === name;
 }
 
 /** Single in-flight read, explicit cancellation, and bounded retries for concurrent writes. */
@@ -190,7 +190,7 @@ export function watchK6Recording(source: K6FileSource, seconds: TimelineWindowSe
   }
 
   function readFailed(cause: unknown) {
-    if (isReadRace(cause) && retries < MAX_READ_RETRIES) {
+    if (isK6FileError(cause, "NotReadableError") && retries < MAX_READ_RETRIES) {
       retries += 1;
       onUpdate({ kind: "retry", message: "Recording changed during the read. Last snapshot may be stale; retrying." });
       return;

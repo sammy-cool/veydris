@@ -530,7 +530,9 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
     criticalThreatAlerts.push("Administrative service port exposed to public ingress: Restrict access via perimeter security groups.");
   }
 
-  const telemetryMode = audits[0]?.telemetryMode || "CALIBRATED_MODEL";
+  const modes = new Set(audits.map(audit => audit.telemetryMode));
+  const [firstMode] = modes;
+  const telemetryMode = modes.size === 1 && firstMode ? firstMode : "MIXED_OR_UNVERIFIED";
 
   return {
     totalAttacksSimulated: total,

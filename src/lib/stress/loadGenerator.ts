@@ -344,9 +344,9 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
   const totalReq = Math.max(1, total);
   const errorRatio = (status.serverError5xx + status.timeouts) / totalReq;
 
-  const capacityGrade = determineCapacityGrade(errorRatio, latency.p95, Boolean(result.rateLimitEnforced));
+  const capacityGrade = total > 0 ? determineCapacityGrade(errorRatio, latency.p95, Boolean(result.rateLimitEnforced)) : "UNASSESSED";
   const bottlenecksDetected = detectBottlenecks(status, latency, Boolean(result.rateLimitEnforced));
-  const recommendations = buildSreRecommendations(bottlenecksDetected, capacityGrade);
+  const recommendations = capacityGrade === "UNASSESSED" ? [] : buildSreRecommendations(bottlenecksDetected, capacityGrade);
 
   let kneeOfCurveRps: number | undefined = undefined;
   if (result.timeline && result.timeline.length > 1) {
@@ -363,11 +363,16 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
   const maxStableRps = kneeOfCurveRps ? Math.round(kneeOfCurveRps * 0.85) : Math.round(result.rps || 0);
   const failurePenalty = errorRatio * 60;
   const latencyPenalty = Math.min(30, (latency.p95 / 1000) * 15);
-  const mttrResilienceScore = Math.max(0, Math.round(100 - failurePenalty - latencyPenalty));
+  const mttrResilienceScore = capacityGrade === "UNASSESSED"
+    ? null
+    : Math.max(0, Math.round(100 - failurePenalty - latencyPenalty));
 
   const evidenceLabels = { MODELLED: "Offline model estimate", LEGACY_MIXED: "Legacy mixed estimate" };
   const evidenceLabel = result.evidenceMode ? evidenceLabels[result.evidenceMode] : "Estimate with unverified provenance";
-  const summary = `${evidenceLabel}. Grade ${capacityGrade} for ${result.concurrency || 0} workers. Reported throughput is ${Math.round(result.rps || 0)} req/s and reported P95 latency is ${latency.p95} ms.`;
+  const gradeSummary = capacityGrade === "UNASSESSED" ? "Capacity unassessed" : `Grade ${capacityGrade}`;
+  const throughput = result.rps === undefined ? "throughput unavailable" : `reported throughput is ${Math.round(result.rps)} req/s`;
+  const p95 = result.latency ? `reported P95 latency is ${latency.p95} ms` : "P95 latency unavailable";
+  const summary = `${evidenceLabel}. ${gradeSummary} for ${result.concurrency || 0} workers, ${throughput}, ${p95}.`;
 
   return {
     capacityGrade,

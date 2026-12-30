@@ -978,3 +978,62 @@ describe("account settings feedback", () => {
     expect(screen.queryByText(/outcome unknown/)).toBeNull();
   });
 });
+
+describe("settings write recovery", () => {
+  it.each(["invalid-confirmation", "network-failure"] as const)("keeps the webhook draft and saved metadata after %s", async (mode) => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/settings/webhook") return;
+      if (!init.method) return Response.json({ configuredEnabled: true, hasUrl: true, provider: "Custom" });
+      return mode === "invalid-confirmation"
+        ? Response.json({ success: true })
+        : Promise.reject(new Error("Fixture webhook connection lost"));
+    });
+    render(<SettingsPage />);
+    await screen.findByRole("button", { name: "Saved preference: on" });
+    const endpoint = screen.getByLabelText<HTMLInputElement>(/Webhook Endpoint/);
+    const draft = "https://new-notifications.example.test/events";
+    change(/Webhook Endpoint/, draft);
+    fireEvent.click(screen.getByRole("button", { name: "Save preference" }));
+    const message = mode === "invalid-confirmation"
+      ? "Save outcome unknown. Refresh saved webhook settings before retrying."
+      : "Network error: Fixture webhook connection lost";
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(endpoint.value).toBe(draft);
+    expect(screen.getByRole("button", { name: "Saved preference: on" })).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Clear saved endpoint" }).disabled).toBe(false);
+    expect(api.writes()).toEqual([{ url: "/api/settings/webhook", method: "POST", body: { url: draft, enabled: true } }]);
+  });
+
+  it("preserves the key inventory after losing the creation response", async () => {
+    const key = { id: "prior-key", name: "Saved integration", role: "AUDITOR", prefix: "saved_", createdAt: "2026-01-01", lastUsed: "Never" };
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/keys") return;
+      return init.method === "POST" ? Promise.reject(new Error("Disconnected")) : Response.json([key]);
+    });
+    render(<SettingsPage />);
+    await screen.findByText(key.name);
+    fireEvent.click(screen.getByRole("button", { name: "Generate API Key" }));
+    expect(await screen.findByText("Creation outcome unknown. Refresh the key inventory before retrying.")).toBeTruthy();
+    expect(screen.getByText(key.name)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy Token" })).toBeNull();
+    expect(api.fetch.mock.calls.filter(([path]) => path === "/api/keys")).toHaveLength(2);
+  });
+
+  it("preserves the key and dismisses a failed revocation confirmation on Escape", async () => {
+    const key = { id: "retained-key", name: "Fixture CI Integration", role: "AUDITOR", prefix: "fixture_", createdAt: "2026-01-01", lastUsed: "Never" };
+    const api = settingsRequests((url, init) => {
+      if (url.pathname !== "/api/keys") return;
+      return init.method === "DELETE" ? Promise.reject(new Error("Disconnected")) : Response.json([key]);
+    });
+    render(<SettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: `Revoke token ${key.name}` }));
+    const confirmation = screen.getByRole("dialog", { name: "Revoke API Access Token" });
+    const revoke = within(confirmation).getByRole("button", { name: "Revoke Token" });
+    fireEvent.click(revoke);
+    expect(await screen.findByText("Network error revoking API key.")).toBeTruthy();
+    fireEvent.keyDown(revoke, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Revoke API Access Token" })).toBeNull();
+    expect(screen.getByText(key.name)).toBeTruthy();
+    expect(api.writes()).toEqual([{ url: "/api/keys?id=retained-key", method: "DELETE" }]);
+  });
+});
