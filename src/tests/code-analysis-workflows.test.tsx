@@ -526,3 +526,39 @@ describe("code analysis recovery and editor controls", () => {
     expect(modal.getByRole("button", { name: "Record JSON" })).toBeTruthy();
   });
 });
+
+it("does not decode a target inventory response after its workspace has closed", async () => {
+  const pending = Promise.withResolvers<Response>();
+  let workspaceId = session.workspaceId;
+  const api = analysisRequests((url) => {
+    if (url.pathname === "/api/targets") return workspaceId === session.workspaceId ? pending.promise : Response.json([serviceB]);
+    if (url.pathname === "/api/code-analysis") return history(null, [], workspaceId);
+  });
+  const view = render(<CodeAnalysisPage />);
+  const request = api.fetch.mock.calls.find(([url]) => url === "/api/targets");
+  workspaceId = "workspace-b";
+  vi.mocked(useCurrentUser).mockReturnValue({ ...session, workspaceId });
+  view.rerender(<CodeAnalysisPage />);
+  await screen.findByRole("option", { name: serviceB.name });
+  expect(request?.[1]?.signal?.aborted).toBe(true);
+  const stale = Response.json([service]);
+  const decode = vi.spyOn(stale, "json");
+  await act(async () => pending.resolve(stale));
+  expect(decode).not.toHaveBeenCalled();
+  expect(screen.queryByRole("option", { name: service.name })).toBeNull();
+});
+
+it("opens the selected issue from its line marker and clears the report when a different preset is selected", async () => {
+  analysisRequests((url, init) => {
+    if (url.pathname === "/api/code-analysis" && init.method === "POST") return result();
+  });
+  render(<CodeAnalysisPage />);
+  await fillAnalysis();
+  fireEvent.click(screen.getByRole("button", { name: "Run SAST & Quality Gate" }));
+  fireEvent.click(await screen.findByRole("button", { name: /L1: fixture:readability/ }));
+  expect(screen.getByText(issue.remediation!)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Sample 4" }));
+  expect(screen.queryByRole("button", { name: "SARIF" })).toBeNull();
+  expect(screen.queryByText(issue.remediation!)).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("File Name").value).not.toBe(filename);
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 
 type View = { status: string; version: string | null; canReview: boolean; currentScope: { url: string; environment: string }; recordedScope?: { url: string; environment: string }; ownerReference?: string; approvalReference?: string; expiresAt?: string; reviewedAt?: string | null };
@@ -16,24 +16,51 @@ export function TargetConsentReview({ targetId }: Readonly<{ targetId: string }>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const activeRequest = useRef<AbortController | null>(null);
   const endpoint = `/api/targets/consent?targetId=${encodeURIComponent(targetId)}`;
 
+  useEffect(() => () => activeRequest.current?.abort(), []);
+
   async function run(action: "load" | "submit" | "review" | "revoke") {
-    if (action !== "load" && !view) return;
-    setBusy(true); setError(""); setNotice(""); setConfirmed(false); setReviewConfirmed(false);
+    if (activeRequest.current || (action !== "load" && !view)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    activeRequest.current = controller;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setConfirmed(false);
+    setReviewConfirmed(false);
     setView(null);
     try {
       if (action !== "load") {
-        const body = { action, expectedVersion: view?.version ?? null, expectedUrl: view?.currentScope.url, expectedEnvironment: view?.currentScope.environment, ownerReference: owner, approvalReference: approval, expiresOnUtc: expiry, confirmed: action === "review" ? reviewConfirmed : confirmed };
-        const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
-        if (!response.ok) { const result = await response.json(); throw new Error(result.error || "Consent operation was not accepted."); }
+        const body = {
+          action, expectedVersion: view?.version ?? null,
+          expectedUrl: view?.currentScope.url, expectedEnvironment: view?.currentScope.environment,
+          ownerReference: owner, approvalReference: approval, expiresOnUtc: expiry,
+          confirmed: action === "review" ? reviewConfirmed : confirmed,
+        };
+        const response = await fetch(endpoint, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal,
+        });
+        signal.throwIfAborted();
+        if (!response.ok) {
+          const result = await response.json().catch(() => null);
+          throw new Error(result?.error || "Consent operation was not accepted.");
+        }
         setNotice("Operation recorded. Execution permission remains not granted.");
       }
-      const response = await fetch(endpoint, { cache: "no-store" });
+      const response = await fetch(endpoint, { cache: "no-store", signal });
       if (!response.ok) throw new Error("Unable to read the consent record.");
-      setView(await response.json());
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update the record."); }
-    finally { setBusy(false); }
+      const result = await response.json();
+      signal.throwIfAborted();
+      setView(result);
+    } catch (cause) {
+      if (!signal.aborted) setError(cause instanceof Error ? cause.message : "Unable to update the record.");
+    } finally {
+      activeRequest.current = null;
+      if (!signal.aborted) setBusy(false);
+    }
   }
 
   return <section className="space-y-3 border-t border-navy-700 pt-4" aria-label="Server-side consent references">

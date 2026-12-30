@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { buildTargetAuthorizationDossier, matchesCurrentDossierScope, type DossierScope } from "@/lib/domain/targetAuthorizationDossier";
@@ -76,9 +76,13 @@ export function TargetAuthorizationDossier({ targets, workspaceId }: Readonly<{ 
       <option value="">Choose a target</option>
       {scopedTargets.map((item) => <option key={item.id} value={item.id}>{item.name} — {item.url}</option>)}
     </select></label>
-    {target && <DossierForm key={JSON.stringify([workspaceId, target.id, target.url, target.environment])} scope={{ workspaceId, targetId: target.id, url: target.url, environment: target.environment }} />}
-    {target && <TargetControlChallenge key={JSON.stringify([workspaceId, target.id, target.url, target.environment])} targetId={target.id} />}
-    {target && <TargetConsentReview key={JSON.stringify([workspaceId, target.id, target.url, target.environment])} targetId={target.id} />}
+    {target && (
+      <Fragment key={JSON.stringify([workspaceId, target.id, target.url, target.environment])}>
+        <DossierForm scope={{ workspaceId, targetId: target.id, url: target.url, environment: target.environment }} />
+        <TargetControlChallenge targetId={target.id} />
+        <TargetConsentReview targetId={target.id} />
+      </Fragment>
+    )}
     <p className="text-xs text-slate-400">Keep the original authorization record separately. Do not export a URL containing a secret path segment. Drafts are not persisted, signed, verified or revocable within Veydris.</p>
   </CardContent></Card>;
 }

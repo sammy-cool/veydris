@@ -575,6 +575,7 @@ function renderCustomRuleRows(
 export default function SettingsPage() {
   const sessionUser = useCurrentUser();
   if (!sessionUser.loaded) return <p role="status" className="p-6 text-slate-400">Loading workspace settings...</p>;
+  if (!sessionUser.workspaceId) return <p role="alert" className="p-6 text-slate-300">Workspace context unavailable. Sign in again.</p>;
   return <SettingsWorkspace key={JSON.stringify([sessionUser.workspaceId, sessionUser.email, sessionUser.role])} sessionUser={sessionUser} />;
 }
 
@@ -899,10 +900,14 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
     fetchRules(controller.signal);
     fetchTeam(controller.signal);
     fetchSchedule(controller.signal);
-    const savedOrg = localStorage.getItem("veydris_org_name");
-    const savedDomain = localStorage.getItem("veydris_org_domain");
-    if (savedOrg) setOrgName(savedOrg);
-    if (savedDomain) setPrimaryDomain(savedDomain);
+    try {
+      const savedOrg = localStorage.getItem("veydris_org_name");
+      const savedDomain = localStorage.getItem("veydris_org_domain");
+      if (savedOrg) setOrgName(savedOrg);
+      if (savedDomain) setPrimaryDomain(savedDomain);
+    } catch {
+      // Browser storage is optional. Server workspace settings remain available.
+    }
     const timers = timersRef.current;
     return () => {
       controller.abort();
@@ -1055,26 +1060,33 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
 
   const handleSaveOrg = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    const signal = workspaceLifetimeRef.current?.signal;
+    if (!isAdmin || !signal || signal.aborted) return;
     setSettingsError(null);
     try {
       const res = await fetch("/api/settings/team", {
         method: "PATCH",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "update_workspace", workspaceName: orgName }),
       });
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok) {
         setSettingsError(data?.error || `Failed to save workspace profile (HTTP ${res.status}).`);
         return;
       }
-      localStorage.setItem("veydris_org_name", orgName.trim());
-      localStorage.setItem("veydris_org_domain", primaryDomain);
+      try {
+        localStorage.setItem("veydris_org_name", orgName.trim());
+        localStorage.setItem("veydris_org_domain", primaryDomain);
+      } catch {
+        // A blocked browser cache does not change the server result.
+      }
       window.dispatchEvent(new Event("veydris:session-updated"));
       setIsSavedOrg(true);
-      setTimeout(() => setIsSavedOrg(false), 2500);
+      scheduleResetTimer(() => setIsSavedOrg(false), 2500);
     } catch {
-      setSettingsError("Network error while saving workspace profile.");
+      if (!signal.aborted) setSettingsError("Network error while saving workspace profile.");
     }
   };
 

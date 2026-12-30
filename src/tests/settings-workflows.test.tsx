@@ -752,3 +752,38 @@ describe("API key request lifetime", () => {
     expect(api.fetch.mock.calls.filter(([url, init]) => url === "/api/keys" && !init?.method)).toHaveLength(1);
   });
 });
+
+describe("workspace readiness and local profile cache", () => {
+  it("does not read settings while an authenticated response lacks a workspace", () => {
+    const api = settingsRequests();
+    vi.mocked(useCurrentUser).mockReturnValue({ ...session, workspaceId: undefined });
+    render(<SettingsPage />);
+    expect(screen.getByRole("alert").textContent).toContain("Workspace context unavailable");
+    expect(api.fetch).not.toHaveBeenCalled();
+  });
+
+  it("saves the server profile even if optional browser cache reads and writes are blocked", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new DOMException("Storage disabled", "SecurityError"); });
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Storage disabled", "SecurityError"); });
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/settings/team" && init.method === "PATCH") return Response.json({ workspaceName: "Updated fixture team" });
+    });
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    change("Workspace / Organization Name", "Updated fixture team");
+    fireEvent.click(screen.getByRole("button", { name: "Save Organization Settings" }));
+    expect(await screen.findByText("Organization profile updated!")).toBeTruthy();
+    expect(screen.queryByText("Network error while saving workspace profile.")).toBeNull();
+    expect(write).toHaveBeenCalledWith("veydris_org_name", "Updated fixture team");
+    expect(api.writes().map(({ body }) => body)).toEqual([{ action: "update_workspace", workspaceName: "Updated fixture team" }]);
+  });
+
+  it("distinguishes a rejected webhook settings read from an empty saved preference", async () => {
+    const api = settingsRequests((url) => {
+      if (url.pathname === "/api/settings/webhook") return Response.json({ error: "Webhook records temporarily unavailable." }, { status: 503 });
+    });
+    render(<SettingsPage />);
+    expect(await screen.findByText("Webhook records temporarily unavailable.")).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+});

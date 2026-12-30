@@ -423,23 +423,24 @@ function CodeAnalysisWorkspace({ sessionUser }: Readonly<{ sessionUser: ReturnTy
   }, []);
 
 
-  const fetchTargets = async (signal?: AbortSignal) => {
+  const fetchTargets = async (signal: AbortSignal) => {
     try {
-      const res = await fetch("/api/targets", { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000) });
+      const res = await fetch("/api/targets", { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
+      if (signal.aborted) return;
       if (res.status === 401) {
         window.location.assign("/login");
         return;
       }
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
+        if (signal.aborted) return;
         setAnalysisError(errData?.error || `Failed to load monitored targets (HTTP ${res.status}).`);
         return;
       }
       const data = await res.json().catch(() => null);
-      const list = parseTargetList(data);
-      setTargets(list);
+      if (!signal.aborted) setTargets(parseTargetList(data));
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setAnalysisError("Failed to load monitored targets.");
     }
   };
