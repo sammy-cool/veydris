@@ -1263,7 +1263,11 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
         setSettingsError(errData?.error || `Failed to revoke sessions (HTTP ${res.status}).`);
         return;
       }
-      localStorage.removeItem("veydris_user");
+      try {
+        localStorage.removeItem("veydris_user");
+      } catch {
+        // Session revocation is already confirmed by the server.
+      }
       window.location.assign("/login");
     } catch {
       setSettingsError("Network error revoking sessions.");

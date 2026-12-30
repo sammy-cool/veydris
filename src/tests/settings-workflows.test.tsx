@@ -1087,3 +1087,52 @@ describe("workspace profile confirmation", () => {
     }
   });
 });
+
+describe("session and authenticator interruptions", () => {
+  it("keeps the cached session when revocation disconnects and permits a retry", async () => {
+    const api = settingsRequests((url, init) => {
+      if (url.pathname === "/api/auth/session" && init.method === "DELETE") return Promise.reject(new Error("Disconnected"));
+    });
+    localStorage.setItem("veydris_user", "recorded-session");
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sign Out All Devices" });
+    fireEvent.click(button);
+    expect(await screen.findByText("Network error revoking sessions.")).toBeTruthy();
+    expect(localStorage.getItem("veydris_user")).toBe("recorded-session");
+    expect(button.disabled).toBe(false);
+    expect(api.writes()).toEqual([{ url: "/api/auth/session?all=true", method: "DELETE" }]);
+  });
+
+  it("keeps server-confirmed revocation successful when the optional cache is blocked", async () => {
+    const response = Promise.withResolvers<Response>();
+    const clear = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("Storage blocked", "SecurityError");
+    });
+    settingsRequests((url, init) => {
+      if (url.pathname === "/api/auth/session" && init.method === "DELETE") return response.promise;
+    });
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sign Out All Devices" });
+    fireEvent.click(button);
+    await act(() => response.resolve(new Response(null, { status: 204 })));
+    expect(clear).toHaveBeenCalledWith("veydris_user");
+    expect(screen.queryByText("Network error revoking sessions.")).toBeNull();
+    expect(button.disabled).toBe(false);
+  });
+
+  it("surfaces a disconnected enrollment and leaves the account available for retry", async () => {
+    settingsRequests(url => {
+      if (url.pathname === "/api/auth/2fa" && !url.searchParams.has("status")) {
+        return Promise.reject(new Error("Enrollment service disconnected."));
+      }
+    });
+    render(<SettingsPage />);
+    await screen.findByText(teammate.email);
+    fireEvent.click(screen.getByRole("button", { name: "Enroll 2FA Authenticator" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Enrollment service disconnected.");
+    expect(screen.getByText("Not Enrolled")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enroll 2FA Authenticator" }).disabled).toBe(false);
+  });
+});

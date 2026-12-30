@@ -7,8 +7,8 @@ import { getButtonClassName } from "@/components/ui/Button";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const NAV_LINKS = [
-  { href: "#features", label: "Platform Features" },
-  { href: "#engine", label: "Simulation API" },
+  { href: "/#features", label: "Platform Features" },
+  { href: "/#engine", label: "Simulation API" },
   { href: "/docs/self-hosting", label: "Self-Hosting" },
   { href: "/docs", label: "Docs" },
 ] as const;

@@ -98,3 +98,22 @@ it("describes the absence of a limiting signal in a completed offline observatio
   ]);
   expect(diagnostic.recommendations).toContain("Review configured rate limits and corroborate them with recorded observations.");
 });
+
+it("leaves capacity unassessed when successful request counts lack latency measurements", () => {
+  const diagnostic = generateSreDiagnostics({
+    rps: 5, concurrency: 1, evidenceMode: "LEGACY_MIXED",
+    statusCodes: { ...recorded.statusCodes, success2xx: 5 },
+  });
+  expect(diagnostic).toMatchObject({ capacityGrade: "UNASSESSED", mttrResilienceScore: null, recommendations: [] });
+  expect(diagnostic.summary).toContain("P95 latency unavailable");
+});
+
+it("keeps positive throughput separate from unavailable latency in an empty observation", () => {
+  const diagnostic = generateSreDiagnostics({
+    rps: 0, evidenceMode: "MODELLED",
+    statusCodes: { ...recorded.statusCodes, success2xx: 0 },
+  });
+  expect(diagnostic.summary).toContain("reported throughput is 0 req/s");
+  expect(diagnostic.summary).toContain("P95 latency unavailable");
+  expect(diagnostic.capacityGrade).toBe("UNASSESSED");
+});

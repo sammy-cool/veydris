@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import {
   Zap,
@@ -33,30 +33,39 @@ export default function LandingPage() {
   const [copiedClone, setCopiedClone] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [hostUrl, setHostUrl] = useState<string>(BRAND.productionUrl);
+  const copyTimers = useRef<Partial<Record<"clone" | "curl", ReturnType<typeof setTimeout>>>>({});
+  const mounted = useRef(false);
 
   const cloneCommand = `git clone ${BRAND.githubRepoUrl}.git`;
   const setupUrl = `${BRAND.githubRepoUrl}#quickstart-local-development`;
 
-  const handleCopyClone = async () => {
-    const ok = await copyTextToClipboard(cloneCommand);
-    if (!ok) return;
-    setCopiedClone(true);
-    setTimeout(() => setCopiedClone(false), 2000);
+  const copyCommand = async (command: string, kind: "clone" | "curl") => {
+    const ok = await copyTextToClipboard(command);
+    if (!ok || !mounted.current) return;
+    const setCopied = kind === "clone" ? setCopiedClone : setCopiedCurl;
+    clearTimeout(copyTimers.current[kind]);
+    setCopied(true);
+    copyTimers.current[kind] = setTimeout(() => setCopied(false), 2000);
   };
 
   React.useEffect(() => {
+    mounted.current = true;
+    const timers = copyTimers.current;
     if (typeof window !== "undefined") {
       setHostUrl(window.location.origin);
     }
+    return () => {
+      mounted.current = false;
+      clearTimeout(timers.clone);
+      clearTimeout(timers.curl);
+    };
   }, []);
 
   const handleCopyCurl = async () => {
-    const ok = await copyTextToClipboard(
-      `curl -X POST ${hostUrl}/api/scans?wait=false \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://your-authorized-app.example", "profile": "OWASP_TOP_10", "mockMode": true}'`
+    await copyCommand(
+      `curl -X POST ${hostUrl}/api/scans?wait=false \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"targetUrl": "https://your-authorized-app.example", "profile": "OWASP_TOP_10", "mockMode": true}'`,
+      "curl"
     );
-    if (!ok) return;
-    setCopiedCurl(true);
-    setTimeout(() => setCopiedCurl(false), 2000);
   };
 
   const faqs = [
@@ -183,7 +192,7 @@ export default function LandingPage() {
                 </code>
                 <button
                   type="button"
-                  onClick={handleCopyClone}
+                  onClick={() => void copyCommand(cloneCommand, "clone")}
                   aria-label={copiedClone ? "Repository clone command copied" : "Copy repository clone command"}
                   className="min-h-[44px] min-w-[44px] rounded-lg bg-navy-800/80 hover:bg-navy-700 text-slate-200 flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                 >

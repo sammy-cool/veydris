@@ -344,7 +344,8 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
   const totalReq = Math.max(1, total);
   const errorRatio = (status.serverError5xx + status.timeouts) / totalReq;
 
-  const capacityGrade = total > 0 ? determineCapacityGrade(errorRatio, latency.p95, Boolean(result.rateLimitEnforced)) : "UNASSESSED";
+  const hasCapacityEvidence = total > 0 && (Boolean(result.latency) || errorRatio > 0.01);
+  const capacityGrade = hasCapacityEvidence ? determineCapacityGrade(errorRatio, latency.p95, Boolean(result.rateLimitEnforced)) : "UNASSESSED";
   const bottlenecksDetected = detectBottlenecks(status, latency, Boolean(result.rateLimitEnforced));
   const recommendations = capacityGrade === "UNASSESSED" ? [] : buildSreRecommendations(bottlenecksDetected, capacityGrade);
 
@@ -363,7 +364,7 @@ export function generateSreDiagnostics(result: Partial<StressTestResult>): SreDi
   const maxStableRps = kneeOfCurveRps ? Math.round(kneeOfCurveRps * 0.85) : Math.round(result.rps || 0);
   const failurePenalty = errorRatio * 60;
   const latencyPenalty = Math.min(30, (latency.p95 / 1000) * 15);
-  const mttrResilienceScore = capacityGrade === "UNASSESSED"
+  const mttrResilienceScore = capacityGrade === "UNASSESSED" || !result.latency
     ? null
     : Math.max(0, Math.round(100 - failurePenalty - latencyPenalty));
 

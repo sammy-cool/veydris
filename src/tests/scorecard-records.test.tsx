@@ -76,3 +76,23 @@ it("keeps an upstream error out of the confirmed alert list", () => {
   expect(screen.getByText("No conclusive outcomes")).toBeTruthy();
   expect(screen.getByText("1 inconclusive")).toBeTruthy();
 });
+
+it("matches a complete technique identifier and its sub-techniques without matching longer identifiers", () => {
+  const matching = { ...record, id: "sub-technique", mitreTactic: "T1498.001: Fixture sub-technique" };
+  const unrelated = { ...record, id: "unknown-label", mitreTactic: "T14980: Imported label" };
+  expect(calculateThreatScorecard([matching]).mitreCoverage.find(row => row.tacticId === "T1498")?.status)
+    .toBe("PROTECTED");
+  expect(calculateThreatScorecard([unrelated]).mitreCoverage.find(row => row.tacticId === "T1498")?.status)
+    .toBe("UNASSESSED");
+});
+
+it("keeps unconfirmed recorded authentication and service outcomes labelled for review", () => {
+  const outcomes: ThreatPayloadAudit[] = [
+    { ...record, id: "auth", mitreTactic: "T1110", category: "BRUTE_FORCE", blocked: false, httpStatus: 401, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" },
+    { ...record, id: "service", mitreTactic: "T1046", category: "PORT_RECON", blocked: false, httpStatus: 200, threatVerdict: "POTENTIAL_EXPLOIT_LEAK" },
+  ];
+  expect(calculateThreatScorecard(outcomes).criticalThreatAlerts).toEqual([
+    "Authentication category recorded an unblocked outcome. Review the supporting evidence.",
+    "Service exposure category recorded an unblocked outcome. Review the supporting evidence.",
+  ]);
+});

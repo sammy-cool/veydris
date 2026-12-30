@@ -14,6 +14,8 @@ import {
 
 import { FINDING_STATUSES, isFindingStatus, FindingDispositionConflict, VERIFICATION_STATUS } from "@/lib/remediation/findingDisposition";
 
+const privateReadHeaders = { "Cache-Control": "private, no-store" };
+
 const createVulnerabilityBodySchema = z.object({
   targetId: z.string().trim().min(1, "targetId, title, and description strings are required"),
   title: z.string().trim().min(1, "targetId, title, and description strings are required").max(300),
@@ -88,6 +90,7 @@ export async function GET(req: Request) {
       return new NextResponse(csvContent, {
         status: 200,
         headers: {
+          ...privateReadHeaders,
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="veydris-vulnerabilities-${Date.now()}.csv"`,
         },
@@ -101,11 +104,12 @@ export async function GET(req: Request) {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
-      });
+      }, { headers: privateReadHeaders });
     }
 
     return NextResponse.json(items, {
       headers: {
+        ...privateReadHeaders,
         "X-Total-Count": String(total),
         "X-Page": String(page),
         "X-Limit": String(limit),
@@ -114,7 +118,7 @@ export async function GET(req: Request) {
   } catch {
     return NextResponse.json(
       { error: "Failed to fetch vulnerabilities" },
-      { status: 500 }
+      { status: 500, headers: privateReadHeaders }
     );
   }
 }
@@ -248,7 +252,7 @@ export async function DELETE(req: Request) {
     }
 
     const { searchParams } = new URL(req.url);
-    const id = searchParams.get("id");
+    const id = searchParams.get("id")?.trim();
     if (!id) {
       return NextResponse.json({ error: "Vulnerability id is required" }, { status: 400 });
     }

@@ -498,7 +498,7 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   ];
 
   const mitreCoverage = mitreTactics.map((t) => {
-    const matchingAudits = assessed.filter((a) => a.mitreTactic.startsWith(t.tacticId));
+    const matchingAudits = assessed.filter((a) => a.mitreTactic.trim().split(/[.:\s]/, 1)[0] === t.tacticId);
     if (matchingAudits.length === 0) {
       return { tacticId: t.tacticId, name: t.name, status: "UNASSESSED" as const };
     }
@@ -522,13 +522,13 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
     criticalThreatAlerts.push("SQL Injection category recorded an unblocked outcome. Review the supporting evidence.");
   }
   if (bypassedXss) {
-    criticalThreatAlerts.push("XSS payload bypassed perimeter filters: Enforce Content-Security-Policy and edge WAF XSS filtering.");
+    criticalThreatAlerts.push("Cross-site scripting category recorded an unblocked outcome. Review the supporting evidence.");
   }
   if (bypassedAuth) {
-    criticalThreatAlerts.push("Authentication route lacks progressive rate limiting: Susceptible to automated credential stuffing.");
+    criticalThreatAlerts.push("Authentication category recorded an unblocked outcome. Review the supporting evidence.");
   }
   if (bypassedPort) {
-    criticalThreatAlerts.push("Administrative service port exposed to public ingress: Restrict access via perimeter security groups.");
+    criticalThreatAlerts.push("Service exposure category recorded an unblocked outcome. Review the supporting evidence.");
   }
 
   const modes = new Set(audits.map(audit => audit.telemetryMode));
