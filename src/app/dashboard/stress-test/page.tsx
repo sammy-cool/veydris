@@ -302,6 +302,10 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
     }
   };
 
+  const comparison = result?.canaryComparison;
+  const activeComparison = comparison && baselineResult?.id === comparison.baselineRunId &&
+    result?.id === comparison.canaryRunId ? comparison : undefined;
+
   const handleDownloadDossier = () => {
     if (!result) return;
     const markdown = exportResilienceDossierMarkdown(result);
@@ -651,9 +655,9 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
             </div>
 
             {/* Canary A/B Comparison Card */}
-            {result.canaryComparison && (
+            {activeComparison && (
               <CanaryComparisonCard
-                comparison={result.canaryComparison}
+                comparison={activeComparison}
                 onClearBaseline={() => setBaselineResult(null)}
               />
             )}

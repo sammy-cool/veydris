@@ -246,11 +246,12 @@ export async function forwardTraffic(req: any) {
 ];
 
 function parseTargetList(data: unknown): { id: string; name: string }[] {
-  if (Array.isArray(data)) return data;
-  if (data && typeof data === "object" && "targets" in data && Array.isArray((data as { targets: unknown }).targets)) {
-    return (data as { targets: { id: string; name: string }[] }).targets;
-  }
-  return [];
+  const records = data && typeof data === "object" && "targets" in data ? data.targets : data;
+  if (!Array.isArray(records)) return [];
+  return records.filter((record): record is { id: string; name: string } =>
+    typeof record?.id === "string" && Boolean(record.id.trim()) &&
+    typeof record?.name === "string" && Boolean(record.name.trim())
+  );
 }
 
 function getMarkerSeverityClass(severity: string): string {

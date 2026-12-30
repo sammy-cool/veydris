@@ -233,3 +233,33 @@ describe("sign-in response recovery", () => {
     expect(postCalls()).toEqual([]);
   });
 });
+
+it("does not read a completed bootstrap body after leaving Login", async () => {
+  const pending = Promise.withResolvers<Response>();
+  request.mockReturnValueOnce(pending.promise);
+  const view = render(<LoginPage />);
+  const signal = request.mock.calls[0][1]?.signal;
+  const response = Response.json({ setupRequired: true });
+  const decode = vi.spyOn(response, "json");
+  view.unmount();
+  await act(() => pending.resolve(response));
+  expect(signal?.aborted).toBe(true);
+  expect(decode).not.toHaveBeenCalled();
+});
+
+it("ignores setup flags in an unsuccessful bootstrap response", async () => {
+  request.mockResolvedValueOnce(Response.json({ setupRequired: true }, { status: 503 }));
+  render(<LoginPage />);
+  await act(async () => {});
+  expect(screen.queryByText("First-Run Setup Required")).toBeNull();
+  expect(screen.getByRole("button", { name: "Sign In to Dashboard" })).toBeTruthy();
+});
+
+it("reports a missing email on direct submission before calling the session route", async () => {
+  request.mockResolvedValueOnce(Response.json({ setupRequired: false }));
+  render(<LoginPage />);
+  const submit = screen.getByRole("button", { name: "Sign In to Dashboard" });
+  fireEvent.submit(submit.closest("form")!);
+  expect((await screen.findByRole("alert")).textContent).toBe("Please enter a valid email address.");
+  expect(postCalls()).toEqual([]);
+});

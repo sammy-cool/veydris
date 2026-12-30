@@ -226,7 +226,7 @@ export async function DELETE(req: Request) {
 
     if (!allowsGovernanceMutation(req, rbac.auth.source)) return reply({ error: "Administrator session required for governance changes" }, { status: 403 });
     const { searchParams } = new URL(req.url);
-    const id = searchParams.get("id");
+    const id = searchParams.get("id")?.trim();
 
     if (!id) {
       return reply({ error: "Member id is required" }, { status: 400 });

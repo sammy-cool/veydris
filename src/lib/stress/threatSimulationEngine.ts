@@ -480,16 +480,17 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   });
   const blockedCount = assessed.filter((a) => a.blocked).length;
   const bypassedCount = assessed.length - blockedCount;
-  const deflectionRatePct = assessed.length === 0 ? 0 : Math.round((blockedCount / assessed.length) * 1000) / 10;
+  const deflectionRate = assessed.length === 0 ? 0 : blockedCount / assessed.length;
+  const deflectionRatePct = Math.round(deflectionRate * 1000) / 10;
 
   let securityPostureGrade: CyberThreatScorecard["securityPostureGrade"] = "HIGHLY_VULNERABLE";
   if (assessed.length === 0) {
     securityPostureGrade = "UNASSESSED";
-  } else if (deflectionRatePct >= 90) {
+  } else if (deflectionRate >= 0.9) {
     securityPostureGrade = "SECURE_HARDENED";
-  } else if (deflectionRatePct >= 70) {
+  } else if (deflectionRate >= 0.7) {
     securityPostureGrade = "ADEQUATE";
-  } else if (deflectionRatePct >= 40) {
+  } else if (deflectionRate >= 0.4) {
     securityPostureGrade = "PERIMETER_AT_RISK";
   }
 

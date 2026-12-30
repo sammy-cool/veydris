@@ -62,9 +62,11 @@ export default function LoginPage() {
     }
 
     const controller = new AbortController();
-    fetch("/api/auth/session?bootstrap=1", { signal: controller.signal })
-      .then((res) => res.json().catch(() => null))
+    const { signal } = controller;
+    fetch("/api/auth/session?bootstrap=1", { signal })
+      .then((res) => signal.aborted || !res.ok ? null : res.json())
       .then((data) => {
+        if (signal.aborted) return;
         if (data?.setupRequired) {
           setSetupRequired(true);
         }
@@ -72,9 +74,7 @@ export default function LoginPage() {
           setPublicRegEnabled(data.publicRegistrationEnabled);
         }
       })
-      .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
-      });
+      .catch(() => null);
     return () => controller.abort();
   }, []);
 

@@ -309,3 +309,31 @@ it.each([
   expect(api.writes().every(({ body }) => body.mockMode === true)).toBe(true);
   expect(api.writes()).toHaveLength(2);
 });
+
+it("clears the visible comparison when the operator removes its baseline", async () => {
+  const candidate = { ...modelResult, id: "candidate-fixture" };
+  const comparison = {
+    baselineRunId: modelResult.id, canaryRunId: candidate.id,
+    baselineTargetUrl: modelResult.targetUrl, canaryTargetUrl: candidate.targetUrl,
+    rpsDelta: 0, rpsDeltaPct: 0, p95DeltaMs: 0, p95DeltaPct: 0,
+    errorRateDeltaPct: 0, gradeBefore: "A", gradeAfter: "A",
+    verdict: "NEUTRAL_STABLE", summary: "Offline fixture comparison.",
+  };
+  let candidateRequested = false;
+  const api = requests((url, init) => {
+    if (url.pathname !== "/api/stress-test" || init.method !== "POST") return;
+    return Response.json(candidateRequested ? { ...candidate, canaryComparison: comparison } : modelResult);
+  });
+  render(<StressTestPage />);
+  openModel();
+  await screen.findByRole("option", { name: /Catalog staging/ });
+  fireEvent.click(runButton());
+  fireEvent.click(await screen.findByRole("button", { name: "Set as Baseline (Run A)" }));
+  candidateRequested = true;
+  fireEvent.click(runButton());
+  await screen.findByText("Canary A/B Benchmark & Regression Analysis");
+  fireEvent.click(screen.getAllByRole("button", { name: "Clear Baseline" })[0]);
+  expect(screen.queryByText("Canary A/B Benchmark & Regression Analysis")).toBeNull();
+  expect(screen.queryByText(/Baseline Active/)).toBeNull();
+  expect(api.writes()).toHaveLength(2);
+});

@@ -137,3 +137,15 @@ it("ignores a timeline interval with invalid throughput while locating a later u
   expect(result.kneeOfCurveRps).toBe(35);
   expect(result.maxStableRps).toBe(30);
 });
+
+it("uses the earliest recorded latency breach even when timeline buckets are stored out of order", () => {
+  const timeline = [
+    { second: 5, rps: 50, p95Latency: 420 },
+    { second: 1, rps: 12, p95Latency: 100 },
+    { second: 3, rps: 30, p95Latency: 280 },
+  ];
+  const result = generateSreDiagnostics({ ...recorded, evidenceMode: "MODELLED", timeline });
+  expect(result.kneeOfCurveRps).toBe(30);
+  expect(result.maxStableRps).toBe(26);
+  expect(timeline.map(({ second }) => second)).toEqual([5, 1, 3]);
+});

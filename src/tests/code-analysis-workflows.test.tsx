@@ -626,3 +626,27 @@ it("keeps the editor usable when the monitored-target read disconnects", async (
   expect(screen.queryByRole("option", { name: service.name })).toBeNull();
   expect(api.writes()).toEqual([]);
 });
+
+it("keeps the valid target options when inventory includes incomplete records", async () => {
+  const api = analysisRequests(url => {
+    if (url.pathname === "/api/targets") {
+      return Response.json({ targets: [service, { id: "unlabelled" }, { name: "Unscoped fixture" }] });
+    }
+  });
+  render(<CodeAnalysisPage />);
+  expect(await screen.findByRole("option", { name: service.name })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "Unscoped fixture" })).toBeNull();
+  const selector = screen.getByLabelText<HTMLSelectElement>("Attach Target (Optional)");
+  expect(Array.from(selector.options).map(option => option.value)).toEqual(["", service.id]);
+  expect(api.writes()).toEqual([]);
+});
+
+it("keeps the editor usable when the target response has an unrelated shape", async () => {
+  const api = analysisRequests(url => url.pathname === "/api/targets" ? Response.json({ data: [] }) : undefined);
+  render(<CodeAnalysisPage />);
+  await act(async () => {});
+  change("Source code to analyze", source);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Source code to analyze").value).toBe(source);
+  expect(screen.queryByRole("option", { name: service.name })).toBeNull();
+  expect(api.writes()).toEqual([]);
+});

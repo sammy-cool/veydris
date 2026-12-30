@@ -111,3 +111,13 @@ it.each([[4, "PERIMETER_AT_RISK"], [9, "SECURE_HARDENED"]] as const)("assigns th
   }));
   expect(calculateThreatScorecard(samples).securityPostureGrade).toBe(expected);
 });
+
+it("uses the underlying ratio for grading when the displayed ratio rounds up to a boundary", () => {
+  const records = Array.from({ length: 2_001 }, (_, index): ThreatPayloadAudit => ({
+    ...record, id: String(index), blocked: index < 1_800,
+    threatVerdict: index < 1_800 ? "RATE_LIMITED_429" : "POTENTIAL_EXPLOIT_LEAK",
+  }));
+  const result = calculateThreatScorecard(records);
+  expect(result.deflectionRatePct).toBe(90);
+  expect(result.securityPostureGrade).toBe("ADEQUATE");
+});
