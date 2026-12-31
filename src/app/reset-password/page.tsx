@@ -4,8 +4,7 @@ import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Shield, Lock, ArrowRight, AlertCircle, CheckCircle2, KeyRound } from "lucide-react";
-import { BrandLogo } from "@/components/ui/BrandLogo";
-import { Button } from "@/components/ui/Button";
+import { AuthHomeLink, AuthSubmitButton, authInputClassName } from "@/components/auth/AuthControls";
 import { normalizeRbacRole, ROLE_CAPABILITIES } from "@/config/rbac";
 
 interface TokenMetadata {
@@ -124,7 +123,7 @@ function ResetPasswordForm({ token }: Readonly<{ token: string }>) {
 
   if (validating) {
     return (
-      <div className="p-6 text-center text-xs text-slate-400">
+      <div role="status" className="p-6 text-center text-xs text-slate-400">
         Verifying cryptographic recovery token...
       </div>
     );
@@ -143,7 +142,7 @@ function ResetPasswordForm({ token }: Readonly<{ token: string }>) {
         </p>
         <Link
           href="/login"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-brand-400 hover:text-brand-300"
+          className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand-400 hover:text-brand-300"
         >
           Continue to sign in
           <ArrowRight className="w-4 h-4" />
@@ -170,7 +169,7 @@ function ResetPasswordForm({ token }: Readonly<{ token: string }>) {
       {error && (
         <div
           role="alert"
-          className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-400"
+          className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-300"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
@@ -205,16 +204,17 @@ function ResetPasswordForm({ token }: Readonly<{ token: string }>) {
               New Master Password
             </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 id="reset-password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimum 8 characters"
-                className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+                className={authInputClassName}
               />
             </div>
           </div>
@@ -224,30 +224,30 @@ function ResetPasswordForm({ token }: Readonly<{ token: string }>) {
               Confirm Password
             </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 id="reset-password-confirm"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter new password"
-                className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+                className={authInputClassName}
               />
             </div>
           </div>
 
-          <Button type="submit" variant="primary" className="w-full" isLoading={submitting}>
+          <AuthSubmitButton isLoading={submitting}>
             {meta.purpose === "INVITE" ? "Activate account" : "Update password"}
-            <ArrowRight className="w-4 h-4 ml-2" />
-          </Button>
+          </AuthSubmitButton>
         </form>
       ) : (
         <div className="pt-2">
           <Link
             href="/login"
-            className="text-xs text-brand-400 hover:text-brand-300 font-medium inline-flex items-center gap-1"
+            className="text-xs text-brand-400 hover:text-brand-300 font-medium inline-flex min-h-11 items-center gap-1"
           >
             Return to Sign In &rarr;
           </Link>
@@ -260,11 +260,9 @@ function ResetPasswordForm({ token }: Readonly<{ token: string }>) {
 export default function ResetPasswordPage() {
   return (
     <main className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl p-6 sm:p-8 space-y-6">
-        <div className="flex items-center justify-between">
-          <Link href="/">
-            <BrandLogo size="sm" />
-          </Link>
+      <div className="min-w-0 w-full max-w-md [overflow-wrap:anywhere] rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl p-6 sm:p-8 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <AuthHomeLink />
           <span className="text-[11px] text-slate-400 flex items-center gap-1">
             <Shield className="w-3.5 h-3.5 text-brand-400" />
             Zero-Trust Recovery
@@ -273,7 +271,7 @@ export default function ResetPasswordPage() {
 
         <Suspense
           fallback={
-            <div className="p-6 text-center text-xs text-slate-400">Loading recovery workflow...</div>
+            <div role="status" className="p-6 text-center text-xs text-slate-400">Loading recovery workflow...</div>
           }
         >
           <RecoveryLinkForm />

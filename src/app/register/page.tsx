@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { BrandLogo } from "@/components/ui/BrandLogo";
-import { Shield, Lock, Mail, ArrowRight, User, AlertCircle, Sparkles, Building2 } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { Shield, Lock, Mail, User, AlertCircle, Sparkles, Building2 } from "lucide-react";
+import { AuthHomeLink, AuthSubmitButton, authInputClassName } from "@/components/auth/AuthControls";
 
 export default function RegisterPage() {
+  const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
   const [reviewReturn, setReviewReturn] = useState(false);
@@ -137,11 +137,9 @@ export default function RegisterPage() {
     <main className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6 lg:p-8">
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-2 rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl overflow-hidden">
         {/* Left Branded Art Banner */}
-        <div className="relative bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
+        <div className="relative bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-5 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
           <div className="space-y-4">
-            <Link href="/" className="inline-block">
-              <BrandLogo size="sm" />
-            </Link>
+            <AuthHomeLink />
 
             <div className="pt-8 space-y-3">
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
@@ -153,16 +151,16 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <div className="pt-8 text-xs text-slate-500 flex items-center gap-2">
+          <div className="pt-8 text-xs text-slate-400 flex items-center gap-2">
             <Shield className="w-4 h-4 text-brand-400" />
             <span>Open-source workspace</span>
           </div>
         </div>
 
         {/* Right Register Form */}
-        <div className="p-8 sm:p-10 flex flex-col justify-center space-y-6">
+        <div className="min-w-0 [overflow-wrap:anywhere] p-5 sm:p-10 flex flex-col justify-center space-y-6">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-bold text-white tracking-tight">
                 {isFirstRun ? "First-Run Super-Admin Setup" : "Create Workspace Account"}
               </h2>
@@ -190,7 +188,7 @@ export default function RegisterPage() {
               </p>
               <Link
                 href={alternate}
-                className="inline-flex items-center gap-1 font-semibold text-brand-400 hover:text-brand-300 pt-1"
+                className="inline-flex min-h-11 items-center gap-1 font-semibold text-brand-400 hover:text-brand-300 pt-1"
               >
                 Go to Sign In &rarr;
               </Link>
@@ -201,7 +199,7 @@ export default function RegisterPage() {
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-400"
+              className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-300"
             >
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
               <span>{error}</span>
@@ -214,8 +212,9 @@ export default function RegisterPage() {
                 Your Full Name
               </label>
               <div className="relative">
-                <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
+                  ref={nameInput}
                   id="register-name"
                   name="name"
                   type="text"
@@ -224,17 +223,17 @@ export default function RegisterPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Alex Rivera"
-                  className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                  className={authInputClassName}
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="register-workspace" className="text-xs font-medium text-slate-300">
-                Workspace or Company Name <span className="text-slate-500 font-normal">(Optional)</span>
+                Workspace or Company Name <span className="text-slate-400 font-normal">(Optional)</span>
               </label>
               <div className="relative">
-                <Building2 className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   id="register-workspace"
                   name="organization"
@@ -243,13 +242,13 @@ export default function RegisterPage() {
                   value={workspaceName}
                   onChange={(e) => setWorkspaceName(e.target.value)}
                   placeholder="Acme Security or My Side Project"
-                  className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                  className={authInputClassName}
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
                 <label htmlFor="register-email" className="text-xs font-medium text-slate-300">
                   Work Email Address
                 </label>
@@ -260,6 +259,7 @@ export default function RegisterPage() {
                       setEmail("");
                       setName("");
                       setPrefilledEmail(null);
+                      nameInput.current?.focus();
                       try {
                         localStorage.removeItem("veydris_last_email");
                         localStorage.removeItem("veydris_last_name");
@@ -267,14 +267,14 @@ export default function RegisterPage() {
                         // Ignore
                       }
                     }}
-                    className="text-[11px] text-slate-400 hover:text-white transition-colors"
+                    className="min-h-11 text-xs text-slate-400 hover:text-white transition-colors"
                   >
                     Use new email
                   </button>
                 )}
               </div>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   id="register-email"
                   name="email"
@@ -284,7 +284,7 @@ export default function RegisterPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@yourcompany.com"
-                  className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                  className={authInputClassName}
                 />
               </div>
             </div>
@@ -294,7 +294,7 @@ export default function RegisterPage() {
                 Choose Master Password
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   id="register-password"
                   name="password"
@@ -305,7 +305,7 @@ export default function RegisterPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 8 characters"
-                  className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                  className={authInputClassName}
                 />
               </div>
               {prefilledEmail && (
@@ -319,15 +319,14 @@ export default function RegisterPage() {
               <strong className="text-slate-200">Authorized Use Policy:</strong> By creating a workspace, you attest that you will scan only targets, APIs, and code repositories you own or have explicit authorization to test.
             </div>
 
-            <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>
+            <AuthSubmitButton isLoading={isLoading}>
               {isFirstRun ? "Launch First Security Workspace" : "Create Free Workspace"}
-              <ArrowRight className="w-4 h-4 ml-2" />
-            </Button>
+            </AuthSubmitButton>
           </form>
 
           <p className="text-center text-xs text-slate-400 pt-2">
             Already have an account?{" "}
-            <Link href={alternate} className="text-brand-400 hover:text-brand-300 font-medium">
+            <Link href={alternate} className="inline-flex min-h-11 items-center font-medium text-brand-300 hover:text-brand-200">
               Sign in to console
             </Link>
           </p>

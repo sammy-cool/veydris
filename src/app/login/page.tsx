@@ -2,9 +2,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { BrandLogo } from "@/components/ui/BrandLogo";
-import { Shield, Lock, Mail, ArrowRight, KeyRound, AlertCircle, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { Shield, Lock, Mail, KeyRound, AlertCircle, Sparkles } from "lucide-react";
+import { AuthHomeLink, AuthSubmitButton, authInputClassName } from "@/components/auth/AuthControls";
 
 function resolveSafeRedirectDestination(): string {
   const fromParam =
@@ -52,6 +51,15 @@ export default function LoginPage() {
   const [rememberedEmail, setRememberedEmail] = useState<string | null>(null);
   const pendingSignIn = useRef<AbortController | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
+
+  const returnToEmail = useRef(false);
+
+  useEffect(() => {
+    if (!requires2fa && returnToEmail.current) {
+      emailInputRef.current?.focus();
+      returnToEmail.current = false;
+    }
+  }, [requires2fa]);
 
   useEffect(() => {
     try {
@@ -147,11 +155,9 @@ export default function LoginPage() {
     <main className="min-h-screen bg-navy-950 flex items-center justify-center p-4 sm:p-6 lg:p-8">
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-2 rounded-2xl bg-navy-900 border border-navy-800 shadow-2xl overflow-hidden">
         {/* Left Branded Art Banner (Figma Auth Screen) */}
-        <div className="relative bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
+        <div className="relative bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-5 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-navy-800">
           <div className="space-y-4">
-            <Link href="/" className="inline-block">
-              <BrandLogo size="sm" />
-            </Link>
+            <AuthHomeLink />
 
             <div className="pt-8 space-y-3">
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
@@ -163,14 +169,14 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="pt-8 text-xs text-slate-500 flex items-center gap-2">
+          <div className="pt-8 text-xs text-slate-400 flex items-center gap-2">
             <Shield className="w-4 h-4 text-brand-400" />
             <span>Open-source workspace</span>
           </div>
         </div>
 
         {/* Right Auth Form */}
-        <div className="p-8 sm:p-10 flex flex-col justify-center space-y-6">
+        <div className="min-w-0 [overflow-wrap:anywhere] p-5 sm:p-10 flex flex-col justify-center space-y-6">
           <div>
             <h2 className="text-lg font-bold text-white tracking-tight">
               {requires2fa ? "Two-Factor Verification" : "Sign in to SecOps Console"}
@@ -190,7 +196,7 @@ export default function LoginPage() {
                 No administrator account has been provisioned yet. Create your primary Super-Admin account to take ownership of this deployment.
                 <Link
                   href={alternate}
-                  className="inline-flex items-center gap-1 font-semibold text-brand-400 hover:text-brand-300 mt-2 block"
+                  className="inline-flex min-h-11 items-center gap-1 font-semibold text-brand-400 hover:text-brand-300 mt-2"
                 >
                   Create Primary Super-Admin &rarr;
                 </Link>
@@ -201,7 +207,7 @@ export default function LoginPage() {
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-400"
+              className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-300"
             >
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
               <span>{error}</span>
@@ -212,7 +218,7 @@ export default function LoginPage() {
             {!requires2fa ? (
               <>
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2">
                     <label htmlFor="login-email" className="text-xs font-medium text-slate-300">
                       Work Email Address
                     </label>
@@ -222,20 +228,21 @@ export default function LoginPage() {
                         onClick={() => {
                           setEmail("");
                           setRememberedEmail(null);
+                          emailInputRef.current?.focus();
                           try {
                             localStorage.removeItem("veydris_last_email");
                           } catch {
                             // Ignore
                           }
                         }}
-                        className="text-[11px] text-slate-400 hover:text-white transition-colors"
+                        className="min-h-11 text-xs text-slate-400 hover:text-white transition-colors"
                       >
                         Switch account
                       </button>
                     )}
                   </div>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       ref={emailInputRef}
                       id="login-email"
@@ -246,24 +253,24 @@ export default function LoginPage() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="admin@yourcompany.com"
-                      className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                      className={authInputClassName}
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2">
                     <label htmlFor="login-password" className="text-xs font-medium text-slate-300">
                       Password
                     </label>
                     {(setupRequired || publicRegEnabled) && (
-                      <Link href={alternate} className="text-[11px] text-brand-400 hover:text-brand-300">
+                      <Link href={alternate} className="inline-flex min-h-11 items-center text-xs text-brand-300 hover:text-brand-200">
                         {setupRequired ? "First-time setup?" : "Create free workspace"}
                       </Link>
                     )}
                   </div>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       id="login-password"
                       name="password"
@@ -273,7 +280,7 @@ export default function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your account password"
-                      className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-navy-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                      className={authInputClassName}
                     />
                   </div>
                   {rememberedEmail && (
@@ -292,6 +299,8 @@ export default function LoginPage() {
                   <KeyRound className="w-4 h-4 text-brand-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     id="login-totp"
+                    autoComplete="one-time-code"
+                    aria-describedby="login-code-help"
                     type="text"
                     required
                     maxLength={12}
@@ -299,36 +308,36 @@ export default function LoginPage() {
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value)}
                     placeholder="123456 or ABCD-EFGH"
-                    className="w-full h-10 pl-9 pr-3 rounded-lg bg-navy-950 border border-brand-500/50 text-sm font-mono tracking-widest text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                    className={`${authInputClassName} font-mono tracking-widest`}
                   />
                 </div>
-                <p className="text-[11px] text-slate-400 pt-1">
+                <p id="login-code-help" className="text-xs text-slate-400 pt-1">
                   Lost your authenticator device? Enter any unused 8-character backup code issued during 2FA setup.
                 </p>
                 <button
                   type="button"
                   onClick={() => {
+                    returnToEmail.current = true;
                     setRequires2fa(false);
                     setTotpCode("");
                     setError(null);
                   }}
-                  className="text-[11px] font-medium text-brand-400 hover:text-brand-300 pt-1 inline-block"
+                  className="min-h-11 text-left text-xs font-medium text-brand-300 hover:text-brand-200"
                 >
                   &larr; Use a different account or re-enter password
                 </button>
               </div>
             )}
 
-            <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>
+            <AuthSubmitButton isLoading={isLoading}>
               {requires2fa ? "Verify & Enter Console" : "Sign In to Dashboard"}
-              <ArrowRight className="w-4 h-4 ml-2" />
-            </Button>
+            </AuthSubmitButton>
           </form>
 
           {setupRequired || publicRegEnabled ? (
             <p className="text-center text-xs text-slate-400 pt-2">
               {setupRequired ? "Need to claim initial ownership?" : "New to Veydris?"}{" "}
-              <Link href={alternate} className="text-brand-400 hover:text-brand-300 font-medium">
+              <Link href={alternate} className="inline-flex min-h-11 items-center font-medium text-brand-300 hover:text-brand-200">
                 {setupRequired ? "First-run setup" : "Create Free Workspace"}
               </Link>
             </p>
@@ -337,7 +346,7 @@ export default function LoginPage() {
               Invite-only workspace. Ask an Administrator for an account activation link.
             </p>
           )}
-          <p className="text-center text-[11px] text-slate-500 leading-relaxed">
+          <p className="text-center text-[11px] text-slate-400 leading-relaxed">
             Forgot your password? Ask an Admin for a 15-minute reset link in Settings &rarr; Access Control, or run{" "}
             <code className="text-slate-300 font-mono">veydris recover-admin</code> in your server shell.
           </p>
