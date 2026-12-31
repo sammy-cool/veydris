@@ -1,4 +1,4 @@
-name: Veydris Four-Pillars CI
+name: Veydris Five-Pillars CI
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Four-Pillars Quality Gate
+    name: Five-Pillars Quality Gate
     runs-on: ubuntu-latest
 
     steps:
@@ -29,6 +29,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Formatting check
+        run: npm run format:check
 
       - name: Dependency vulnerability audit
         run: npm run audit:dependencies
@@ -117,4 +120,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and test the local image
-        run: npm run regression:container
+        run: bash scripts/container-regression.sh

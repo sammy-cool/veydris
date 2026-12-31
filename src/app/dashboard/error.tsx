@@ -31,7 +31,7 @@ export default function DashboardError({ error, reset }: DashboardErrorProps) {
         <h2 className="text-xl font-bold text-white mb-2 tracking-tight">
           Dashboard View Interrupted
         </h2>
-        
+
         <p className="text-xs text-slate-400 mb-6 leading-relaxed">
           This view could not load. Retry the view or return to Overview. The outcome of any interrupted operation is unknown; check its recorded status before repeating it.
         </p>

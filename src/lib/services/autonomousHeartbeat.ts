@@ -1,6 +1,6 @@
 /**
  * Autonomous Self-Sovereign Keep-Alive Heartbeat Daemon
- * 
+ *
  * Runs entirely within the Veydris server process on Render.
  * Periodically issues an outbound HTTPS ping to its own public URL (RENDER_EXTERNAL_URL),
  * traversing Render's public ingress load balancer to reset the 15-minute inactivity counter
@@ -43,7 +43,7 @@ function stripTrailingSlashes(input: string): string {
  * Automatically checks Render-provided environment variables and manual overrides.
  */
 export function resolvePublicExternalUrl(): string | null {
-  const candidate = 
+  const candidate =
     process.env.RENDER_EXTERNAL_URL ||
     process.env.APP_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||

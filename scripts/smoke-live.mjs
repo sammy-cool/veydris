@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 // that the intended public revision or its discovery pages were deployed.
 const publicPages = [
   ["/", "Veydris"],
+  ["/review", "What do you need to check?"],
   ["/docs", "Veydris documentation"],
   ["/docs/self-hosting", "Self-host Veydris"],
   ["/docs/performance-evidence", "Launch readiness and performance evidence"],

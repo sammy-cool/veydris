@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { smokeLive } from "./smoke-live.mjs";
 
 const origin = "https://example.com";
-const pages = ["/", "/docs", "/docs/self-hosting", "/docs/performance-evidence", "/docs/security-scanning"];
+const pages = ["/", "/review", "/docs", "/docs/self-hosting", "/docs/performance-evidence", "/docs/security-scanning"];
 const sitemap = (paths = pages) => `<urlset>${paths.map((path) => `<url><loc>${new URL(path, origin).href}</loc></url>`).join("")}</urlset>`;
 const html = (title) => new Response(`<html><body><h1>${title}</h1></body></html>`, { headers: { "content-type": "text/html; charset=utf-8" } });
 function healthyResponse(url) {
   switch (url.pathname) {
     case "/": return html("Veydris");
+    case "/review": return html("What do you need to check?");
     case "/docs": return html("Veydris documentation");
     case "/docs/self-hosting": return html("Self-host Veydris");
     case "/docs/performance-evidence": return html("Launch readiness and performance evidence");
@@ -21,13 +22,13 @@ function healthyResponse(url) {
   }
 }
 
-test("all eight deployment smoke contracts pass", async () => {
+test("all deployment smoke contracts pass", async () => {
   const results = await smokeLive(origin, async (url, options) => {
     assert.equal(options.redirect, "manual");
     if (url.pathname === "/api/health") assert.equal(url.search, "?strict=true");
     return healthyResponse(url);
   });
-  assert.equal(results.length, 9);
+  assert.equal(results.length, 10);
   assert.ok(results.every((result) => result.passed));
 });
 
@@ -51,6 +52,7 @@ test("rejects invalid origins before issuing requests", async () => {
 test("rejects missing documentation, wrong response type and stale crawler metadata", async () => {
   const results = await smokeLive(origin, async (url) => {
     switch (url.pathname) {
+      case "/review":
       case "/docs": return new Response("Not found", { status: 404 });
       case "/docs/self-hosting": return html("Veydris homepage instead of guide");
       case "/docs/performance-evidence": return html("Old index");
@@ -60,11 +62,11 @@ test("rejects missing documentation, wrong response type and stale crawler metad
       default: return healthyResponse(url);
     }
   });
-  assert.deepEqual(results.filter((r) => !r.passed).map((r) => r.path), ["/docs", "/docs/self-hosting", "/docs/performance-evidence", "/docs/security-scanning", "/robots.txt", "/sitemap.xml"]);
+  assert.deepEqual(results.filter((r) => !r.passed).map((r) => r.path), ["/review", "/docs", "/docs/self-hosting", "/docs/performance-evidence", "/docs/security-scanning", "/robots.txt", "/sitemap.xml"]);
 });
 
 test("rejects foreign, duplicate or private sitemap entries and incomplete login redirect", async () => {
-  for (const paths of [[...pages.slice(0, 4), "https://other.example/docs/security-scanning"], [...pages, "/dashboard"], [...pages.slice(0, 4), "/docs"]]) {
+  for (const paths of [[...pages.slice(0, -1), "https://other.example/docs/security-scanning"], [...pages, "/dashboard"], [...pages.slice(0, -1), "/docs"]]) {
     const results = await smokeLive(origin, async (url) => {
       if (url.pathname === "/sitemap.xml") return new Response(sitemap(paths));
       if (url.pathname === "/dashboard") return new Response(null, { status: 307, headers: { location: "/login" } });

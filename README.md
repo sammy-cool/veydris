@@ -195,7 +195,7 @@ Verification writes to the normal `.next` directory. Run a fresh `npm run build`
 
 Use the npm verification scripts rather than invoking Vitest or Playwright directly. They replace inherited database settings, disable remote database and telemetry configuration, and use generated test secrets. Each stage removes only its own temporary database directory after its child process exits. An interrupted or forcibly terminated process can leave temporary files; inspect the OS temporary directory for `veydris-verify-*` folders only after confirming no verification process is active. This protects against accidental database selection, not arbitrary test code or all outbound network access. Native CLI smoke tests create and remove their own temporary databases.
 
-To run a stage separately, use `test:smoke`, `test:coverage`, `typecheck`, `lint`, `scan:self`, `build:verification` or `test:e2e`. Run `build:verification` before a standalone browser-test run. Playwright requires port 3100 to be free and starts its own server against the current build. CI also runs `npm audit` against the current advisory database; run that command locally when checking dependency changes.
+To run a stage separately, use `format:check`, `test:smoke`, `test:coverage`, `typecheck`, `lint`, `scan:self`, `build:verification` or `test:e2e`. Run `build:verification` before a standalone browser-test run. Playwright requires port 3100 to be free and starts its own server against the current build. CI also runs `npm audit` against the current advisory database; run that command locally when checking dependency changes.
 
 ### External integration availability
 
@@ -208,7 +208,7 @@ Application-level Sonar connection tests, configuration changes, synchronization
 
 Use Node 24, install with `npm ci`, and install Chromium with `npx playwright install chromium`. Container acceptance uses Bash and a running Docker daemon capable of building Linux amd64 images. A registry account is unnecessary.
 
-- `npm run verify:complete` runs dependency, smoke, SQLite restore, strict coverage, type, lint, self-scan, build, browser and container checks. Independent checks continue after a failure. Browser tests require a fresh successful build.
+- `npm run verify:complete` runs dependency, smoke, SQLite restore, strict coverage, formatting, type, lint, self-scan, build, browser and container checks. Independent checks continue after a failure. Browser tests require a fresh successful build.
 - `npm run verify:complete -- --live` additionally checks the public deployment. Set `RENDER_APP_URL` to your own HTTPS origin or use the default Veydris deployment. Live checks do not establish which revision was deployed.
 - Open the printed `coverage/verification-*/results.json` path. Each run gets a fresh directory. A failed or blocked stage keeps the exit code nonzero. The file lists remaining coverage counts by source, sorted by missing lines and branches.
 - The Four-Pillars workflow can also run manually. Failed Windows smoke logs are retained for seven days. The container job builds a disposable image and checks startup and restart locally on its runner.

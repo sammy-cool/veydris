@@ -121,7 +121,7 @@ describe("Phase 1: Comprehensive Engine Audit & 100% Boundary Verification", () 
       // Create a test API key in SQLite
       const rawToken = "vyd_live_audit_test_key_123456789";
       const keyHash = (await import("node:crypto")).createHash("sha256").update(rawToken).digest("hex");
-      
+
       const createdKey = await prisma.apiKey.create({
         data: {
           name: "Audit Test Key",

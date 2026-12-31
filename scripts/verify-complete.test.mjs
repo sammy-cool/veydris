@@ -34,3 +34,9 @@ test("missing, inconsistent, malformed and nonzero coverage gaps block a false g
   assert.equal(check().passed, true);
   assert.equal(check().checks.some(item => item.stage === "smoke:live"), false);
 });
+
+test("formatting failures fail the complete report", () => {
+  const result = check(["format:check"]);
+  assert.equal(result.checks.find(item => item.stage === "format:check").status, "failed");
+  assert.equal(result.passed, false);
+});

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const strict = "test:coverage:release";
 const stages = ["doctor", "audit:dependencies", "test:smoke", "test:recovery", strict,
-  "typecheck", "lint", "scan:self", "build:verification", "test:e2e", "regression:container"];
+  "format:check", "typecheck", "lint", "scan:self", "build:verification", "test:e2e", "regression:container"];
 const metrics = ["lines", "branches", "functions", "statements"];
 
 export function rankCoverage(summary, base = root) {

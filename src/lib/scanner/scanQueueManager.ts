@@ -1,6 +1,6 @@
 /**
  * In-Process Scan Concurrency & Memory Protection Queue Manager
- * 
+ *
  * Enforces a strict semaphore (default MAX_CONCURRENT = 2) on active scans
  * to limit simultaneous scan work in memory-constrained deployments.
  * This is process-local and does not guarantee a fixed memory ceiling.

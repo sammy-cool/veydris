@@ -1,6 +1,6 @@
 /**
  * Server Lifecycle & Infrastructure Resilience Manager
- * 
+ *
  * Handles:
  * 1. Startup reconciliation: Recovers orphaned RUNNING and QUEUED scan jobs
  *    due to container restarts, auto-deploys, or cold shutdowns.
