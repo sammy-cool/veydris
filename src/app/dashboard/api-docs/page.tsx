@@ -70,6 +70,14 @@ function buildExampleBody(op: OpenApiOperation): string | undefined {
   return JSON.stringify(sample, null, 2);
 }
 
+function exampleCredentials(routePath: string, op: OpenApiOperation) {
+  if (op.security?.length && op.security.every(scheme => "cookieAuth" in scheme)) {
+    return " --cookie session-cookies.txt";
+  }
+  const isPublic = PERIMETER_CONSTANTS.PUBLIC_API_PREFIXES.some(prefix => routePath === prefix);
+  return isPublic ? "" : ' -H "Authorization: Bearer <API_KEY>"';
+}
+
 function parseOpenApiPaths(
   paths: Record<string, Record<string, OpenApiOperation>>
 ): ApiEndpointItem[] {
@@ -84,11 +92,7 @@ function parseOpenApiPaths(
       const op = methods[methodKey];
       const params = op.parameters?.map((p) => `?${p.name} (${p.description || p.in})`).join(" | ");
       const requestBody = buildExampleBody(op);
-      const isPublic = PERIMETER_CONSTANTS.PUBLIC_API_PREFIXES.some((prefix) => routePath === prefix);
-      let authHeader = isPublic ? "" : ` -H "Authorization: Bearer <API_KEY>"`;
-      if (op.security?.length && op.security.every(scheme => "cookieAuth" in scheme)) {
-        authHeader = " --cookie session-cookies.txt";
-      }
+      const authHeader = exampleCredentials(routePath, op);
       const bodyPart = requestBody ? ` -H "Content-Type: application/json" -d '${requestBody.replace(/\n\s*/g, " ")}'` : "";
 
       items.push({
