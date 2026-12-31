@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { observeNavigation } from "./fixtures/observe-navigation";
+import { BATCH_PRESET_FILES, CODE_PRESETS } from "@/lib/practiceCode";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CodeAnalysisPage from "@/app/dashboard/code-analysis/page";
@@ -187,7 +189,7 @@ describe("submitting source and reading analysis evidence", () => {
     await act(async () => pending.resolve(result()));
     expect(screen.queryByText(new RegExp(digest))).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect((screen.getByLabelText("File Name") as HTMLInputElement).value).toBe("Dockerfile");
+    expect((screen.getByLabelText("File Name") as HTMLInputElement).value).toBe("");
   });
 
   it("submits only the remaining batch files and hides batch reports after the project inputs change", async () => {
@@ -201,6 +203,7 @@ describe("submitting source and reading analysis evidence", () => {
     render(<CodeAnalysisPage />);
     await screen.findByRole("option", { name: service.name });
     chooseTab(/Multi-File Project/);
+    fireEvent.click(screen.getByRole("button", { name: "Load sample project" }));
     change("Project / Repository Name", "Currency project");
     change(/Attach Monitored Target/, service.id);
     fireEvent.click(screen.getAllByRole("button", { name: /^Remove file/ })[2]);
@@ -434,6 +437,7 @@ it("retains a batch draft after a server refusal and exports only a confirmed ba
   const { create, downloads } = captureDownloads();
   render(<CodeAnalysisPage />);
   chooseTab(/Multi-File Project/);
+  fireEvent.click(screen.getByRole("button", { name: "Load sample project" }));
   change("Project / Repository Name", projectName);
   fireEvent.click(screen.getByRole("button", { name: "Add File" }));
   change("Batch file 4 path", file.path);
@@ -452,6 +456,9 @@ it("retains a batch draft after a server refusal and exports only a confirmed ba
   const output = JSON.parse(await create.mock.calls[0][0].text());
   expect(downloads).toEqual(["veydris_batch_project.sarif"]);
   expect(output.runs).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Export Sonar JSON" }));
+  expect(downloads[1]).toBe("veydris_batch_project-sonar-issues.json");
+  expect(JSON.parse(await create.mock.calls[1][0].text())).toHaveProperty("issues");
   expect(api.writes().map(({ body }) => body)).toEqual(Array.from({ length: 2 }, () => ({ files: [file], projectName })));
 });
 
@@ -571,6 +578,7 @@ it("keeps batch inputs available when a disconnected response leaves the write o
   });
   render(<CodeAnalysisPage />);
   chooseTab(/Multi-File Project/);
+  fireEvent.click(screen.getByRole("button", { name: "Load sample project" }));
   change("Project / Repository Name", "Offline review fixture");
   fireEvent.click(screen.getByRole("button", { name: "Run Batch Project SAST" }));
   expect(await screen.findByText("Batch analysis interrupted. A record may have been saved; refresh history before retrying.")).toBeTruthy();
@@ -606,10 +614,11 @@ it("resets a batch draft back to the documented fixture without submitting analy
   render(<CodeAnalysisPage />);
   await screen.findByRole("option", { name: service.name });
   chooseTab(/Multi-File Project/);
+  fireEvent.click(screen.getByRole("button", { name: "Load sample project" }));
   const path = screen.getByLabelText<HTMLInputElement>("Batch file 1 path");
   const initial = path.value;
   change("Batch file 1 path", "custom/saved-path.ts");
-  fireEvent.click(screen.getByRole("button", { name: "Reset Microservices Preset" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load sample project" }));
   expect(screen.getByLabelText<HTMLInputElement>("Batch file 1 path").value).toBe(initial);
   expect(screen.queryByDisplayValue("custom/saved-path.ts")).toBeNull();
   expect(api.writes()).toEqual([]);
@@ -649,4 +658,99 @@ it("keeps the editor usable when the target response has an unrelated shape", as
   expect(screen.getByLabelText<HTMLTextAreaElement>("Source code to analyze").value).toBe(source);
   expect(screen.queryByRole("option", { name: service.name })).toBeNull();
   expect(api.writes()).toEqual([]);
+});
+
+it("dismisses the history deletion confirmation by keyboard without issuing a mutation", async () => {
+  const api = analysisRequests((url, init) => {
+    if (url.pathname === "/api/code-analysis" && !init.method) return history(null, [persisted]);
+  });
+  render(<CodeAnalysisPage />);
+  chooseTab(/Recent history/);
+  fireEvent.click(await screen.findByRole("button", { name: "Clear All Audits" }));
+  const dialog = screen.getByRole("dialog", { name: "Clear All Code Analysis Audits" });
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Inspect" })).toBeTruthy();
+  expect(api.writes()).toEqual([]);
+});
+
+it("starts with empty source and project inputs and requires an explicit sample choice", async () => {
+  const api = analysisRequests();
+  render(<CodeAnalysisPage />);
+  await screen.findByRole("option", { name: service.name });
+  const editor = screen.getByLabelText<HTMLTextAreaElement>("Source code to analyze");
+  expect(editor.value).toBe("");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run SAST & Quality Gate" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Sample 1" }));
+  expect(editor.value).not.toBe("");
+  chooseTab(/Multi-File Project/);
+  expect(screen.queryByLabelText("Batch file 1 path")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add File" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run Batch Project SAST" }).disabled).toBe(true);
+  expect(api.writes()).toEqual([]);
+});
+
+it("keeps preview reports readable while disabling single and batch evidence downloads", async () => {
+  analysisRequests((url, init) => {
+    if (init.method !== "POST") return;
+    const scope = { workspaceId: session.workspaceId, targetId: null };
+    if (url.pathname === "/api/code-analysis/batch") {
+      return Response.json({ scope, previewOnly: true, report: BatchCodeQualityAnalyzer.analyzeProject(BATCH_PRESET_FILES, "Practice") });
+    }
+    if (url.pathname === "/api/code-analysis") {
+      const preset = CODE_PRESETS[1];
+      return Response.json({ scope, previewOnly: true, report: CodeQualityAnalyzer.analyzeCode(preset.code, preset.fileName, preset.language) });
+    }
+  });
+  render(<CodeAnalysisPage />);
+  await screen.findByRole("option", { name: service.name });
+  fireEvent.click(screen.getByRole("button", { name: "Sample 2" }));
+  fireEvent.click(screen.getByRole("button", { name: "Run SAST & Quality Gate" }));
+  expect(await screen.findByText(/This result was not saved/)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "SARIF" }).disabled).toBe(true);
+  chooseTab(/Multi-File Project/);
+  fireEvent.click(screen.getByRole("button", { name: "Load sample project" }));
+  change("Project / Repository Name", "Practice");
+  fireEvent.click(screen.getByRole("button", { name: "Run Batch Project SAST" }));
+  expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Export Project SARIF" })).disabled).toBe(true);
+});
+
+it("redirects an expired target inventory without writing an analysis", async () => {
+  const assign = observeNavigation();
+  const api = analysisRequests(url => url.pathname === "/api/targets" ? new Response(null, { status: 401 }) : undefined);
+  render(<CodeAnalysisPage />);
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/login"));
+  expect(api.writes()).toEqual([]);
+});
+
+it("keeps gutter position, severity filters and disclosure state aligned with the supplied report", async () => {
+  const issues = ["BLOCKER", "CRITICAL", "MAJOR", "INFO"].map((severity, i) => ({
+    ...issue, severity, id: String(i), title: "Currency review " + i, line: i % 3 + 1,
+  }));
+  analysisRequests((url, init) => {
+    if (url.pathname !== "/api/code-analysis" || init.method !== "POST") return;
+    const base = CodeQualityAnalyzer.analyzeCode(source, filename, "typescript");
+    return Response.json({ scope: { workspaceId: session.workspaceId, targetId: service.id },
+      report: { ...base, issues, ratings: { security: "B", reliability: "C", maintainability: "D", hotspots: "E" },
+        counts: { ...base.counts, codeSmells: issues.length, totalIssues: issues.length } } });
+  });
+  render(<CodeAnalysisPage />);
+  await fillAnalysis();
+  const editor = screen.getByLabelText("Source code to analyze");
+  fireEvent.scroll(editor, { target: { scrollTop: 72 } });
+  expect(editor.previousElementSibling?.scrollTop).toBe(72);
+  fireEvent.click(screen.getByRole("button", { name: "Run SAST & Quality Gate" }));
+  await screen.findByText(issues[0].title);
+  for (const grade of ["B", "C", "D", "E"]) expect(screen.getByText(grade)).toBeTruthy();
+  for (const item of issues) {
+    const toggle = screen.getByText(item.title).closest("button")!;
+    expect(toggle.textContent).toContain(item.severity);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  }
+  change("Filter issues by severity", "MAJOR");
+  expect(screen.getByText(issues[2].title)).toBeTruthy();
+  expect(screen.queryByText(issues[0].title)).toBeNull();
 });

@@ -1,3 +1,4 @@
+import { isPracticeManifest } from "@/lib/practiceManifest";
 import { MANIFEST_JSON_BYTES } from "@/lib/api/boundedJson";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -80,6 +81,13 @@ export async function POST(req: Request) {
       }
     }
 
+    if (isPracticeManifest(parsed.data)) {
+      if (parsed.data.promoteToBacklog) return apiError("Practice results cannot be recorded", 400);
+      const preview = await auditSupplyChain({ ...parsed.data, liveOsvLookup: false });
+      return NextResponse.json({ success: true, ...preview, previewOnly: true }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     const result = await auditSupplyChain(parsed.data);
 
     let promotion: { promotedCount: number; skippedCount: number } | undefined;

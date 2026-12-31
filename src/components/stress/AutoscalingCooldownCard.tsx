@@ -52,12 +52,12 @@ export function AutoscalingCooldownCard({ metrics }: AutoscalingCooldownCardProp
       <CardContent className="p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 rounded-lg bg-navy-950 border border-navy-800">
           <div>
-            <span className="text-[11px] text-slate-400">Recovery Time (MTTR)</span>
+            <span className="text-[11px] text-slate-400">Estimated recovery time</span>
             <div className="text-2xl font-bold font-mono text-white mt-0.5">
               {metrics.mttrSeconds}s
             </div>
             <span className="text-[10px] text-slate-500">
-              {metrics.mttrSeconds <= 3 ? "Instant elastic recovery" : "Cooldown delay observed"}
+              {metrics.mttrSeconds <= 3 ? "Short estimated recovery" : "Possible cooldown delay"}
             </span>
           </div>
 
@@ -82,22 +82,22 @@ export function AutoscalingCooldownCard({ metrics }: AutoscalingCooldownCardProp
           </div>
 
           <div>
-            <span className="text-[11px] text-slate-400">Connection Leak Audit</span>
+            <span className="text-[11px] text-slate-400">Recovery signal</span>
             <div className="mt-1 flex items-center gap-1.5">
               {metrics.connectionLeakDetected ? (
                 <>
                   <AlertTriangle className="w-4 h-4 text-rose-400" />
-                  <span className="text-xs font-bold text-rose-400">LEAK DETECTED</span>
+                  <span className="text-xs font-bold text-rose-400">CHECK RESOURCE USAGE</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span className="text-xs font-bold text-emerald-400">ZERO LEAKS</span>
+                  <span className="text-xs font-bold text-emerald-400">NO LEAK SIGNAL</span>
                 </>
               )}
             </div>
             <span className="text-[10px] text-slate-500">
-              {metrics.connectionLeakDetected ? "File descriptors held open" : "All TCP sockets reclaimed"}
+              {metrics.connectionLeakDetected ? "Review connection metrics" : "Socket state was not measured"}
             </span>
           </div>
         </div>
@@ -107,14 +107,14 @@ export function AutoscalingCooldownCard({ metrics }: AutoscalingCooldownCardProp
           <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <div className="text-[11px] leading-relaxed">
-              <strong className="text-white">Resource Exhaustion Warning:</strong> Post-burst latency remained elevated ({metrics.postBurstRecoveryLatencyMs}ms vs {metrics.preBurstBaselineLatencyMs}ms baseline) after worker drain. Ensure database connection pool timeouts and HTTP keep-alive timeouts are properly configured.
+              <strong className="text-white">Possible resource pressure.</strong> Post-burst latency remained elevated ({metrics.postBurstRecoveryLatencyMs}ms vs {metrics.preBurstBaselineLatencyMs}ms baseline) after worker drain. Ensure database connection pool timeouts and HTTP keep-alive timeouts are properly configured.
             </div>
           </div>
         ) : (
           <div className="p-3 rounded-lg bg-navy-950/70 border border-navy-800 text-xs text-slate-300 flex items-start gap-2.5">
             <Cpu className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <div className="text-[11px] leading-relaxed">
-              <strong className="text-white">Elastic Scaling Verdict:</strong> Application {isRecovered ? "seamlessly shed peak load" : "gradually shed peak load"} from {metrics.peakRps} RPS down to {metrics.cooldownRps} RPS within {metrics.mttrSeconds}s, verifying clean worker reclamation and healthy OS file-descriptor management.
+              <strong className="text-white">Recovery estimate</strong> Application {isRecovered ? "seamlessly shed peak load" : "gradually shed peak load"} from {metrics.peakRps} RPS down to {metrics.cooldownRps} RPS within {metrics.mttrSeconds}s, based on the supplied timeline. Confirm resource recovery using host metrics.
             </div>
           </div>
         )}

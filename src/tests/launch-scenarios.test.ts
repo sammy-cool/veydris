@@ -46,6 +46,19 @@ describe("Multi-scenario launch assessment", () => {
     expect(result.failed).toBe(1);
     expect(result.incomplete).toBe(1);
   });
+  it("requires application-check evidence in previously exported summaries", () => {
+    const observations = evidence();
+    const legacy = summary(14, 60, 3600);
+    delete legacy.observation.businessChecks;
+    observations.peak.summary = legacy;
+    const result = evaluateScenarioAssessment(plan, scope, observations);
+    expect(result.verdict).toBe("INCOMPLETE");
+    expect(result.met).toBe(4);
+    expect(result.scenarios.find((row) => row.scenario === "peak")?.result?.checks).toContainEqual(
+      expect.objectContaining({ name: "Reported application checks", passed: null }),
+    );
+  });
+
   it("blocks invalid plans, burst targets and endurance windows", () => {
     const observations = evidence();
     observations.burst.minimumRps = 60;

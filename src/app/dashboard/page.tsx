@@ -96,6 +96,7 @@ function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: Cur
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   // New Scan Modal State
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
@@ -125,6 +126,7 @@ function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: Cur
       const outcome = await loadStatsAndTargets(activeScope, controller.signal);
       if (!isCurrentDashboardRequest(controller.signal, activeScope, scopeTargetRef.current)) return;
       if (outcome.unauthorized) {
+        setSessionExpired(true);
         window.location.assign("/login");
         return;
       }
@@ -277,6 +279,14 @@ function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: Cur
     }
   };
 
+  if (sessionExpired) {
+    return (
+      <p role="alert" className="p-6 text-slate-200">
+        Your session expired. <a className="underline" href="/login">Sign in again</a> to view workspace records.
+      </p>
+    );
+  }
+
   const pieData = stats
     ? [
         { name: "Critical", value: stats.severityBreakdown.critical, color: "#ef4444" },
@@ -296,7 +306,7 @@ function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: Cur
 
   return (
     <div className="flex flex-col min-h-screen">
-      <TopHeader
+      <TopHeader workflow="overview"
         title="Security Operations Overview"
         description="Review registered assets, recorded findings and local engineering evidence"
         glossaryKey="devsecops"
@@ -375,36 +385,27 @@ function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: Cur
         </div>
 
         <p role="status" className="text-xs text-slate-400">{loading ? "Loading selected scope…" : "Finding summaries reflect up to 5,000 stored records, not complete assessment coverage."}</p>
-        {/* Multi-Tenant Quickstart Onboarding Card */}
+        <section className="rounded-xl border border-brand-500/30 bg-navy-900 p-5 space-y-3">
+          <h2 className="text-xl font-semibold text-white">What are you working on?</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {[
+              ["/dashboard/review", "Check my release", "Test a local page, compare two builds and record what worked."],
+              ["/dashboard/code-analysis", "Review my code", "Inspect a changed file and check the flagged lines."],
+              ["/dashboard/supply-chain", "Check my packages", "Review the versions your app depends on."],
+              ["/dashboard/reports", "Review saved findings", "Check the app, scope and date before sharing evidence."],
+            ].map(([href, label, description]) => <Link key={href} href={href} className="rounded-lg border border-navy-700 p-4 hover:border-brand-400 focus-visible:ring-2">
+              <strong className="block text-brand-300">{label}</strong>
+              <span className="text-sm text-slate-300">{description}</span>
+            </Link>)}
+          </div>
+        </section>
         {targetsLoaded && targets.length === 0 && !dashboardError && (
-          <Card className="border border-brand-500/30 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 sm:p-8 rounded-2xl shadow-xl">
-            <div className="space-y-5">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 max-w-2xl">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="INFO">Isolated Workspace Ready</Badge>
-                    <span className="text-[11px] text-slate-400">
-                      {sessionUser.workspaceName || "Your Workspace"} &bull; {sessionUser.plan || "FREE"} Plan
-                    </span>
-                  </div>
-                  <h3 className="text-xl font-bold text-white tracking-tight">
-                    Explore a Sample Security Scan
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                    Register an application URL and explore sample findings. No target network assessment is performed.
-                  </p>
-                </div>
-                {canOperate && (
-                  <Link
-                    href="/dashboard/targets"
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-navy-700 bg-navy-900 text-slate-200 hover:text-white hover:bg-navy-800 transition-colors shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-brand-400" />
-                    <span>Manage Targets</span>
-                  </Link>
-                )}
-              </div>
-
+          <div className="space-y-3">
+            {canOperate && <Link className="inline-flex items-center gap-2 text-sm text-brand-300" href="/dashboard/targets"><Plus className="h-4 w-4" />Manage Targets</Link>}
+            <details className="rounded-lg border border-navy-700 p-4">
+              <summary className="cursor-pointer text-sm text-slate-300">Optional practice with sample findings</summary>
+              <h3 className="my-3 font-semibold text-white">Explore a Sample Security Scan</h3>
+              <p className="mb-3 text-sm text-slate-300">This exercise does not test your website.</p>
               {canOperate ? (
                 <form onSubmit={handleQuickInstantScan} className="space-y-2">
                   <div className="flex flex-col sm:flex-row gap-2.5">
@@ -439,8 +440,8 @@ function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: Cur
                   Read-only AUDITOR access: ask your Workspace ADMIN or OPERATOR to add targets.
                 </span>
               )}
-            </div>
-          </Card>
+            </details>
+          </div>
         )}
 
         {/* Real-Time SOC Threat Level Banner (DEFCON Posture) */}

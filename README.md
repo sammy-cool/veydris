@@ -10,6 +10,8 @@
 
 [Live instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [Performance evidence](https://veydris.onrender.com/docs/performance-evidence) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
+[Run a free release review](https://veydris.onrender.com/review) to compare local HTTP timings, record a browser outcome and share the evidence in a pull request. See the [checkout walkthrough](https://veydris.onrender.com/docs/performance-evidence) for an example.
+
 Only scan systems you own or have explicit permission to test. Findings and compliance mappings are review aids, not guarantees of security or certification. The hosted instance is not a substitute for an isolated test environment.
 
 ---
@@ -163,7 +165,7 @@ Use the [Render Blueprint](render.yaml) or configure a web service manually. Rev
 - Start: `npm run start`
 - Health check: `/api/health`; use `/api/health?strict=true` to require database readiness. Engine labels are configured availability, not engine test results.
 - Tagged container releases require isolated boot/restart acceptance of the exact image before publishing. See [container acceptance](docs/CONTAINER-ACCEPTANCE.md).
-- After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks the homepage, all three public documentation pages, strict database readiness, the expected sitemap entries and robots directives, and the unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
+- After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks the homepage, all four public documentation pages, strict database readiness, the expected sitemap entries and robots directives, and the unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
 - Configure `SESSION_SECRET`, a separate `ENCRYPTION_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` and `VEYDRIS_REQUIRE_REMOTE_DB=true` in the hosting environment. Generate independent secrets with `openssl rand -hex 32`.
 - Set `ALLOW_PUBLIC_REGISTRATION=false` for invite-only deployment; enable public registration only after reviewing isolation and abuse controls.
 - Set `NEXT_PUBLIC_APP_URL` to your public origin. Browser telemetry is off by default. To opt in, configure `NEXT_PUBLIC_SENTINEL_ENABLED=true`, your approved HTTPS SDK URL, project ID and browser-public ingest key before building; rebuild after changes. See `.env.example`.
@@ -202,6 +204,17 @@ Application-level Sonar connection tests, configuration changes, synchronization
 ### Coverage and SonarQube
 
 - `npm run test:coverage` reports Vitest coverage for application source under `src/`, including pages, components and untested files. Playwright browser coverage and executable scripts outside `src/` are not measured by this report.
+### Collect every verification result
+
+Use Node 24, install with `npm ci`, and install Chromium with `npx playwright install chromium`. Container acceptance uses Bash and a running Docker daemon capable of building Linux amd64 images. A registry account is unnecessary.
+
+- `npm run verify:complete` runs dependency, smoke, SQLite restore, strict coverage, type, lint, self-scan, build, browser and container checks. Independent checks continue after a failure. Browser tests require a fresh successful build.
+- `npm run verify:complete -- --live` additionally checks the public deployment. Set `RENDER_APP_URL` to your own HTTPS origin or use the default Veydris deployment. Live checks do not establish which revision was deployed.
+- Open the printed `coverage/verification-*/results.json` path. Each run gets a fresh directory. A failed or blocked stage keeps the exit code nonzero. The file lists remaining coverage counts by source, sorted by missing lines and branches.
+- The Four-Pillars workflow can also run manually. Failed Windows smoke logs are retained for seven days. The container job builds a disposable image and checks startup and restart locally on its runner.
+
+### Existing release checks
+
 - `npm run verify:release` runs the entire local verification sequence followed by strict release coverage. A successful `verify:all` alone does not establish strict coverage.
 - `npm run test:coverage:release` requires 100% lines, statements, branches and functions in that scope. The tagged GitHub Release workflow blocks publication if this check fails. Ordinary CI reports coverage without claiming the target has been reached.
 - To enable SonarQube Server analysis on main-branch pushes, create project `veydris-core` on a reachable server, set repository variable `SONAR_HOST_URL` and repository secret `SONAR_TOKEN`. Configure the server quality profile and quality gate. Analysis waits for the gate result; without the URL it is skipped. SonarJS lint is not a substitute for server analysis.

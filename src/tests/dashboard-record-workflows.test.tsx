@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { observeNavigation } from "./fixtures/observe-navigation";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "@/app/dashboard/reports/page";
@@ -455,6 +456,50 @@ describe("recorded findings", () => {
     expect(browserFetch.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
   });
 
+  it("refreshes records after an uncertain deletion and keeps the surviving finding available", async () => {
+    let reads = 0;
+    mockRequests((url, init) => {
+      if (url.pathname === "/api/targets") return Response.json([]);
+      if (url.pathname !== "/api/vulnerabilities") return;
+      if (init.method === "DELETE") return new Response(null, { status: 502 });
+      reads += 1;
+      return findings([finding]);
+    });
+    render(<VulnerabilitiesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: finding.title })).getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Finding" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Deletion outcome not confirmed");
+    expect(await screen.findByText(finding.title)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(reads).toBe(2);
+    expect(browserFetch.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("combines target and status filters after returning to the first page", async () => {
+    window.history.replaceState(null, "", "/dashboard/vulnerabilities?page=2");
+    mockRequests((url) => {
+      if (url.pathname === "/api/targets") return Response.json([{ id: target.id, name: target.name }]);
+      if (url.pathname !== "/api/vulnerabilities") return;
+      const status = url.searchParams.get("status") === "RESOLVED" ? "RESOLVED" : "OPEN";
+      const page = Number(url.searchParams.get("page"));
+      return Response.json({ items: [{ ...finding, status }], page, limit: 50, total: 51, totalPages: 2 });
+    });
+    const view = render(<VulnerabilitiesPage />);
+    await screen.findByText(/1 records on page 2/);
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    view.rerender(<VulnerabilitiesPage />);
+    await screen.findByText(/1 records on page 1/);
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter by monitored target" }), { target: { value: target.id } });
+    view.rerender(<VulnerabilitiesPage />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter by vulnerability status" }), { target: { value: "RESOLVED" } });
+    view.rerender(<VulnerabilitiesPage />);
+    expect(await screen.findByRole("cell", { name: "RESOLVED" })).toBeTruthy();
+    const [request] = browserFetch.mock.calls.at(-1)!;
+    const params = new URL(request, window.location.origin).searchParams;
+    expect(Object.fromEntries(params)).toMatchObject({ targetId: target.id, status: "RESOLVED", page: "1" });
+  });
+
   it("opens remediation for a finding without opening its review drawer", async () => {
     mockRequests((url) => {
       if (url.pathname === "/api/targets") return Response.json([]);
@@ -500,4 +545,34 @@ describe("recorded findings", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next page" }).disabled).toBe(true);
   });
 
+});
+
+it("retries a missing report inventory and pages choices without changing the committed scope", async () => {
+  let available = false;
+  const next = { ...target, id: "next", name: "Other service" };
+  mockRequests(url => {
+    if (url.pathname === "/api/reports") return reportResponse({ workspaceId: "workspace-a", targetId: null });
+    if (url.pathname === "/api/targets") {
+      if (!available) return Promise.reject(new Error("Offline"));
+      return url.searchParams.get("page") === "2" ? inventory([next], 2, 51) : inventory([target], 1, 51);
+    }
+  });
+  render(<ReportsPage />);
+  const retry = await screen.findByRole("button", { name: "Retry inventory" });
+  available = true;
+  fireEvent.click(retry);
+  await screen.findByRole("option", { name: /Staging service/ });
+  fireEvent.click(screen.getByRole("button", { name: "Next targets" }));
+  await screen.findByRole("option", { name: /Other service/ });
+  expect(screen.getByLabelText<HTMLSelectElement>("Report target scope").value).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "Previous targets" }));
+  await screen.findByRole("option", { name: /Staging service/ });
+  expect(screen.queryByText(/Target inventory unavailable/)).toBeNull();
+});
+it("redirects an expired findings read without offering an export", async () => {
+  const assign = observeNavigation();
+  mockRequests(url => url.pathname === "/api/targets" ? Response.json([target]) : new Response(null, { status: 401 }));
+  render(<VulnerabilitiesPage />);
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/login"));
+  expect(browserFetch.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
 });

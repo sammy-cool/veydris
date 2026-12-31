@@ -1,6 +1,7 @@
 name: Veydris Four-Pillars CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -65,6 +66,7 @@ jobs:
       - name: Pillar 4 - Production Build Gate
         run: npm run build:verification
 
+      - run: npm run test:recovery
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
@@ -89,5 +91,30 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run test:smoke
+      - name: Windows smoke tests with failure evidence
+        shell: pwsh
+        run: |
+          npm run test:smoke 2>&1 | Tee-Object -FilePath windows-smoke.log
+          exit $LASTEXITCODE
+      - name: Preserve Windows smoke failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke
+          path: windows-smoke.log
+          retention-days: 7
+          if-no-files-found: warn
       - run: npm test -- src/tests/prisma-migration.test.ts src/tests/db-and-repositories-deep.test.ts src/tests/turso-adapter.test.ts
+
+  container-regression:
+    name: Disposable Docker boot and restart
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test the local image
+        run: npm run regression:container

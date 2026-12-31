@@ -7,6 +7,7 @@ const publicPages = [
   { path: "/docs/self-hosting", title: /Self-host Veydris/i },
   { path: "/docs/security-scanning", title: /DAST, SAST & SBOM scanning guide/i },
   { path: "/docs/performance-evidence", title: /Launch readiness & performance evidence/i },
+  { path: "/review", title: /Free Release Review/i },
 ];
 
 test("published sitemap and rendered pages agree on canonical public URLs", async ({ page, request }) => {

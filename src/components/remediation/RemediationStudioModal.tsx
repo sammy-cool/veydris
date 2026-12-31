@@ -125,7 +125,7 @@ export function RemediationStudioModal({
 
   const [copiedPatch, setCopiedPatch] = useState(false);
   const [studioTab, setStudioTab] = useState<"code" | "waf">("code");
-  const [wafPlatform, setWafPlatform] = useState<"nginx" | "modsecurity" | "cloudflare">("nginx");
+  const [wafPlatform, setWafPlatform] = useState<WafPlatform>("nginx");
   const [wafBundle, setWafBundle] = useState<{
     ruleCategory: string;
     ruleId: number;
@@ -135,7 +135,8 @@ export function RemediationStudioModal({
   } | null>(null);
   const [wafError, setWafError] = useState<string | null>(null);
   const [isLoadingWaf, setIsLoadingWaf] = useState(false);
-  const [copiedWaf, setCopiedWaf] = useState(false);
+  const [copiedWafPlatform, setCopiedWafPlatform] = useState<WafPlatform | null>(null);
+  const wafCopyAttempt = useRef(0);
   const operationGeneration = useRef(0);
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wafTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -159,7 +160,7 @@ export function RemediationStudioModal({
     setStudioTab("code");
     setWafPlatform("nginx");
     setCopiedPatch(false);
-    setCopiedWaf(false);
+    setCopiedWafPlatform(null);
     if (!isOpen) setGithubToken("");
 
     return () => {
@@ -352,15 +353,16 @@ export function RemediationStudioModal({
               isLoadingWaf={isLoadingWaf}
               wafError={wafError}
               canOperate={canOperate}
-              copiedWaf={copiedWaf}
+              copiedWaf={copiedWafPlatform === wafPlatform}
               onCopyWaf={async () => {
                 if (!wafBundle) return;
                 const generation = operationGeneration.current;
+                const copyAttempt = ++wafCopyAttempt.current;
                 const ok = await copyTextToClipboard(wafBundle[wafPlatform]);
-                if (!ok || generation !== operationGeneration.current) return;
-                setCopiedWaf(true);
+                if (!ok || generation !== operationGeneration.current || copyAttempt !== wafCopyAttempt.current) return;
+                setCopiedWafPlatform(wafPlatform);
                 if (wafTimerRef.current) clearTimeout(wafTimerRef.current);
-                wafTimerRef.current = setTimeout(() => setCopiedWaf(false), 2000);
+                wafTimerRef.current = setTimeout(() => setCopiedWafPlatform(null), 2000);
               }}
             />
           ) : (

@@ -345,7 +345,7 @@ function ScansWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUserSess
 
   return (
     <div className="flex flex-col min-h-screen">
-      <TopHeader
+      <TopHeader workflow="scans"
         title="Security Scan Orchestrator"
         description="Recorded scan history and sample simulation progress"
         glossaryKey="dast"
@@ -567,7 +567,7 @@ function ScansWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUserSess
           setModalError(null);
         }}
         title="Run security simulation"
-        description="Choose target and profile parameters to execute the scan suite."
+        description="Choose a target label and sample profile to preview the workflow."
       >
         <form onSubmit={handleLaunchScan} className="space-y-4">
           {modalError && (

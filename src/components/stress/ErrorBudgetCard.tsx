@@ -46,10 +46,10 @@ export function ErrorBudgetCard({ errorBudget }: ErrorBudgetCardProps) {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Flame className="w-4 h-4 text-orange-400" />
-            <CardTitle>Google SRE Error Budget Burn &amp; Financial Risk</CardTitle>
+            <CardTitle>Error budget estimate</CardTitle>
           </div>
           <p className="text-xs text-slate-400">
-            Real-time consumption velocity of 30-day error budget against {errorBudget.targetSla}% SLA
+            Projected 30-day budget at the supplied error rate and {errorBudget.targetSla}% SLA
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -83,11 +83,11 @@ export function ErrorBudgetCard({ errorBudget }: ErrorBudgetCardProps) {
               <Clock className="w-4 h-4 text-slate-400" />
               <span>{errorBudget.timeToBudgetExhaustion}</span>
             </div>
-            <span className="text-[10px] text-slate-500">Until 30-day budget hits zero</span>
+            <span className="text-[10px] text-slate-500">Assumes a full budget and steady traffic</span>
           </div>
 
           <div>
-            <span className="text-[11px] text-slate-400">Financial Risk Tier</span>
+            <span className="text-[11px] text-slate-400">Burn risk estimate</span>
             <div className="mt-1">
               <span
                 className={`inline-block text-xs font-bold px-2 py-0.5 rounded border ${getRiskBadge(
@@ -97,7 +97,7 @@ export function ErrorBudgetCard({ errorBudget }: ErrorBudgetCardProps) {
                 {errorBudget.financialRiskRating} RISK
               </span>
             </div>
-            <span className="text-[10px] text-slate-500">SLA penalty exposure</span>
+            <span className="text-[10px] text-slate-500">Based on error rate only</span>
           </div>
 
           <div>
@@ -128,8 +128,8 @@ export function ErrorBudgetCard({ errorBudget }: ErrorBudgetCardProps) {
         <div className="p-3 rounded-lg bg-navy-950/70 border border-navy-800 text-xs text-slate-300 flex items-start gap-2.5">
           <ShieldAlert className="w-4 h-4 text-brand-400 shrink-0 mt-0.5" />
           <div className="text-[11px] leading-relaxed">
-            <strong className="text-white">Google SRE Principle:</strong> At a 14.4x burn rate, 2% of the monthly error budget is consumed in just 1 hour, triggering automated paging alerts. With {errorBudget.observedErrorRatePct}% observed error rate under stress, your system is running at a{" "}
-            <span className="font-semibold text-orange-300">{errorBudget.burnRateMultiplier}x consumption velocity</span> against the {errorBudget.targetSla}% SLA target.
+            At the supplied rate, errors consume the budget at {errorBudget.burnRateMultiplier} times the rate allowed by the target. Check the actual remaining budget before making a release decision.
+
           </div>
         </div>
       </CardContent>

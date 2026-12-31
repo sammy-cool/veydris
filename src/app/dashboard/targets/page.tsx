@@ -193,7 +193,7 @@ function Inventory({ user, workspaceId }: Readonly<{ user: CurrentUserSession; w
   }
 
   return <div className="flex min-h-screen flex-col">
-    <TopHeader title="Target inventory" description="Registered assets, recorded evidence and authorization planning" glossaryKey="asm" />
+    <TopHeader workflow="targets" title="Target inventory" description="Registered assets, recorded evidence and authorization planning" glossaryKey="asm" />
     <div className="flex-1 space-y-5 p-4 sm:p-6">
       <div className="rounded-xl border border-navy-800 bg-navy-900 p-4 text-sm text-slate-300"><strong className="text-white">Inventory only.</strong> Registration is not ownership verification. Live scanning, discovery and direct health refresh are paused. Associations are stored records, not verified attack paths.</div>
       <div className="flex flex-wrap items-center justify-between gap-2">

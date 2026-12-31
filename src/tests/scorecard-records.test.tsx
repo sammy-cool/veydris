@@ -121,3 +121,22 @@ it("uses the underlying ratio for grading when the displayed ratio rounds up to 
   expect(result.deflectionRatePct).toBe(90);
   expect(result.securityPostureGrade).toBe("ADEQUATE");
 });
+
+it("preserves the recorded counts when a mixed-provenance scorecard has no comparable grade", () => {
+  const recorded = { ...record, id: "recorded", telemetryMode: "LIVE_WIRE" as const };
+  const scorecard = calculateThreatScorecard([record, recorded]);
+  expect(scorecard).toMatchObject({ blockedCount: 2, deflectionRatePct: 100, securityPostureGrade: "UNASSESSED" });
+  render(<CyberThreatScorecardCard scorecard={scorecard} />);
+  expect(screen.getByText("MIXED OR UNVERIFIED EVIDENCE")).toBeTruthy();
+  expect(screen.getByText("Grade unavailable for mixed or unverified evidence")).toBeTruthy();
+});
+
+it("preserves contradictory observations without treating them as assessed outcomes", () => {
+  const conflicting = { ...record, id: "conflicting", blocked: false };
+  expect(calculateThreatScorecard([conflicting])).toMatchObject({
+    securityPostureGrade: "UNASSESSED", inconclusiveCount: 1, blockedCount: 0, bypassedCount: 0,
+  });
+  expect(calculateThreatScorecard([conflicting, record])).toMatchObject({
+    totalAttacksSimulated: 2, inconclusiveCount: 1, blockedCount: 1, bypassedCount: 0, deflectionRatePct: 100,
+  });
+});

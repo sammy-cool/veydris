@@ -40,6 +40,51 @@ function parseSonarRatingScore(val?: string): "A" | "B" | "C" | "D" | "E" {
   }
 }
 
+async function readSystemStatus(statusRes: Response) {
+  if (statusRes.ok) {
+    const statusData = await statusRes.json().catch(() => null);
+    if (typeof statusData?.status !== "string" || !statusData.status.trim()) {
+      return { success: false, error: "Sonar did not return a system status." };
+    }
+    return {
+      success: true,
+      serverVersion: typeof statusData.version === "string" ? statusData.version.trim() || undefined : undefined,
+      status: statusData.status.trim(),
+    };
+  }
+
+  await statusRes.body?.cancel().catch(() => {});
+  if (statusRes.status === 401 || statusRes.status === 403) {
+    return { success: false, error: "Authentication failed: invalid Sonar token or permissions." };
+  }
+
+  return {
+    success: false,
+    error: `Unexpected Sonar server response (HTTP ${statusRes.status}) from /api/system/status.`,
+  };
+}
+
+async function authenticationError(authRes: Response, hasToken: boolean) {
+  if (hasToken && (authRes.status === 401 || authRes.status === 403)) {
+    await authRes.body?.cancel().catch(() => {});
+    return { success: false, error: "Invalid SonarQube authentication token." };
+  }
+
+  if (authRes.ok) {
+    const authData = await authRes.json().catch(() => null);
+    if (hasToken && typeof authData?.valid !== "boolean") {
+      return { success: false, error: "Sonar did not confirm authentication." };
+    }
+    if (hasToken && authData.valid === false) {
+      return { success: false, error: "Invalid SonarQube authentication token." };
+    }
+  } else {
+    await authRes.body?.cancel().catch(() => {});
+    if (hasToken) return { success: false, error: `Sonar authentication unavailable (HTTP ${authRes.status}).` };
+  }
+  return null;
+}
+
 export class SonarQubeClient {
   /**
    * Tests connectivity and authentication to a remote SonarQube or SonarCloud server.
@@ -72,19 +117,8 @@ export class SonarQubeClient {
         signal: AbortSignal.timeout(5000),
       });
 
-      if (hasToken && (authRes.status === 401 || authRes.status === 403)) {
-        await authRes.body?.cancel().catch(() => {});
-        return { success: false, error: "Invalid SonarQube authentication token." };
-      }
-
-      if (authRes.ok) {
-        const authData = await authRes.json().catch(() => ({ valid: true }));
-        if (hasToken && authData.valid === false) {
-          return { success: false, error: "Invalid SonarQube authentication token." };
-        }
-      } else {
-        await authRes.body?.cancel().catch(() => {});
-      }
+      const rejection = await authenticationError(authRes, hasToken);
+      if (rejection) return rejection;
 
       // Try system status endpoint
       const statusRes = await fetch(`${cleanUrl}/api/system/status`, {
@@ -93,24 +127,7 @@ export class SonarQubeClient {
         signal: AbortSignal.timeout(5000),
       });
 
-      if (statusRes.ok) {
-        const statusData = await statusRes.json().catch(() => ({}));
-        return {
-          success: true,
-          serverVersion: statusData.version || "Cloud",
-          status: statusData.status || "UP",
-        };
-      }
-
-      await statusRes.body?.cancel().catch(() => {});
-      if (statusRes.status === 401 || statusRes.status === 403) {
-        return { success: false, error: "Authentication failed: invalid Sonar token or permissions." };
-      }
-
-      return {
-        success: false,
-        error: `Unexpected Sonar server response (HTTP ${statusRes.status}) from /api/system/status.`,
-      };
+      return await readSystemStatus(statusRes);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Connection timed out";
       return {

@@ -154,10 +154,19 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
 
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
 
+    await dismissOnboardingIfShown(page);
     for (const route of DASHBOARD_ROUTES) {
       await page.goto(route, { waitUntil: "domcontentloaded" });
       await expect(page.locator("h1, h2").first()).toBeVisible({ timeout: 10_000 });
+      const guide = page.locator("details").filter({ hasText: "Check the result" }).first();
+      const trigger = guide.locator("summary").first();
+      await trigger.focus();
+      await trigger.press("Enter");
+      await expect(guide.getByText("Start here", { exact: true })).toBeVisible();
+      await expect(guide.getByRole("link")).toHaveAttribute("href", route === "/dashboard" ? "/dashboard/review" : /^\/(dashboard|docs)\//);
       await assertNoHorizontalOverflow(page, route);
+      await trigger.press("Enter");
+      await expect(guide.getByRole("link")).toBeHidden();
     }
 
     expect(pageErrors).toEqual([]);
@@ -170,7 +179,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await registerAndAuthenticateWorkspaceAdmin(page, "bas");
 
     await page.goto("/dashboard/stress-test", { waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("heading", { name: /Launch readiness & traffic simulation/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Launch readiness & page speed/i })).toBeVisible();
 
     // Never let a UI regression turn this test into an external load test.
     await page.route("**/api/stress-test", async (route) => {
@@ -190,7 +199,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     const simulationRequest = page.waitForRequest((request) =>
       new URL(request.url()).pathname === "/api/stress-test" && request.method() === "POST"
     );
-    await page.getByRole("button", { name: /Execute Traffic Simulation/i }).click();
+    await page.getByRole("button", { name: /Run offline model/i }).click();
     expect((await simulationRequest).postDataJSON()).toMatchObject({
       targetUrl: "https://simulation.veydris.test",
       mockMode: true,
@@ -209,7 +218,7 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     const manual = page.getByRole("region", { name: "Measured observations" });
     const decision = page.getByRole("region", { name: "Readiness decision" });
     await expect(assumptions).toBeVisible();
-    await expect(page.getByRole("button", { name: /Execute Traffic Simulation/i })).toBeHidden();
+    await expect(page.getByRole("button", { name: /Run offline model/i })).toBeHidden();
     await assumptions.getByLabel(/Peak visits/).fill("600");
     await assumptions.getByLabel(/In-scope requests/).fill("4");
     await assumptions.getByLabel(/Required observation/).fill("60");
@@ -239,7 +248,11 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     await page.goto("/dashboard/supply-chain", { waitUntil: "domcontentloaded" });
     await expect(page.getByText(/SBOM & Supply Chain Security/i)).toBeVisible();
 
+    await expect(page.getByLabel("Custom package.json manifest")).toHaveValue("");
+    await page.getByRole("button", { name: "Load sample manifest" }).click();
     await page.getByRole("button", { name: /Run Manifest Audit/i }).click();
+    await expect(page.getByText(/Practice manifest. No live lookup/)).toBeVisible();
+    await expect(page.getByRole("button", { name: /Export versioned components/ })).toBeDisabled();
     await expect(page.getByText(/CVE-2021-44906/i)).toBeVisible({ timeout: 15_000 });
     await assertNoHorizontalOverflow(page, "/dashboard/supply-chain");
   });
@@ -334,6 +347,9 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     const inviteData = (await inviteRes.json()) as { inviteUrl: string };
     expect(inviteData.inviteUrl).toContain("/reset-password?token=");
 
+    // Stop admin dashboard reads before removing its session. A late 401 redirect
+    // can otherwise interrupt navigation to the auditor activation form.
+    await page.goto("about:blank");
     await context.clearCookies();
     await page.goto(inviteData.inviteUrl, { waitUntil: "domcontentloaded" });
     await expect(page.locator("#reset-password")).toBeVisible({ timeout: 10_000 });
@@ -567,4 +583,107 @@ test("report scope exports the displayed JSON and suppresses downloads when reco
   await page.getByRole("button", { name: "Refresh report" }).click();
   await expect(page.getByText("Report records unavailable for this scope.")).toBeVisible();
   await expect(page.getByRole("button", { name: "JSON", exact: true })).toHaveCount(0);
+});
+
+test("inventory changes reach reports and survive a fresh page load", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "inventory-report");
+  const created = await page.request.post("/api/targets", {
+    data: { name: "Checkout staging", url: "https://checkout.example.test", environment: "staging" },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  await page.goto("/dashboard/targets");
+  await dismissOnboardingIfShown(page);
+  await expect(page.getByRole("heading", { name: "Checkout staging" })).toBeVisible();
+  await page.goto("/dashboard/reports");
+  const scope = page.getByLabel("Report target scope");
+  await scope.selectOption(id);
+  await expect(page.getByText(/Target: Checkout staging/)).toBeVisible();
+
+  const removed = await page.request.delete("/api/targets", { data: { id } });
+  expect(removed.status()).toBe(200);
+  await page.goto("/dashboard/reports");
+  await expect(scope).toBeEnabled();
+  await expect(scope.locator("option").filter({ hasText: "Checkout staging" })).toHaveCount(0);
+  const inventory = await page.request.get("/api/targets");
+  expect(inventory.status()).toBe(200);
+  expect(await inventory.json()).toEqual([]);
+});
+
+test("local production server reports database readiness and protects private records", async ({ request }) => {
+  const health = await request.get("/api/health?strict=true");
+  expect(health.status()).toBe(200);
+  expect(health.headers()["cache-control"]).toContain("no-store");
+  const status = await health.json();
+  expect(status).toMatchObject({
+    status: "healthy",
+    database: { status: "connected" },
+    engineStatusBasis: "configuration_not_probe",
+    engines: { dastScanner: "paused", stressWorkerPool: "model_only", astSastAnalyzer: "not_probed" },
+  });
+  expect(status).not.toHaveProperty("environmentAudit");
+  expect(status).not.toHaveProperty("system");
+  for (const path of ["/api/targets", "/api/scans", "/api/settings/webhook"]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(401);
+  }
+});
+
+test("Practice leaves history empty and an original review survives reload", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "practice");
+  await page.goto("/dashboard/code-analysis");
+  await dismissOnboardingIfShown(page);
+  const history = page.getByText(/Recent history \(/);
+  await expect(history).toContainText("(0)");
+  await page.getByRole("button", { name: "Sample 2" }).click();
+  const run = page.getByRole("button", { name: "Run SAST & Quality Gate" });
+  await run.click();
+  await expect(page.getByText(/This result was not saved/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "SARIF", exact: true })).toBeDisabled();
+  await expect(history).toContainText("(0)");
+  await page.getByLabel("Source code to analyze").fill("export const checkout = (price: number) => price * 2;");
+  await page.getByLabel("File Name", { exact: true }).fill("checkout-review.ts");
+  await run.click();
+  await expect(history).toContainText("(1)");
+  await page.reload();
+  await expect(history).toContainText("(1)");
+  await history.click();
+  await expect(page.getByText("checkout-review.ts", { exact: true }).first()).toBeVisible();
+});
+
+test("release review follows login and exports only the selected workspace application", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link",{name:"Check my release",exact:true}).click();
+  await expect(page).toHaveURL(/login\?from=(%2F|\/)dashboard(%2F|\/)review/i);
+  await page.locator('a[href="/register?from=/dashboard/review"]').first().click();
+  await page.getByPlaceholder(/Alex Rivera/i).fill("Review Owner");
+  await page.getByPlaceholder(/admin@yourcompany\.com/i).fill("review-"+Date.now()+"@veydris.test");
+  await page.getByPlaceholder(/Minimum 8 characters/i).fill("ReviewPass!2026");
+  await page.locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/dashboard\/review$/, {timeout:15000});
+  await expect(page.getByText(/No registered applications/)).toBeVisible();
+  const reviewUrl = page.url();
+  await page.getByRole("link",{name:"Manage applications"}).click();
+  await page.getByRole("button",{name:"Add Target Domain"}).click();
+  await page.getByLabel("Target name").fill("Cart");
+  await page.getByLabel("Target URL").fill("https://cart.example.test");
+  await page.getByRole("dialog").locator("select[name=environment]").selectOption("staging");
+  const savingTarget = page.waitForResponse(r => r.url().endsWith("/api/targets") && r.request().method() === "POST");
+  await page.getByRole("button",{name:"Register Target"}).click();
+  const created = await savingTarget;
+  expect(created.status()).toBe(201);
+  const {id} = await created.json();
+  await page.goto(reviewUrl);
+  await page.getByLabel("Registered application").selectOption(id);
+  const commitUrl = "https://github.com/example/store/commit/" + "a".repeat(40);
+  await page.getByLabel(/GitHub commit URL/).fill(commitUrl);
+  await page.getByRole("button",{name:"Start workspace review"}).click();
+  await expect(page.getByText("Cart · staging",{exact:true})).toBeVisible();
+  const saving=page.waitForEvent("download");
+  await page.getByRole("button",{name:/Download review/}).click();
+  const {readFile}=await import("node:fs/promises");
+  const record=JSON.parse(await readFile(await (await saving).path(),"utf8"));
+  expect(record.context).toEqual({target:{id,name:"Cart",environment:"staging"},commitUrl});
+  expect(record.result.verdict).toBe("Evidence missing");
+  await assertNoHorizontalOverflow(page,"/dashboard/review");
 });

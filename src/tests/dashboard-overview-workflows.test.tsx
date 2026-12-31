@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
+import { observeNavigation } from "./fixtures/observe-navigation";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PostureMetricCard } from "@/components/dashboard/PostureMetricCard";
 import DashboardOverviewPage from "@/app/dashboard/page";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { DashboardStatsDto, ScanJobDto, TargetDto } from "@/types";
@@ -90,6 +92,7 @@ describe("dashboard overview records", () => {
 
     available = true;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(await screen.findByText("Optional practice with sample findings"));
     expect(await screen.findByRole("heading", { name: "Explore a Sample Security Scan" })).toBeTruthy();
     expect(screen.getByText(/No scan records in this scope/)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -223,6 +226,7 @@ describe("overview simulation controls", () => {
       }
     });
     render(<DashboardOverviewPage />);
+    fireEvent.click(await screen.findByText("Optional practice with sample findings"));
     const target = await screen.findByLabelText("Target URL for sample simulation") as HTMLInputElement;
     fireEvent.change(target, { target: { value: checkout.url } });
     fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
@@ -341,4 +345,74 @@ it.each([
   expect(download).not.toHaveBeenCalled();
   expect(exportButton().disabled).toBe(false);
   expect(api.fetch.mock.calls.filter(([path]) => path.startsWith("/api/reports"))).toHaveLength(1);
+});
+
+describe("finding-derived grades", () => {
+  it.each([[90, "A"], [89, "B"], [80, "B"], [79, "C"], [70, "C"], [69, "D"], [60, "D"], [59, "F"], [0, "F"]] as const)(
+    "shows a scoped grade for a complete assessment at %i", (score, grade) => {
+      render(<PostureMetricCard stats={{ ...baseStats, securityPostureScore: score, unassessedTargets: 0 }} scopeLabel="Checkout" />);
+      expect(screen.getByText("Grade " + grade + " • Recorded findings • Checkout")).toBeTruthy();
+      expect(screen.getByText(String(score))).toBeTruthy();
+    },
+  );
+
+  it.each([
+    { totalTargets: 0, unassessedTargets: 0, securityPostureScore: 100 },
+    { unassessedTargets: 1, securityPostureScore: 100 },
+    { unassessedTargets: undefined, securityPostureScore: 100 },
+    { unassessedTargets: 0, securityPostureScore: -1 },
+    { unassessedTargets: 0, securityPostureScore: 101 },
+    { unassessedTargets: 0, securityPostureScore: Number.NaN },
+  ])("suppresses a grade when records cannot support it (%j)", (stats) => {
+    render(<PostureMetricCard stats={{ ...baseStats, ...stats }} />);
+    expect(screen.getByText("Assessment incomplete")).toBeTruthy();
+    expect(screen.queryByText(/Grade [A-F]/)).toBeNull();
+  });
+});
+
+it.each([
+  ["NOT_CONFIGURED", null, "Incomplete gate records"],
+  ["FAILED", null, "FAILED (incomplete gate records)"],
+  ["FAILED", 0, "FAILED (0% recorded pass rate)"],
+  ["PASSED", 100, "PASSED (100% recorded pass rate)"],
+] as const)("distinguishes %s gate records with a pass rate of %s", async (status, rate, label) => {
+  requests(url => {
+    if (url.pathname === "/api/targets") return Response.json([checkout, catalog]);
+    if (url.pathname === "/api/stats") return overview({ codeQuality: {
+      totalAudits: 2, passedGates: rate === 100 ? 2 : 0, failedGates: rate === 0 ? 2 : 0,
+      qualityGatePassRate: rate, totalLinesOfCode: 360, totalTechnicalDebtMinutes: 120,
+      totalVulnerabilities: 0, totalBugs: 0, totalSmells: 0, totalHotspots: 0, overallGateStatus: status,
+    } });
+  });
+  render(<DashboardOverviewPage />);
+  expect(await screen.findByText(label)).toBeTruthy();
+  expect(screen.getByText("360 LOC")).toBeTruthy();
+  expect(screen.getByText("2 analyses")).toBeTruthy();
+});
+
+it("redirects an expired overview session without presenting empty stats", async () => {
+  const assign = observeNavigation();
+  requests(() => new Response(null, { status: 401 }));
+  render(<DashboardOverviewPage />);
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/login"));
+  expect(screen.queryByText("No recorded gate evidence")).toBeNull();
+  expect(screen.getByRole("link", { name: "Sign in again" }).getAttribute("href")).toBe("/login");
+});
+
+it("hides the previous inventory and export controls when the target read expires on scope change", async () => {
+  const assign = observeNavigation();
+  let expired = false;
+  requests(url => {
+    if (url.pathname === "/api/targets") return expired ? new Response(null, { status: 401 }) : Response.json([checkout, catalog]);
+    if (url.pathname === "/api/stats") return overview({ scopedTarget: expired ? checkout : null });
+  });
+  render(<DashboardOverviewPage />);
+  await screen.findByRole("option", { name: /Checkout staging/ });
+  expect(exportButton()).toBeTruthy();
+  expired = true;
+  chooseScope(checkout.id);
+  await screen.findByRole("link", { name: "Sign in again" });
+  expect(assign).toHaveBeenCalledWith("/login");
+  expect(screen.queryByRole("option", { name: /Checkout staging/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Export selected scope" })).toBeNull();
 });

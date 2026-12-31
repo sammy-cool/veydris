@@ -33,9 +33,14 @@
     "test": "node scripts/verification-runner.mjs unit",
     "test:coverage": "node scripts/verification-runner.mjs coverage",
     "test:coverage:release": "node scripts/verification-runner.mjs release",
+    "regression:local": "node --import tsx scripts/compare-local.ts",
+    "regression:container": "bash scripts/container-regression.sh",
+    "test:recovery": "node scripts/verification-runner.mjs recovery",
     "test:e2e": "node scripts/verification-runner.mjs e2e",
-    "verify": "npm run doctor && npm run test:smoke && npm run test:coverage && npm run typecheck && npm run lint && npm run scan:self && npm run build:verification",
+    "verify": "npm run doctor && npm run test:smoke && npm run test:recovery && npm run test:coverage && npm run typecheck && npm run lint && npm run scan:self && npm run build:verification",
     "verify:all": "npm run audit:dependencies && npm run verify && npm run test:e2e",
+    "verify:complete": "node scripts/verify-complete.mjs",
+    "smoke:live": "node scripts/smoke-live.mjs",
     "verify:release": "npm run verify:all && npm run test:coverage:release",
     "audit:dependencies": "npm audit --audit-level=info",
     "setup": "prisma generate && npm run db:sync && git config core.hooksPath .githooks",
@@ -86,6 +91,11 @@
     },
     "@prisma/config": {
       "effect": "3.22.1"
-    }
+    },
+    "prisma": {
+      "mysql2": "3.25.0"
+    },
+    "minimatch@11": "11.0.25",
+    "postcss-selector-parser@6": "6.1.6"
   }
 }

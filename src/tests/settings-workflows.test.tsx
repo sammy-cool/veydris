@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { observeNavigation } from "./fixtures/observe-navigation";
 import { createHash, webcrypto } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1181,3 +1182,40 @@ it("keeps the authenticator confirmation recoverable after the verification conn
   expect(confirm.disabled).toBe(false);
   expect(api.writes()).toHaveLength(1);
 });
+
+it("copies the confirmed invitation link and share text without copying a password", async () => {
+  const activation = "/reset-password?token=local-fixture-invitation";
+  const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const api = settingsRequests((url, init) => {
+    if (url.pathname === "/api/settings/team" && init.method === "POST") {
+      return Response.json({ members: [owner, teammate], inviteUrl: activation }, { status: 201 });
+    }
+  });
+  render(<SettingsPage />);
+  await screen.findByText(teammate.email);
+  fireEvent.click(screen.getByRole("button", { name: "Invite Member" }));
+  const form = within(screen.getByRole("dialog", { name: "Provision RBAC User Account" }));
+  fireEvent.change(form.getByPlaceholderText("e.g. Rachel Adams"), { target: { value: "Fixture Reviewer" } });
+  fireEvent.change(form.getByPlaceholderText("secops@yourcompany.com"), { target: { value: "new@example.test" } });
+  fireEvent.click(form.getByRole("button", { name: "Add Team Member" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Copy Link" }));
+  fireEvent.click(screen.getByRole("button", { name: "Copy Invite Message" }));
+  const link = new URL(activation, window.location.origin).href;
+  expect(writeText.mock.calls[0]).toEqual([link]);
+  expect(writeText.mock.calls[1][0]).toContain(link);
+  expect(writeText.mock.calls[1][0]).toContain("AUDITOR");
+  expect(api.writes()).toHaveLength(1);
+  expect(api.writes()[0].body).not.toHaveProperty("password");
+});
+
+it.each(["/api/settings/team", "/api/settings/schedule", "/api/settings/rules", "/api/keys", "/api/settings/webhook"])(
+  "returns to sign-in without a write when %s reports session expiry", async path => {
+    const assign = observeNavigation();
+    const api = settingsRequests(url => url.pathname === path ? new Response(null, { status: 401 }) : undefined);
+    render(<SettingsPage />);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/login"));
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(api.writes()).toEqual([]);
+  },
+);

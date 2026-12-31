@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { smokeLive } from "./smoke-live.mjs";
 
 const origin = "https://example.com";
-const pages = ["/", "/docs", "/docs/self-hosting", "/docs/security-scanning"];
+const pages = ["/", "/docs", "/docs/self-hosting", "/docs/performance-evidence", "/docs/security-scanning"];
 const sitemap = (paths = pages) => `<urlset>${paths.map((path) => `<url><loc>${new URL(path, origin).href}</loc></url>`).join("")}</urlset>`;
 const html = (title) => new Response(`<html><body><h1>${title}</h1></body></html>`, { headers: { "content-type": "text/html; charset=utf-8" } });
 function healthyResponse(url) {
@@ -11,6 +11,7 @@ function healthyResponse(url) {
     case "/": return html("Veydris");
     case "/docs": return html("Veydris documentation");
     case "/docs/self-hosting": return html("Self-host Veydris");
+    case "/docs/performance-evidence": return html("Launch readiness and performance evidence");
     case "/docs/security-scanning": return html("Security scanning with Veydris");
     case "/api/health": return Response.json({ status: "healthy", database: { status: "connected" } });
     case "/robots.txt": return new Response(`Disallow: /dashboard\nSitemap: ${origin}/sitemap.xml`);
@@ -26,7 +27,7 @@ test("all eight deployment smoke contracts pass", async () => {
     if (url.pathname === "/api/health") assert.equal(url.search, "?strict=true");
     return healthyResponse(url);
   });
-  assert.equal(results.length, 8);
+  assert.equal(results.length, 9);
   assert.ok(results.every((result) => result.passed));
 });
 
@@ -52,17 +53,18 @@ test("rejects missing documentation, wrong response type and stale crawler metad
     switch (url.pathname) {
       case "/docs": return new Response("Not found", { status: 404 });
       case "/docs/self-hosting": return html("Veydris homepage instead of guide");
+      case "/docs/performance-evidence": return html("Old index");
       case "/docs/security-scanning": return Response.json({ title: "Security scanning with Veydris" });
       case "/robots.txt": return new Response(`Disallow: /dashboard\nDisallow: /docs/\nSitemap: ${origin}/sitemap.xml`);
       case "/sitemap.xml": return new Response(sitemap(["/"]));
       default: return healthyResponse(url);
     }
   });
-  assert.deepEqual(results.filter((r) => !r.passed).map((r) => r.path), ["/docs", "/docs/self-hosting", "/docs/security-scanning", "/robots.txt", "/sitemap.xml"]);
+  assert.deepEqual(results.filter((r) => !r.passed).map((r) => r.path), ["/docs", "/docs/self-hosting", "/docs/performance-evidence", "/docs/security-scanning", "/robots.txt", "/sitemap.xml"]);
 });
 
 test("rejects foreign, duplicate or private sitemap entries and incomplete login redirect", async () => {
-  for (const paths of [[...pages.slice(0, 3), "https://other.example/docs/security-scanning"], [...pages, "/dashboard"], [...pages.slice(0, 3), "/docs"]]) {
+  for (const paths of [[...pages.slice(0, 4), "https://other.example/docs/security-scanning"], [...pages, "/dashboard"], [...pages.slice(0, 4), "/docs"]]) {
     const results = await smokeLive(origin, async (url) => {
       if (url.pathname === "/sitemap.xml") return new Response(sitemap(paths));
       if (url.pathname === "/dashboard") return new Response(null, { status: 307, headers: { location: "/login" } });

@@ -482,9 +482,12 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   const bypassedCount = assessed.length - blockedCount;
   const deflectionRate = assessed.length === 0 ? 0 : blockedCount / assessed.length;
   const deflectionRatePct = Math.round(deflectionRate * 1000) / 10;
+  const modes = new Set(audits.map(audit => audit.telemetryMode));
+  const [firstMode] = modes;
+  const telemetryMode = modes.size === 1 && firstMode ? firstMode : "MIXED_OR_UNVERIFIED";
 
   let securityPostureGrade: CyberThreatScorecard["securityPostureGrade"] = "HIGHLY_VULNERABLE";
-  if (assessed.length === 0) {
+  if (assessed.length === 0 || telemetryMode === "MIXED_OR_UNVERIFIED") {
     securityPostureGrade = "UNASSESSED";
   } else if (deflectionRate >= 0.9) {
     securityPostureGrade = "SECURE_HARDENED";
@@ -534,10 +537,6 @@ export function calculateThreatScorecard(audits: ThreatPayloadAudit[]): CyberThr
   if (bypassedPort) {
     criticalThreatAlerts.push("Service exposure category recorded an unblocked outcome. Review the supporting evidence.");
   }
-
-  const modes = new Set(audits.map(audit => audit.telemetryMode));
-  const [firstMode] = modes;
-  const telemetryMode = modes.size === 1 && firstMode ? firstMode : "MIXED_OR_UNVERIFIED";
 
   return {
     totalAttacksSimulated: total,

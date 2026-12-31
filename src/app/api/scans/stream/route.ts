@@ -194,6 +194,7 @@ export async function POST(req: Request) {
     if (!rbac.allowed) {
       return rbac.errorResponse!;
     }
+    if (req.signal.aborted) return jsonStreamError("Scan request aborted", 499);
 
     const clientIp = getClientIp(req);
     const rl = checkRateLimit(`scan_stream_${clientIp}`, 15, 60000);
@@ -207,6 +208,7 @@ export async function POST(req: Request) {
 
     const parsedBody = await parseJsonBody<Record<string, unknown>>(req);
     if (!parsedBody.ok) return parsedBody.response;
+    if (req.signal.aborted) return jsonStreamError("Scan request aborted", 499);
     const { targetId, targetUrl, profile = "OWASP_TOP_10", mockMode = false } = parsedBody.data;
 
     if (typeof mockMode !== "boolean") {
@@ -229,6 +231,7 @@ export async function POST(req: Request) {
       mockMode,
       workspaceId: rbac.auth.workspaceId,
     });
+    if (req.signal.aborted) return jsonStreamError("Scan request aborted", 499);
     if (resolved.errorResponse || !resolved.target) {
       return resolved.errorResponse || jsonStreamError("Target not found", 404);
     }

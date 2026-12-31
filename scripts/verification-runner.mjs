@@ -29,6 +29,7 @@ function runStage(env) {
   }
   const seeded = runNode("scripts/seed.mjs", ["--if-empty"], env);
   if (seeded !== 0) return seeded;
+  if (stage === "recovery") return runNode("scripts/recovery-check.mjs", [], env);
   if (stage === "e2e") return runNode(playwright, ["test", ...args], env);
   const coverageArgs = stage === "release" ? ["--coverage.enabled", "--coverage.thresholds.100"]
     : stage === "coverage" ? ["--coverage"] : [];
@@ -36,7 +37,7 @@ function runStage(env) {
 }
 
 try {
-  if (!["unit", "coverage", "release", "build", "e2e"].includes(stage)) {
+  if (!["unit", "coverage", "release", "build", "recovery", "e2e"].includes(stage)) {
     throw new Error("Unknown verification stage. Use the npm scripts in package.json.");
   }
   process.exitCode = withVerificationDatabase(runStage);

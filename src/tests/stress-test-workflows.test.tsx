@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { observeNavigation } from "./fixtures/observe-navigation";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StressTestPage from "@/app/dashboard/stress-test/page";
@@ -44,7 +45,7 @@ function openModel() {
 }
 
 function runButton() {
-  return screen.getByRole<HTMLButtonElement>("button", { name: "Execute Traffic Simulation" });
+  return screen.getByRole<HTMLButtonElement>("button", { name: "Run offline model" });
 }
 
 function reportButton() {
@@ -310,7 +311,7 @@ it.each([
   expect(api.writes()).toHaveLength(2);
 });
 
-it("clears the visible comparison when the operator removes its baseline", async () => {
+it.each(["Clear Baseline", "Reset Baseline"])("clears the visible comparison via %s", async (action) => {
   const candidate = { ...modelResult, id: "candidate-fixture" };
   const comparison = {
     baselineRunId: modelResult.id, canaryRunId: candidate.id,
@@ -332,8 +333,44 @@ it("clears the visible comparison when the operator removes its baseline", async
   candidateRequested = true;
   fireEvent.click(runButton());
   await screen.findByText("Canary A/B Benchmark & Regression Analysis");
-  fireEvent.click(screen.getAllByRole("button", { name: "Clear Baseline" })[0]);
+  fireEvent.click(screen.getByRole("button", { name: action }));
   expect(screen.queryByText("Canary A/B Benchmark & Regression Analysis")).toBeNull();
   expect(screen.queryByText(/Baseline Active/)).toBeNull();
   expect(api.writes()).toHaveLength(2);
+});
+
+it.each([
+  [1, 0, false, "Modelled 403 outcome"],
+  [0, 1, false, "Modelled 429 outcome"],
+  [0, 0, true, "No modelled limiting signal"],
+] as const)("reports observed model status counts independently of configured limits", async (wafMitigated403, throttled429, rateLimitEnforced, label) => {
+  const api = requests((url, init) => {
+    if (url.pathname === "/api/stress-test" && init.method === "POST") {
+      return Response.json({ ...modelResult, rateLimitEnforced,
+        statusCodes: { ...modelResult.statusCodes, wafMitigated403, throttled429 } });
+    }
+  });
+  render(<StressTestPage />);
+  openModel();
+  await screen.findByRole("option", { name: /Catalog staging/ });
+  fireEvent.click(runButton());
+  expect(await screen.findByText(label)).toBeTruthy();
+  expect(api.writes()).toHaveLength(1);
+  expect(api.writes()[0].body.mockMode).toBe(true);
+});
+
+it.each(["inventory", "preview"])("returns to login if the session expires during %s", async (stage) => {
+  const assign = observeNavigation();
+  const api = requests((url, init) => {
+    if (stage === "inventory" || init.method === "POST") return new Response(null, { status: 401 });
+  });
+  render(<StressTestPage />);
+  openModel();
+  if (stage === "preview") {
+    await screen.findByRole("option", { name: /Catalog staging/ });
+    fireEvent.click(runButton());
+  }
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/login"));
+  expect(api.writes()).toHaveLength(stage === "preview" ? 1 : 0);
+  expect(screen.queryByText(/Baseline Active/)).toBeNull();
 });

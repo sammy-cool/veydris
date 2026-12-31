@@ -11,33 +11,39 @@ export function calculateErrorBudgetBurn(
   totalRequests: number,
   errorCount: number
 ): SreErrorBudgetBurn {
-  const safeTotal = Math.max(1, totalRequests);
-  const errorRatePct = Math.round((errorCount / safeTotal) * 10000) / 100; // e.g. 0.45%
-  const allowedErrorRatePct = Math.max(0.0001, 100 - targetSla); // e.g. 0.1% for 99.9%
-  const burnRateMultiplier = Math.round((errorRatePct / allowedErrorRatePct) * 10) / 10;
+  if (!Number.isSafeInteger(totalRequests) || totalRequests < 1 ||
+      !Number.isSafeInteger(errorCount) || errorCount < 0 || errorCount > totalRequests ||
+      !Number.isFinite(targetSla) || targetSla <= 0 || targetSla >= 100) {
+    throw new RangeError("Supply a positive request count, a valid error count and a target between 0 and 100 percent.");
+  }
+  const safeTotal = totalRequests;
+  const errorRatePct = Number((100 * errorCount / safeTotal).toPrecision(6)); // e.g. 0.45%
+  const allowedErrorRatePct = 100 - targetSla; // e.g. 0.1% for 99.9%
+  const rawBurn = (100 * errorCount / safeTotal) / allowedErrorRatePct;
+  const burnRateMultiplier = Math.round(rawBurn * 10) / 10;
 
   let burnSeverity: SreErrorBudgetBurn["burnSeverity"] = "HEALTHY";
   let financialRiskRating: SreErrorBudgetBurn["financialRiskRating"] = "LOW";
   let sloComplianceStatus: SreErrorBudgetBurn["sloComplianceStatus"] = "PASSING";
-  let timeToBudgetExhaustion = "> 30 days (Within Budget)";
+  let timeToBudgetExhaustion = burnRateMultiplier === 1 ? "30 days" : "> 30 days (Within Budget)";
 
   if (burnRateMultiplier > 14.4) {
     burnSeverity = "EXHAUSTED";
     financialRiskRating = "CATASTROPHIC";
     sloComplianceStatus = "BREACHED";
-    const minutesLeft = Math.max(1, Math.round((30 * 24 * 60) / (burnRateMultiplier * 10)));
+    const minutesLeft = Math.max(1, Math.round((30 * 24 * 60) / rawBurn));
     timeToBudgetExhaustion = `${minutesLeft} minutes (Immediate Threat)`;
   } else if (burnRateMultiplier > 3.0) {
     burnSeverity = "CRITICAL";
     financialRiskRating = "SEVERE";
     sloComplianceStatus = "AT_RISK";
-    const hoursLeft = Math.max(1, Math.round((30 * 24) / burnRateMultiplier));
+    const hoursLeft = Math.max(1, Math.round((30 * 24) / rawBurn));
     timeToBudgetExhaustion = `${hoursLeft} hours`;
   } else if (burnRateMultiplier > 1.0) {
     burnSeverity = "ELEVATED";
     financialRiskRating = "MODERATE";
     sloComplianceStatus = "AT_RISK";
-    const daysLeft = Math.max(1, Math.round(30 / burnRateMultiplier));
+    const daysLeft = Math.max(1, Math.round(30 / rawBurn));
     timeToBudgetExhaustion = `${daysLeft} days`;
   }
 

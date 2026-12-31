@@ -36,6 +36,11 @@ function persistSignedInUser(user: Record<string, unknown>, effectiveEmail: stri
 }
 
 export default function LoginPage() {
+  const [reviewReturn, setReviewReturn] = useState(false);
+  useEffect(() => {
+    setReviewReturn(new URLSearchParams(window.location.search).get("from") === "/dashboard/review");
+  }, []);
+  const alternate = reviewReturn ? "/register?from=/dashboard/review" : "/register";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
@@ -45,6 +50,7 @@ export default function LoginPage() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [publicRegEnabled, setPublicRegEnabled] = useState(true);
   const [rememberedEmail, setRememberedEmail] = useState<string | null>(null);
+  const pendingSignIn = useRef<AbortController | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -75,22 +81,30 @@ export default function LoginPage() {
         }
       })
       .catch(() => null);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      pendingSignIn.current?.abort();
+    };
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (pendingSignIn.current) return;
     const effectiveEmail = email.trim();
     if (!effectiveEmail) {
       setError("Please enter a valid email address.");
       return;
     }
 
+    const controller = new AbortController();
+    pendingSignIn.current = controller;
+    const { signal } = controller;
     setIsLoading(true);
     setError(null);
     try {
       const res = await fetch("/api/auth/session", {
         method: "POST",
+        signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: effectiveEmail,
@@ -99,7 +113,9 @@ export default function LoginPage() {
         }),
       });
 
+      if (signal.aborted) return;
       const data = await res.json().catch(() => null);
+      if (signal.aborted) return;
       if (!res.ok || !data) {
         setError(data?.error || "Authentication failed. Please verify credentials.");
         return;
@@ -119,9 +135,11 @@ export default function LoginPage() {
       const dest = resolveSafeRedirectDestination();
       window.location.assign(dest);
     } catch (err: unknown) {
+      if (signal.aborted) return;
       setError(err instanceof Error && err.message ? err.message : "Failed to connect to authentication gateway.");
     } finally {
-      setIsLoading(false);
+      pendingSignIn.current = null;
+      if (!signal.aborted) setIsLoading(false);
     }
   };
 
@@ -137,17 +155,17 @@ export default function LoginPage() {
 
             <div className="pt-8 space-y-3">
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
-                Continuous Web Security &amp; Vulnerability Triage
+                Review your application security
               </h1>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                Autonomous perimeter reconnaissance, AST-based SAST, FIRST CVSS v3.1 scoring, and real-time attack surface management.
+                Review source changes, check dependencies and track findings with your team.
               </p>
             </div>
           </div>
 
           <div className="pt-8 text-xs text-slate-500 flex items-center gap-2">
             <Shield className="w-4 h-4 text-brand-400" />
-            <span>Zero-Cost Open-Source DevSecOps Engine</span>
+            <span>Open-source workspace</span>
           </div>
         </div>
 
@@ -160,7 +178,7 @@ export default function LoginPage() {
             <p className="text-xs text-slate-400 mt-1">
               {requires2fa
                 ? "Enter your 6-digit authenticator code or a single-use backup recovery code."
-                : "Enter your registered credentials to access monitored perimeters."}
+                : "Use your workspace email and password."}
             </p>
           </div>
 
@@ -171,7 +189,7 @@ export default function LoginPage() {
                 <span className="font-semibold block text-white">First-Run Setup Required</span>
                 No administrator account has been provisioned yet. Create your primary Super-Admin account to take ownership of this deployment.
                 <Link
-                  href="/register"
+                  href={alternate}
                   className="inline-flex items-center gap-1 font-semibold text-brand-400 hover:text-brand-300 mt-2 block"
                 >
                   Create Primary Super-Admin &rarr;
@@ -239,7 +257,7 @@ export default function LoginPage() {
                       Password
                     </label>
                     {(setupRequired || publicRegEnabled) && (
-                      <Link href="/register" className="text-[11px] text-brand-400 hover:text-brand-300">
+                      <Link href={alternate} className="text-[11px] text-brand-400 hover:text-brand-300">
                         {setupRequired ? "First-time setup?" : "Create free workspace"}
                       </Link>
                     )}
@@ -310,7 +328,7 @@ export default function LoginPage() {
           {setupRequired || publicRegEnabled ? (
             <p className="text-center text-xs text-slate-400 pt-2">
               {setupRequired ? "Need to claim initial ownership?" : "New to Veydris?"}{" "}
-              <Link href="/register" className="text-brand-400 hover:text-brand-300 font-medium">
+              <Link href={alternate} className="text-brand-400 hover:text-brand-300 font-medium">
                 {setupRequired ? "First-run setup" : "Create Free Workspace"}
               </Link>
             </p>

@@ -35,6 +35,11 @@ export const PUBLIC_PAGES = {
     title: `DAST, SAST & SBOM scanning guide | ${BRAND.name}`,
     description: "Review supplied source, dependency manifests and recorded findings. Explore sample DAST workflows; live network scanning is paused.",
   },
+  review: {
+    path: "/review",
+    title: "Free Release Review | Veydris",
+    description: "Compare local HTTP response times, verify a user journey in your browser and share a release summary in a pull request. No account required.",
+  },
 } as const;
 
 type PublicPage = (typeof PUBLIC_PAGES)[keyof typeof PUBLIC_PAGES];

@@ -326,7 +326,7 @@ function VulnerabilitiesContent({ filters, role }: Readonly<{ filters: FindingFi
 
   return (
     <div className="flex flex-col min-h-screen">
-      <TopHeader
+      <TopHeader workflow="vulnerabilities"
         title="Vulnerabilities & Findings Triage"
         description="Review recorded findings, triage dispositions and available supporting evidence"
         glossaryKey="cvss"

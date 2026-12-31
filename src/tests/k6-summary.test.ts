@@ -50,3 +50,36 @@ describe("k6 machine-readable summary import", () => {
     expect(() => parse(inconsistent)).toThrow(/same non-empty sample/);
   });
 });
+
+describe("local regression command", () => {
+  it("returns distinct process statuses for improvements, regressions and missing evidence", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const folder = mkdtempSync(join(tmpdir(), "veydris-comparison-"));
+    const before = join(folder, "before.json");
+    const after = join(folder, "after.json");
+    function invoke() {
+      return spawnSync(process.execPath, ["--import", "tsx", "scripts/compare-local.ts", before, after, "--comparable"], { encoding: "utf8" });
+    }
+    try {
+      writeFileSync(before, JSON.stringify(summary()));
+      const candidate = summary();
+      candidate.results.metrics[2].values["p(95)"] = 400;
+      writeFileSync(after, JSON.stringify(candidate));
+      const improvement = invoke();
+      expect(improvement.status, improvement.stderr).toBe(0);
+      expect(JSON.parse(improvement.stdout).passed).toBe(true);
+      candidate.results.checks.metrics[0].values = { matches: 1, total: 3600, rate: 1 / 3600 };
+      writeFileSync(after, JSON.stringify(candidate));
+      const regression = invoke();
+      expect(regression.status).toBe(1);
+      expect(JSON.parse(regression.stdout).failedChecks).toBe(true);
+      writeFileSync(after, JSON.stringify(summary()));
+      expect(invoke().status).toBe(2);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});

@@ -17,6 +17,8 @@ import {
   Upload,
 } from "lucide-react";
 
+import { SAMPLE_MANIFESTS, isPracticeManifest } from "@/lib/practiceManifest";
+
 interface SbomComponentDto {
   name: string;
   version: string;
@@ -45,6 +47,7 @@ interface SupplyChainVulnDto {
 }
 
 interface SupplyChainResponse {
+  previewOnly?: boolean;
   projectName: string;
   projectVersion: string;
   auditedAt: string;
@@ -73,25 +76,6 @@ const MANIFEST_FILENAME_BY_ECOSYSTEM: Record<Ecosystem, string> = {
   go: "go.mod",
 };
 
-const SAMPLE_MANIFESTS: Record<Ecosystem, string> = {
-  npm: JSON.stringify(
-    {
-      name: "sample-vulnerable-service",
-      version: "1.2.0",
-      dependencies: {
-        lodash: "4.17.19",
-        minimist: "1.2.5",
-        axios: "1.4.0",
-        next: "15.1.0",
-      },
-    },
-    null,
-    2
-  ),
-  pypi: `urllib3==1.26.15\ncryptography==39.0.0\nPyYAML==5.3.1\nrequests==2.28.2\n`,
-  go: `module github.com/acme/edge-gateway\n\ngo 1.21\n\nrequire (\n\tgolang.org/x/net v0.15.0\n\tgolang.org/x/crypto v0.14.0\n\tgithub.com/gin-gonic/gin v1.9.0\n)\n`,
-};
-
 function getA06BadgeVariant(status: "NOT_ASSESSED" | "WARN" | "FAIL") {
   if (status === "NOT_ASSESSED") return "neutral" as const;
   if (status === "WARN") return "MEDIUM" as const;
@@ -114,7 +98,7 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
   const [error, setError] = useState<string | null>(null);
   const [liveOsv, setLiveOsv] = useState(false);
   const [ecosystem, setEcosystem] = useState<Ecosystem>("npm");
-  const [manifestInput, setManifestInput] = useState(SAMPLE_MANIFESTS.npm);
+  const [manifestInput, setManifestInput] = useState("");
   const [componentSearch, setComponentSearch] = useState("");
   const [activeView, setActiveView] = useState<"vulnerabilities" | "components">("vulnerabilities");
   const [targets, setTargets] = useState<Array<{ id: string; name: string }>>([]);
@@ -213,7 +197,7 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
       if (signal?.aborted) return;
       if (!res.ok) throw new Error(data?.error || "Custom manifest audit failed");
       setAuditSource("custom");
-      if (!Object.values(SAMPLE_MANIFESTS).some(sample => sample.trim() === manifestInput.trim())) {
+      if (!data.previewOnly && !isPracticeManifest(payload)) {
         setReviewedPayload(payload);
       }
       setAudit(data);
@@ -283,7 +267,7 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
 
   return (
     <div className="min-h-screen bg-navy-950 text-slate-100">
-      <TopHeader
+      <TopHeader workflow="supply-chain"
         title="SBOM & Supply Chain Security (OWASP A06)"
         description="CycloneDX v1.5 Software Bill of Materials & CVE dependency auditing"
         glossaryKey="sbom"
@@ -316,7 +300,7 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
           <Button
             variant="outline"
             onClick={handleDownloadCycloneDx}
-            disabled={!audit}
+            disabled={!audit || audit.previewOnly}
             className="gap-2 min-h-[44px] border-navy-700"
           >
             <Download className="w-4 h-4" />
@@ -352,13 +336,14 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
             ))}
           </div>
         )}
+        {audit?.previewOnly && <p role="status" className="rounded-lg border border-amber-400/40 p-3 text-sm text-amber-200">Practice manifest. No live lookup or backlog entry was made. Paste your own manifest and run the audit again to enable export.</p>}
         {audit && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card className="p-4 space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-slate-400">Parsed components</p>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-navy-900 border border-navy-800 text-brand-300">
-                  {auditSource === "custom" ? "Custom Manifest" : "Workspace"}
+                  {audit.previewOnly ? "Practice only" : { custom: "Custom Manifest", workspace: "Workspace" }[auditSource]}
                 </span>
               </div>
               <p className="text-2xl font-bold text-white">{audit.summary.totalComponents}</p>
@@ -415,7 +400,7 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
                   const isUnmodifiedSample = Object.values(SAMPLE_MANIFESTS).some(
                     (sample) => sample.trim() === manifestInput.trim()
                   );
-                  if (!manifestInput.trim() || isUnmodifiedSample) {
+                  if (isUnmodifiedSample) {
                     setManifestInput(SAMPLE_MANIFESTS[nextEco]);
                   }
                 }}
@@ -425,6 +410,12 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
                 <option value="pypi">Python (requirements.txt)</option>
                 <option value="go">Go (go.mod)</option>
               </select>
+              {!manifestInput.trim() && (
+                <Button size="sm" variant="outline" disabled={isLoading}
+                  onClick={() => setManifestInput(SAMPLE_MANIFESTS[ecosystem])}>
+                  Load sample manifest
+                </Button>
+              )}
               <Button
                 onClick={handleCustomManifestAudit}
                 disabled={!canOperate || isLoading}
@@ -437,6 +428,7 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
             </div>
           </div>
           <textarea
+            placeholder="Paste your manifest here or choose Load sample manifest"
             value={manifestInput}
             disabled={isLoading}
             onChange={(e) => { setManifestInput(e.target.value); setReviewedPayload(null); }}

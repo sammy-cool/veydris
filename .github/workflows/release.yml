@@ -21,6 +21,7 @@ jobs:
       - run: npm run audit:dependencies
       - name: Native smoke and CLI tests
         run: npm run test:smoke
+      - run: npm run test:recovery
       - run: npm run test:coverage:release
       - run: npm run typecheck
       - run: npm run lint

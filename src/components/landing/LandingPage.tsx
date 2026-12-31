@@ -126,40 +126,20 @@ export default function LandingPage() {
                 {PUBLIC_POSITIONING.description}
               </p>
 
-              {/* Clickable Claim Explainers (i) for Public Users & Teams */}
-              <div className="flex flex-wrap items-center justify-start gap-2 text-xs text-slate-300">
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
-                  <span>DAST samples</span>
-                  <InfoTooltip glossaryKey="dast" />
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
-                  <span>AST SAST</span>
-                  <InfoTooltip glossaryKey="sast" />
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
-                  <span>SBOM</span>
-                  <InfoTooltip glossaryKey="sbom" />
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 border border-navy-800">
-                  <span>Asset inventory</span>
-                  <InfoTooltip glossaryKey="asm" />
-                </span>
-              </div>
-
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-start gap-3 pt-1">
                 <Link
-                  href="/register"
+                  href="/dashboard/review" prefetch={false}
                   className={getButtonClassName({
                     size: "lg",
                     variant: "primary",
                     className: "w-full sm:w-auto min-h-[44px]",
                   })}
                 >
-                  Create Workspace
+                  Check my release
                   <ArrowRight className="w-4 h-4 ml-2" />
                 </Link>
                 <Link
-                  href="/dashboard"
+                  href="/review"
                   prefetch={false}
                   className={getButtonClassName({
                     size: "lg",
@@ -167,7 +147,7 @@ export default function LandingPage() {
                     className: "w-full sm:w-auto min-h-[44px]",
                   })}
                 >
-                  Open Console
+                  Standalone check
                 </Link>
                 <a
                   href={BRAND.githubRepoUrl}
@@ -183,6 +163,11 @@ export default function LandingPage() {
                   <span>GitHub</span>
                 </a>
               </div>
+
+              <p className="text-sm text-slate-300">
+                No account needed for the standalone check. Compare local timings and share the result in a pull request.
+                {" "}<Link href={PUBLIC_PAGES.performance.path} className="text-brand-300 underline underline-offset-4">See the checkout example</Link>
+              </p>
 
               {/* Source checkout and complete setup guide */}
               <div className="w-full sm:w-auto max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1 py-1 text-left min-w-0">

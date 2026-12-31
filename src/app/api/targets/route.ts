@@ -140,7 +140,7 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Target id is required for health probe" }, { status: 400 });
     }
 
-    const existing = await findTargetById(id, rbac.auth.workspaceId);
+    const existing = await findTargetById(id.trim(), rbac.auth.workspaceId);
     if (!existing) {
       return NextResponse.json({ error: "Target not found" }, { status: 404 });
     }
@@ -176,6 +176,7 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Target id is required for deletion" }, { status: 400 });
     }
 
+    targetId = targetId.trim();
     await deleteTargetById(targetId, rbac.auth.workspaceId, rbac.auth.userEmail || rbac.auth.keyName || "Admin");
     broadcastSystemEvent("TARGET_UPDATED", { action: "DELETED", targetId }, rbac.auth.workspaceId);
 

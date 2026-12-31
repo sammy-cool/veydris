@@ -6,6 +6,7 @@ const publicPages = [
   ["/", "Veydris"],
   ["/docs", "Veydris documentation"],
   ["/docs/self-hosting", "Self-host Veydris"],
+  ["/docs/performance-evidence", "Launch readiness and performance evidence"],
   ["/docs/security-scanning", "Security scanning with Veydris"],
 ];
 

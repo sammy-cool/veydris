@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { observeNavigation } from "./fixtures/observe-navigation";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ScansPage from "@/app/dashboard/scans/page";
@@ -285,4 +286,19 @@ describe("sample simulation workflow", () => {
     expect(table().queryByText(simulated.targetName!)).toBeNull();
     expect(api.fetch.mock.calls.filter(([url]) => url === "/api/scans")).toHaveLength(2);
   });
+});
+
+it.each(["/api/targets", "/api/scans"])("redirects when the session expires during %s", async endpoint => {
+  const assign = observeNavigation();
+  const api = requests(url => url.pathname === endpoint ? new Response(null, { status: 401 }) : Response.json([]));
+  render(<ScansPage />);
+  await act(async () => {});
+  expect(assign).toHaveBeenCalledWith("/login");
+  expect(api.writes()).toEqual([]);
+});
+it("distinguishes an offline history request from an empty workspace", async () => {
+  requests(url => url.pathname === "/api/scans" ? Promise.reject(new TypeError("Offline")) : Response.json([target]));
+  render(<ScansPage />);
+  expect((await screen.findByRole("alert")).textContent).toContain("Network error while loading scans");
+  expect(table().queryByText(/No scan records returned/)).toBeNull();
 });

@@ -162,3 +162,54 @@ describe("SonarQube Remote Client & Enterprise Integration", () => {
     }
   });
 });
+
+describe("Sonar connection evidence", () => {
+  const origin = "https://sonar.example.test";
+  async function connection(auth: Response, status?: Response, token = "fixture") {
+    const transport = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected extra request")).mockResolvedValueOnce(auth);
+    if (status) transport.mockResolvedValueOnce(status);
+    try {
+      const result = await SonarQubeClient.testConnection(origin, token);
+      expect(transport).toHaveBeenCalledTimes(status ? 2 : 1);
+      return result;
+    } finally {
+      transport.mockRestore();
+    }
+  }
+  it.each([401, 403, 503])("does not claim authentication on HTTP %s", async status => {
+    const auth = new Response("unavailable", { status });
+    expect((await connection(auth)).success).toBe(false);
+    expect(auth.bodyUsed).toBe(true);
+  });
+  it.each(["{}", "null", "invalid", '{"valid":"false"}'])("requires an explicit validation response for %s", async body => {
+    expect(await connection(new Response(body))).toMatchObject({ success: false, error: "Sonar did not confirm authentication." });
+  });
+  it.each([401, 403, 503])("distinguishes permission errors from server failure on HTTP %s", async status => {
+    const response = new Response("private", { status });
+    const result = await connection(Response.json({ valid: true }), response);
+    expect(response.bodyUsed).toBe(true);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(status === 503 ? "HTTP 503" : "permissions");
+  });
+  it.each(["{}", "null", "invalid", '{"status":" "}'])("refuses to infer healthy status from %s", async body => {
+    expect(await connection(Response.json({ valid: true }), new Response(body))).toEqual({
+      success: false, error: "Sonar did not return a system status.",
+    });
+  });
+  it("preserves the reported state without guessing a server version for anonymous access", async () => {
+    const result = await connection(new Response(null, { status: 404 }), Response.json({ status: "STARTING" }), "");
+    expect(result.status).toBe("STARTING");
+    expect(result.serverVersion).toBeUndefined();
+  });
+  it("returns a connection error and does not retry a failed measurement read", async () => {
+    const transport = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("Gateway disconnected"))
+      .mockResolvedValueOnce(new Response(null, { status: 502 }));
+    try {
+      expect((await SonarQubeClient.testConnection(origin, "fixture")).error).toContain("Gateway disconnected");
+      await expect(SonarQubeClient.fetchMeasures(origin, "fixture", "checkout")).rejects.toThrow(/HTTP 502/);
+      expect(transport).toHaveBeenCalledTimes(2);
+    } finally {
+      transport.mockRestore();
+    }
+  });
+});

@@ -4,6 +4,7 @@ const principal = { authenticated: true, workspaceId: "ws_scan_test", source: "i
 
 const mocks = vi.hoisted(() => ({
   createScanJobRecord: vi.fn(),
+  checkRateLimit: vi.fn(),
   claimQueuedScan: vi.fn(),
   isRunningScanInScope: vi.fn(),
   failActiveScan: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock("@/lib/auth/rbac", () => ({
 vi.mock("@/lib/auth/apiKeyValidator", () => ({ validateRequestAuth: mocks.validateRequestAuth }));
 vi.mock("@/config/env", () => ({ getEnv: () => ({ MAX_CONCURRENT_SCANS: 1 }) }));
 vi.mock("@/lib/security/rateLimiter", () => ({
-  checkRateLimit: () => ({ allowed: true }),
+  checkRateLimit: mocks.checkRateLimit,
   getClientIp: () => "127.0.0.1",
 }));
 vi.mock("@/lib/security/ssrfValidator", () => ({ validateSsrfTarget: mocks.validateSsrfTarget }));
@@ -85,6 +86,7 @@ describe("Scan execution reliability", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+    mocks.checkRateLimit.mockReset().mockReturnValue({ allowed: true });
     resetScanQueueStateForTests();
     jobs.clear();
     mocks.validateSsrfTarget.mockReset().mockResolvedValue({ valid: true });
@@ -144,6 +146,36 @@ describe("Scan execution reliability", () => {
     } finally {
       mocks.findTargetById.mockReset();
     }
+  });
+
+  it("returns Retry-After before looking up a target when stream admission is rate limited", async () => {
+    mocks.checkRateLimit.mockReturnValueOnce({ allowed: false, resetSeconds: 23 });
+    const response = await postStreamScan(scanRequest("/api/scans/stream"));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("23");
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining("23s") });
+    expect(mocks.findTargetById).not.toHaveBeenCalled();
+    expect(mocks.createScanJobRecord).not.toHaveBeenCalled();
+  });
+
+  it("does not look up or create a target when the admission request is already canceled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const response = await postStreamScan(scanRequest("/api/scans/stream", {}, controller.signal));
+    expect(response.status).toBe(499);
+    expect(await response.json()).toEqual({ error: "Scan request aborted" });
+    expect(mocks.findTargetById).not.toHaveBeenCalled();
+    expect(mocks.createScanJobRecord).not.toHaveBeenCalled();
+    expect(mocks.safeScannerFetch).not.toHaveBeenCalled();
+  });
+
+  it("reports an unavailable target lookup without creating stream records", async () => {
+    mocks.findTargetById.mockRejectedValueOnce(new Error("Fixture disconnected"));
+    const response = await postStreamScan(scanRequest("/api/scans/stream"));
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Failed to initiate stream" });
+    expect(mocks.createScanJobRecord).not.toHaveBeenCalled();
+    expect(mocks.safeScannerFetch).not.toHaveBeenCalled();
   });
 
   it("records QUEUED before enqueue, then RUNNING when the worker acquires capacity", async () => {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { observeNavigation } from "./fixtures/observe-navigation";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SupplyChainPage from "@/app/dashboard/supply-chain/page";
@@ -165,6 +166,8 @@ describe("Supply Chain workspace review", () => {
     fireEvent.change(ecosystem, { target: { value: "pypi" } });
     const pythonDraft = "example-library==1.0.0\n";
     const python = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Custom requirements.txt manifest" });
+    expect(python.value).toBe("");
+    fireEvent.click(button("Load sample manifest"));
     expect(python.value).toContain("==");
     fireEvent.change(python, { target: { value: pythonDraft } });
     fireEvent.click(button("Run Manifest Audit"));
@@ -223,15 +226,18 @@ describe("Supply Chain workspace review", () => {
   it("keeps workspace inventory and sample results ineligible for backlog writes", async () => {
     const api = requests((url, init) => {
       if (url.pathname === "/api/supply-chain") {
-        return Response.json(report(init.method === "POST" ? "sample-review" : "workspace-inventory", true));
+        return Response.json({ ...report(init.method === "POST" ? "sample-review" : "workspace-inventory", true), previewOnly: init.method === "POST" });
       }
     });
     render(<SupplyChainPage />);
     await inventoryReady();
     expect(screen.getByText("Fixture advisory")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record reviewed manifest matches" })).toBeNull();
+    fireEvent.click(button("Load sample manifest"));
     fireEvent.click(button("Run Manifest Audit"));
     await screen.findByText("sample-review@1.0.0");
+    expect(screen.getByText(/Practice manifest. No live lookup/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /Export versioned components/ }).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Record reviewed manifest matches" })).toBeNull();
     expect(api.writes()).toHaveLength(1);
   });
@@ -312,4 +318,32 @@ describe("Supply Chain workspace review", () => {
     expect(screen.queryByText("old-review@1.0.0")).toBeNull();
     expect(screen.queryByDisplayValue(JSON.stringify(manifest))).toBeNull();
   });
+});
+
+it("redirects expired inventory reads without an automatic manifest submission", async () => {
+  const assign = observeNavigation();
+  const api = requests(url => url.pathname === "/api/supply-chain" ? new Response(null, { status: 401 }) : undefined);
+  render(<SupplyChainPage />);
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/login"));
+  expect(api.writes()).toEqual([]);
+});
+it("reports a failed target list independently of the loaded inventory", async () => {
+  requests(url => url.pathname === "/api/targets" ? new Response("Unavailable", { status: 503 }) : undefined);
+  render(<SupplyChainPage />);
+  await inventoryReady();
+  expect((await screen.findByRole("alert")).textContent).toContain("Failed to load targets (HTTP 503)");
+});
+it("retains a failed advisory assessment across component and finding tabs", async () => {
+  const audit = report("critical-review", true);
+  audit.summary.owaspA06Status = "FAIL";
+  requests(url => url.pathname === "/api/supply-chain" ? Response.json(audit) : undefined);
+  render(<SupplyChainPage />);
+  await screen.findByText("critical-review@1.0.0");
+  fireEvent.click(button("Input components (2)"));
+  expect(screen.queryByText("Fixture advisory")).toBeNull();
+  fireEvent.click(button("CVE Findings (1)"));
+  expect(screen.getByText("Fixture advisory")).toBeTruthy();
+  fireEvent.click(button("Load sample manifest"));
+  fireEvent.change(screen.getByRole("combobox", { name: "Select dependency ecosystem" }), { target: { value: "pypi" } });
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Custom requirements.txt manifest").value).toContain("urllib3==");
 });

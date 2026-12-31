@@ -1,3 +1,5 @@
+import { LocalLaunchCheck } from "@/components/stress/LocalLaunchCheck";
+import { TrafficWalkthrough } from "@/components/stress/TrafficWalkthrough";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES, publicMetadata } from "@/config/discovery";
 
@@ -7,7 +9,9 @@ export default function PerformanceEvidencePage() {
   return (
     <>
       <h1>Launch readiness and performance evidence</h1>
-      <p>Veydris helps engineering teams plan demand and evaluate supplied test observations. It does not run active load tests, verify the provenance of imported measurements or approve releases.</p>
+      <p>Veydris helps engineering teams plan demand and evaluate supplied test observations. The web console does not run active load tests, verify the provenance of imported measurements or approve releases.</p>
+      <LocalLaunchCheck />
+      <TrafficWalkthrough />
       <section>
         <h2>1. Define the release and workload</h2>
         <p>Record the revision, environment and workload. Estimate peak visits per minute, requests per visit and headroom. The planned request rate is peak visits multiplied by requests per visit and headroom, divided by 60. This is a demand assumption, not measured capacity.</p>

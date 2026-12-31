@@ -1,0 +1,8 @@
+{
+  "path": "/review",
+  "steps": [
+    { "see": "What do you need to check?" },
+    { "button": "Verify a change" },
+    { "see": "What changed?" }
+  ]
+}

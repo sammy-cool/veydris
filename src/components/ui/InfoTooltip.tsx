@@ -60,6 +60,9 @@ export function InfoTooltip({
   return (
     <span
       ref={containerRef}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
       className={`relative inline-flex items-center align-middle ${className}`}
     >
       <button

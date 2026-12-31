@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { captureWorkspaceDownload } from "./fixtures/workspace-screen";
 import { LaunchReadinessPlanner } from "@/components/stress/LaunchReadinessPlanner";
 
 const release = "build-42 / staging / checkout";
@@ -109,6 +110,17 @@ describe("performance evidence in the launch planner", () => {
     expect(comparable.disabled).toBe(false);
     fireEvent.click(comparable);
     expect(comparison.getByText("One or more regression budgets exceeded")).toBeTruthy();
+    const { create, filenames } = captureWorkspaceDownload();
+    fireEvent.click(candidate.getByRole("button", { name: /Export imported observation/ }));
+    fireEvent.click(comparison.getByRole("button", { name: /Export comparison/ }));
+    expect(filenames).toEqual(["veydris-k6-evidence.json", "veydris-k6-comparison.json"]);
+    expect(JSON.parse(await create.mock.calls[0][0].text())).toMatchObject({
+      schema: "veydris.k6-evidence.v1", provenance: "USER_IMPORTED_UNVERIFIED_SUMMARY",
+    });
+    expect(JSON.parse(await create.mock.calls[1][0].text())).toMatchObject({
+      baselineScope: "build-41 / staging / checkout", candidateScope: release, comparable: true,
+      provenance: "USER_IMPORTED_UNVERIFIED_SUMMARIES", result: { verdict: "BUDGET_EXCEEDED" },
+    });
     fill(comparison, /Maximum P95 increase/, "50");
     expect(comparison.getByText("Observed changes within regression budgets")).toBeTruthy();
     fireEvent.click(comparison.getByRole("button", { name: /Capture deployment regression/ }));
@@ -120,6 +132,12 @@ describe("performance evidence in the launch planner", () => {
     expect(comparable.disabled).toBe(true);
     expect(comparison.getByText("Comparison incomplete")).toBeTruthy();
     expect(decision.getByText(/Launch assumptions changed/i)).toBeTruthy();
+    fireEvent.click(comparison.getByRole("button", { name: "Remove baseline" }));
+    expect(comparison.queryByLabelText(/Baseline revision/)).toBeNull();
+    upload(comparison, /Previous k6 summary/, "{");
+    await comparison.findByText(/baseline file is not valid JSON/);
+    fireEvent.click(candidate.getByRole("button", { name: "Remove imported report" }));
+    expect(candidate.queryByLabelText(/Tested scope/)).toBeNull();
   });
 
   it("keeps the independent infrastructure view separate from capture under the launch P95 objective", async () => {
@@ -153,12 +171,23 @@ describe("performance evidence in the launch planner", () => {
     expect(infrastructure.getByText(/1 windows with both limits exceeded/)).toBeTruthy();
     expect(infrastructure.getByRole("button", { name: /Export infrastructure observation/ })).toBeTruthy();
     expect(infrastructure.queryByRole("button", { name: /Capture infrastructure/ })).toBeNull();
+    const { create, filenames } = captureWorkspaceDownload();
+    fireEvent.click(infrastructure.getByRole("button", { name: /Export infrastructure observation/ }));
+    expect(filenames).toEqual(["veydris-infrastructure-observation.json"]);
+    const exported = await create.mock.calls[0][0].text();
+    expect(JSON.parse(exported)).toMatchObject({ releaseScope: release, scopeUserAttested: true,
+      provenance: "USER_SUPPLIED_PROMETHEUS_RANGE_RESPONSE" });
+    expect(exported).not.toContain("removed-fixture-label");
 
     fill(infrastructure, /Window P95 latency limit/, "500");
     fireEvent.click(infrastructure.getByRole("button", { name: /Capture infrastructure/ }));
     expect(scopedRegion("Engineering review decision").getByRole("button", {
       name: /Remove infrastructure observations snapshot/,
     })).toBeTruthy();
+    fill(infrastructure, /Resource measurement/, "memory");
+    expect(infrastructure.queryByRole("button", { name: /Export infrastructure observation/ })).toBeNull();
+    upload(infrastructure, /Prometheus range response/, "{");
+    await infrastructure.findByText(/Unable to read the resource report as JSON/);
     fireEvent.click(timeline.getByRole("button", { name: "Clear recording" }));
     expect(timeline.queryByRole("region", { name: "Infrastructure evidence review" })).toBeNull();
   });

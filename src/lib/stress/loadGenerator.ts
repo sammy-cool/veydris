@@ -188,7 +188,8 @@ export function calculatePercentile(sortedValues: number[], percentile: number):
   if (sortedValues.length === 0) return 0;
   if (sortedValues.length === 1) return sortedValues[0];
 
-  const index = (percentile / 100) * (sortedValues.length - 1);
+  const boundedPercentile = Math.min(100, Math.max(0, percentile));
+  const index = (boundedPercentile / 100) * (sortedValues.length - 1);
   const lower = Math.floor(index);
   const upper = Math.ceil(index);
   const weight = index - lower;

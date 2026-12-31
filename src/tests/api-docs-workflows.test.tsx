@@ -59,12 +59,14 @@ it("loads operations in method order and exposes parameters and JSON examples on
   await act(async () => pending.resolve(Response.json(spec)));
 
   expect(screen.getByText("OpenAPI 3.1.1")).toBeTruthy();
-  expect(screen.getByText(/5 Live Operations/)).toBeTruthy();
+  expect(screen.getByText(/5 documented operations/)).toBeTruthy();
   const endpoints = screen.getAllByRole("button", { name: /\/api\/(health|records)/ });
   expect(endpoints.map((button) => button.textContent?.match(/^(GET|POST|PUT|DELETE)/)?.[0]))
     .toEqual(["GET", "GET", "POST", "PUT", "DELETE"]);
   expect(endpoints[0].getAttribute("aria-expanded")).toBe("true");
   expect(container.querySelector("pre")?.textContent).toMatch(/curl -X GET "[^"]+\/api\/health"$/);
+
+  expect(container.querySelector("pre")?.textContent).toContain(window.location.origin + "/api/health");
 
   fireEvent.click(endpoints[1]);
   expect(endpoints[0].getAttribute("aria-expanded")).toBe("false");
@@ -127,14 +129,14 @@ it.each([
   render(<ApiDocsPage />);
   expect((await screen.findByRole("alert")).textContent).toContain(message);
   expect(screen.queryByText("No endpoints matching your search criteria.")).toBeNull();
-  expect(screen.queryByText(/0 Live Operations/)).toBeNull();
+  expect(screen.queryByText(/0 documented operations/)).toBeNull();
 });
 
 it("recognizes a valid empty schema after loading finishes", async () => {
   docs(() => Response.json({ openapi: "3.1.1", paths: {} }));
   render(<ApiDocsPage />);
   expect(await screen.findByText("No endpoints matching your search criteria.")).toBeTruthy();
-  expect(screen.getByText(/0 Live Operations/)).toBeTruthy();
+  expect(screen.getByText(/0 documented operations/)).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

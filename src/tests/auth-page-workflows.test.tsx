@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { observeNavigation } from "./fixtures/observe-navigation";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LoginPage from "@/app/login/page";
@@ -262,4 +263,210 @@ it("reports a missing email on direct submission before calling the session rout
   fireEvent.submit(submit.closest("form")!);
   expect((await screen.findByRole("alert")).textContent).toBe("Please enter a valid email address.");
   expect(postCalls()).toEqual([]);
+});
+
+it("waits for registration availability and keeps the form closed on a failed bootstrap", async () => {
+  const response = Promise.withResolvers<Response>();
+  request.mockReturnValueOnce(response.promise);
+  render(<RegisterPage />);
+  expect(screen.queryByLabelText("Work Email Address")).toBeNull();
+  await act(() => response.resolve(Response.json({ setupRequired: true, publicRegistrationEnabled: true }, { status: 503 })));
+  expect((await screen.findByRole("alert")).textContent).toBe("Registration status is unavailable. Reload the page to try again.");
+  expect(screen.queryByLabelText("Work Email Address")).toBeNull();
+  expect(postCalls()).toEqual([]);
+});
+
+it("does not decode registration configuration after leaving the page", async () => {
+  const pending = Promise.withResolvers<Response>();
+  request.mockReturnValueOnce(pending.promise);
+  const view = render(<RegisterPage />);
+  const signal = request.mock.calls[0][1]?.signal;
+  const response = Response.json({ setupRequired: true, publicRegistrationEnabled: false });
+  const decode = vi.spyOn(response, "json");
+  view.unmount();
+  await act(() => pending.resolve(response));
+  expect(signal?.aborted).toBe(true);
+  expect(decode).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["", email, password, "Please enter your name."],
+  ["Fixture Owner", "invalid-email", password, "Please enter a valid work email address."],
+  ["Fixture Owner", email, "short", "Password must be at least 8 characters long."],
+])("keeps invalid registration inputs out of the session request", async (name, workEmail, draftPassword, message) => {
+  request.mockResolvedValueOnce(Response.json({ setupRequired: false, publicRegistrationEnabled: true }));
+  render(<RegisterPage />);
+  const submit = await screen.findByRole("button", { name: "Create Free Workspace" });
+  setField("Your Full Name", name);
+  setField("Work Email Address", workEmail);
+  setField("Choose Master Password", draftPassword);
+  fireEvent.submit(submit.closest("form")!);
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  expect(postCalls()).toEqual([]);
+});
+
+it("recovers from a gateway rejection with no Error object", async () => {
+  request.mockResolvedValueOnce(Response.json({ setupRequired: false, publicRegistrationEnabled: true })).mockRejectedValueOnce(null);
+  render(<RegisterPage />);
+  const submit = await screen.findByRole("button", { name: "Create Free Workspace" });
+  setField("Your Full Name", "Fixture Owner");
+  setField("Work Email Address", email);
+  setField("Choose Master Password", password);
+  fireEvent.click(submit);
+  expect((await screen.findByRole("alert")).textContent).toBe("Failed to connect to registration service.");
+  expect(inputValue("Work Email Address")).toBe(email);
+});
+
+function submitLogin() {
+  const view = render(<LoginPage />);
+  setField("Work Email Address", email);
+  setField("Password", password);
+  const form = screen.getByRole("button", { name: "Sign In to Dashboard" }).closest("form")!;
+  fireEvent.submit(form);
+  return { form, unmount: view.unmount };
+}
+
+it("submits a pending login only once", async () => {
+  const pending = Promise.withResolvers<Response>();
+  request.mockResolvedValueOnce(Response.json({})).mockReturnValueOnce(pending.promise);
+  const { form } = submitLogin();
+  fireEvent.submit(form);
+  expect(postCalls()).toHaveLength(1);
+  await act(() => pending.resolve(Response.json({ requires2fa: true })));
+  expect(screen.getByRole("heading", { name: "Two-Factor Verification" })).toBeTruthy();
+});
+
+it("cancels sign-in before decoding a late response", async () => {
+  const pending = Promise.withResolvers<Response>();
+  request.mockResolvedValueOnce(Response.json({})).mockReturnValueOnce(pending.promise);
+  const { unmount } = submitLogin();
+  const response = Response.json({ user: { email } });
+  const decode = vi.spyOn(response, "json");
+  unmount();
+  await act(() => pending.resolve(response));
+  expect(request.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  expect(decode).not.toHaveBeenCalled();
+  expect(localStorage.getItem("veydris_user")).toBeNull();
+});
+
+it("discards session data decoded after leaving Login", async () => {
+  const pending = Promise.withResolvers<unknown>();
+  const response = Response.json(null);
+  const decode = vi.spyOn(response, "json").mockReturnValue(pending.promise);
+  request.mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(response);
+  const { unmount } = submitLogin();
+  await waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  unmount();
+  await act(() => pending.resolve({ user: { email, name: "Previous Session" } }));
+  expect(localStorage.getItem("veydris_user")).toBeNull();
+  expect(localStorage.getItem("veydris_last_email")).toBeNull();
+});
+
+it("switches away from a remembered account even when storage deletion is denied", async () => {
+  localStorage.setItem("veydris_last_email", email);
+  request.mockResolvedValueOnce(Response.json({ setupRequired: false, publicRegistrationEnabled: false }));
+  const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("Denied"); });
+  try {
+    render(<LoginPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Switch account" }));
+    expect(inputValue("Work Email Address")).toBe("");
+    expect(screen.queryByRole("button", { name: "Switch account" })).toBeNull();
+    expect(postCalls()).toEqual([]);
+  } finally {
+    remove.mockRestore();
+  }
+});
+
+it.each([
+  ["", "/dashboard"],
+  ["/dashboard/reports?target=cart%20api#history", "/dashboard/reports?target=cart%20api#history"],
+  ["https://other.invalid/", "/dashboard"],
+  ["//other.invalid/", "/dashboard"],
+  ["/\\other.invalid/", "/dashboard"],
+])("returns a signed-in user to a local destination for %j", async (from, destination) => {
+  history.replaceState(null, "", "/login?from=" + encodeURIComponent(from));
+  const assign = observeNavigation();
+  request.mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json({ user: { email, name: "  Owner  " } }));
+  submitLogin();
+  await waitFor(() => expect(assign).toHaveBeenCalledWith(destination));
+  expect(assign).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem("veydris_last_name")).toBe("Owner");
+  expect(localStorage.getItem("veydris_last_email")).toBe(email);
+  expect(JSON.parse(localStorage.getItem("veydris_user")!)).toEqual({ email, name: "  Owner  " });
+});
+
+it("finishes cookie sign-in when bootstrap and optional profile storage are unavailable", async () => {
+  const assign = observeNavigation();
+  request.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(Response.json({ user: { email } }));
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage full"); });
+  try {
+    submitLogin();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/dashboard"));
+    expect(write).toHaveBeenCalled();
+    expect(postCalls()).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it("keeps sign-up closed after a transport failure during availability checks", async () => {
+  request.mockRejectedValueOnce(new TypeError("Offline"));
+  render(<RegisterPage />);
+  expect((await screen.findByRole("alert")).textContent).toContain("Registration status is unavailable");
+  expect(screen.queryByRole("button", { name: "Create Free Workspace" })).toBeNull();
+  expect(postCalls()).toEqual([]);
+});
+it.each([false, true])("opens a registered workspace even when storage is blocked (%s)", async blocked => {
+  const assign = observeNavigation();
+  request.mockResolvedValueOnce(Response.json({ setupRequired: false, publicRegistrationEnabled: true }))
+    .mockResolvedValueOnce(Response.json({ user: { name: "Owner", email } }));
+  render(<RegisterPage />);
+  const button = await screen.findByRole("button", { name: "Create Free Workspace" });
+  setField("Your Full Name", "  Owner  ");
+  setField("Work Email Address", email);
+  setField("Choose Master Password", password);
+  const storage = vi.spyOn(Storage.prototype, "setItem");
+  if (blocked) storage.mockImplementation(() => { throw new Error("No storage"); });
+  try {
+    fireEvent.click(button);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/dashboard"));
+    expect(postCalls()).toHaveLength(1);
+    if (!blocked) {
+      expect(localStorage.getItem("veydris_last_name")).toBe("Owner");
+      expect(localStorage.getItem("veydris_last_email")).toBe(email);
+      expect(JSON.parse(localStorage.getItem("veydris_user")!)).toEqual({ email, name: "Owner" });
+    }
+  } finally {
+    storage.mockRestore();
+  }
+});
+it("rejects a short reset locally, retains the form on failed updates, then uses the confirmed session", async () => {
+  history.replaceState(null, "", "/reset-password?token=" + token);
+  const assign = observeNavigation();
+  request.mockResolvedValueOnce(Response.json(resetInfo))
+    .mockResolvedValueOnce(Response.json({ error: "Please retry this update" }, { status: 503 }))
+    .mockRejectedValueOnce(new Error("Connection interrupted"))
+    .mockResolvedValueOnce(Response.json({ success: true, user: { email } }));
+  render(<ResetPasswordPage />);
+  await screen.findByText(email);
+  const form = screen.getByRole("button", { name: "Update password" }).closest("form")!;
+  for (const value of ["short", password]) {
+    setField("New Master Password", value);
+    setField("Confirm Password", value);
+    if (value === "short") {
+      fireEvent.submit(form);
+      await screen.findByText(/Password must be at least 8/);
+      expect(postCalls()).toEqual([]);
+    }
+  }
+  for (const message of ["Please retry this update", "Connection interrupted"]) {
+    fireEvent.submit(form);
+    await screen.findByText(message);
+    expect(assign).not.toHaveBeenCalled();
+    expect(localStorage.getItem("veydris_user")).toBeNull();
+  }
+  fireEvent.submit(form);
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/dashboard"));
+  expect(JSON.parse(localStorage.getItem("veydris_user")!)).toEqual({ email });
 });

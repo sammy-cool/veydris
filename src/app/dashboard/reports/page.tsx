@@ -160,7 +160,7 @@ function ReportWorkspace({ workspaceId }: Readonly<{ workspaceId: string }>) {
 
 export default function ReportsPage() {
   const user = useCurrentUser();
-  return <div className="min-h-screen"><TopHeader title="Reports & evidence" description="Review and export stored records and selected framework associations" glossaryKey="compliance" />
+  return <div className="min-h-screen"><TopHeader workflow="reports" title="Reports & evidence" description="Review and export stored records and selected framework associations" glossaryKey="compliance" />
     {!user.loaded && <p role="status" className="p-6 text-sm text-slate-400">Loading workspace context…</p>}
     {user.loaded && !user.workspaceId && <p role="alert" className="p-6 text-sm text-slate-300"><FileText className="mr-2 inline h-4 w-4" />Workspace context unavailable. Sign in again to review reports.</p>}
     {user.loaded && user.workspaceId && <ReportWorkspace key={JSON.stringify([user.workspaceId, user.email, user.role])} workspaceId={user.workspaceId} />}

@@ -102,7 +102,7 @@ function ComplianceWorkspace() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      <TopHeader
+      <TopHeader workflow="compliance"
         title="Compliance review"
         description="Selected finding-to-control associations for manual investigation"
         glossaryKey="compliance"

@@ -76,10 +76,10 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
   },
   {
     id: "nav-stress",
-    name: "Traffic Simulation",
-    commandLabel: "Launch Readiness & Traffic Modeling",
+    name: "Launch & Speed Checks",
+    commandLabel: "Check page speed before launch",
     href: "/dashboard/stress-test",
-    keywords: "launch readiness k6 prometheus performance sre",
+    keywords: "traffic simulation bottleneck launch readiness k6 prometheus performance sre",
     icon: Zap,
   },
   {

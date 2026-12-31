@@ -42,7 +42,10 @@ export function PostureMetricCard({
   stats: DashboardStatsDto | null;
   scopeLabel?: string;
 }) {
-  const score = stats?.securityPostureScore ?? null;
+  const recorded = stats?.securityPostureScore;
+  const score = stats && Number.isSafeInteger(stats.totalTargets) && stats.totalTargets > 0 &&
+    stats.unassessedTargets === 0 && typeof recorded === "number" &&
+    recorded >= 0 && recorded <= 100 ? recorded : null;
   const scoreColor = score === null ? "text-slate-300" : getPostureScoreColor(score);
   const iconBoxClass = score === null
     ? "bg-navy-800/80 border-navy-700 text-slate-300"

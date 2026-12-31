@@ -1344,7 +1344,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
 
   return (
     <div className="flex flex-col min-h-screen">
-      <TopHeader
+      <TopHeader workflow="settings"
         title="Settings & Workspace Integrations"
         description="Manage API access tokens, alerting webhooks, and team role permissions"
         glossaryKey="devsecops"
@@ -1798,7 +1798,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
                 Custom Enterprise Security Rules (No-Code Rule Builder)
               </CardTitle>
               <p className="text-xs text-slate-400 mt-0.5">
-                Define bespoke compliance checks, mandated headers, and data leakage matchers evaluated during all automated DAST scans.
+                Save policy rules for review. Live scanning is paused, so saving a rule does not test your targets.
               </p>
             </div>
             {isAdmin && (
@@ -1839,7 +1839,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
             setRuleModalError(null);
           }}
           title="Create Custom Security Rule"
-          description="Build a no-code security policy rule evaluated across all monitored targets during scans."
+          description="Define a policy rule for this workspace. Live evaluation is paused."
         >
           <form onSubmit={handleCreateRule} className="space-y-4">
             {ruleModalError && (

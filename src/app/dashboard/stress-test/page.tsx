@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalLaunchCheck } from "@/components/stress/LocalLaunchCheck";
+import { TrafficWalkthrough } from "@/components/stress/TrafficWalkthrough";
 import React, { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -47,7 +49,7 @@ import { TelemetryLogsViewer } from "@/components/stress/TelemetryLogsViewer";
 import { LaunchReadinessPlanner } from "@/components/stress/LaunchReadinessPlanner";
 import { CyberThreatScorecardCard } from "@/components/stress/CyberThreatScorecardCard";
 
-function getDefenseStatus(waf403: number, rateLimitEnforced: boolean) {
+function getDefenseStatus(waf403: number, throttled429: number) {
   if (waf403 > 0) {
     return {
       text: "Modelled 403 outcome",
@@ -55,7 +57,7 @@ function getDefenseStatus(waf403: number, rateLimitEnforced: boolean) {
       isSafe: true,
     };
   }
-  if (rateLimitEnforced) {
+  if (throttled429 > 0) {
     return {
       text: "Modelled 429 outcome",
       classes: "text-sm font-bold text-emerald-400 flex items-center gap-1.5",
@@ -322,16 +324,18 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
 
   return (
     <div className="flex flex-col min-h-screen">
-      <TopHeader
-        title="Launch readiness & traffic simulation"
-        description="Plan expected demand, evaluate real test observations and explore a separate offline threat model."
+      <TopHeader workflow="stress-test"
+        title="Launch readiness & page speed"
+        description="Check a local page for slowdowns, then compare staging results with your launch goals."
         glossaryKey="bas"
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
-        <div className="p-3 rounded-xl bg-amber-950/25 border border-amber-500/25 text-xs text-slate-300">
-          <strong className="text-amber-300">Evidence boundary:</strong> The planner evaluates data you supply. The separate threat model generates illustrative data only. Active network traffic execution is unavailable through this console.
-        </div>
+        <LocalLaunchCheck />
+        <details className="rounded-xl border border-navy-700 px-4 pb-2">
+          <summary className="cursor-pointer py-3 font-semibold text-brand-300">Practice with sample checkout data</summary>
+          <TrafficWalkthrough />
+        </details>
         <LaunchReadinessPlanner />
         <details className="space-y-4 rounded-xl border border-navy-800 p-3 sm:p-4">
           <summary className="min-h-11 cursor-pointer font-semibold text-white focus-visible:ring-2 focus-visible:ring-brand-400">Optional: offline threat-model demonstration</summary>
@@ -586,7 +590,7 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
                   className="w-full sm:w-auto gap-2"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  <span>Execute Traffic Simulation</span>
+                  <span>Run offline model</span>
                 </Button>
               </div>
             </form>
@@ -721,7 +725,7 @@ function StressTestContent({ sessionUser }: Readonly<{ sessionUser: CurrentUserS
                     <span className="text-xs text-slate-400">Modelled status outcomes</span>
                     <div className="mt-1">
                       {(() => {
-                        const defense = getDefenseStatus(result.statusCodes?.wafMitigated403 ?? 0, Boolean(result.rateLimitEnforced));
+                        const defense = getDefenseStatus(result.statusCodes.wafMitigated403, result.statusCodes.throttled429);
                         return (
                           <span className={defense.classes}>
                             {defense.isSafe ? <ShieldCheck className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}

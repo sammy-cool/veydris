@@ -16,7 +16,6 @@ import { TopHeader } from "@/components/layout/TopHeader";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { BRAND } from "@/config/brand";
 import { APP_META, PERIMETER_CONSTANTS } from "@/constants";
 import { copyTextToClipboard } from "@/lib/utils";
 
@@ -96,7 +95,7 @@ function parseOpenApiPaths(
         description: op.description || "",
         params: params || undefined,
         requestBody,
-        curlExample: `curl -X ${upperMethod} "${BRAND.productionUrl}${routePath}"${authHeader}${bodyPart}`,
+        curlExample: `curl -X ${upperMethod} "${window.location.origin}${routePath}"${authHeader}${bodyPart}`,
       });
     }
   }
@@ -177,9 +176,9 @@ export default function ApiDocsPage() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      <TopHeader
+      <TopHeader workflow="api-docs"
         title="REST API & OpenAPI Specification"
-        description="Live OpenAPI schema explorer, webhook integrations, and authenticated automation endpoints"
+        description="Explore documented operations, parameters and access requirements"
         glossaryKey="devsecops"
       />
 
@@ -197,7 +196,7 @@ export default function ApiDocsPage() {
                       <span className="text-xs text-slate-500">&bull;</span>
                       <span className="text-xs text-slate-400 font-mono flex items-center gap-1">
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                        {endpoints.length} Live Operations (Bearer + Cookie Auth)
+                        {endpoints.length} documented operations
                       </span>
                     </>
                   )}
@@ -206,7 +205,7 @@ export default function ApiDocsPage() {
                   Programmatic DevSecOps &amp; ASM Automation
                 </h2>
                 <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
-                  Integrate Veydris into CI/CD pipelines, export compliance SARIF/CSV dossiers, and trigger real-time DAST or SAST checks using role-scoped Bearer API keys.
+                  Check each operation’s requirements before integrating it. Live network scans and outbound webhook delivery are paused.
                 </p>
               </div>
 

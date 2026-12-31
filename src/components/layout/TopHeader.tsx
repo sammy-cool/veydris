@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkflowGuide, type Workflow } from "./WorkflowGuide";
 import React, { useContext, useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -12,6 +13,7 @@ import { MobileNavContext } from "./DashboardShell";
 import { createNotificationRefresh, type NotificationState } from "@/lib/dashboard/notifications";
 
 interface TopHeaderProps {
+  workflow?: Workflow;
   onNewScanClick?: () => void;
   title?: string;
   description?: string;
@@ -31,6 +33,7 @@ function getNotificationTextClasses(severity: string): string {
 }
 
 export function TopHeader({
+  workflow,
   onNewScanClick,
   title = "Security Dashboard",
   description,
@@ -116,6 +119,7 @@ export function TopHeader({
   };
 
   return (
+    <>
     <header className="h-16 bg-navy-900 border-b border-navy-800 px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-20">
       {/* Title & Context & Mobile Hamburger Trigger */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
@@ -315,5 +319,7 @@ export function TopHeader({
         )}
       </div>
     </header>
+    {workflow && <WorkflowGuide workflow={workflow} />}
+    </>
   );
 }

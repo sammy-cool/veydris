@@ -19,6 +19,21 @@ describe("Consolidated engineering review", () => {
     delete items.scenarios;
     expect(evaluateEngineeringReview(scope, items, "", policy).verdict).toBe("BLOCKERS_RECORDED");
   });
+  it("requires both reported metrics before recording resource criteria as met", () => {
+    const limits = { latencyLimit: 500, resourceLimit: 80 };
+    expect(infrastructureReviewStatus({ ...limits, windows: [{ status: "neither", p95Ms: 500, maxResource: 80 }] })).toBe("met");
+    expect(infrastructureReviewStatus({ ...limits, windows: [{ status: "neither", p95Ms: 500, maxResource: null }] })).toBe("incomplete");
+    expect(infrastructureReviewStatus({ ...limits, windows: [] })).toBe("incomplete");
+  });
+
+  it("requires a current confirmation even when a recorded blocker already determines the verdict", () => {
+    const items = captured();
+    const security = items.security!;
+    items.security = { ...security, status: "blocked" };
+    const confirmation = reviewSignature(scope, items, policy);
+    expect(evaluateEngineeringReview(scope, items, confirmation, policy)).toMatchObject({ confirmed: true, verdict: "BLOCKERS_RECORDED" });
+  });
+
   it("does not hide a failed candidate or unresolved resource observation", () => {
     expect(scenarioReviewStatus("NOT_MET")).toBe("blocked");
     expect(regressionReviewStatus("WITHIN_BUDGET", "NOT_MET")).toBe("blocked");

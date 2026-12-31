@@ -182,3 +182,26 @@ it("keeps rule actions unavailable after a failed request and offers a fresh rev
   expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
   expect(api.writes()).toHaveLength(2);
 });
+
+it("keeps clipboard confirmation attached to the platform whose rule was copied", async () => {
+  const pending = Promise.withResolvers<void>();
+  const writeText = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const bundle = {
+    ruleCategory: "Fixture policy", ruleId: 42,
+    nginx: "# Nginx fixture", modsecurity: "# ModSecurity fixture", cloudflare: "# Cloudflare fixture",
+  };
+  requests((url) => {
+    if (url.pathname === "/api/remediation/waf") return Response.json({ bundle });
+  });
+  render(studio());
+  fireEvent.click(wafTab());
+  fireEvent.click(await screen.findByRole("button", { name: "Copy Rule" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Cloudflare WAF" }));
+  await act(() => pending.resolve());
+  expect(screen.getByText(bundle.cloudflare)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Copy Rule" }));
+  await screen.findByRole("button", { name: "Copied" });
+  expect(writeText.mock.calls).toEqual([[bundle.nginx], [bundle.cloudflare]]);
+});

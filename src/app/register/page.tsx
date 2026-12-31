@@ -9,11 +9,17 @@ import { Button } from "@/components/ui/Button";
 export default function RegisterPage() {
   const [name, setName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
+  const [reviewReturn, setReviewReturn] = useState(false);
+  useEffect(() => {
+    setReviewReturn(new URLSearchParams(window.location.search).get("from") === "/dashboard/review");
+  }, []);
+  const alternate = reviewReturn ? "/login?from=/dashboard/review" : "/login";
+  const destination = reviewReturn ? "/dashboard/review" : "/dashboard";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isFirstRun, setIsFirstRun] = useState(false);
-  const [publicRegEnabled, setPublicRegEnabled] = useState(true);
-  const [statusLoaded, setStatusLoaded] = useState(false);
+  const [publicRegEnabled, setPublicRegEnabled] = useState(false);
+  const [availability, setAvailability] = useState<"loading" | "ready" | "unavailable">("loading");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [prefilledEmail, setPrefilledEmail] = useState<string | null>(null);
@@ -34,26 +40,28 @@ export default function RegisterPage() {
     }
 
     const controller = new AbortController();
-    fetch("/api/auth/session?bootstrap=1", { signal: controller.signal })
-      .then((res) => res.json().catch(() => null))
+    const { signal } = controller;
+    fetch("/api/auth/session?bootstrap=1", { signal })
+      .then((res) => !signal.aborted && res.ok ? res.json() : null)
       .then((data) => {
-        if (data?.setupRequired) {
-          setIsFirstRun(true);
+        if (signal.aborted) return;
+        if (data?.setupRequired !== true && typeof data?.publicRegistrationEnabled !== "boolean") {
+          setAvailability("unavailable");
+          return;
         }
-        if (typeof data?.publicRegistrationEnabled === "boolean") {
-          setPublicRegEnabled(data.publicRegistrationEnabled);
-        }
-        setStatusLoaded(true);
+        setIsFirstRun(data.setupRequired === true);
+        setPublicRegEnabled(data.publicRegistrationEnabled === true);
+        setAvailability("ready");
       })
-      .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
-        setStatusLoaded(true);
+      .catch(() => {
+        if (!signal.aborted) setAvailability("unavailable");
       });
     return () => controller.abort();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (availability !== "ready" || (!isFirstRun && !publicRegEnabled)) return;
     setIsLoading(true);
     setError(null);
 
@@ -101,13 +109,13 @@ export default function RegisterPage() {
           // The account and cookie session already exist; caching is optional.
         }
         // Full document navigation avoids stale pre-auth Router Cache redirects to /login
-        window.location.assign("/dashboard");
+        window.location.assign(destination);
         return;
       } else {
         setError(data?.error || "Registration failed. Please try a different email.");
       }
     } catch (err: unknown) {
-      setError((err as Error).message || "Failed to connect to registration service.");
+      setError(err instanceof Error && err.message ? err.message : "Failed to connect to registration service.");
     } finally {
       setIsLoading(false);
     }
@@ -115,12 +123,14 @@ export default function RegisterPage() {
 
   let registrationSubtitle =
     "Public registration is closed in production. Ask a workspace Admin for an invite link from Settings -> Team & RBAC.";
-  if (isFirstRun) {
+  if (availability !== "ready") {
+    registrationSubtitle = "Workspace registration depends on this deployment’s settings.";
+  } else if (isFirstRun) {
     registrationSubtitle =
-      "Create your first isolated Security Workspace and claim ownership with full DAST, SAST, SBOM & team access.";
+      "Set up the first workspace and its administrator account.";
   } else if (publicRegEnabled) {
     registrationSubtitle =
-      "Get your own private Security Workspace in seconds — run DAST/SAST scans, inspect CVEs, generate API keys, and invite teammates.";
+      "Create a workspace to review code, inspect dependencies and invite teammates.";
   }
 
   return (
@@ -138,14 +148,14 @@ export default function RegisterPage() {
                 Create Free Security Workspace
               </h1>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                Join our open-source DevSecOps platform with automated attack surface monitoring, CVSS v3.1 threat intelligence, and zero external cloud costs.
+                Keep your app inventory, findings and review history together.
               </p>
             </div>
           </div>
 
           <div className="pt-8 text-xs text-slate-500 flex items-center gap-2">
             <Shield className="w-4 h-4 text-brand-400" />
-            <span>Enterprise Security • 100% Free / Zero CC Required</span>
+            <span>Open-source workspace</span>
           </div>
         </div>
 
@@ -167,7 +177,9 @@ export default function RegisterPage() {
             </p>
           </div>
 
-          {statusLoaded && !isFirstRun && !publicRegEnabled ? (
+          {availability === "loading" && <p role="status" className="text-sm text-slate-300">Checking registration availability…</p>}
+          {availability === "unavailable" && <p role="alert" className="text-sm text-rose-300">Registration status is unavailable. Reload the page to try again.</p>}
+          {availability === "ready" && (!isFirstRun && !publicRegEnabled ? (
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2 text-xs text-slate-300">
               <div className="font-semibold text-amber-300">Invite-Only Workspace Perimeter</div>
               <p className="leading-relaxed">
@@ -177,7 +189,7 @@ export default function RegisterPage() {
                 To join an existing workspace, request a 24-hour onboarding link from your Administrator. To allow public users to create their own isolated Security Workspace as Owner (<code className="text-white font-mono">ADMIN</code>), set <code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=true</code> in your deployment environment variables.
               </p>
               <Link
-                href="/login"
+                href={alternate}
                 className="inline-flex items-center gap-1 font-semibold text-brand-400 hover:text-brand-300 pt-1"
               >
                 Go to Sign In &rarr;
@@ -315,12 +327,12 @@ export default function RegisterPage() {
 
           <p className="text-center text-xs text-slate-400 pt-2">
             Already have an account?{" "}
-            <Link href="/login" className="text-brand-400 hover:text-brand-300 font-medium">
+            <Link href={alternate} className="text-brand-400 hover:text-brand-300 font-medium">
               Sign in to console
             </Link>
           </p>
             </>
-          )}
+          ))}
         </div>
       </div>
     </main>

@@ -16,6 +16,7 @@ import SecurityScanningPage, { metadata as scanningMetadata } from "@/app/docs/s
 import PerformanceEvidencePage, { metadata as performanceMetadata } from "@/app/docs/performance-evidence/page";
 import { metadata as rootMetadata } from "@/app/layout";
 import { metadata as homeMetadata } from "@/app/page";
+import { metadata as reviewMetadata } from "@/app/review/page";
 import DocsLayout from "@/app/docs/layout";
 import { vi } from "vitest";
 
@@ -46,10 +47,10 @@ describe("Robots & Sitemap Metadata Generation", () => {
   });
 
   it("uses unique public canonicals, titles and source-backed structured data", () => {
-    const metadata = [homeMetadata, docsMetadata, hostingMetadata, performanceMetadata, scanningMetadata];
+    const metadata = [homeMetadata, docsMetadata, hostingMetadata, performanceMetadata, scanningMetadata, reviewMetadata];
     expect(rootMetadata.alternates?.canonical).toBeUndefined();
     expect(homeMetadata).toEqual(publicMetadata(PUBLIC_PAGES.home));
-    expect(new Set(metadata.map((entry) => entry.title)).size).toBe(5);
+    expect(new Set(metadata.map((entry) => entry.title)).size).toBe(metadata.length);
     expect(metadata.map((entry) => entry.alternates?.canonical)).toEqual(sitemap().map((entry) => entry.url));
     const graph = homepageStructuredData("1.0.0")["@graph"];
     expect(graph.map((entry) => entry["@type"])).toEqual(["WebSite", "SoftwareApplication"]);

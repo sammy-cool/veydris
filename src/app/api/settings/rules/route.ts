@@ -135,11 +135,11 @@ export async function POST(req: Request) {
     }
 
     if (action === "delete" && typeof ruleId === "string" && ruleId.trim()) {
-      return handleDeleteRule(rbac.auth.workspaceId, ruleId.trim(), actor);
+      return await handleDeleteRule(rbac.auth.workspaceId, ruleId.trim(), actor);
     }
 
     if (action === "create" && rule) {
-      return handleCreateRule(rbac.auth.workspaceId, rule, actor);
+      return await handleCreateRule(rbac.auth.workspaceId, rule, actor);
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });

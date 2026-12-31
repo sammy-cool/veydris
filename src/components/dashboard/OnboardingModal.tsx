@@ -174,7 +174,7 @@ function OnboardingWorkspace({ user }: Readonly<{ user: CurrentUserSession }>) {
       isOpen={isOpen}
       onClose={handleRemindLater}
       title={`Welcome to ${BRAND.name} Security Console`}
-      description="Four ways to organize and review evidence. Live scanning is paused."
+      description="Check a release first, or use the workspace tools below. Live scanning is paused."
       className="max-w-2xl"
     >
       <div className="space-y-4">
@@ -297,12 +297,12 @@ function OnboardingWorkspace({ user }: Readonly<{ user: CurrentUserSession }>) {
           </div>
 
           <Link
-            href={progress?.targetsCount ? "/dashboard/scans" : "/dashboard/targets"}
+            href="/dashboard/review"
             onClick={() => setIsOpen(false)}
             className={getButtonClassName({ size: "sm", variant: "primary", className: "shrink-0 w-full sm:w-auto gap-1.5" })}
           >
               <PackageCheck className="w-3.5 h-3.5" />
-              <span>{progress?.targetsCount ? "View scan records" : "Open target inventory"}</span>
+              <span>Check my release</span>
               <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>

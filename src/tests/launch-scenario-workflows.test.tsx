@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LaunchScenarioAssessment } from "@/components/stress/LaunchScenarioAssessment";
-import { EngineeringReview } from "@/components/stress/EngineeringReview";
+import { CaptureReviewEvidence, EngineeringReview } from "@/components/stress/EngineeringReview";
 import type { LaunchPlan } from "@/lib/stress/launchReadiness";
 import { captureWorkspaceDownload, stubWorkspaceFetch } from "./fixtures/workspace-screen";
 
@@ -141,4 +141,62 @@ it("captures only evidence with a matching engineering release scope", async () 
   fireEvent.click(capture);
   expect(await area.findByText(/Last snapshot/)).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Engineering review decision" })).getByText("1 met; 0 not met; 4 incomplete.")).toBeTruthy();
+});
+
+it("exports a reviewer-reported blocker, invalidates it on scope change and supports removal", async () => {
+  const { create, filenames } = captureWorkspaceDownload();
+  render(<EngineeringReview plan={plan}>{null}</EngineeringReview>);
+  const set = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  set(/Release scope/, release);
+  set(/Security report and review reference/, "ticket-42");
+  set(/Reviewer disposition/, "blocked");
+  const capture = screen.getByRole<HTMLButtonElement>("button", { name: "Capture security disposition" });
+  expect(capture.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/I reviewed the report/));
+  fireEvent.click(capture);
+  expect(screen.getByText("Unresolved review blockers")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Export review packet (JSON)" }));
+  expect(filenames).toEqual(["veydris-engineering-review.json"]);
+  expect(JSON.parse(await create.mock.calls[0][0].text())).toMatchObject({
+    scope: release, result: { verdict: "BLOCKERS_RECORDED" },
+    snapshots: { security: { status: "blocked", evidence: { reference: "ticket-42", provenance: "USER_ATTESTED_SECURITY_DISPOSITION" } } },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Remove .* snapshot/ }));
+  expect(screen.getByText("Review incomplete")).toBeTruthy();
+  fireEvent.click(capture);
+  expect(screen.getByText("Unresolved review blockers")).toBeTruthy();
+  set(/Release scope/, "build-43");
+  expect(screen.getByText("Review incomplete")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Remove .* snapshot/ })).toBeNull();
+  expect(screen.queryByText(/Source: build-42/)).toBeNull();
+});
+
+it("records a completed review only while the exact snapshots remain confirmed", () => {
+  render(<EngineeringReview plan={plan}>
+    <CaptureReviewEvidence item={{ area: "scenarios", sourceScope: release, status: "met", explanation: "Scenario fixture", evidence: {} }} />
+    <CaptureReviewEvidence item={{ area: "regression", sourceScope: release, status: "met", explanation: "Regression fixture", evidence: {} }} />
+    <CaptureReviewEvidence item={{ area: "infrastructure", sourceScope: release, status: "met", explanation: "Infrastructure fixture", evidence: {} }} />
+  </EngineeringReview>);
+  const engineering = within(screen.getByRole("region", { name: "Engineering release review" }));
+  const decision = within(screen.getByRole("region", { name: "Engineering review decision" }));
+  setValue(engineering, /Release scope/, release);
+  setValue(decision, /Security report and review reference/, "reviewed-ticket-42");
+  setValue(decision, /Reviewer disposition/, "met");
+  fireEvent.click(decision.getByRole("checkbox", { name: /I reviewed the report/ }));
+  fireEvent.click(decision.getByRole("button", { name: "Capture security disposition" }));
+  for (const capture of screen.getAllByRole("button", { name: /Capture .* for engineering review/ })) {
+    fireEvent.click(capture);
+  }
+  expect(decision.getByText(/Reviewer reports no release-blocking issues/)).toBeTruthy();
+  const confirmation = decision.getByRole<HTMLInputElement>("checkbox", { name: /I checked that these captured reports/ });
+  expect(confirmation.disabled).toBe(false);
+  fireEvent.click(confirmation);
+  expect(decision.getByText("Selected review recorded")).toBeTruthy();
+  fireEvent.click(confirmation);
+  expect(decision.getByText("Review incomplete")).toBeTruthy();
+  fireEvent.click(confirmation);
+  expect(confirmation.checked).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /Capture launch observations for engineering review/ }));
+  expect(confirmation.checked).toBe(false);
+  expect(decision.getByText("Review incomplete")).toBeTruthy();
 });

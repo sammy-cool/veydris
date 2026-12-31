@@ -1,3 +1,4 @@
+import { isPracticeCode } from "@/lib/practiceCode";
 import { SOURCE_JSON_BYTES } from "@/lib/api/boundedJson";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -64,6 +65,12 @@ export async function POST(req: NextRequest) {
     );
 
     // Save batch summary in database
+    if (files.some(file => isPracticeCode(file.content))) {
+      return NextResponse.json({ previewOnly: true, report, scope: { workspaceId: rbac.auth.workspaceId, targetId: cleanTargetId } }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     const record = await createCodeAnalysisRecord({
       workspaceId: rbac.auth.workspaceId,
       targetId: cleanTargetId,

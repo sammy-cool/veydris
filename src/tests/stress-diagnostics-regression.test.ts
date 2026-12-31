@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { computeLatencyMetrics, generateSreDiagnostics } from "@/lib/stress/loadGenerator";
+import { calculatePercentile, computeLatencyMetrics, generateSreDiagnostics, getPatternMultiplier } from "@/lib/stress/loadGenerator";
 import type { StressTestResult } from "@/lib/stress/types";
 
 const recorded = {
@@ -148,4 +148,22 @@ it("uses the earliest recorded latency breach even when timeline buckets are sto
   expect(result.kneeOfCurveRps).toBe(30);
   expect(result.maxStableRps).toBe(26);
   expect(timeline.map(({ second }) => second)).toEqual([5, 1, 3]);
+});
+
+it("bounds percentile queries to the observed endpoints", () => {
+  const ordered = [25, 50, 75];
+  expect(calculatePercentile(ordered, -10)).toBe(25);
+  expect(calculatePercentile(ordered, 120)).toBe(75);
+  expect(calculatePercentile(ordered, 25)).toBe(38);
+});
+
+it("retains the original sample order when a long tail moves p95 away from the median", () => {
+  const latencies = [1010, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10];
+  expect(computeLatencyMetrics(latencies)).toMatchObject({ p50: 10, p90: 10, p95: 510, p99: 910, max: 1010 });
+  expect(latencies[0]).toBe(1010);
+});
+
+it("keeps offline demand finite before a planning window has a positive duration", () => {
+  expect(getPatternMultiplier("STEP_RAMP_UP", 0, 0)).toBe(1);
+  expect(getPatternMultiplier(undefined, 1, 10)).toBe(1);
 });

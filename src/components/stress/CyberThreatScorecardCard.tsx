@@ -66,6 +66,12 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
   const inconclusiveCount = scorecard.inconclusiveCount ?? 0;
   const hasSamples = scorecard.totalAttacksSimulated > inconclusiveCount;
   const emptyOutcome = inconclusiveCount > 0 ? "No conclusive outcomes" : "No recorded samples";
+  let outcome = emptyOutcome;
+  if (hasSamples) {
+    outcome = scorecard.securityPostureGrade === "UNASSESSED"
+      ? "Grade unavailable for mixed or unverified evidence"
+      : `${scorecard.securityPostureGrade.replace(/_/g, " ")} (${scorecard.deflectionRatePct}% Deflected)`;
+  }
   const telemetryLabels = {
     LIVE_WIRE: "LIVE WIRE TELEMETRY",
     CALIBRATED_MODEL: "ILLUSTRATIVE MODEL",
@@ -96,9 +102,7 @@ export function CyberThreatScorecardCard({ scorecard, audits = [] }: CyberThreat
               hasSamples ? scorecard.securityPostureGrade : "UNASSESSED"
             )}`}
           >
-            {hasSamples
-              ? `${scorecard.securityPostureGrade.replace(/_/g, " ")} (${scorecard.deflectionRatePct}% Deflected)`
-              : emptyOutcome}
+            {outcome}
           </span>
         </div>
       </CardHeader>

@@ -197,7 +197,7 @@ export async function POST(req: Request) {
     }
 
     if (action === "register") {
-      return handleRegistration({ req, normalizedEmail, password, name, workspaceName });
+      return await handleRegistration({ req, normalizedEmail, password, name, workspaceName });
     }
 
     if (!password || typeof password !== "string" || password.length > MAX_PASSWORD_INPUT_LENGTH) {
