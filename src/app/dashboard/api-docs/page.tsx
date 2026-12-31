@@ -23,6 +23,7 @@ interface OpenApiOperation {
   summary?: string;
   description?: string;
   tags?: string[];
+  security?: Array<Record<string, string[]>>;
   parameters?: Array<{ name: string; in: string; description?: string }>;
   requestBody?: {
     content?: {
@@ -46,7 +47,7 @@ interface ApiEndpointItem {
   curlExample: string;
 }
 
-const HTTP_METHOD_ORDER = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+const HTTP_METHOD_ORDER = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 
 function getHttpMethodBadgeClasses(method: string): string {
   if (method === "GET") return "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
@@ -84,7 +85,10 @@ function parseOpenApiPaths(
       const params = op.parameters?.map((p) => `?${p.name} (${p.description || p.in})`).join(" | ");
       const requestBody = buildExampleBody(op);
       const isPublic = PERIMETER_CONSTANTS.PUBLIC_API_PREFIXES.some((prefix) => routePath === prefix);
-      const authHeader = isPublic ? "" : ` -H "Authorization: Bearer <API_KEY>"`;
+      let authHeader = isPublic ? "" : ` -H "Authorization: Bearer <API_KEY>"`;
+      if (op.security?.length && op.security.every(scheme => "cookieAuth" in scheme)) {
+        authHeader = " --cookie session-cookies.txt";
+      }
       const bodyPart = requestBody ? ` -H "Content-Type: application/json" -d '${requestBody.replace(/\n\s*/g, " ")}'` : "";
 
       items.push({
@@ -95,7 +99,7 @@ function parseOpenApiPaths(
         description: op.description || "",
         params: params || undefined,
         requestBody,
-        curlExample: `curl -X ${upperMethod} "${window.location.origin}${routePath}"${authHeader}${bodyPart}`,
+        curlExample: `curl ${upperMethod === "HEAD" ? "--head" : "-X " + upperMethod} "${window.location.origin}${routePath}"${authHeader}${bodyPart}`,
       });
     }
   }

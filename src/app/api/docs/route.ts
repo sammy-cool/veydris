@@ -29,7 +29,7 @@ export async function GET() {
       title: `${BRAND.name} Security & ASM API`,
       version: APP_META.version,
       description:
-        "Autonomous DevSecOps intelligence, continuous dynamic security testing (DAST), AST-based SAST, FIRST CVSS v3.1 scoring, and real-time threat orchestration REST API.",
+        "Manage workspace inventory and findings, analyze supplied source files and manifests, and export review evidence. Live network scanning is paused.",
       contact: {
         name: `${BRAND.name} Security Engineering`,
         url: BRAND.githubRepoUrl,
@@ -47,6 +47,11 @@ export async function GET() {
     ],
     paths: {
       "/api/health": {
+        head: {
+          summary: "Instance liveness",
+          tags: ["System"],
+          responses: { "200": { description: "Empty body. X-Veydris-Db-Status is reconnecting when the database probe fails." } },
+        },
         get: {
           summary: "System Health & Engine Telemetry",
           description: "Reports database readiness and configured engine availability (not engine probes). Process memory stats require administrator authorization. Default GET returns 200 even when degraded; strict=true returns 503 on database failure.",
@@ -74,8 +79,8 @@ export async function GET() {
       },
       "/api/badge": {
         get: {
-          summary: "Live SVG Security Posture Badge",
-          description: "Public Shields.io-style SVG badge reflecting live fleet or target security posture score, grade, and DEFCON level.",
+          summary: "Recorded posture badge",
+          description: "SVG status for recorded inventory. The badge distinguishes empty, incomplete, unverified and unavailable records.",
           tags: ["System"],
           responses: {
             "200": {
@@ -91,8 +96,13 @@ export async function GET() {
       },
       "/api/targets": {
         get: {
-          summary: "List Monitored Targets",
-          description: "Retrieves all attack surface targets with security scores and vulnerability counts.",
+          summary: "List workspace targets",
+          description: "Returns one page of registered targets. Request format=paginated for page totals in the response body.",
+          parameters: [
+            { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 250, default: 100 } },
+            { name: "format", in: "query", schema: { type: "string", enum: ["paginated"] } },
+          ],
           tags: ["Attack Surface Management"],
           responses: {
             "200": {
@@ -100,8 +110,14 @@ export async function GET() {
               content: {
                 "application/json": {
                   schema: {
-                    type: "array",
-                    items: { $ref: "#/components/schemas/Target" },
+                    oneOf: [
+                      { type: "array", items: { $ref: "#/components/schemas/Target" } },
+                      { type: "object", required: ["items", "page", "limit", "total", "totalPages"], properties: {
+                        items: { type: "array", items: { $ref: "#/components/schemas/Target" } },
+                        page: { type: "integer" }, limit: { type: "integer" },
+                        total: { type: "integer" }, totalPages: { type: "integer" },
+                      } },
+                    ],
                   },
                 },
               },
@@ -184,7 +200,7 @@ export async function GET() {
           tags: ["Attack Surface Management"],
           security: [{ cookieAuth: [] }],
           parameters: [{ name: "targetId", in: "query", required: true, schema: { type: "string" } }],
-          requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["action", "expectedVersion", "expectedUrl", "expectedEnvironment"], properties: { expectedUrl: { type: "string", maxLength: 2048 }, expectedEnvironment: { type: "string", maxLength: 80 }, action: { type: "string", enum: ["submit", "review", "revoke"] }, expectedVersion: { type: "string", nullable: true }, ownerReference: { type: "string", maxLength: 120 }, approvalReference: { type: "string", maxLength: 120 }, expiresOnUtc: { type: "string", format: "date" }, confirmed: { type: "boolean" } } } } } },
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["action", "expectedVersion", "expectedUrl", "expectedEnvironment"], properties: { expectedUrl: { type: "string", maxLength: 2048 }, expectedEnvironment: { type: "string", maxLength: 80 }, action: { type: "string", enum: ["submit", "review", "revoke"] }, expectedVersion: { type: ["string", "null"] }, ownerReference: { type: "string", maxLength: 120 }, approvalReference: { type: "string", maxLength: 120 }, expiresOnUtc: { type: "string", format: "date" }, confirmed: { type: "boolean" } } } } } },
           responses: { "200": { description: "Reference action recorded" }, "400": { description: "Invalid input" }, "403": { description: "Session or origin rejected" }, "404": { description: "Target not found" }, "408": { description: "Body deadline" }, "409": { description: "Stale version, scope, expiry or self-review" }, "413": { description: "Body exceeds 4 KiB" }, "415": { description: "Expected JSON" }, "429": { description: "Rate limit" } },
         },
       },

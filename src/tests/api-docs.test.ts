@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { BRAND } from "@/config/brand";
 import { GET } from "@/app/api/docs/route";
 
-describe("OpenAPI 3.0 Specification Engine", () => {
-  it("serves valid OpenAPI 3.0.3 specification with registered paths and schemas", async () => {
+describe("OpenAPI specification", () => {
+  it("serves the OpenAPI 3.1 specification with registered paths and schemas", async () => {
     const res = await GET();
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("application/json");
@@ -15,7 +15,11 @@ describe("OpenAPI 3.0 Specification Engine", () => {
     expect(spec.paths).toBeDefined();
 
     // Verify key security & ASM endpoints are documented
-    expect(spec.paths["/api/health"]).toBeDefined();
+    expect(spec.paths["/api/health"].head.responses["200"]).toBeDefined();
+    const variants = spec.paths["/api/targets"].get.responses["200"].content["application/json"].schema.oneOf;
+    expect(variants.map((variant: {type: string}) => variant.type)).toEqual(["array", "object"]);
+    expect(spec.paths["/api/targets/consent"].post.requestBody.content["application/json"].schema.properties.expectedVersion.type)
+      .toEqual(["string", "null"]);
     expect(spec.paths["/api/targets"]).toBeDefined();
     expect(spec.paths["/api/targets/control"].post.security).toEqual([{ cookieAuth: [] }]);
     expect(spec.paths["/api/scans"]).toBeDefined();

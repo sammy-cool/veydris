@@ -100,3 +100,9 @@ it("does not announce an unconfirmed deletion", async () => {
   expect(await response.json()).toEqual({ error: "Failed to delete target" });
   expect(broadcast).not.toHaveBeenCalled();
 });
+
+it("rejects offsets outside the database range before querying inventory", async () => {
+  const response = await GET(new Request(endpoint + "?page=2147483647&limit=250"));
+  expect(response.status).toBe(400);
+  expect(repo.listTargetsWithSummary).not.toHaveBeenCalled();
+});

@@ -31,6 +31,9 @@ export async function GET(req: Request) {
     const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);
     const limit = clampPaginationLimit(url.searchParams.get("limit"), 100, 250);
 
+    if ((page - 1) * limit > 2_147_483_647) {
+      return apiError("Requested page exceeds the supported inventory offset.", 400);
+    }
     const { total, items } = await listTargetsWithSummary(page, limit, rbac.auth.workspaceId);
 
     if (url.searchParams.get("format") === "paginated") {

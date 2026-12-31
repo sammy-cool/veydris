@@ -150,3 +150,14 @@ it("cancels the schema load when the explorer unmounts", async () => {
   expect(signal?.aborted).toBe(true);
   await act(async () => pending.resolve(Response.json(spec)));
 });
+
+
+it("shows the cookie file and HEAD option for a documented session-only operation", async () => {
+  docs(() => Response.json({ openapi: "3.1.0", paths: {
+    "/api/records": { head: { summary: "Inspect record headers", security: [{ cookieAuth: [] }] } },
+  } }));
+  const { container } = render(<ApiDocsPage />);
+  await screen.findByRole("button", { name: /HEAD.*records/ });
+  expect(container.querySelector("pre")?.textContent)
+    .toBe(`curl --head "${window.location.origin}/api/records" --cookie session-cookies.txt`);
+});
