@@ -386,10 +386,10 @@ describe("Centralized Env Config, Redacting Logger & API Handler", () => {
         headers,
         body: JSON.stringify({
           projectName: "demo",
-          manifestContent: JSON.stringify({
+          manifestJson: {
             name: "demo",
             dependencies: { lodash: "4.17.15" },
-          }),
+          },
           promoteToBacklog: true,
           targetId: "nonexistent-target-id",
         }),
