@@ -5,10 +5,10 @@ import { useState } from "react";
 import { ReleaseReview } from "@/app/review/ReleaseReview";
 
 import type { ReviewContext, ReviewTarget } from "@/lib/stress/localReview";
-const commit = /^https:\/\/github\.com\/[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_-][a-z0-9_.-]{0,99}\/commit\/[a-f0-9]{40}$/i;
+const commit = /^https:\/\/github\.com\/[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}\/)[a-z0-9_.-]{1,100}\/commit\/[a-f0-9]{40}$/i;
 const field = "mt-2 block w-full rounded-lg border border-slate-600 bg-navy-950 p-3 text-white";
 
-export function WorkspaceReview({ targets }: Readonly<{ targets: ReviewTarget[] }>) {
+export function WorkspaceReview({ targets, pagination }: Readonly<{ targets: ReviewTarget[]; pagination?: React.ReactNode }>) {
   const [id, select] = useState("");
   const [url, setUrl] = useState("");
   const [scope, begin] = useState<ReviewContext>();
@@ -45,6 +45,7 @@ export function WorkspaceReview({ targets }: Readonly<{ targets: ReviewTarget[] 
       <button disabled={!valid || !selected} className="min-h-11 rounded-lg bg-white px-4 font-semibold text-navy-950 disabled:opacity-50"
         onClick={() => selected && begin({target:selected, commitUrl:url.trim() || null})}>Start workspace review</button>
     </> : <p>No registered applications in this workspace. Register one to label your review, or start a standalone check.</p>}
+    {pagination}
     <div className="flex flex-wrap gap-4 text-brand-300 underline">
       <Link href="/dashboard/targets">Manage applications</Link><Link href="/review">Standalone check</Link>
     </div>

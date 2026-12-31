@@ -40,6 +40,13 @@ test("public release review exports a failed journey even when HTTP is fast", as
   await page.goto("/");
   await page.getByRole("link", {name:"Standalone check",exact:true}).click();
   await expect(page).toHaveURL(/\/review$/);
+  const links = page.getByRole("navigation", { name: "Review navigation" }).getByRole("link");
+  await expect(links).toHaveCount(2);
+  for (const link of await links.all()) {
+    const bounds = await link.boundingBox();
+    expect(bounds?.height).toBeGreaterThanOrEqual(44);
+    expect(bounds?.width).toBeGreaterThanOrEqual(44);
+  }
   await page.getByRole("button",{name:"Verify a change"}).click();
   const upload = async (name:string, time:number) => {
     const phases = [1,4].map(parallel => ({ parallel, samples:Array.from({length:20},()=>({status:200,ms:10})) }));

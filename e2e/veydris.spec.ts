@@ -687,3 +687,13 @@ test("release review follows login and exports only the selected workspace appli
   expect(record.result.verdict).toBe("Evidence missing");
   await assertNoHorizontalOverflow(page,"/dashboard/review");
 });
+
+test("a revoked review session returns to sign-in with the review destination", async ({ page }) => {
+  await registerAndAuthenticateWorkspaceAdmin(page, "revoked-review");
+  const previous = await page.context().cookies();
+  expect((await page.request.delete("/api/auth/session")).ok()).toBe(true);
+  await page.context().addCookies(previous);
+  await page.goto("/dashboard/review");
+  await expect(page).toHaveURL(/\/login\?from=(%2F|\/)dashboard(%2F|\/)review/i);
+  expect((await page.context().cookies()).some(cookie => cookie.name === "veydris_session")).toBe(false);
+});
