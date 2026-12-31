@@ -168,3 +168,8 @@ test("CLI records actual Vitest evidence on assertion failure and never reuses i
     assert.equal(readdirSync(path.join(fixture, "coverage")).length, 2);
   });
 });
+
+test("accepts V8 zero-percent placeholders for modules without executable code", () => {
+  const empty = Object.fromEntries(Object.keys(row(0)).map(key => [key, { covered: 0, total: 0, pct: 0 }]));
+  assert.deepEqual(rankCoverage({ total: row(0), implementation: row(0), barrel: empty }).gaps, []);
+});

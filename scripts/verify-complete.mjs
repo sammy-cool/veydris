@@ -18,7 +18,7 @@ function missing(row, name) {
     }
     // Istanbul truncates percentages to two decimal places.
     const expected = total ? Math.floor((100000 * covered / total) / 10) / 100 : 100;
-    if (pct !== undefined && pct !== expected) throw new Error(`Invalid ${key} percentage in ${name}`);
+    if (pct !== undefined && pct !== expected && !(total === 0 && pct === 0)) throw new Error(`Invalid ${key} percentage in ${name}`);
     return [key, total - covered];
   }));
 }
