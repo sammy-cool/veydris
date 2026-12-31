@@ -10,7 +10,7 @@
 
 [Live instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [Performance evidence](https://veydris.onrender.com/docs/performance-evidence) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
-[Run a free release review](https://veydris.onrender.com/review) to compare local HTTP timings, record a browser outcome and share the evidence in a pull request. See the [checkout walkthrough](https://veydris.onrender.com/docs/performance-evidence) for an example.
+[Run a free release review](https://veydris.onrender.com/review) to compare imported local HTTP timings, record your browser observations and copy a Markdown summary for a pull request. See the [checkout walkthrough](https://veydris.onrender.com/docs/performance-evidence) for an example.
 
 Only scan systems you own or have explicit permission to test. Findings and compliance mappings are review aids, not guarantees of security or certification. The hosted instance is not a substitute for an isolated test environment.
 
@@ -32,14 +32,9 @@ These screenshots predate the current review workflow. They are not current capa
 
 ## Key Capabilities
 
-### 1. Dynamic Application Security Testing (DAST) & Spidering
+### 1. Sample DAST simulations
 
-**Availability:** request-originated live network scans are paused. The API accepts explicit `mockMode: true` simulations only. The engine capabilities below describe retained source modules, not available public live execution. Generated CI DAST workflows are paused; review any previously copied workflows and do not treat simulations, missing results or HTTP errors as passing gates.
-- **Intelligent Web Crawler / Spider**: Recursively extracts `<a href>`, `<form action method>`, and `<script src>` links to uncover unlinked assets, dynamic routes, and hidden API endpoints.
-- **Nuclei-Compatible Template Engine**: Parses and evaluates YAML-based security inspection templates to probe endpoints without modifying application core code.
-- **Selected OWASP-related heuristic probes (legacy 2021 labels)**: Automated checks for missing security headers (HSTS, CSP, X-Frame-Options), CORS misconfigurations, SQL injection, open redirects, sensitive exposures (`.env`, `/.git/HEAD`, `/wp-config.php.bak`), and TLS cipher health.
-- **Out-of-Band SSRF Canary Probing**: Generates unique OAST verification tokens (`SsrfOastCanaryPlugin`) for callback-verified detection of asynchronous or blind internal network request leakage with minimal false positives.
-- **CORS Misconfiguration & PoC Generator**: Audits arbitrary origin reflection and credential exposure (`CorsExploitPocPlugin`), synthesizing executable HTML exploit proof-of-concept reports.
+Live network scanning is paused. The scan API accepts explicit `mockMode: true` simulations and records the job as `SIMULATED`. Sample results leave stored findings and target posture unchanged. Generated CI DAST workflows are paused. Review previously copied workflows before using them as release gates.
 
 ### 2. Static Application Security Testing (SAST) & Code Quality
 - **TypeScript Compiler AST Traversal**: Analyzes real Abstract Syntax Trees (`ts.createSourceFile`) for dangerous AST calls (`eval`, `Function()`, `innerHTML`, unsanitized SQL string concatenations).
@@ -77,7 +72,7 @@ These screenshots predate the current review workflow. They are not current capa
 - See [Product evidence and measurement guide](docs/PRODUCT-EVIDENCE.md) for the model, official references and interpretation limits.
 
 ### 7. Hardened Security, Governance & Production Infrastructure
-- **Cryptographic HMAC-SHA256 Session Auth**: Tamper-proof session tokens with secret signing, expiry validation, and route-level Role-Based Access Control (`ADMIN`, `OPERATOR`, `AUDITOR`).
+- **Cryptographic HMAC-SHA256 Session Auth**: Signed session tokens with expiry validation and route-level role-based access control (`ADMIN`, `OPERATOR`, `AUDITOR`).
 - **RFC 6238 TOTP Two-Factor Authentication**: Authenticator app compatible (Google Authenticator, Bitwarden) with QR code URI generation and clock-drift tolerance.
 - **Persistent Rate Limiting**: SQLite-backed sliding window rate limiter that persists across restarts and multi-process workers.
 - **SQLite High Concurrency**: Configured with Write-Ahead Logging (`PRAGMA journal_mode = WAL`), `busy_timeout = 5000ms`, and `synchronous = NORMAL`.
@@ -165,7 +160,8 @@ Use the [Render Blueprint](render.yaml) or configure a web service manually. Rev
 - Start: `npm run start`
 - Health check: `/api/health`; use `/api/health?strict=true` to require database readiness. Engine labels are configured availability, not engine test results.
 - Tagged container releases require isolated boot/restart acceptance of the exact image before publishing. See [container acceptance](docs/CONTAINER-ACCEPTANCE.md).
-- After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks the homepage, all four public documentation pages, strict database readiness, the expected sitemap entries and robots directives, and the unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
+- After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks the homepage, the public release review, all four public documentation pages, strict database readiness, the expected sitemap entries and robots directives, and the unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
+- With Chromium installed, run `node scripts/smoke-pages.mjs https://veydris.onrender.com` to check signed-out page navigation, return destinations and horizontal overflow at 320px and 1280px.
 - Configure `SESSION_SECRET`, a separate `ENCRYPTION_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` and `VEYDRIS_REQUIRE_REMOTE_DB=true` in the hosting environment. Generate independent secrets with `openssl rand -hex 32`.
 - Set `ALLOW_PUBLIC_REGISTRATION=false` for invite-only deployment; enable public registration only after reviewing isolation and abuse controls.
 - Set `NEXT_PUBLIC_APP_URL` to your public origin. Browser telemetry is off by default. To opt in, configure `NEXT_PUBLIC_SENTINEL_ENABLED=true`, your approved HTTPS SDK URL, project ID and browser-public ingest key before building; rebuild after changes. See `.env.example`.
@@ -222,7 +218,7 @@ Use Node 24, install with `npm ci`, and install Chromium with `npx playwright in
 Database synchronization is an explicit operation (`npm run db:sync`). For local development, initialize the application database explicitly with `npm run db:push` and `npx prisma generate`; verification does not require this. Render runs synchronization after a successful build; check that the service uses the updated Blueprint build command. Cloud synchronization requires `NODE_ENV=production` and does not allow demo fixtures. Production requires an explicit database configuration; set `VEYDRIS_REQUIRE_REMOTE_DB=true` on remote-only deployments such as the supplied Render Blueprint. Invalid remote URLs and orphaned tokens fail rather than selecting SQLite. Local Prisma database commands are disabled by default when remote storage is configured; use `npm run db:sync`. Remote production URLs require TLS and a token; use a URL without embedded credentials, query parameters or fragments. Docker starts only after database synchronization succeeds. Back up production data before schema changes.
 
 ### Drop-In GitHub Code Scanning (SARIF v2.1.0)
-Veydris includes a ready-to-use workflow at [`.github/workflows/veydris-scan.yml`](.github/workflows/veydris-scan.yml) that runs AST SAST, Hardcoded Secret Detection (`CWE-798`), and Supply Chain SBOM CVE auditing on every Pull Request and uploads **SARIF v2.1.0** directly to GitHub's **Security → Code Scanning Alerts** tab:
+The [GitHub Actions workflow](.github/workflows/veydris-scan.yml) checks JavaScript and TypeScript source under `src` for code issues and secrets on pushes and pull requests targeting `main`, or on manual dispatch. The CLI includes dependency checks when the selected directory contains a `package.json`. The workflow selects `src`, so it skips the repository root manifest. It archives the SARIF report and attempts a Code Scanning upload for public repositories.
 
 ```bash
 node bin/veydris.mjs sast --dir src --format sarif --output veydris.sarif --fail-on BLOCKER

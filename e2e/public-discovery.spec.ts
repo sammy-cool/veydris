@@ -5,7 +5,7 @@ const publicPages = [
   { path: "/", title: /Open-source AppSec & Launch Readiness/i },
   { path: "/docs", title: /Veydris Documentation/i },
   { path: "/docs/self-hosting", title: /Self-host Veydris/i },
-  { path: "/docs/security-scanning", title: /DAST, SAST & SBOM scanning guide/i },
+  { path: "/docs/security-scanning", title: /SAST, SBOM & sample DAST guide/i },
   { path: "/docs/performance-evidence", title: /Launch readiness & performance evidence/i },
   { path: "/review", title: /Free Release Review/i },
 ];
@@ -38,6 +38,14 @@ test("published sitemap and rendered pages agree on canonical public URLs", asyn
     );
   }
   expect(descriptions.size).toBe(publicPages.length);
+});
+
+test("a signed-out docs visitor can open the local release review", async ({ page }) => {
+  await page.goto("/docs");
+  await page.getByRole("link", { name: "Start a local release review" }).click();
+  await expect(page).toHaveURL(/\/review$/);
+  await expect(page.getByLabel("Local report")).toBeVisible();
+  await expect(page.getByLabel("Your browser check")).toBeVisible();
 });
 
 test("homepage publishes structured data and usable social images while auth pages keep noindex", async ({ page, request }) => {

@@ -36,6 +36,19 @@ test('public guides have distinct canonicals, metadata and source routes', () =>
     assert.ok(!/^\/(api|dashboard|login|register|reset-password)(\/|$)/.test(page.path));
   }
 });
+test('search and social previews identify sample DAST and reviewer-supplied evidence', () => {
+  const scanning = publicMetadata(PUBLIC_PAGES.scanning);
+  for (const preview of [scanning, scanning.openGraph, scanning.twitter]) {
+    assert.match(preview.title, /sample DAST/i);
+    assert.match(preview.description, /live network scanning is paused/i);
+  }
+  const review = publicMetadata(PUBLIC_PAGES.review);
+  for (const preview of [review, review.openGraph, review.twitter]) {
+    assert.match(preview.description, /imported local HTTP timings/i);
+    assert.match(preview.description, /record your browser observations/i);
+    assert.match(preview.description, /copy a Markdown summary/i);
+  }
+});
 test('homepage metadata is not inherited from the shared root layout', () => {
   assert.doesNotMatch(source('src/app/layout.tsx'), /PUBLIC_PAGES\.home|canonical:/);
   assert.match(source('src/app/page.tsx'), /metadata = publicMetadata\(PUBLIC_PAGES.home\)/);

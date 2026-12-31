@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  ClipboardCheck,
   LayoutDashboard,
   ShieldAlert,
   Globe,
@@ -73,6 +74,14 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     href: "/dashboard/supply-chain",
     keywords: "cyclonedx npm pypi go mod kev",
     icon: PackageCheck,
+  },
+  {
+    id: "nav-review",
+    name: "Release Review",
+    commandLabel: "Review an application release",
+    href: "/dashboard/review",
+    keywords: "workspace release review application commit",
+    icon: ClipboardCheck,
   },
   {
     id: "nav-stress",

@@ -18,7 +18,7 @@ export const PUBLIC_PAGES = {
   docs: {
     path: "/docs",
     title: `${BRAND.name} Documentation | Open-source AppSec`,
-    description: "Understand Veydris, choose a security assessment workflow, and find self-hosting, scanning, API and source-code resources without creating an account.",
+    description: "Start a local release review without an account, or learn how to self-host Veydris and review source code, dependency manifests and findings in a workspace.",
   },
   hosting: {
     path: "/docs/self-hosting",
@@ -32,13 +32,13 @@ export const PUBLIC_PAGES = {
   },
   scanning: {
     path: "/docs/security-scanning",
-    title: `DAST, SAST & SBOM scanning guide | ${BRAND.name}`,
+    title: `SAST, SBOM & sample DAST guide | ${BRAND.name}`,
     description: "Review supplied source, dependency manifests and recorded findings. Explore sample DAST workflows; live network scanning is paused.",
   },
   review: {
     path: "/review",
     title: "Free Release Review | Veydris",
-    description: "Compare local HTTP response times, verify a user journey in your browser and share a release summary in a pull request. No account required.",
+    description: "Compare imported local HTTP timings, record your browser observations and copy a Markdown summary for a pull request. No account required.",
   },
 } as const;
 

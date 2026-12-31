@@ -7,9 +7,9 @@ export default function SecurityScanningPage() {
   return (
     <>
       <h1>Security scanning with Veydris</h1>
-      <p>Use dynamic application security testing (DAST) for a running web application, static application security testing (SAST) for source code, and software bill of materials (SBOM) auditing for dependencies. These approaches address different risks and complement each other.</p>
+      <p>Review supplied source with static application security testing (SAST) and inventory dependencies in a software bill of materials (SBOM). The dynamic application security testing (DAST) workflow uses sample data.</p>
       <section>
-        <h2>Dynamic web scanning (DAST)</h2>
+        <h2>Sample DAST simulations</h2>
         <p>Live network scanning is paused pending target authorization and network isolation. From the console, register a target and choose a sample simulation profile. The lifecycle distinguishes queued, running, simulated and failed jobs. Sample findings are not saved as measured security evidence.</p>
         <p>Restrict assessment scope to systems you own or have explicit permission to test. The scan API currently requires explicit mockMode: true. Do not use simulations as a security gate. Do not interpret sample scores as live security posture.</p>
       </section>
