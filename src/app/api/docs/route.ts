@@ -2,6 +2,26 @@ import { NextResponse } from "next/server";
 import { BRAND } from "@/config/brand";
 import { APP_META, AUTH_CONSTANTS, SCANNER_CONSTANTS } from "@/constants";
 
+const analysisFields = { report: { type: "object" }, scope: { type: "object" } };
+const analysisResponses = {
+  "200": {
+    description: "Unsaved practice preview. The response omits id, savedAt and the evidence fingerprint.",
+    content: { "application/json": { schema: {
+      type: "object", additionalProperties: false, required: ["previewOnly", "report", "scope"],
+      properties: { ...analysisFields, previewOnly: { type: "boolean", const: true } },
+    } } },
+  },
+  "201": {
+    description: "Saved analysis with a fingerprint of the supplied files.",
+    content: { "application/json": { schema: {
+      type: "object", required: ["id", "savedAt", "report", "scope", "evidence"],
+      properties: { ...analysisFields, id: { type: "string" }, savedAt: { type: "string", format: "date-time" },
+        evidence: { type: "object", required: ["sha256"], properties: { sha256: { type: "string" } } },
+      },
+    } } },
+  },
+};
+
 export async function GET() {
   const openApiSpec = {
     openapi: APP_META.apiSpecVersion,
@@ -216,7 +236,7 @@ export async function GET() {
         },
         post: {
           summary: "AST-Based SAST Analysis",
-          description: "Runs local AST and heuristic rules against caller-supplied source. Reports an input fingerprint, not repository identity, verified security or release approval.",
+          description: "Runs local AST and heuristic rules against caller-supplied source. Saved reports include an input fingerprint, not repository identity, verified security or release approval.",
           tags: ["SAST & Code Quality"],
           requestBody: {
             required: true,
@@ -233,9 +253,7 @@ export async function GET() {
               },
             },
           },
-          responses: {
-            "201": { description: "Quality gate status, AST findings, and saved analysis record" },
-          },
+          responses: analysisResponses,
         },
         delete: {
           summary: "Delete SAST Audit Record",
@@ -443,7 +461,7 @@ export async function GET() {
         get: { summary: "Read Workspace Audit Records", description: "Returns chronological workspace security and RBAC audit events (ADMIN & AUDITOR).", tags: ["System"], responses: { "200": { description: "Audit log records" } } },
       },
       "/api/code-analysis/batch": {
-        post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Inspects up to 50 caller-supplied files within a 4 MiB JSON body in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: { "201": { description: "Local report for supplied files, with input fingerprint and scope" } } },
+        post: { summary: "Batch Multi-File SAST & Dockerfile Audit", description: "Inspects up to 50 caller-supplied files within a 4 MiB JSON body in one pass using TypeScript AST, Python/Go/Java, secrets, and Dockerfile rules.", tags: ["SAST & Code Quality"], responses: analysisResponses },
       },
       "/api/sonar/sync": {
         post: { summary: "External Sonar synchronization (paused)", description: "No external connection or analysis write.", tags: ["SAST & Code Quality"], responses: { "409": { description: "Integration paused" } } },

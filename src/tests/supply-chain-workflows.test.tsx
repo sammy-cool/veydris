@@ -167,6 +167,9 @@ describe("Supply Chain workspace review", () => {
     const pythonDraft = "example-library==1.0.0\n";
     const python = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Custom requirements.txt manifest" });
     expect(python.value).toBe("");
+    expect(button("Run Manifest Audit").disabled).toBe(true);
+    fireEvent.change(python, { target: { value: "  " } });
+    expect(button("Run Manifest Audit").disabled).toBe(true);
     fireEvent.click(button("Load sample manifest"));
     expect(python.value).toContain("==");
     fireEvent.change(python, { target: { value: pythonDraft } });

@@ -68,3 +68,14 @@ it("distinguishes edited manifests from built-in content", () => {
     expect(isPracticeManifest({ manifestJson: { ...sample, ...change } })).toBe(false);
   }
 });
+
+it("rejects absent and blank manifests before writing audit evidence", async () => {
+  const before = await prisma.auditLog.count();
+  for (const ecosystem of ["go", "pypi", "npm"]) {
+    for (const rawManifestText of [undefined, "", " \r\n "]) {
+      const response = await audit(request("supply-chain", { ecosystem, rawManifestText }));
+      expect(response.status).toBe(400);
+    }
+  }
+  expect(await prisma.auditLog.count()).toBe(before);
+});

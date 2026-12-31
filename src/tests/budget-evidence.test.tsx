@@ -38,3 +38,12 @@ it.each([[100, "IMMEDIATE"], [120, "ACCEPTABLE"], [180, "DEGRADED"], [320, "RESO
     expect(screen.queryByText(/all TCP sockets reclaimed|zero leaks|leak detected/i)).toBeNull();
   },
 );
+
+it("grades unrounded burn around the monthly budget", () => {
+  expect(calculateErrorBudgetBurn(99, 10000, 104)).toMatchObject({
+    burnRateMultiplier: 1, burnSeverity: "ELEVATED", sloComplianceStatus: "AT_RISK",
+    timeToBudgetExhaustion: "28.85 days",
+  });
+  expect(calculateErrorBudgetBurn(99, 10000, 96).timeToBudgetExhaustion).toContain("> 30");
+  expect(calculateErrorBudgetBurn(99.9, 10000, 10).timeToBudgetExhaustion).toBe("30 days");
+});

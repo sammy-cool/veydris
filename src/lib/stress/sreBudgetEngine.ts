@@ -25,25 +25,27 @@ export function calculateErrorBudgetBurn(
   let burnSeverity: SreErrorBudgetBurn["burnSeverity"] = "HEALTHY";
   let financialRiskRating: SreErrorBudgetBurn["financialRiskRating"] = "LOW";
   let sloComplianceStatus: SreErrorBudgetBurn["sloComplianceStatus"] = "PASSING";
-  let timeToBudgetExhaustion = burnRateMultiplier === 1 ? "30 days" : "> 30 days (Within Budget)";
+  // Subtracting a decimal SLA from 100 introduces error near exact thresholds.
+  const tolerance = Math.min(1e-9, Number.EPSILON * 100 / allowedErrorRatePct);
+  let timeToBudgetExhaustion = Math.abs(rawBurn - 1) <= tolerance ? "30 days" : "> 30 days (Within Budget)";
 
-  if (burnRateMultiplier > 14.4) {
+  if (rawBurn > 14.4 * (1 + tolerance)) {
     burnSeverity = "EXHAUSTED";
     financialRiskRating = "CATASTROPHIC";
     sloComplianceStatus = "BREACHED";
     const minutesLeft = Math.max(1, Math.round((30 * 24 * 60) / rawBurn));
     timeToBudgetExhaustion = `${minutesLeft} minutes (Immediate Threat)`;
-  } else if (burnRateMultiplier > 3.0) {
+  } else if (rawBurn > 3.0 * (1 + tolerance)) {
     burnSeverity = "CRITICAL";
     financialRiskRating = "SEVERE";
     sloComplianceStatus = "AT_RISK";
     const hoursLeft = Math.max(1, Math.round((30 * 24) / rawBurn));
     timeToBudgetExhaustion = `${hoursLeft} hours`;
-  } else if (burnRateMultiplier > 1.0) {
+  } else if (rawBurn > 1.0 * (1 + tolerance)) {
     burnSeverity = "ELEVATED";
     financialRiskRating = "MODERATE";
     sloComplianceStatus = "AT_RISK";
-    const daysLeft = Math.max(1, Math.round(30 / rawBurn));
+    const daysLeft = Number((30 / rawBurn).toFixed(2));
     timeToBudgetExhaustion = `${daysLeft} days`;
   }
 

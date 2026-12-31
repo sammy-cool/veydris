@@ -418,7 +418,7 @@ function SupplyChainWorkspace({ sessionUser }: Readonly<{ sessionUser: CurrentUs
               )}
               <Button
                 onClick={handleCustomManifestAudit}
-                disabled={!canOperate || isLoading}
+                disabled={!canOperate || isLoading || !manifestInput.trim()}
                 title={!canOperate ? "OPERATOR or ADMIN role required to run custom manifest audits" : undefined}
                 size="sm"
                 className="min-h-[44px]"

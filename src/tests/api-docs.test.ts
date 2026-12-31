@@ -19,7 +19,16 @@ describe("OpenAPI 3.0 Specification Engine", () => {
     expect(spec.paths["/api/targets"]).toBeDefined();
     expect(spec.paths["/api/targets/control"].post.security).toEqual([{ cookieAuth: [] }]);
     expect(spec.paths["/api/scans"]).toBeDefined();
-    expect(spec.paths["/api/code-analysis"]).toBeDefined();
+    for (const path of ["/api/code-analysis", "/api/code-analysis/batch"]) {
+      const responses = spec.paths[path].post.responses;
+      const preview = responses["200"].content["application/json"].schema;
+      expect(preview.properties.previewOnly.const).toBe(true);
+      expect(preview.additionalProperties).toBe(false);
+      expect(Object.keys(preview.properties).sort()).toEqual(["previewOnly", "report", "scope"]);
+      expect(responses["201"].content["application/json"].schema.required).toEqual(
+        expect.arrayContaining(["id", "savedAt", "report", "scope", "evidence"])
+      );
+    }
     expect(spec.paths["/api/stress-test"]).toBeDefined();
     expect(spec.paths["/api/reports"]).toBeDefined();
     expect(spec.paths["/api/events"]).toBeDefined();

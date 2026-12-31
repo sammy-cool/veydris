@@ -74,6 +74,11 @@ export async function POST(req: Request) {
       );
     }
 
+    const { ecosystem, manifestJson, rawManifestText } = parsed.data;
+    if (ecosystem === "npm" ? !manifestJson : !rawManifestText?.trim()) {
+      return apiError("Supply a manifest for the selected ecosystem.", 400);
+    }
+
     if (parsed.data.targetId) {
       const targetExists = await targetExistsById(parsed.data.targetId, rbac.auth.workspaceId);
       if (!targetExists) {
