@@ -81,12 +81,13 @@ export function assess(e: Evidence) {
   const blockers: string[] = [];
   const gaps: string[] = [];
   const { current } = e;
-  if (!Number.isSafeInteger(e.limit) || e.limit <= 0) gaps.push("Set your maximum acceptable P95 in milliseconds.");
+  const validLimit = Number.isSafeInteger(e.limit) && e.limit > 0;
+  if (!validLimit) gaps.push("Set your maximum acceptable P95 in milliseconds.");
   if (!current) gaps.push("Measure this build and import the local report.");
   else if (current.stopped) blockers.push(current.advice);
   else {
     for (const row of current.rows) {
-      if (e.limit > 0 && row.p95 > e.limit) blockers.push(
+      if (validLimit && row.p95 > e.limit) blockers.push(
         "At " + row.parallel + " concurrent request(s), P95 exceeded your limit by " +
         Number((row.p95 - e.limit).toFixed(2)) + " ms. Check the slow request trace and repeat after the fix.");
     }
