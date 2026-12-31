@@ -20,6 +20,7 @@ export default defineConfig({
     exclude: ["node_modules/**", ".next/**", "e2e/**"],
     coverage: {
       provider: "v8",
+      reportOnFailure: true,
       reporter: ["text", "lcov", "json", "json-summary"],
       reportsDirectory: "./coverage",
       include: ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],

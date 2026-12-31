@@ -27,6 +27,14 @@ Report actual results and any skipped checks. Include regression tests for behav
 
 `verify:all` checks the toolchain, audits dependencies and provisions separate temporary verification databases. The wrapper generates Prisma Client, initializes the schema and cleans up the temporary database; do not manually push the schema to your development database for tests. For installation failures, missing native bindings, a deleted lockfile, or Windows recovery commands, see [Dependency recovery](docs/DEPENDENCY_RECOVERY.md).
 
+### Reading a complete verification report
+
+Run `npm run verify:complete` to collect strict coverage and results from every independent stage in one pass. A failed build blocks browser tests. The optional `-- --live` flag also checks the public deployment. To exercise the reporting logic by itself, run `node --test scripts/verify-complete.test.mjs` with development dependencies installed. This uses disposable fixtures.
+
+Open the exact `coverage/verification-*/results.json` path printed by the command. The verifier updates it at stage boundaries. During a run, `running` identifies the active stage and `pending` identifies work still queued. A finalized report has a `finishedAt` timestamp. Check each stage’s `status`, `exitCode`, and any `signal` or `reason`. A failed or blocked stage makes the overall exit code nonzero.
+
+Vitest writes `strict/coverage-summary.json` inside that run’s directory, including after assertion failures. When the summary is valid, `results.json` includes the measured file count, aggregate counts, and per-file gaps ranked by missing lines and branches. A test failure still fails the stage even with zero gaps. If setup fails before Vitest writes the summary, or if its counts are invalid, the stage records the evidence error and omits `coverage`. Archive the run directory before a later coverage command cleans the default `coverage/` directory.
+
 ## Engineering standards
 
 - Preserve authorization, workspace isolation, input validation and safe error handling.
