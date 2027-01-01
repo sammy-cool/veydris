@@ -31,7 +31,8 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
   );
 }
 
-export function PublicWebsiteCheck({ origin }: Readonly<{ origin: string }>) {
+export function PublicWebsiteCheck() {
+  const [origin, setOrigin] = useState("");
   const [value, setValue] = useState<string>();
   const [report, setReport] = useState<WebsiteCheck>();
   const [error, setError] = useState("");
@@ -39,18 +40,20 @@ export function PublicWebsiteCheck({ origin }: Readonly<{ origin: string }>) {
   const active = useRef<AbortController | null>(null);
   const outcome = useRef<HTMLDivElement>(null);
   const action = report ? "Check again" : "Check website";
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    return () => active.current?.abort();
+  }, []);
   useEffect(() => {
     if (report || error) outcome.current?.focus();
   }, [report, error]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (active.current) return;
+    if (!origin || active.current) return;
     setError("");
     setReport(undefined);
-    const currentOrigin = window.location.origin;
-    if (!matchesWebsite(value ?? currentOrigin, currentOrigin)) {
+    if (!matchesWebsite(value ?? origin, origin)) {
       setError("This preview checks the Veydris site you are on. Use this website’s address.");
       return;
     }
@@ -59,7 +62,7 @@ export function PublicWebsiteCheck({ origin }: Readonly<{ origin: string }>) {
     active.current = controller;
     setRunning(true);
     try {
-      setReport(await checkPublicWebsite(currentOrigin, controller.signal));
+      setReport(await checkPublicWebsite(origin, controller.signal));
     } catch (failure) {
       if (!controller.signal.aborted) {
         const message = failure instanceof Error ? failure.message : "The website check could not finish. Try again.";
@@ -77,9 +80,9 @@ export function PublicWebsiteCheck({ origin }: Readonly<{ origin: string }>) {
         <label htmlFor="website-address" className="block text-sm font-semibold text-white">Website URL</label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input id="website-address" type="url" required maxLength={2048} value={value ?? origin}
-            onChange={event => setValue(event.target.value)} disabled={running} aria-describedby="website-scope"
+            onChange={event => setValue(event.target.value)} disabled={running || !origin} aria-describedby="website-scope"
             className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-500 bg-navy-950 px-3 text-base text-white" />
-          <Button type="submit" isLoading={running} className="shrink-0 bg-brand-800 hover:bg-brand-900">
+          <Button type="submit" isLoading={running} disabled={!origin} className="shrink-0 bg-brand-800 hover:bg-brand-900">
             {running ? "Checking pages…" : action}
           </Button>
         </div>

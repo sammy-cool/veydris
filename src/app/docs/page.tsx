@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LocalRouteReportViewer } from "@/components/website-check/LocalRouteReport";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES, publicMetadata } from "@/config/discovery";
 
@@ -21,6 +22,11 @@ export default function DocsPage() {
         <p>From a Veydris checkout with Node 24 and <code>npm ci</code> completed, run the command below with your test build’s port. Serve a URL list at <code>/sitemap.xml</code> with entries rooted at your app’s loopback address, such as <code>http://127.0.0.1:3000/</code>.</p>
         <pre><code>node scripts/check-public-routes.mjs 3000</code></pre>
         <p>The command prints a Markdown report for up to 20 public routes. It checks response status and HTML content type with HEAD requests, without signing in or following redirects. Review route names before sharing. A failed or incomplete report exits with code 1. An invalid input or unavailable sitemap exits with code 2.</p>
+        <details>
+          <summary className="min-h-11 cursor-pointer">Open the result in Veydris</summary>
+          <pre><code>node scripts/check-public-routes.mjs 3000 --json &gt; local-routes.json</code></pre>
+          <LocalRouteReportViewer />
+        </details>
       </section>
       <section>
         <h2>Launch readiness and performance</h2>

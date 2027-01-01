@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { localRouteMarkdown, parseLocalRouteReport } from "../src/lib/website-check/localRouteReport.ts";
 
 const exec = promisify(execFile);
 const script = fileURLToPath(new URL("./check-public-routes.mjs", import.meta.url));
@@ -103,4 +104,30 @@ test("rejects invalid, oversized or unavailable sitemaps before any page request
   status = 503;
   await assert.rejects(run(port), { code: 2 });
   assert.deepEqual(observed, ["/sitemap.xml", "/sitemap.xml", "/sitemap.xml"]);
+});
+
+test("exports structured observations on a failed run without including host or response data", async t => {
+  const port = await fixture(t, (req, res) => {
+    if (req.url === "/sitemap.xml") {
+      return res.end(sitemap(`http://${req.headers.host}/`, `http://${req.headers.host}/docs`));
+    }
+    res.writeHead(req.url === "/" ? 200 : 503, { "Content-Type": "text/html", "Set-Cookie": "fixture=private" });
+    res.end();
+  });
+  await assert.rejects(run(port, "--json"), error => {
+    assert.equal(error.code, 1);
+    const report = JSON.parse(error.stdout);
+    assert.equal(report.format, "veydris-local-routes-1");
+    assert.equal(new Date(report.measuredAt).toISOString(), report.measuredAt);
+    assert.deepEqual(report.rows, [
+      { path: "/", status: 200, html: true },
+      { path: "/docs", status: 503, html: false },
+    ]);
+    assert.equal(report.skipped, 0);
+    assert.equal(report.remaining, 0);
+    assert.doesNotMatch(error.stdout, /127\.0\.0\.1|private/);
+    const parsed = parseLocalRouteReport(error.stdout);
+    assert.match(localRouteMarkdown(parsed), /Start here.*docs/);
+    return true;
+  });
 });

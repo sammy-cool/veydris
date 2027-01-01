@@ -1,9 +1,11 @@
 import { request } from "node:http";
 import { SaxesParser } from "saxes";
+import {
+  LOCAL_ROUTE_LIMIT, localRouteMarkdown, localRoutePath,
+} from "../src/lib/website-check/localRouteReport.ts";
 
 const namespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const maxBytes = 64 * 1024;
-const maxPages = 20;
 const timeoutMs = 3000;
 const loopback = "127.0.0.1";
 const reservedPath = /^\/(?:api|admin|auth|dashboard|login|logout|register|reset-password)(?:\/|$)/i;
@@ -74,7 +76,7 @@ function publicPaths(entries, port) {
   for (const entry of entries) {
     const url = URL.parse(entry);
     if (url && origins.has(url.origin) && url.href === url.origin + url.pathname
-        && /^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]*$/.test(url.pathname)
+        && localRoutePath.test(url.pathname)
         && url.pathname.length <= 129 && !reservedPath.test(url.pathname)) {
       paths.add(url.pathname);
     } else {
@@ -87,56 +89,34 @@ function publicPaths(entries, port) {
 async function checkPage(port, path) {
   try {
     const { status, mime } = await localRequest(port, path, "HEAD");
-    if (status === 429) return { path, status, note: "Rate limited. Wait before rechecking." };
-    if (status >= 300 && status < 400) {
-      return { path, status, note: "Redirected. Check the sitemap entry against the final public URL." };
-    }
-    if (status !== 200) return { path, status, note: "Check why this public route returned a non-success status." };
-    if (mime?.split(";")[0].trim().toLowerCase() !== "text/html") {
-      return { path, status, note: "Check why this route did not return an HTML content type." };
-    }
-    return { path, status };
+    const html = status === 200 && mime?.split(";")[0].trim().toLowerCase() === "text/html";
+    return { path, status, html };
   } catch {
-    return { path, status: "Unavailable", note: "Confirm the local app is listening, then retry." };
+    return { path, status: "Unavailable", html: false };
   }
 }
 
-function renderReport(rows, skipped, remaining) {
-  const lines = [
-    "## Local public route check", "",
-    "Scope: HEAD responses from the local build against its URL sitemap.",
-    "",
-    `HTML responses: ${rows.filter(row => !row.note).length}/${rows.length}. Sitemap entries excluded: ${skipped}. Eligible routes unchecked: ${remaining}.`,
-    "",
-  ];
-  const first = rows.find(row => row.note);
-  if (first) lines.push(`**Start here** · \`${first.path}\` · ${first.note}`, "");
-  if (remaining && !first) lines.push(`Only the first ${maxPages} eligible routes are checked per run.`, "");
-  if (rows.length) lines.push("| Route | HTTP | Finding |", "| --- | --- | --- |",
-    ...rows.map(row => `| \`${row.path}\` | ${row.status} | ${row.note ?? "HTML response"} |`), "");
-  else lines.push("No eligible local pages. Verify the app publishes its loopback origin in the sitemap.", "");
-  lines.push("Review route names before sharing. Browser behavior and traffic capacity were outside this check.");
-  return lines.join("\n");
-}
-
 async function run(args) {
-  const [input] = args;
+  const [input, format] = args;
+  const json = args.length === 2 && format === "--json";
   const port = Number(input);
-  if (args.length !== 1 || !/^\d{4,5}$/.test(input) || port < 1024 || port > 65535) {
+  if ((args.length !== 1 && !json) || !/^\d{4,5}$/.test(input) || port < 1024 || port > 65535) {
     throw new Error("Use node scripts/check-public-routes.mjs 3000 with your app’s local port (1024–65535).");
   }
   const { text } = await localRequest(port, "/sitemap.xml", "GET");
   if (text === undefined) throw new Error("Could not open /sitemap.xml on this local port. Check that the sitemap returns HTTP 200.");
   const { paths, skipped } = publicPaths(sitemapEntries(text), port);
+  const measuredAt = new Date().toISOString();
   const rows = [];
-  for (const path of paths.slice(0, maxPages)) {
+  for (const path of paths.slice(0, LOCAL_ROUTE_LIMIT)) {
     const row = await checkPage(port, path);
     rows.push(row);
     if (row.status === 429) break;
   }
   const remaining = paths.length - rows.length;
-  console.log(renderReport(rows, skipped, remaining));
-  return !rows.length || rows.some(row => row.note) || remaining ? 1 : 0;
+  const report = { format: "veydris-local-routes-1", measuredAt, skipped, remaining, rows };
+  console.log(json ? JSON.stringify(report, null, 2) : localRouteMarkdown(report));
+  return !rows.length || rows.some(row => !row.html) || remaining ? 1 : 0;
 }
 
 try {

@@ -127,7 +127,7 @@ export default function LandingPage() {
                 {PUBLIC_POSITIONING.description}
               </p>
 
-              <PublicWebsiteCheck origin={hostUrl} />
+              <PublicWebsiteCheck />
 
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-start gap-3 pt-1">
                 <Link
