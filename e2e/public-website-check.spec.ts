@@ -20,6 +20,8 @@ test("a visitor discovers public pages and sees real HTTP results without signin
   for (const { path } of Object.values(PUBLIC_PAGES)) {
     await expect(check.getByRole("listitem").filter({ has: page.getByText(path, { exact: true }) })).toContainText("HTTP 200");
   }
+  await expect(check.getByRole("listitem").filter({ has: page.getByText("/", { exact: true }) }))
+    .toContainText("Page title present");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     await page.evaluate(() => innerWidth + 1)
   );
@@ -135,6 +137,32 @@ test("a visitor can find the command for checking their own local application", 
   await expect(page).toHaveURL(/\/docs#local-route-check$/);
   await expect(page.getByRole("heading", { name: "Check your local app’s public routes" })).toBeVisible();
   await expect(page.getByText("node scripts/check-public-routes.mjs 3000", { exact: true })).toBeVisible();
+});
+
+test("explains an empty HTML title without loading resources from the response", async ({ page, baseURL }) => {
+  const docs = new URL("/docs", baseURL!).href;
+  const resource = new URL("/title-evidence-fixture.png", baseURL!).href;
+  let loads = 0;
+  await page.route(resource, async route => {
+    loads++;
+    await route.abort();
+  });
+  await page.route("**/sitemap.xml", route => route.fulfill({
+    contentType: "application/xml",
+    body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${docs}</loc></url></urlset>`,
+  }));
+  await page.route(docs, route => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><html><head><title> </title></head><body><img src="${resource}" alt=""></body></html>`,
+  }));
+  await page.goto("/");
+  const check = page.getByRole("region", { name: "Check public pages" });
+  await check.getByRole("button", { name: "Check website" }).click();
+  await expect(check.getByText("1 of 1 checked pages returned HTML successfully.")).toBeVisible();
+  const finding = check.getByRole("region", { name: "Start here" });
+  await expect(finding).toContainText("The HTML head has no page title.");
+  await expect(finding).toContainText("Add a descriptive title in the page’s HTML head");
+  expect(loads).toBe(0);
 });
 
 test("warns when the sitemap and page responses came from different revisions", async ({ page, baseURL }) => {

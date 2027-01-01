@@ -1,7 +1,8 @@
 import { BUILD_REVISION_HEADER, normalizeBuildRevision } from "@/config/build-revision.mjs";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES } from "@/config/discovery";
-import { readBoundedText } from "@/lib/scanner/responseLimits";
+import { readBoundedText, readBoundedTextWithCompletion } from "@/lib/scanner/responseLimits";
+import type { DefaultTreeAdapterTypes } from "parse5";
 
 const pagePaths = Object.values(PUBLIC_PAGES).map(page => page.path);
 const allowedPaths = new Set<string>(pagePaths);
@@ -9,9 +10,11 @@ const allowedPaths = new Set<string>(pagePaths);
 // eslint-disable-next-line sonarjs/no-clear-text-protocols
 const sitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const requestTimeoutMs = 5000;
+const pageTitleBytes = 64 * 1024;
 
+type TitleEvidence = "present" | "missing" | "unknown";
 type PageCheck = { path: string; observation: string } & (
-  { passed: true; throttled?: never } |
+  { passed: true; throttled?: never; title?: TitleEvidence } |
   { passed: false; nextStep: string; throttled?: boolean }
 );
 
@@ -19,6 +22,12 @@ export function firstPublicFix(report: WebsiteCheck) {
   const failed = report.pages.find(page => page.path === PUBLIC_PAGES.home.path && !page.passed)
     ?? report.pages.find(page => !page.passed);
   if (failed && !failed.passed) return failed;
+  const untitled = report.pages.find(page => page.passed && page.title === "missing");
+  if (untitled) return {
+    path: untitled.path,
+    observation: "The HTML head has no page title.",
+    nextStep: "Add a descriptive title in the page’s HTML head, then check again.",
+  };
   const [path] = report.omitted;
   return path ? { path, observation: "Missing from the sitemap.", nextStep: "Add this page to the sitemap if it should be indexed, then check again." } : null;
 }
@@ -97,11 +106,36 @@ function observePage(path: string, response: Response): PageCheck {
   return { path, passed: true, observation: "HTTP 200 · HTML" };
 }
 
+function elementChild(parent: DefaultTreeAdapterTypes.ParentNode | undefined, name: string) {
+  return parent?.childNodes.find((node): node is DefaultTreeAdapterTypes.Element =>
+    "tagName" in node && node.tagName === name);
+}
+
+async function observeTitle(response: Response, signal: AbortSignal): Promise<TitleEvidence> {
+  try {
+    const [{ text, complete }, { parse }] = await Promise.all([
+      readBoundedTextWithCompletion(response, pageTitleBytes, requestTimeoutMs),
+      import("parse5"),
+    ]);
+    signal.throwIfAborted();
+    const root = elementChild(parse(text), "html");
+    const title = elementChild(elementChild(root, "head"), "title");
+    if (title?.childNodes.some(node => "value" in node && node.value.trim())) return "present";
+    return complete ? "missing" : "unknown";
+  } catch {
+    signal.throwIfAborted();
+    return "unknown";
+  }
+}
+
 async function checkPage(path: string, signal: AbortSignal, request: typeof fetch): Promise<{ page: PageCheck; revision: string | null }> {
   try {
     const response = await request(path, requestOptions(signal));
-    void response.body?.cancel().catch(() => {});
-    return { page: observePage(path, response), revision: normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER)) };
+    const page = observePage(path, response);
+    const revision = normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER));
+    if (page.passed) page.title = await observeTitle(response, signal);
+    else void response.body?.cancel().catch(() => {});
+    return { page, revision };
   } catch {
     signal.throwIfAborted();
     return { page: { path, passed: false, observation: "No response within the check.",

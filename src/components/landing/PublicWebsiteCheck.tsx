@@ -12,6 +12,12 @@ const buildNotes = {
   mixed: "Different build revisions responded. Wait for the rollout to finish, then check again.",
 };
 
+const titleNotes = {
+  present: "Page title present",
+  missing: "Page title missing",
+  unknown: "Page title could not be verified",
+};
+
 function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
   const firstFix = firstPublicFix(report);
   return (
@@ -34,11 +40,14 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
         <details>
           <summary className="flex min-h-11 cursor-pointer items-center text-brand-300 underline">See checked pages</summary>
           <ul className="space-y-1">
-            {report.pages.map(page => <li key={page.path}><code>{page.path}</code> · {page.observation}</li>)}
+            {report.pages.map(page => <li key={page.path}>
+              <code>{page.path}</code> · {page.observation}
+              {page.passed && page.title && ` · ${titleNotes[page.title]}`}
+            </li>)}
           </ul>
         </details>
       )}
-      <p className="text-slate-300">Scope: public sitemap and HTTP responses. Page rendering, sign-in, security and traffic capacity are outside this check.</p>
+      <p className="text-slate-300">Scope: public sitemap, HTTP responses and titles in the returned HTML. Page rendering, sign-in, security and traffic capacity are outside this check.</p>
     </div>
   );
 }

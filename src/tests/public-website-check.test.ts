@@ -52,10 +52,35 @@ it("leads with an unavailable homepage even when it was listed after a different
 it("suggests an omitted page when all checked pages respond, and no fix when all known pages pass", async () => {
   const request = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(sitemap(origin + "/docs"))
-    .mockResolvedValueOnce(new Response(null, { headers: { "content-type": "text/html" } }));
+    .mockResolvedValueOnce(new Response("<title>Docs</title>", { headers: { "content-type": "text/html" } }));
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
   expect(firstPublicFix(report)).toMatchObject({ path: "/", observation: "Missing from the sitemap." });
   expect(firstPublicFix({ ...report, omitted: [] })).toBeNull();
+});
+
+it.each([
+  ["a nonempty title", "<!doctype html><html><head><title>Docs &amp; guides</title></head></html>", "present"],
+  ["a blank title", "<html><head><title> &nbsp; </title></head></html>", "missing"],
+  ["comment, SVG and template titles", "<!-- <title>Comment</title> --><svg><title>Icon</title></svg><template><title>Template</title></template>", "missing"],
+  ["a title in a capped response", "<title>Docs</title>" + "x".repeat(65_536), "present"],
+  ["a title after the cap", "x".repeat(65_536) + "<title>Beyond the limit</title>", "unknown"],
+] as const)("observes %s", async (_name, body, title) => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/docs"))
+    .mockResolvedValueOnce(new Response(body, { headers: { "content-type": "text/html" } }));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(report.pages).toEqual([{ path: "/docs", passed: true, observation: "HTTP 200 · HTML", title }]);
+  expect(firstPublicFix(report)?.observation).toBe(title === "missing"
+    ? "The HTML head has no page title." : "Missing from the sitemap.");
+});
+
+it("keeps the HTTP observation when the HTML stream is interrupted", async () => {
+  const body = new ReadableStream({ start(controller) { controller.error(new Error("broken stream")); } });
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/docs"))
+    .mockResolvedValueOnce(new Response(body, { headers: { "content-type": "text/html" } }));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(report.pages).toEqual([{ path: "/docs", passed: true, observation: "HTTP 200 · HTML", title: "unknown" }]);
 });
 
 it.each([new Response("<html></html>"), new Response("<urlset>", { status: 503 })])(
