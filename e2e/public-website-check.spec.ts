@@ -51,3 +51,11 @@ test("reports a failed public page, ignores other sitemap entries, and recovers 
   await expect(check.getByText("/docs: HTTP 503.", { exact: false })).toHaveCount(0);
   expect(fetched).toEqual([origin + "/docs", origin + "/docs"]);
 });
+
+test("a visitor can find the command for checking their own local application", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Check your own app locally" }).click();
+  await expect(page).toHaveURL(/\/docs#local-route-check$/);
+  await expect(page.getByRole("heading", { name: "Check your local app’s public routes" })).toBeVisible();
+  await expect(page.getByText("node scripts/check-public-routes.mjs 3000", { exact: true })).toBeVisible();
+});

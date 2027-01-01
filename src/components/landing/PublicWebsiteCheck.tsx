@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { PUBLIC_PAGES } from "@/config/discovery";
 import { Button } from "@/components/ui/Button";
 import { checkPublicWebsite, matchesWebsite, type WebsiteCheck } from "@/lib/website-check/publicPages";
 
@@ -83,6 +85,9 @@ export function PublicWebsiteCheck({ origin }: Readonly<{ origin: string }>) {
         </div>
         <p id="website-scope" className="text-sm text-slate-300">Preview for this Veydris site. Finds public pages in its sitemap and checks whether they respond.</p>
       </form>
+      <Link href={PUBLIC_PAGES.docs.path + "#local-route-check"} className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">
+        Check your own app locally
+      </Link>
       {running && <p role="status" className="text-sm text-slate-200">Reading the sitemap and checking its pages…</p>}
       <div ref={outcome} tabIndex={-1} hidden={!error && !report}>
         {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}

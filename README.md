@@ -12,6 +12,8 @@
 
 [Run a free release review](https://veydris.onrender.com/review) to compare imported local HTTP timings, record your browser observations and copy a Markdown summary for a pull request. See the [checkout walkthrough](https://veydris.onrender.com/docs/performance-evidence) for an example.
 
+**Check your local app’s public routes.** After `npm ci`, run `node scripts/check-public-routes.mjs 3000` against your own local test build. The app’s sitemap must list its `http://127.0.0.1:3000` origin (substitute your port). The command prints a Markdown report for up to 20 sitemap routes using HEAD responses. Review route names before sharing it.
+
 Only scan systems you own or have explicit permission to test. Findings and compliance mappings are review aids, not guarantees of security or certification. The hosted instance is not a substitute for an isolated test environment.
 
 ---

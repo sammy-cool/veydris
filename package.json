@@ -85,6 +85,7 @@
     "eslint-config-next": "^15.5.28",
     "eslint-plugin-sonarjs": "^4.2.2",
     "jsdom": "31.3.0",
+    "saxes": "6.0.0",
     "vitest": "4.1.12"
   },
   "overrides": {

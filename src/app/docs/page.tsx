@@ -16,6 +16,12 @@ export default function DocsPage() {
         <p><Link href={PUBLIC_PAGES.hosting.path}>Self-host Veydris</Link> to configure storage, secrets and team registration on infrastructure you control.</p>
         <p><Link href={PUBLIC_PAGES.scanning.path}>Review security evidence</Link> to understand the differences between DAST, SAST and SBOM auditing, review evidence, and track remediation.</p>
       </section>
+      <section id="local-route-check">
+        <h2>Check your local app’s public routes</h2>
+        <p>From a Veydris checkout with Node 24 and <code>npm ci</code> completed, run the command below with your test build’s port. Serve a URL list at <code>/sitemap.xml</code> with entries rooted at your app’s loopback address, such as <code>http://127.0.0.1:3000/</code>.</p>
+        <pre><code>node scripts/check-public-routes.mjs 3000</code></pre>
+        <p>The command prints a Markdown report for up to 20 public routes. It checks response status and HTML content type with HEAD requests, without signing in or following redirects. Review route names before sharing. A failed or incomplete report exits with code 1. An invalid input or unavailable sitemap exits with code 2.</p>
+      </section>
       <section>
         <h2>Launch readiness and performance</h2>
         <p>The console includes a planner that translates expected traffic into a request-rate target and evaluates supplied test measurements against your chosen latency, success and duration criteria. Read the <Link href={PUBLIC_PAGES.performance.path}>performance evidence guide</Link> before reviewing results from an authorized staging test. See <a href="https://grafana.com/docs/k6/latest/testing-guides/load-testing-websites/">k6 website load-testing guidance</a> and the <a href={`${BRAND.githubRepoUrl}/blob/main/docs/PRODUCT-EVIDENCE.md`}>measurement and evidence guide</a>. Offline threat-model results are illustrative, not measurements of your website.</p>
