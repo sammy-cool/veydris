@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { assess, releaseReviewMarkdown, review, type Evidence } from "@/lib/stress/localReview";
+import { assess, measuredBuildLabel, releaseReviewMarkdown, review, type Evidence } from "@/lib/stress/localReview";
 import { completedPhase, localReport } from "./release-review-fixtures";
 
 it("retains successful timings in a stopped batch without comparing the interrupted builds", () => {
@@ -57,6 +57,7 @@ it("compares two separately measured builds and leaves revision IDs out of PR Ma
   const current = review(JSON.stringify(buildReport("A".repeat(40))));
   const baseline = review(JSON.stringify(buildReport("b".repeat(40), 1)));
   expect(current.build).toEqual({ state: "consistent", revision: "a".repeat(40) });
+  expect(measuredBuildLabel(current.build)).toBe("Reported build aaaaaaaaaaaa · Every sample reported the same build revision.");
   const evidence: Evidence = { current, baseline, goal: "change", matched: true, limit: 30,
     outcome: "passed", journey: "Open catalog", observation: "Catalog opened" };
   const result = assess(evidence);
