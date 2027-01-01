@@ -1,4 +1,7 @@
 import { pathToFileURL } from "node:url";
+import { normalizeBuildRevision } from "../src/config/build-revision.mjs";
+
+const healthPath = "/api/health?strict=true";
 
 // Independent deployment contract: a successful response alone does not prove
 // that the intended public revision or its discovery pages were deployed.
@@ -18,7 +21,12 @@ function hasExpectedSitemap(xml, origin) {
   return urls.length === expected.size && new Set(urls).size === expected.size && urls.every((url) => expected.has(url));
 }
 
-export async function smokeLive(base, request = fetch) {
+export async function smokeLive(base, request = fetch, { expectedRevision } = {}) {
+  const expected = normalizeBuildRevision(expectedRevision);
+  if (expectedRevision !== undefined && expected === null) {
+    throw new Error("Expected revision must be a full 40-character Git commit SHA");
+  }
+  let observedRevision = null;
   const origin = new URL(base);
   if (origin.protocol !== "https:" || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
     throw new Error("Provide an HTTPS origin without credentials, path, query or fragment");
@@ -29,9 +37,11 @@ export async function smokeLive(base, request = fetch) {
       const html = await r.text();
       return html.includes(heading);
     }]),
-    ["/api/health?strict=true", 200, async (r) => {
+    [healthPath, 200, async (r) => {
       const data = await r.json();
-      return data.status === "healthy" && data.database?.status === "connected";
+      observedRevision = normalizeBuildRevision(data.buildRevision);
+      return data.status === "healthy" && data.database?.status === "connected"
+        && (expected === null || observedRevision === expected);
     }],
     ["/robots.txt", 200, async (r) => {
       const lines = (await r.text()).split(/\r?\n/).map((line) => line.trim());
@@ -49,6 +59,8 @@ export async function smokeLive(base, request = fetch) {
   ];
   const results = [];
   for (const [path, status, validate] of checks) {
+    const revisionEvidence = () => path === healthPath && expected !== null
+      ? { expectedRevision: expected, observedRevision } : {};
     try {
       const response = await request(new URL(path, origin), {
         redirect: "manual",
@@ -56,9 +68,9 @@ export async function smokeLive(base, request = fetch) {
         signal: AbortSignal.timeout(90_000),
       });
       const passed = response.status === status && await validate(response);
-      results.push({ path, passed, status: response.status });
+      results.push({ path, passed, status: response.status, ...revisionEvidence() });
     } catch {
-      results.push({ path, passed: false, status: null });
+      results.push({ path, passed: false, status: null, ...revisionEvidence() });
     }
   }
   return results;
@@ -66,9 +78,14 @@ export async function smokeLive(base, request = fetch) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const results = await smokeLive(process.argv[2] || process.env.RENDER_APP_URL || "https://veydris.onrender.com");
-    for (const { path, passed, status } of results) {
+    const results = await smokeLive(process.argv[2] || process.env.RENDER_APP_URL || "https://veydris.onrender.com", fetch, {
+      expectedRevision: process.env.VEYDRIS_EXPECTED_REVISION || undefined,
+    });
+    for (const { path, passed, status, expectedRevision, observedRevision } of results) {
       console.log(`${passed ? "PASS" : "FAIL"} ${path} (${status ?? "request failed"})`);
+      if (expectedRevision) {
+        console.log(`  Expected revision ${expectedRevision}. Observed ${observedRevision ?? "unknown"}.`);
+      }
     }
     if (results.some((result) => !result.passed)) process.exitCode = 1;
   } catch (error) {

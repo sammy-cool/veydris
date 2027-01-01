@@ -75,3 +75,26 @@ test("rejects foreign, duplicate or private sitemap entries and incomplete login
     assert.deepEqual(results.filter((r) => !r.passed).map((r) => r.path), ["/sitemap.xml", "/dashboard"]);
   }
 });
+
+test("requires the expected build revision even on a healthy deployment", async () => {
+  const expected = "a".repeat(40);
+  const other = "b".repeat(40);
+  for (const revision of [expected, other, undefined, "main"]) {
+    const results = await smokeLive(origin, async url => {
+      if (url.pathname !== "/api/health") return healthyResponse(url);
+      return Response.json({ status: "healthy", database: { status: "connected" }, buildRevision: revision });
+    }, { expectedRevision: expected.toUpperCase() });
+    const health = results.find(item => item.path === "/api/health?strict=true");
+    assert.equal(health.passed, revision === expected);
+    assert.equal(health.expectedRevision, expected);
+    assert.equal(health.observedRevision, revision === expected || revision === other ? revision : null);
+    assert.ok(results.filter(item => item !== health).every(item => item.passed));
+  }
+});
+
+test("rejects malformed expected revision before issuing requests", async () => {
+  await assert.rejects(
+    smokeLive(origin, () => assert.fail("unexpected request"), { expectedRevision: "main" }),
+    /full 40-character Git commit SHA/,
+  );
+});

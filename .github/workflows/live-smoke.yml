@@ -2,6 +2,11 @@ name: Live Deployment Smoke Test
 
 on:
   workflow_dispatch:
+    inputs:
+      expected_revision:
+        description: Full commit SHA expected on the live deployment (optional)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -20,4 +25,5 @@ jobs:
       - name: Check deployed application
         env:
           RENDER_APP_URL: ${{ vars.RENDER_APP_URL || 'https://veydris.onrender.com' }}
+          VEYDRIS_EXPECTED_REVISION: ${{ inputs.expected_revision }}
         run: node scripts/smoke-live.mjs

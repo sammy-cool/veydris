@@ -207,7 +207,7 @@ Application-level Sonar connection tests, configuration changes, synchronization
 Use Node 24, install with `npm ci`, and install Chromium with `npx playwright install chromium`. Container acceptance uses Bash and a running Docker daemon capable of building Linux amd64 images. A registry account is unnecessary.
 
 - `npm run verify:complete` runs dependency, smoke, SQLite restore, strict coverage, formatting, type, lint, self-scan, build, browser and container checks. Independent checks continue after a failure. Browser tests require a fresh successful build.
-- `npm run verify:complete -- --live` additionally checks the public deployment. Set `RENDER_APP_URL` to your own HTTPS origin or use the default Veydris deployment. Live checks do not establish which revision was deployed.
+- `npm run verify:complete -- --live` additionally checks the public deployment. Set `RENDER_APP_URL` to your own HTTPS origin or use the default Veydris deployment. Set `VEYDRIS_EXPECTED_REVISION` to the full commit SHA to also require a matching build revision. Without it, a pass covers the HTTP and discovery checks only.
 - Open the printed `coverage/verification-*/results.json` path. Each run gets a fresh directory. A failed or blocked stage keeps the exit code nonzero. The file lists remaining coverage counts by source, sorted by missing lines and branches.
 - The Four-Pillars workflow can also run manually. Failed Windows smoke logs are retained for seven days. The container job builds a disposable image and checks startup and restart locally on its runner.
 
