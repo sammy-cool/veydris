@@ -125,4 +125,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and test the local image
+        env:
+          VEYDRIS_EXPECTED_REVISION: ${{ github.sha }}
         run: bash scripts/container-regression.sh

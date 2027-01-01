@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { checkReadiness, checkPerimeter, assertRuntimeIsolation, waitForReadiness } from "./container-smoke.mjs";
+import { checkReadiness, checkPerimeter, assertRuntimeIsolation, waitForReadiness, assertBuildRevision } from "./container-smoke.mjs";
 
 const health = (overrides = {}, headers = { "cache-control": "no-store, private" }) => Response.json({
   status: "healthy", database: { status: "connected" }, engineStatusBasis: "configuration_not_probe",
@@ -63,9 +63,20 @@ test("runtime isolation contract rejects root, unknown UID and external interfac
   assert.throws(() => assertRuntimeIsolation(1001, { ...internal, eth0: [{ internal: false }] }));
 });
 
+test("container acceptance rejects healthy builds with missing or different revisions", async () => {
+  const expected = "a".repeat(40);
+  const revision = await waitForReadiness({ request: async () => health({ buildRevision: expected }) });
+  assert.doesNotThrow(() => assertBuildRevision(revision, expected));
+  assert.throws(() => assertBuildRevision("b".repeat(40), expected), /does not match/);
+  assert.throws(() => assertBuildRevision(null, expected), /does not match/);
+  assert.doesNotThrow(() => assertBuildRevision(null));
+});
+
 test("release workflow orders local image acceptance before login and publish", () => {
   const workflow = readFileSync(new URL("../.github/workflows/docker-publish.yml", import.meta.url), "utf8");
   assert.match(workflow, /load: true\s+push: false/);
+  assert.match(workflow, /build-args: VEYDRIS_BUILD_REVISION=/);
+  assert.match(workflow, /VEYDRIS_EXPECTED_REVISION:/);
   const acceptance = workflow.indexOf("bash scripts/container-acceptance.sh");
   assert.ok(acceptance > 0 && acceptance < workflow.indexOf("docker/login-action"));
   assert.ok(workflow.indexOf("docker tag \"$ACCEPTED_IMAGE\"") > acceptance);

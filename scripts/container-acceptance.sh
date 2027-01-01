@@ -6,6 +6,11 @@ if [[ ! $image_id =~ ^sha256:[a-f0-9]{64}$ ]]; then
   echo 'Pass the locally built image ID (sha256:...). No registry pull is allowed.' >&2
   exit 2
 fi
+expected=${VEYDRIS_EXPECTED_REVISION:-}
+if [[ -n $expected && ! $expected =~ ^[a-f0-9]{40}$ ]]; then
+  echo 'VEYDRIS_EXPECTED_REVISION must be a full lowercase Git commit SHA.' >&2
+  exit 2
+fi
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 container=''
 cleanup() {
@@ -36,7 +41,7 @@ container=$(docker create --pull=never --network none --cap-drop ALL \
   --env RENDER_EXTERNAL_URL= --env ALLOW_PUBLIC_REGISTRATION=false "$image_id")
 docker cp "$script_dir/container-smoke.mjs" "$container:/tmp/veydris-container-smoke.mjs"
 docker start "$container" >/dev/null
-docker exec "$container" node /tmp/veydris-container-smoke.mjs
+docker exec --env "VEYDRIS_EXPECTED_REVISION=$expected" "$container" node /tmp/veydris-container-smoke.mjs
 docker restart -t 15 "$container" >/dev/null
-docker exec "$container" node /tmp/veydris-container-smoke.mjs
+docker exec --env "VEYDRIS_EXPECTED_REVISION=$expected" "$container" node /tmp/veydris-container-smoke.mjs
 printf 'PASS: tested image %s booted and restarted successfully\n' "$image_id"

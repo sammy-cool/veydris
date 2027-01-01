@@ -30,6 +30,7 @@ export async function checkReadiness(request = fetch) {
       data.system !== undefined || data.environmentAudit !== undefined) {
     throw new Error("Public health evidence or privacy contract failed");
   }
+  return data.buildRevision ?? null;
 }
 
 export async function checkPerimeter(request = fetch) {
@@ -59,8 +60,7 @@ export async function checkPerimeter(request = fetch) {
 export async function waitForReadiness({ request = fetch, attempts = 30, pause = () => sleep(2000) } = {}) {
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      await checkReadiness(request);
-      return;
+      return await checkReadiness(request);
     } catch (error) {
       if (attempt === attempts - 1) throw error;
       await pause();
@@ -69,9 +69,14 @@ export async function waitForReadiness({ request = fetch, attempts = 30, pause =
   throw new Error("No readiness attempts configured");
 }
 
+export function assertBuildRevision(actual, expected) {
+  if (expected && actual !== expected) throw new Error("Container build revision does not match the expected Git commit");
+}
+
 async function main() {
   assertRuntimeIsolation(process.getuid?.(), networkInterfaces());
-  await waitForReadiness();
+  const revision = await waitForReadiness();
+  assertBuildRevision(revision, process.env.VEYDRIS_EXPECTED_REVISION);
   await checkPerimeter();
   console.log("PASS: non-root, loopback-only, strict database readiness, public health evidence, anonymous perimeter and homepage");
 }

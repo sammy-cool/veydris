@@ -40,12 +40,15 @@ jobs:
           push: false
           tags: veydris:release-candidate
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: VEYDRIS_BUILD_REVISION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Isolated container runtime acceptance
         id: acceptance
         timeout-minutes: 8
+        env:
+          VEYDRIS_EXPECTED_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
           image_id=$(docker image inspect --format '{{.Id}}' veydris:release-candidate)
