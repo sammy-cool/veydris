@@ -23,7 +23,12 @@ it("only fetches allowlisted paths and stops after a throttled response", async 
       origin + "/review", origin + "/login", "https://other.example.test/",
     ))
     .mockResolvedValueOnce(new Response(null, { status: 429 }));
-  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  const discovered = vi.fn((count: number) => {
+    expect(count).toBe(2);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request, discovered);
+  expect(discovered).toHaveBeenCalledTimes(1);
   expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/docs"]);
   expect(request.mock.calls[1][1]).toMatchObject({ credentials: "omit", mode: "same-origin", redirect: "manual" });
   expect(report).toMatchObject({ stopped: true, pages: [{ path: "/docs", passed: false, throttled: true }] });

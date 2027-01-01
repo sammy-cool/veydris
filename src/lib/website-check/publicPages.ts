@@ -109,13 +109,20 @@ async function checkPage(path: string, signal: AbortSignal, request: typeof fetc
   }
 }
 
-export async function checkPublicWebsite(origin: string, signal: AbortSignal, request = fetch): Promise<WebsiteCheck> {
+export async function checkPublicWebsite(
+  origin: string,
+  signal: AbortSignal,
+  request = fetch,
+  onDiscovery?: (count: number) => void,
+): Promise<WebsiteCheck> {
   const response = await request("/sitemap.xml", requestOptions(signal));
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     throw new Error("The sitemap could not be opened. Check /sitemap.xml and try again.");
   }
   const paths = sitemapPaths(await readBoundedText(response, 32_768, requestTimeoutMs), origin);
+  signal.throwIfAborted();
+  onDiscovery?.(paths.size);
   const revisions = [normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER))];
   const pages: PageCheck[] = [];
   for (const path of paths) {

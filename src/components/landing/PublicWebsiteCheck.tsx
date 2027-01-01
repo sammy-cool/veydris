@@ -49,9 +49,11 @@ export function PublicWebsiteCheck() {
   const [report, setReport] = useState<WebsiteCheck>();
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
+  const [discovered, setDiscovered] = useState<number>();
   const active = useRef<AbortController | null>(null);
   const outcome = useRef<HTMLDivElement>(null);
   const action = report ? "Check again" : "Check website";
+  const pageLabel = discovered === 1 ? "page" : "pages";
   useEffect(() => {
     setOrigin(window.location.origin);
     return () => active.current?.abort();
@@ -64,7 +66,6 @@ export function PublicWebsiteCheck() {
     event.preventDefault();
     if (!origin || active.current) return;
     setError("");
-    setReport(undefined);
     if (!matchesWebsite(value ?? origin, origin)) {
       setError("This preview checks the Veydris site you are on. Use this website’s address.");
       return;
@@ -72,9 +73,13 @@ export function PublicWebsiteCheck() {
 
     const controller = new AbortController();
     active.current = controller;
+    setDiscovered(undefined);
     setRunning(true);
     try {
-      setReport(await checkPublicWebsite(origin, controller.signal));
+      const result = await checkPublicWebsite(origin, controller.signal, fetch, count => {
+        if (!controller.signal.aborted) setDiscovered(count);
+      });
+      if (!controller.signal.aborted) setReport(result);
     } catch (failure) {
       if (!controller.signal.aborted) {
         const message = failure instanceof Error ? failure.message : "The website check could not finish. Try again.";
@@ -103,9 +108,12 @@ export function PublicWebsiteCheck() {
       <Link href={PUBLIC_PAGES.docs.path + "#local-route-check"} className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">
         Check your own app locally
       </Link>
-      {running && <p role="status" className="text-sm text-slate-200">Reading the sitemap and checking its pages…</p>}
+      <p role="status" className="text-sm text-slate-200" hidden={!running}>
+        {discovered === undefined ? "Reading the sitemap…" : `Checking ${discovered} public ${pageLabel}…`}
+      </p>
       <div ref={outcome} tabIndex={-1} hidden={!error && !report}>
         {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+        {report && (running || error) && <p className="mb-2 text-sm font-semibold text-white">Previous result</p>}
         {report && <Results report={report} />}
       </div>
     </section>

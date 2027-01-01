@@ -44,15 +44,89 @@ test("reports a failed public page, ignores other sitemap entries, and recovers 
   await page.goto("/");
   const check = page.getByRole("region", { name: "Check public pages" });
   await check.getByRole("button", { name: "Check website" }).click();
-  await expect(check.getByText("/docs: HTTP 503.", { exact: false })).toBeVisible();
+  await expect(check.getByText("0 of 1 checked pages returned HTML successfully.")).toBeVisible();
+  await check.getByText("See checked pages").click();
+  const docsResult = check.getByRole("listitem").filter({ has: page.getByText("/docs", { exact: true }) });
+  await expect(docsResult).toContainText("HTTP 503");
   await expect(check.getByText(/Missing from the sitemap/)).toBeVisible();
   expect(fetched).toEqual([origin + "/docs"]);
 
   available = true;
   await check.getByRole("button", { name: "Check again" }).click();
   await expect(check.getByText("1 of 1 checked pages returned HTML successfully.")).toBeVisible();
-  await expect(check.getByText("/docs: HTTP 503.", { exact: false })).toHaveCount(0);
+  await expect(check.getByText(/HTTP 503/)).toHaveCount(0);
   expect(fetched).toEqual([origin + "/docs", origin + "/docs"]);
+});
+
+test("prioritizes a failing homepage even when the sitemap lists docs first", async ({ page, baseURL }) => {
+  const home = new URL("/", baseURL!).href;
+  const docs = new URL("/docs", baseURL!).href;
+  await page.route("**/sitemap.xml", route => route.fulfill({
+    contentType: "application/xml",
+    body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${docs}</loc></url><url><loc>${home}</loc></url></urlset>`,
+  }));
+  await page.route(docs, route => route.fulfill({ status: 404 }));
+  await page.route(home, route => route.request().isNavigationRequest()
+    ? route.continue()
+    : route.fulfill({ status: 503 }));
+
+  await page.goto("/");
+  const check = page.getByRole("region", { name: "Check public pages" });
+  await check.getByRole("button", { name: "Check website" }).click();
+  await expect(check.getByText("0 of 2 checked pages returned HTML successfully.")).toBeVisible();
+  const firstFinding = check.getByRole("region", { name: "Start here", exact: true });
+  await expect(firstFinding.getByRole("heading", { name: "Start here", exact: true })).toBeVisible();
+  await expect(firstFinding.getByText("/", { exact: true })).toBeVisible();
+  await expect(firstFinding).toContainText("HTTP 503");
+  await expect(firstFinding).toContainText("Check the server logs");
+
+  await check.getByText("See checked pages").click();
+  const docsResult = check.getByRole("listitem").filter({ has: page.getByText("/docs", { exact: true }) });
+  await expect(docsResult).toBeVisible();
+  await expect(docsResult).toContainText("HTTP 404");
+});
+
+test("keeps the previous report visible during a delayed recheck and after it fails", async ({ page, baseURL }) => {
+  const docs = new URL("/docs", baseURL!).href;
+  const recheckRequested = Promise.withResolvers<void>();
+  const releaseRecheck = Promise.withResolvers<void>();
+  let rechecking = false;
+  await page.route("**/sitemap.xml", async route => {
+    if (rechecking) {
+      recheckRequested.resolve();
+      await releaseRecheck.promise;
+      await route.fulfill({ status: 503 });
+      return;
+    }
+    await route.fulfill({
+      contentType: "application/xml",
+      body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${docs}</loc></url></urlset>`,
+    });
+  });
+  await page.route(docs, route => route.fulfill({ contentType: "text/html", body: "<h1>Docs</h1>" }));
+
+  await page.goto("/");
+  const check = page.getByRole("region", { name: "Check public pages" });
+  const result = check.getByText("1 of 1 checked pages returned HTML successfully.");
+  await check.getByRole("button", { name: "Check website" }).click();
+  await expect(result).toBeVisible();
+
+  rechecking = true;
+  try {
+    await check.getByRole("button", { name: "Check again" }).click();
+    await recheckRequested.promise;
+    const status = check.getByRole("status");
+    await expect(status).toBeVisible();
+    await expect(status).toHaveText("Reading the sitemap…");
+    await expect(result).toBeVisible();
+    await expect(check.getByRole("alert")).toHaveCount(0);
+  } finally {
+    releaseRecheck.resolve();
+  }
+
+  await expect(check.getByRole("alert")).toContainText("The sitemap could not be opened");
+  await expect(check.getByText("Previous result", { exact: true })).toBeVisible();
+  await expect(result).toBeVisible();
 });
 
 test("a visitor can find the command for checking their own local application", async ({ page }) => {
