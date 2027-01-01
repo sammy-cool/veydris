@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("opens local evidence and clears it when a replacement report is invalid", async ({ page }) => {
   await page.goto("/docs#local-route-check");
+  await expect(page.getByText("--canonical-origin https://your-site.example", { exact: true })).toBeVisible();
   await page.getByText("Open the result in Veydris", { exact: true }).click();
   const open = page.getByLabel("Open a local route report");
   await open.setInputFiles({

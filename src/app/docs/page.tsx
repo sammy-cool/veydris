@@ -19,8 +19,9 @@ export default function DocsPage() {
       </section>
       <section id="local-route-check">
         <h2>Check your local app’s public routes</h2>
-        <p>From a Veydris checkout with Node 24 and <code>npm ci</code> completed, run the command below with your test build’s port. Serve a URL list at <code>/sitemap.xml</code> with entries rooted at your app’s loopback address, such as <code>http://127.0.0.1:3000/</code>.</p>
+        <p>From a Veydris checkout with Node 24 and <code>npm ci</code> completed, run the command below with your test build’s port. Your local build must serve a URL list at <code>/sitemap.xml</code>.</p>
         <pre><code>node scripts/check-public-routes.mjs 3000</code></pre>
+        <p>If your sitemap uses deployed URLs, add <code>--canonical-origin https://your-site.example</code> with that origin. The command uses those paths to check your local build at <code>127.0.0.1</code>.</p>
         <p>The command prints a Markdown report for up to 20 public routes. It checks response status and HTML content type with HEAD requests, without signing in or following redirects. Review route names before sharing. A failed or incomplete report exits with code 1. An invalid input or unavailable sitemap exits with code 2.</p>
         <details>
           <summary className="min-h-11 cursor-pointer">Open the result in Veydris</summary>

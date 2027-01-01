@@ -64,7 +64,7 @@ export function localRouteMarkdown(report: LocalRouteReport) {
   if (remaining && !first) lines.push(`Only the first ${LOCAL_ROUTE_LIMIT} eligible routes are checked per run.`, "");
   if (rows.length) lines.push("| Route | HTTP | Finding |", "| --- | --- | --- |",
     ...rows.map(row => `| \`${row.path}\` | ${row.status} | ${localRouteObservation(row)} |`), "");
-  else lines.push("No eligible local pages. Verify the app publishes its loopback origin in the sitemap.", "");
+  else lines.push("No eligible local pages. Check the sitemap origin. If it lists deployed URLs, supply that origin with --canonical-origin.", "");
   lines.push("Review route names before sharing. Browser behavior and traffic capacity were outside this check.");
   return lines.join("\n");
 }

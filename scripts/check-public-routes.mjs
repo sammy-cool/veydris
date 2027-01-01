@@ -4,11 +4,15 @@ import {
   LOCAL_ROUTE_LIMIT, localRouteMarkdown, localRoutePath,
 } from "../src/lib/website-check/localRouteReport.ts";
 
+// eslint-disable-next-line sonarjs/no-clear-text-protocols -- XML namespace identifier, never fetched.
 const namespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const maxBytes = 64 * 1024;
 const timeoutMs = 3000;
 const loopback = "127.0.0.1";
 const reservedPath = /^\/(?:api|admin|auth|dashboard|login|logout|register|reset-password)(?:\/|$)/i;
+const usage = "Use node scripts/check-public-routes.mjs <port> [--json] [--canonical-origin <URL>].\n"
+  + "Use your app’s local port (1024–65535). The canonical origin must be a normalized HTTPS root URL "
+  + "(e.g. https://example.com) and only maps sitemap entries to local paths. Requests always go to 127.0.0.1.";
 
 function localRequest(port, path, method) {
   return new Promise((resolve, reject) => {
@@ -69,8 +73,9 @@ function sitemapEntries(xml) {
   return entries;
 }
 
-function publicPaths(entries, port) {
+function publicPaths(entries, port, canonicalOrigin) {
   const origins = new Set([`http://${loopback}:${port}`, `http://localhost:${port}`]);
+  if (canonicalOrigin) origins.add(canonicalOrigin);
   const paths = new Set();
   let skipped = 0;
   for (const entry of entries) {
@@ -96,16 +101,34 @@ async function checkPage(port, path) {
   }
 }
 
-async function run(args) {
-  const [input, format] = args;
-  const json = args.length === 2 && format === "--json";
+function parseArgs([input, ...flags]) {
   const port = Number(input);
-  if ((args.length !== 1 && !json) || !/^\d{4,5}$/.test(input) || port < 1024 || port > 65535) {
-    throw new Error("Use node scripts/check-public-routes.mjs 3000 with your app’s local port (1024–65535).");
+  if (!/^\d{4,5}$/.test(input) || port < 1024 || port > 65535) throw new Error(usage);
+
+  let json = false;
+  let canonicalOrigin;
+  for (let i = 0; i < flags.length; i++) {
+    if (flags[i] === "--json" && !json) {
+      json = true;
+    } else if (flags[i] === "--canonical-origin" && !canonicalOrigin) {
+      const value = flags[++i];
+      const url = URL.parse(value);
+      if (url?.protocol !== "https:" || (value !== url.origin && value !== url.origin + "/")) {
+        throw new Error(usage);
+      }
+      canonicalOrigin = url.origin;
+    } else {
+      throw new Error(usage);
+    }
   }
+  return { port, json, canonicalOrigin };
+}
+
+async function run(args) {
+  const { port, json, canonicalOrigin } = parseArgs(args);
   const { text } = await localRequest(port, "/sitemap.xml", "GET");
   if (text === undefined) throw new Error("Could not open /sitemap.xml on this local port. Check that the sitemap returns HTTP 200.");
-  const { paths, skipped } = publicPaths(sitemapEntries(text), port);
+  const { paths, skipped } = publicPaths(sitemapEntries(text), port, canonicalOrigin);
   const measuredAt = new Date().toISOString();
   const rows = [];
   for (const path of paths.slice(0, LOCAL_ROUTE_LIMIT)) {

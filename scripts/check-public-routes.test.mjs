@@ -51,6 +51,70 @@ test("discovers public pages, deduplicates them and omits excluded entries from 
   assert.deepEqual(observed, [["GET", "/sitemap.xml", undefined], ["HEAD", "/", undefined], ["HEAD", "/docs", undefined]]);
 });
 
+test("maps one canonical origin to loopback paths with either flag order", async t => {
+  const canonical = "https://site.invalid:8443";
+  const observed = [];
+  const port = await fixture(t, (req, res) => {
+    observed.push([req.method, req.url, req.headers.host]);
+    if (req.url === "/sitemap.xml") return res.end(sitemap(
+      canonical + "/", canonical + "/docs", `http://${req.headers.host}/docs`,
+      // eslint-disable-next-line sonarjs/no-clear-text-protocols -- Excluded sitemap fixture.
+      "https://site.invalid/docs", "http://site.invalid:8443/docs",
+      "https://sub.site.invalid:8443/docs", "https://site.invalid.other.invalid:8443/docs",
+      "https://user@site.invalid:8443/docs", canonical + "/docs?query=1", canonical + "/docs#section",
+      canonical + "/DASHBOARD/settings", canonical + "/api/data", canonical + "/docs%2Fhidden",
+      canonical + "/docs//hidden", canonical + "/" + "a".repeat(129),
+    ));
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.end();
+  });
+  const host = `127.0.0.1:${port}`;
+  const checks = [["GET", "/sitemap.xml", host], ["HEAD", "/", host], ["HEAD", "/docs", host]];
+  for (const flags of [
+    ["--canonical-origin", canonical, "--json"],
+    ["--json", "--canonical-origin", canonical + "/"],
+  ]) {
+    const { stdout } = await run(port, ...flags);
+    const report = JSON.parse(stdout);
+    assert.deepEqual(report.rows.map(row => row.path), ["/", "/docs"]);
+    assert.equal(report.skipped, 12);
+    assert.doesNotMatch(stdout, /site\.invalid/);
+    assert.deepEqual(observed.splice(0), checks);
+  }
+  const { stdout } = await run(port, "--json");
+  const report = JSON.parse(stdout);
+  assert.deepEqual(report.rows.map(row => row.path), ["/docs"]);
+  assert.equal(report.skipped, 14);
+  assert.deepEqual(observed, [checks[0], checks[2]]);
+});
+
+test("rejects bad flags and non-normalized canonical origins before requesting the sitemap", async t => {
+  let requests = 0;
+  const port = await fixture(t, (_req, res) => {
+    requests++;
+    res.end();
+  });
+  const origin = "https://site.invalid";
+  const invalidFlags = [
+    ["--json", "--json"], ["--other"], ["--canonical-origin"], ["--canonical-origin", "--json"],
+    ["--canonical-origin", origin, "--canonical-origin", origin],
+    ...[
+      // eslint-disable-next-line sonarjs/no-clear-text-protocols -- Rejected CLI input fixture.
+      "http://site.invalid", "site.invalid", origin + "/docs", origin + "/.",
+      origin + "?", origin + "#", "https://user:pass@site.invalid", "https://@site.invalid",
+      origin + ":443", "https://SITE.invalid", origin + " ",
+    ].map(value => ["--canonical-origin", value]),
+  ];
+  for (const flags of invalidFlags) {
+    await assert.rejects(run(port, ...flags), error => {
+      assert.equal(error.code, 2);
+      assert.match(error.stderr, /\[--json\] \[--canonical-origin <URL>\]/);
+      return true;
+    });
+  }
+  assert.equal(requests, 0);
+});
+
 test("reports redirects without following them, and stops after rate limiting", async t => {
   const observed = [];
   const port = await fixture(t, (req, res) => {

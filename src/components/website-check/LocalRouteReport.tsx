@@ -25,7 +25,7 @@ function ReportDetails({ report }: Readonly<{ report: LocalRouteReport }>) {
       <p>Run started <time dateTime={report.measuredAt}>{new Date(report.measuredAt).toUTCString()}</time></p>
       <p>{passed} of {report.rows.length} checked routes returned HTML.</p>
       {first && <p><strong>Start here</strong> <code className="break-all">{first.path}</code> · {localRouteObservation(first)}</p>}
-      {!report.rows.length && <p>Check that your sitemap lists URLs on your app’s loopback origin.</p>}
+      {!report.rows.length && <p>Check the sitemap origin. If it lists deployed URLs, run the command again with <code>--canonical-origin</code>.</p>}
       <p>Excluded sitemap entries: {report.skipped}. Eligible routes unchecked: {report.remaining}.</p>
       <p>Imported HEAD results. The browser has not contacted your app. This report does not measure traffic capacity.</p>
       <details>
