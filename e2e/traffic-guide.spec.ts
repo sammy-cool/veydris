@@ -85,7 +85,9 @@ test("public release review exports a failed journey even when HTTP is fast", as
   expect(await summary.inputValue()).not.toMatch(/Lost item|Keep cart on checkout|\/cart/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await upload("Local report",3,true);
-  await expect(page.getByText("Samples reported different build revisions.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Local launch check" }).getByRole("status"))
+    .toContainText("Samples reported different build revisions.");
   await expect(page.getByRole("heading", { name: "Evidence missing" })).toBeVisible();
+  await expect(summary).toHaveValue(/Current run: Samples reported different build revisions\./);
   await expect(page.getByLabel("Your browser check")).toHaveValue("unknown");
 });
