@@ -19,6 +19,8 @@ for (const code of [200, 302, 503, "oversize", "timeout", "connection"]) {
     const server = createServer((req, res) => {
       assert.equal(req.url, "/catalog");
       count++;
+      const revision = ["A".repeat(40), "b".repeat(40), "invalid", ["a".repeat(40), "b".repeat(40)]][count - 1];
+      if (code === 200 && revision) res.setHeader("X-Veydris-Build-Revision", revision);
       peak = Math.max(peak, ++active);
       if (code === "timeout") return;
       if (code === "connection") return res.destroy();
@@ -42,5 +44,9 @@ for (const code of [200, 302, 503, "oversize", "timeout", "connection"]) {
     assert.equal(peak, code === 200 ? 4 : 1);
     assert.equal(phases[0].samples[0].status, code);
     assert.deepEqual(phases.map(p => p.samples.length), code === 200 ? [20,20] : [1]);
+    if (code === 200) {
+      assert.deepEqual(phases[0].samples.slice(0, 5).map(sample => sample.revision),
+        ["a".repeat(40), "b".repeat(40), undefined, undefined, undefined]);
+    }
   });
 }

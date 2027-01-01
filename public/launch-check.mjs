@@ -15,11 +15,15 @@ function measure() {
   const start = performance.now();
   return new Promise(resolve => {
     let settled = false;
-    function finish(status) {
+    function finish(status, revision) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve({ status, ms: Math.ceil(performance.now() - start) });
+      const sample = { status, ms: Math.ceil(performance.now() - start) };
+      if (typeof revision === "string" && /^[a-f0-9]{40}$/i.test(revision)) {
+        sample.revision = revision.toLowerCase();
+      }
+      resolve(sample);
     }
     const req = get({ hostname: "127.0.0.1", port: Number(port), path, agent: false }, res => {
       let bytes = 0;
@@ -30,7 +34,7 @@ function measure() {
           res.destroy();
         }
       });
-      res.on("end", () => finish(res.statusCode));
+      res.on("end", () => finish(res.statusCode, res.headers["x-veydris-build-revision"]));
       res.on("error", () => finish("connection"));
     });
     const timer = setTimeout(() => { finish("timeout"); req.destroy(); }, 3000);
