@@ -100,7 +100,7 @@ it("labels truncated evidence and keeps a timed out check ahead of passing and i
     },
   };
   render(<GitHubCommitCheck targetId="project" commitUrl={commitUrl} evidence={partial} onEvidence={vi.fn()} />);
-  expect(screen.getByText(/^Review first:.*Browser test · timed out/)).toBeTruthy();
+  expect(screen.getByText("Review first:").parentElement?.textContent).toContain("Browser test · timed out");
   expect(screen.getByText("See GitHub checks (10 of 12)")).toBeTruthy();
   expect(screen.getByText("Check 3 · in progress")).toBeTruthy();
 });
