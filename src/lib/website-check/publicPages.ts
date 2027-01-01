@@ -10,7 +10,19 @@ const allowedPaths = new Set<string>(pagePaths);
 const sitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const requestTimeoutMs = 5000;
 
-export type PageCheck = { path: string; passed: boolean; observation: string; throttled?: boolean };
+type PageCheck = { path: string; observation: string } & (
+  { passed: true; throttled?: never } |
+  { passed: false; nextStep: string; throttled?: boolean }
+);
+
+export function firstPublicFix(report: WebsiteCheck) {
+  const failed = report.pages.find(page => page.path === PUBLIC_PAGES.home.path && !page.passed)
+    ?? report.pages.find(page => !page.passed);
+  if (failed && !failed.passed) return failed;
+  const [path] = report.omitted;
+  return path ? { path, observation: "Missing from the sitemap.", nextStep: "Add this page to the sitemap if it should be indexed, then check again." } : null;
+}
+
 type ObservedBuild = { state: "matched"; revision: string } | { state: "unknown" | "partial" | "mixed" };
 export type WebsiteCheck = { pages: PageCheck[]; omitted: string[]; stopped: boolean; build: ObservedBuild };
 
@@ -67,16 +79,20 @@ function requestOptions(signal: AbortSignal): RequestInit {
 
 function observePage(path: string, response: Response): PageCheck {
   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
-    return { path, passed: false, observation: "Redirected. Publish the final public URL in the sitemap." };
+    return { path, passed: false, observation: "Redirected.", nextStep: "Open the page to find its final URL. Publish that URL in the sitemap, then check again." };
   }
   if (response.status === 429) {
-    return { path, passed: false, throttled: true, observation: "Rate limited. Wait before rechecking." };
+    return { path, passed: false, throttled: true, observation: "HTTP 429. Rate limited.",
+      nextStep: "Wait before checking again. If ordinary visits keep getting blocked, review the rate limit for this route." };
   }
   if (response.status !== 200) {
-    return { path, passed: false, observation: `HTTP ${response.status}. Open the route and check why it is unavailable.` };
+    return { path, passed: false, observation: `HTTP ${response.status}.`, nextStep: response.status >= 500
+      ? "Check the server logs for this route, then recheck after the error is fixed."
+      : "Open the route in a signed-out browser. Restore public access or remove the sitemap entry if the page should be private." };
   }
   if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/html") {
-    return { path, passed: false, observation: "Expected an HTML page. Check the content type returned by this route." };
+    return { path, passed: false, observation: "HTTP 200 with a non-HTML content type.",
+      nextStep: "Check the response content type. Restore the HTML page or remove this entry if the URL is for data." };
   }
   return { path, passed: true, observation: "HTTP 200 · HTML" };
 }
@@ -88,7 +104,8 @@ async function checkPage(path: string, signal: AbortSignal, request: typeof fetc
     return { page: observePage(path, response), revision: normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER)) };
   } catch {
     signal.throwIfAborted();
-    return { page: { path, passed: false, observation: "No response within the check. Open the route and check the connection." }, revision: null };
+    return { page: { path, passed: false, observation: "No response within the check.",
+      nextStep: "Open the route directly. If it also fails there, check the hosting logs and retry when the site responds." }, revision: null };
   }
 }
 

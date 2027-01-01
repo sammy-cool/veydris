@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { PUBLIC_PAGES } from "@/config/discovery";
 import { Button } from "@/components/ui/Button";
-import { checkPublicWebsite, matchesWebsite, type WebsiteCheck } from "@/lib/website-check/publicPages";
+import { checkPublicWebsite, firstPublicFix, matchesWebsite, type WebsiteCheck } from "@/lib/website-check/publicPages";
 
 const buildNotes = {
   unknown: "Build revision unavailable. These HTTP results cannot identify a release.",
@@ -13,19 +13,22 @@ const buildNotes = {
 };
 
 function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
-  const failed = report.pages.find(page => !page.passed);
-  const missing = report.omitted[0];
-  const firstFix = failed ? `${failed.path}: ${failed.observation}` : undefined;
+  const firstFix = firstPublicFix(report);
   return (
     <div className="space-y-3 text-sm text-slate-200">
       <h2 className="text-lg font-semibold text-white">Public page results</h2>
-      <p>{report.pages.filter(page => page.passed).length} of {report.pages.length} checked pages returned HTML successfully.</p>
+      {firstFix && <section aria-label="Start here" className="space-y-1 border-l-2 border-brand-400 pl-3">
+        <h3 className="font-semibold text-white">Start here</h3>
+        <p><code>{firstFix.path}</code>: {firstFix.observation}</p>
+        <p>{firstFix.nextStep}</p>
+      </section>}
+      {report.pages.length
+        ? <p>{report.pages.filter(page => page.passed).length} of {report.pages.length} checked pages returned HTML successfully.</p>
+        : <p>No eligible public pages were listed in this sitemap.</p>}
       {report.build.state === "matched"
         ? <p>Checked build <code className="break-all">{report.build.revision}</code></p>
         : <p>{buildNotes[report.build.state]}</p>}
-      {firstFix && <p><strong>Start here</strong> {firstFix}</p>}
       {report.omitted.length > 0 && <p>Missing from the sitemap: {report.omitted.join(", ")}.</p>}
-      {missing && !firstFix && <p><strong>Start here</strong> Add {missing} to the sitemap if it should be indexed.</p>}
       {report.stopped && <p>Stopped after rate limiting. Some discovered pages were not checked.</p>}
       {report.pages.length > 0 && (
         <details>

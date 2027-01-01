@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import { checkPublicWebsite, matchesWebsite } from "@/lib/website-check/publicPages";
+import { checkPublicWebsite, firstPublicFix, matchesWebsite } from "@/lib/website-check/publicPages";
 import { BRAND } from "@/config/brand";
 
 const origin = "https://self-hosted.example.test";
@@ -29,6 +29,28 @@ it("only fetches allowlisted paths and stops after a throttled response", async 
   expect(report).toMatchObject({ stopped: true, pages: [{ path: "/docs", passed: false, throttled: true }] });
   expect(report.omitted).toContain("/");
   expect(report.omitted).not.toContain("/review");
+  expect(firstPublicFix(report)).toMatchObject({ path: "/docs", observation: "HTTP 429. Rate limited." });
+});
+
+it("leads with an unavailable homepage even when it was listed after a different failed page", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/docs", origin + "/"))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(report.pages.map(page => page.path)).toEqual(["/docs", "/"]);
+  expect(firstPublicFix(report)).toMatchObject({
+    path: "/", observation: "HTTP 503.", nextStep: expect.stringContaining("Check the server logs"),
+  });
+});
+
+it("suggests an omitted page when all checked pages respond, and no fix when all known pages pass", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/docs"))
+    .mockResolvedValueOnce(new Response(null, { headers: { "content-type": "text/html" } }));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(firstPublicFix(report)).toMatchObject({ path: "/", observation: "Missing from the sitemap." });
+  expect(firstPublicFix({ ...report, omitted: [] })).toBeNull();
 });
 
 it.each([new Response("<html></html>"), new Response("<urlset>", { status: 503 })])(
