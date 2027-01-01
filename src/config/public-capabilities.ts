@@ -1,7 +1,7 @@
 /** Public capability descriptions describe availability, not measured security outcomes. */
 export const PUBLIC_POSITIONING = {
   title: "Open-source AppSec & Launch Readiness",
-  description: "Check page speed and compare releases. Use a workspace to review source code, dependencies and findings. Live network scanning is paused.",
+  description: "Check the public pages on this Veydris instance or compare local releases. Use a workspace to review source code, dependencies and findings. Live network scanning is paused.",
 } as const;
 
 export const CAPABILITY_VIEWS = {

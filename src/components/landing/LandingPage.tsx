@@ -17,6 +17,7 @@ import {
 import { Navbar } from "@/components/layout/Navbar";
 import { copyTextToClipboard } from "@/lib/utils";
 import { ThreatShield3D, HeroTabId } from "@/components/landing/ThreatShield3D";
+import { PublicWebsiteCheck } from "@/components/landing/PublicWebsiteCheck";
 import { HeroControlPlane } from "@/components/landing/HeroControlPlane";
 import { getButtonClassName } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -126,12 +127,14 @@ export default function LandingPage() {
                 {PUBLIC_POSITIONING.description}
               </p>
 
+              <PublicWebsiteCheck origin={hostUrl} />
+
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-start gap-3 pt-1">
                 <Link
                   href="/review"
                   className={getButtonClassName({
                     size: "lg",
-                    variant: "primary",
+                    variant: "outline",
                     className: "w-full sm:w-auto min-h-[44px]",
                   })}
                 >

@@ -1,0 +1,93 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/Button";
+import { checkPublicWebsite, matchesWebsite, type WebsiteCheck } from "@/lib/website-check/publicPages";
+
+function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
+  const failed = report.pages.find(page => !page.passed);
+  const missing = report.omitted[0];
+  const firstFix = failed ? `${failed.path}: ${failed.observation}` : undefined;
+  return (
+    <div className="space-y-3 text-sm text-slate-200">
+      <h2 className="text-lg font-semibold text-white">Public page results</h2>
+      <p>{report.pages.filter(page => page.passed).length} of {report.pages.length} checked pages returned HTML successfully.</p>
+      {firstFix && <p><strong>Start here</strong> {firstFix}</p>}
+      {report.omitted.length > 0 && <p>Missing from the sitemap: {report.omitted.join(", ")}.</p>}
+      {missing && !firstFix && <p><strong>Start here</strong> Add {missing} to the sitemap if it should be indexed.</p>}
+      {report.stopped && <p>Stopped after rate limiting. Some discovered pages were not checked.</p>}
+      {report.pages.length > 0 && (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center text-brand-300 underline">See checked pages</summary>
+          <ul className="space-y-1">
+            {report.pages.map(page => <li key={page.path}><code>{page.path}</code> · {page.observation}</li>)}
+          </ul>
+        </details>
+      )}
+      <p className="text-slate-300">Scope: public sitemap and HTTP responses. Page rendering, sign-in, security and traffic capacity are outside this check.</p>
+    </div>
+  );
+}
+
+export function PublicWebsiteCheck({ origin }: Readonly<{ origin: string }>) {
+  const [value, setValue] = useState<string>();
+  const [report, setReport] = useState<WebsiteCheck>();
+  const [error, setError] = useState("");
+  const [running, setRunning] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const outcome = useRef<HTMLDivElement>(null);
+  const action = report ? "Check again" : "Check website";
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    if (report || error) outcome.current?.focus();
+  }, [report, error]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (active.current) return;
+    setError("");
+    setReport(undefined);
+    const currentOrigin = window.location.origin;
+    if (!matchesWebsite(value ?? currentOrigin, currentOrigin)) {
+      setError("This preview checks the Veydris site you are on. Use this website’s address.");
+      return;
+    }
+
+    const controller = new AbortController();
+    active.current = controller;
+    setRunning(true);
+    try {
+      setReport(await checkPublicWebsite(currentOrigin, controller.signal));
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        const message = failure instanceof Error ? failure.message : "The website check could not finish. Try again.";
+        setError(failure instanceof TypeError ? "Could not reach the sitemap. Try again when this site is available." : message);
+      }
+    } finally {
+      active.current = null;
+      if (!controller.signal.aborted) setRunning(false);
+    }
+  }
+
+  return (
+    <section aria-label="Check public pages" className="space-y-3 rounded-xl border border-navy-700 bg-navy-900 p-4">
+      <form className="space-y-2" onSubmit={submit}>
+        <label htmlFor="website-address" className="block text-sm font-semibold text-white">Website URL</label>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input id="website-address" type="url" required maxLength={2048} value={value ?? origin}
+            onChange={event => setValue(event.target.value)} disabled={running} aria-describedby="website-scope"
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-500 bg-navy-950 px-3 text-base text-white" />
+          <Button type="submit" isLoading={running} className="shrink-0 bg-brand-800 hover:bg-brand-900">
+            {running ? "Checking pages…" : action}
+          </Button>
+        </div>
+        <p id="website-scope" className="text-sm text-slate-300">Preview for this Veydris site. Finds public pages in its sitemap and checks whether they respond.</p>
+      </form>
+      {running && <p role="status" className="text-sm text-slate-200">Reading the sitemap and checking its pages…</p>}
+      <div ref={outcome} tabIndex={-1} hidden={!error && !report}>
+        {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+        {report && <Results report={report} />}
+      </div>
+    </section>
+  );
+}
