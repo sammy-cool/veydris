@@ -81,7 +81,11 @@ test("requires the expected build revision even on a healthy deployment", async 
   const other = "b".repeat(40);
   for (const revision of [expected, other, undefined, "main"]) {
     const results = await smokeLive(origin, async url => {
-      if (url.pathname !== "/api/health") return healthyResponse(url);
+      if (url.pathname !== "/api/health") {
+        const response = healthyResponse(url);
+        response.headers.set("X-Veydris-Build-Revision", expected);
+        return response;
+      }
       return Response.json({ status: "healthy", database: { status: "connected" }, buildRevision: revision });
     }, { expectedRevision: expected.toUpperCase() });
     const health = results.find(item => item.path === "/api/health?strict=true");
@@ -97,4 +101,21 @@ test("rejects malformed expected revision before issuing requests", async () => 
     smokeLive(origin, () => assert.fail("unexpected request"), { expectedRevision: "main" }),
     /full 40-character Git commit SHA/,
   );
+});
+
+test("rejects a mixed rollout even when strict health identifies the expected build", async () => {
+  const expected = "a".repeat(40);
+  const other = "b".repeat(40);
+  const results = await smokeLive(origin, async url => {
+    if (url.pathname === "/api/health") {
+      return Response.json({ status: "healthy", database: { status: "connected" }, buildRevision: expected });
+    }
+    const response = healthyResponse(url);
+    if (url.pathname !== "/robots.txt") {
+      response.headers.set("X-Veydris-Build-Revision", url.pathname === "/docs" ? other : expected);
+    }
+    return response;
+  }, { expectedRevision: expected });
+  const failures = results.filter(row => !row.passed);
+  assert.deepEqual(failures.map(({ path, observedRevision }) => [path, observedRevision]), [["/docs", other], ["/robots.txt", null]]);
 });

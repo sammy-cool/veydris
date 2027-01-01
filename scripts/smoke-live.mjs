@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { normalizeBuildRevision } from "../src/config/build-revision.mjs";
+import { BUILD_REVISION_HEADER, normalizeBuildRevision } from "../src/config/build-revision.mjs";
 
 const healthPath = "/api/health?strict=true";
 
@@ -26,7 +26,7 @@ export async function smokeLive(base, request = fetch, { expectedRevision } = {}
   if (expectedRevision !== undefined && expected === null) {
     throw new Error("Expected revision must be a full 40-character Git commit SHA");
   }
-  let observedRevision = null;
+  let healthRevision = null;
   const origin = new URL(base);
   if (origin.protocol !== "https:" || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
     throw new Error("Provide an HTTPS origin without credentials, path, query or fragment");
@@ -39,9 +39,8 @@ export async function smokeLive(base, request = fetch, { expectedRevision } = {}
     }]),
     [healthPath, 200, async (r) => {
       const data = await r.json();
-      observedRevision = normalizeBuildRevision(data.buildRevision);
-      return data.status === "healthy" && data.database?.status === "connected"
-        && (expected === null || observedRevision === expected);
+      healthRevision = normalizeBuildRevision(data.buildRevision);
+      return data.status === "healthy" && data.database?.status === "connected";
     }],
     ["/robots.txt", 200, async (r) => {
       const lines = (await r.text()).split(/\r?\n/).map((line) => line.trim());
@@ -59,18 +58,20 @@ export async function smokeLive(base, request = fetch, { expectedRevision } = {}
   ];
   const results = [];
   for (const [path, status, validate] of checks) {
-    const revisionEvidence = () => path === healthPath && expected !== null
-      ? { expectedRevision: expected, observedRevision } : {};
+    const verifyRevision = path !== "/dashboard" && expected !== null;
+    const revisionEvidence = observedRevision => verifyRevision ? { expectedRevision: expected, observedRevision } : {};
     try {
       const response = await request(new URL(path, origin), {
         redirect: "manual",
         cache: "no-store",
         signal: AbortSignal.timeout(90_000),
       });
-      const passed = response.status === status && await validate(response);
-      results.push({ path, passed, status: response.status, ...revisionEvidence() });
+      const contentPassed = response.status === status && await validate(response);
+      const observedRevision = path === healthPath ? healthRevision : normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER));
+      const passed = contentPassed && (!verifyRevision || observedRevision === expected);
+      results.push({ path, passed, status: response.status, ...revisionEvidence(observedRevision) });
     } catch {
-      results.push({ path, passed: false, status: null, ...revisionEvidence() });
+      results.push({ path, passed: false, status: null, ...revisionEvidence(null) });
     }
   }
   return results;
