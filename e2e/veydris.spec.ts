@@ -679,11 +679,24 @@ test("release review follows login and exports only the selected workspace appli
   await page.getByLabel(/GitHub commit URL/).fill(commitUrl);
   await page.getByRole("button",{name:"Start workspace review"}).click();
   await expect(page.getByText("Cart · staging",{exact:true})).toBeVisible();
+  const check = page.getByRole("button", { name: "Check public commit" });
+  await check.click();
+  await expect(page.getByText(/Commit lookups are not enabled/)).toBeVisible();
+  const gitHubCommit = {
+    basis: "PUBLIC_GITHUB_COMMIT", repository: "example/store",
+    sha: "a".repeat(40), checkedAt: "2027-01-01T12:00:00.000Z",
+  };
+  await page.route("**/api/review/github-commit", async route => {
+    expect(route.request().postDataJSON()).toEqual({ targetId: id, commitUrl });
+    await route.fulfill({ json: gitHubCommit });
+  });
+  await check.click();
+  await expect(page.getByText(/GitHub returned this commit for/)).toBeVisible();
   const saving=page.waitForEvent("download");
   await page.getByRole("button",{name:/Download review/}).click();
   const {readFile}=await import("node:fs/promises");
   const record=JSON.parse(await readFile(await (await saving).path(),"utf8"));
-  expect(record.context).toEqual({target:{id,name:"Cart",environment:"staging"},commitUrl});
+  expect(record.context).toEqual({target:{id,name:"Cart",environment:"staging"},commitUrl,gitHubCommit});
   expect(record.result.verdict).toBe("Evidence missing");
   await assertNoHorizontalOverflow(page,"/dashboard/review");
 });

@@ -13,3 +13,11 @@ The operation is sequential, bounded to one per process, with a 30-second extern
 Use a disposable authorized repository and narrowly scoped credential. Verify both allowed and disallowed workspace scopes; stale base/blob; missing file; duplicate branch; revoked sessions; denied and unavailable audit storage; provider redirects, timeouts and partial writes; same-origin behavior behind the actual proxy; and UI result accuracy. Verify credential handling and egress separately. The GitHub Contents API's file SHA is not an atomic compare-and-swap for the complete branch head: another actor may move the branch between operations, and the base can change before merge. This implementation is not a durable job/idempotency system, GitHub App installation integration, source authenticity proof or release approval.
 
 References: [GitHub REST contents](https://docs.github.com/en/rest/repos/contents), [Git refs](https://docs.github.com/en/rest/git/refs), [Pull requests](https://docs.github.com/en/rest/pulls/pulls), [REST best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). The integration intentionally rejects redirects rather than following repository renames automatically.
+
+## Public commit evidence in release reviews
+
+Workspace release reviews can check a supplied public GitHub commit link. Set `VEYDRIS_GITHUB_EVIDENCE_SCOPES` to comma-separated `workspaceId:owner/repo` pairs to enable the lookup for approved repositories. The default is off. This scope is separate from draft PR write permission.
+
+Select a registered workspace application, enter a full commit URL and choose **Check public commit**. Veydris requests only the specified GitHub commit object, without sending credentials or following redirects. It uses the returned SHA and repository link. The local JSON review can include those identifiers and the lookup time. The abbreviated Markdown summary omits workspace and commit details.
+
+The check establishes that GitHub returned a matching public commit. Local build identity, deployments, signatures, CI results and private repositories are outside its scope. A review can continue when the commit check is unavailable.

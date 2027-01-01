@@ -1,4 +1,5 @@
 import { BRAND } from "@/config/brand";
+import type { GitHubCommitEvidence } from "@/lib/review/githubCommit";
 
 type Sample = { status: number | string; ms: number };
 type Phase = { parallel: number; samples: Sample[] };
@@ -100,7 +101,7 @@ export function assess(e: Evidence) {
 }
 
 export type ReviewTarget = { id: string; name: string; environment: string };
-export type ReviewContext = { target: ReviewTarget; commitUrl: string | null };
+export type ReviewContext = { target: ReviewTarget; commitUrl: string | null; gitHubCommit?: GitHubCommitEvidence };
 
 export function releaseReviewMarkdown(evidence: Evidence, result: ReturnType<typeof assess>) {
   const { current, limit, goal, outcome, journey, observation } = evidence;
