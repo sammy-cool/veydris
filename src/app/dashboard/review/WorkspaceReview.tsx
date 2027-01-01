@@ -22,7 +22,7 @@ export function WorkspaceReview({ targets, pagination }: Readonly<{ targets: Rev
       <strong className="block break-words text-white">{scope.target.name} · {scope.target.environment}</strong>
       {scope.commitUrl && <a className="block text-brand-300 underline" href={scope.commitUrl} target="_blank" rel="noopener noreferrer">View supplied commit on GitHub ↗</a>}
       {scope.commitUrl && <GitHubCommitCheck targetId={scope.target.id} commitUrl={scope.commitUrl} evidence={evidence} onEvidence={setEvidence} />}
-      <p>The review records local tests. A GitHub match confirms a public commit reference only. The deployed build and local test revision remain unverified.</p>
+      <p>The review records local tests. GitHub evidence describes the supplied commit and its reported check runs. The deployed build and local test revision remain unverified.</p>
       <details><summary className="cursor-pointer">Change app or build</summary>
         <p>Download your review first. Starting over clears the measurements and notes.</p>
         <button className="min-h-11 underline" onClick={() => { begin(undefined); setUrl(""); setEvidence(undefined); }}>Clear and start over</button>

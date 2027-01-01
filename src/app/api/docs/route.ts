@@ -245,8 +245,8 @@ export async function GET() {
       },
       "/api/review/github-commit": {
         post: {
-          summary: "Check an allowlisted public GitHub commit",
-          description: "Checks repository and SHA identity through GitHub without credentials. Requires a current same-origin workspace session, a registered application, and an operator-configured repository. Returns evidence for the local review export. Deployment and CI are outside its scope.",
+          summary: "Check an allowlisted public GitHub commit and its check runs",
+          description: "Checks repository and SHA identity and reads up to ten GitHub check runs without credentials. Requires a current same-origin workspace session, a registered application, and an operator-configured repository. Returns observed check runs or an explicit unavailable state. Deployment and release approval are outside its scope.",
           tags: ["Release Review"],
           security: [{ cookieAuth: [] }],
           requestBody: { required: true, content: { "application/json": { schema: {
@@ -254,7 +254,7 @@ export async function GET() {
             properties: { targetId: { type: "string", maxLength: 128 }, commitUrl: { type: "string", maxLength: 260 } },
           } } } },
           responses: {
-            "200": { description: "Matched public commit with basis, repository, sha, and checkedAt." },
+            "200": { description: "Matched public commit with basis, repository, sha, checkedAt, and checks." },
             "400": { description: "Invalid input" }, "401": { description: "Sign-in required" },
             "403": { description: "Session, origin or repository rejected" }, "404": { description: "Application or public commit unavailable" },
             "429": { description: "Rate limit reached" }, "502": { description: "GitHub response rejected" },

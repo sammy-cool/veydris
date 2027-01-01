@@ -3,8 +3,30 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import {
-  githubCommitEvidencePath, githubCommitEvidenceSchema, githubCommitReference, type GitHubCommitEvidence,
+  githubCommitEvidencePath, githubCommitEvidenceSchema, githubCommitReference, type GitHubCheckEvidence, type GitHubCommitEvidence,
 } from "@/lib/review/githubCommit";
+
+function CheckRuns({ checks }: Readonly<{ checks: GitHubCheckEvidence }>) {
+  if (checks.state === "unavailable") {
+    return <p>GitHub check results were unavailable. Recheck or open the commit on GitHub.</p>;
+  }
+  if (!checks.runs.length) return <p>GitHub returned no check runs for this commit.</p>;
+
+  const failure = checks.runs.find(run => run.conclusion === "failure" || run.conclusion === "timed_out");
+  return (
+    <div className="space-y-2">
+      {failure && <p className="break-words"><strong>Review first:</strong> {failure.name} · {failure.conclusion?.replaceAll("_", " ")}</p>}
+      <details>
+        <summary className="flex min-h-11 cursor-pointer items-center underline">See GitHub checks ({checks.runs.length} of {checks.total})</summary>
+        <ul className="space-y-1">
+          {checks.runs.map(run =>
+            <li key={run.id} className="break-words">{run.name} · {(run.conclusion ?? run.status).replaceAll("_", " ")}</li>
+          )}
+        </ul>
+      </details>
+    </div>
+  );
+}
 
 export function GitHubCommitCheck({ targetId, commitUrl, evidence, onEvidence }: Readonly<{
   targetId: string;
@@ -60,13 +82,16 @@ export function GitHubCommitCheck({ targetId, commitUrl, evidence, onEvidence }:
   return (
     <div className="space-y-2">
       <Button variant="outline" type="button" isLoading={loading} onClick={check}>
-        {evidence ? "Check commit again" : "Check public commit"}
+        {evidence ? "Check GitHub again" : "Check commit and CI"}
       </Button>
       {error && <p role="alert" className="text-rose-200">{error}</p>}
-      {evidence && <p role="status" className="break-words">
-        GitHub returned this commit for <strong>{evidence.repository}</strong>. Checked{" "}
-        <time dateTime={evidence.checkedAt}>{new Date(evidence.checkedAt).toUTCString()}</time>.
-      </p>}
+      {evidence && <div className="space-y-2">
+        <p role="status" className="break-words">
+          GitHub returned this commit for <strong>{evidence.repository}</strong>. Checked{" "}
+          <time dateTime={evidence.checkedAt}>{new Date(evidence.checkedAt).toUTCString()}</time>.
+        </p>
+        <CheckRuns checks={evidence.checks} />
+      </div>}
     </div>
   );
 }

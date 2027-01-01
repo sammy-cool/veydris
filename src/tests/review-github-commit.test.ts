@@ -35,15 +35,30 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 it("checks the exact scoped public commit without storing or returning provider details", async () => {
   upstream.mockResolvedValueOnce(Response.json({ sha, html_url: commitUrl, author: { email: "private@example.test" }, message: "private data" }));
+  upstream.mockResolvedValueOnce(Response.json({ total_count: 2, check_runs: [
+    { id: 1, head_sha: sha, status: "completed", conclusion: "failure", name: "Build", output: { text: "private" } },
+    { id: 2, head_sha: sha, status: "queued", conclusion: null, name: "Mobile" },
+  ] }));
   const response = await call();
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-  expect(await response.json()).toEqual({ basis: "PUBLIC_GITHUB_COMMIT", repository, sha, checkedAt: expect.any(String) });
+  expect(await response.json()).toEqual({
+    basis: "PUBLIC_GITHUB_COMMIT", repository, sha, checkedAt: expect.any(String),
+    checks: { state: "available", total: 2, runs: [
+      { id: 1, status: "completed", conclusion: "failure", name: "Build" },
+      { id: 2, status: "queued", conclusion: null, name: "Mobile" },
+    ] },
+  });
   expect(targetExistsById).toHaveBeenCalledWith("project", "workspace-a");
-  expect(upstream).toHaveBeenCalledExactlyOnceWith(
+  expect(upstream).toHaveBeenNthCalledWith(1,
     `https://api.github.com/repos/${repository}/git/commits/${sha}`,
     expect.objectContaining({ redirect: "error", credentials: "omit", cache: "no-store" }),
   );
+  expect(upstream).toHaveBeenNthCalledWith(2,
+    `https://api.github.com/repos/${repository}/commits/${sha}/check-runs?filter=latest&per_page=10`,
+    expect.objectContaining({ redirect: "error", credentials: "omit" }),
+  );
+  expect(upstream).toHaveBeenCalledTimes(2);
 });
 
 it("blocks machine credentials, foreign origins and unapproved repositories before any lookup", async () => {
@@ -76,4 +91,16 @@ it.each([
   const response = await call();
   expect(response.status).toBe(expected);
   expect(await response.text()).not.toContain("upstream private data");
+});
+
+it.each([
+  [200, { total_count: 0, check_runs: [] }, { state: "available", total: 0, runs: [] }],
+  [200, { total_count: 1, check_runs: [{ id: 3, head_sha: "b".repeat(40), name: "Other commit", status: "completed", conclusion: "success" }] }, { state: "unavailable" }],
+  [403, { error: "Quota details" }, { state: "unavailable" }],
+] as const)("retains commit evidence when GitHub checks return %s, preserving empty and unavailable states", async (status, data, checks) => {
+  upstream.mockResolvedValueOnce(Response.json({ sha, html_url: commitUrl }));
+  upstream.mockResolvedValueOnce(Response.json(data, { status }));
+  const response = await call();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ basis: "PUBLIC_GITHUB_COMMIT", sha, checks });
 });
