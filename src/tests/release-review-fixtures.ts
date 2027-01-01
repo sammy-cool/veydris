@@ -1,4 +1,4 @@
-type LocalSample = { status: number | string; ms: number };
+type LocalSample = { status: number | string; ms: number; revision?: string };
 
 export function completedPhase(parallel: number, ms: number) {
   return {

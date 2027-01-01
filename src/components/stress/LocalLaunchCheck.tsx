@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-import { review } from "@/lib/stress/localReview";
+import { measuredBuildLabel, review } from "@/lib/stress/localReview";
 
 export function LocalLaunchCheck({ onReview }: Readonly<{ onReview?: (run?: ReturnType<typeof review>) => void }>) {
   const [report, setReport] = useState<ReturnType<typeof review>>();
@@ -44,10 +44,12 @@ export function LocalLaunchCheck({ onReview }: Readonly<{ onReview?: (run?: Retu
     {error && <p role="alert">{error}</p>}
     {report && <div role="status" className="space-y-2 rounded-lg bg-navy-950 p-4">
       <p className="break-all">Imported local run · {report.path} · {report.started}</p>
+      <p>{measuredBuildLabel(report.build)}</p>
       {report.rows.map(row => <p key={row.parallel}>{row.parallel} at once · {row.passed}/{row.count} successful · {row.passed === 20 ? "P95 " + row.p95 + " ms" : "Incomplete phase"}</p>)}
       <strong className="block text-white">{report.advice}</strong>
     </div>}
     <p>P95 here is the 19th fastest of 20 responses. A fast HTTP response can still show the wrong content. Check the result in a browser too.</p>
+    <p>If the app sends an X-Veydris-Build-Revision header with its full Git SHA, the report records it for each completed response. The revision is reported by the app.</p>
     <p className="border-t border-navy-700 pt-3">For a launch decision, use a longer staging run at your expected peak. Four parallel requests do not represent four shoppers, browser rendering or your hosting limits.</p>
   </section>;
 }

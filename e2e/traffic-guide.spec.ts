@@ -18,7 +18,7 @@ test("a visitor measures a real page and reviews both phases without an account"
   const { promisify } = await import("node:util");
   const { readFile, readdir } = await import("node:fs/promises");
   const { resolve } = await import("node:path");
-  await page.goto("/docs/performance-evidence");
+  const response = await page.goto("/docs/performance-evidence");
   const panel = page.getByRole("region", { name: "Local launch check" });
   const downloading = page.waitForEvent("download");
   await panel.getByRole("link", { name: /Download the Node/ }).click();
@@ -33,6 +33,10 @@ test("a visitor measures a real page and reviews both phases without an account"
   await panel.getByLabel("Local report").setInputFiles(resolve(directory, report!));
   const review = panel.getByRole("status");
   for (const n of [1,4]) await expect(review).toContainText(n + " at once · 20/20 successful");
+  const buildRevision = await response?.headerValue("x-veydris-build-revision");
+  await expect(review).toContainText(buildRevision
+    ? `Reported build ${buildRevision.slice(0, 12)}`
+    : "No sample reported a build revision.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -51,8 +55,10 @@ test("public release review exports a failed journey even when HTTP is fast", as
     expect(bounds?.width).toBeGreaterThanOrEqual(44);
   }
   await page.getByRole("button",{name:"Verify a change"}).click();
-  const upload = async (name:string, time:number) => {
+  const upload = async (name:string, time:number, mixed = false) => {
     const phases = [1,4].map(parallel => ({ parallel, samples:Array.from({length:20},()=>({status:200,ms:10})) }));
+    if (mixed) Object.assign(phases[0].samples[0], { revision: "a".repeat(40) });
+    if (mixed) Object.assign(phases[1].samples[0], { revision: "b".repeat(40) });
     await page.getByLabel(name, { exact: true }).setInputFiles({name:"launch-test.json",mimeType:"application/json",
       buffer:Buffer.from(JSON.stringify({format:"local-http-1",started:new Date(time).toISOString(),path:"/cart",phases}))});
   };
@@ -78,6 +84,8 @@ test("public release review exports a failed journey even when HTTP is fast", as
   await expect(summary).toHaveValue(/\| 4 \| 20\/20 \| 10 ms \| 10 ms \| 0 ms \|/);
   expect(await summary.inputValue()).not.toMatch(/Lost item|Keep cart on checkout|\/cart/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await upload("Local report",3);
+  await upload("Local report",3,true);
+  await expect(page.getByText("Samples reported different build revisions.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Evidence missing" })).toBeVisible();
   await expect(page.getByLabel("Your browser check")).toHaveValue("unknown");
 });

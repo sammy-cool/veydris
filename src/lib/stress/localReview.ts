@@ -1,9 +1,28 @@
 import { BRAND } from "@/config/brand";
+import { normalizeBuildRevision } from "@/config/build-revision.mjs";
 import type { GitHubCommitEvidence } from "@/lib/review/githubCommit";
 
-type Sample = { status: number | string; ms: number };
+type Sample = { status: number | string; ms: number; revision?: string };
 type Phase = { parallel: number; samples: Sample[] };
 const successful = (s: Sample) => typeof s.status === "number" && s.status >= 200 && s.status < 300;
+
+function observedBuild(phases: Phase[]) {
+  const revisions = phases.flatMap(({ samples }) =>
+    samples.map(({ revision }) => normalizeBuildRevision(revision)));
+  const known = new Set(revisions.filter(revision => revision !== null));
+  const [revision] = known;
+  if (known.size > 1) return { state: "mixed" } as const;
+  if (!revision) return { state: "unknown" } as const;
+  if (revisions.includes(null)) return { state: "partial" } as const;
+  return { state: "consistent", revision } as const;
+}
+
+function invalidSample({ ms, status, revision }: Sample) {
+  return !Number.isSafeInteger(ms) || ms < 0 ||
+    (revision !== undefined && !normalizeBuildRevision(revision)) ||
+    !(typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599) &&
+    !["oversize", "timeout", "connection"].includes(status as string);
+}
 
 export function review(text: string) {
   const { format, path, started, phases } = JSON.parse(text);
@@ -12,10 +31,7 @@ export function review(text: string) {
       !Array.isArray(phases) || ![1, 2].includes(phases.length)) throw Error();
   const rows = phases.map(({ parallel, samples }: Phase, index) => {
     if (parallel !== [1, 4][index] || !Array.isArray(samples) || !samples.length ||
-        samples.length > 20 || samples.length % parallel || samples.some(({ ms, status }) =>
-          !Number.isSafeInteger(ms) || ms < 0 ||
-          !(typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599) &&
-          !["oversize", "timeout", "connection"].includes(status as string))) throw Error();
+        samples.length > 20 || samples.length % parallel || samples.some(invalidSample)) throw Error();
     const failure = samples.find(s => !successful(s));
     if (failure ? index !== phases.length - 1 || !samples.slice(0, -parallel).every(successful)
       : samples.length !== 20 || phases.length !== 2) throw Error();
@@ -40,10 +56,27 @@ export function review(text: string) {
       ? "P95 rose by " + delta + " ms. Repeat the run. If the slowdown persists, compare CPU usage, database pool waits and downstream timings during the two phases."
       : "No P95 increase in this sample. Check the absolute times against your latency goal. Repeat with a representative journey on staging.";
   }
-  return { path: String(path), started, rows, advice, stopped: Boolean(failed) };
+  return { path: String(path), started, rows, advice, stopped: Boolean(failed), build: observedBuild(phases) };
 }
 
 export type Run = ReturnType<typeof review>;
+const buildLabels = {
+  consistent: "Every sample reported the same build revision.",
+  mixed: "Samples reported different build revisions.",
+  partial: "Only some samples reported a build revision.",
+  unknown: "No sample reported a build revision.",
+} satisfies Record<Run["build"]["state"], string>;
+
+export function measuredBuildLabel(build: Run["build"]) {
+  return build.state === "consistent"
+    ? `Reported build ${build.revision.slice(0, 12)} · ${buildLabels.consistent}`
+    : buildLabels[build.state];
+}
+
+function uncertainBuild(run: Run) {
+  return run.build.state === "mixed" || run.build.state === "partial";
+}
+
 export const goals = {
   launch: "Check a first release",
   change: "Verify a change",
@@ -61,7 +94,8 @@ function compare(e: Evidence, gaps: string[]) {
   const deltas: number[] = [];
   if (e.goal !== "launch") {
     if (!baseline || baseline.stopped) gaps.push("Import a completed run from the earlier build.");
-    else if (current && !current.stopped) {
+    else if (uncertainBuild(baseline)) gaps.push("Repeat the earlier run against one build that reports its revision on every sample.");
+    else if (current && !current.stopped && !uncertainBuild(current)) {
       if (baseline.path !== current.path || baseline.started >= current.started)
         gaps.push("Use an earlier baseline from the same route. Duplicate or reversed runs cannot be compared.");
       else if (!e.matched) gaps.push("Confirm the same app, machine, test data and cache conditions.");
@@ -86,7 +120,9 @@ export function assess(e: Evidence) {
   if (!validLimit) gaps.push("Set your maximum acceptable P95 in milliseconds.");
   if (!current) gaps.push("Measure this build and import the local report.");
   else if (current.stopped) blockers.push(current.advice);
-  else {
+  else if (uncertainBuild(current)) {
+    gaps.push("Repeat the current run against one build that reports its revision on every sample.");
+  } else {
     for (const row of current.rows) {
       if (validLimit && row.p95 > e.limit) blockers.push(
         "At " + row.parallel + " concurrent request(s), P95 exceeded your limit by " +
@@ -119,6 +155,10 @@ export function releaseReviewMarkdown(evidence: Evidence, result: ReturnType<typ
   if (Number.isSafeInteger(limit) && limit > 0) lines.push(`- P95 limit: ${limit} ms`);
 
   if (current) {
+    lines.push(`- Current run: ${buildLabels[current.build.state]}`);
+    if (goal !== "launch" && evidence.baseline) {
+      lines.push(`- Earlier run: ${buildLabels[evidence.baseline.build.state]}`);
+    }
     lines.push("", "| Requests at once | Successful responses | Current P95 | Earlier P95 | Change |",
       "| ---: | ---: | ---: | ---: | ---: |");
     current.rows.forEach((row, index) => {

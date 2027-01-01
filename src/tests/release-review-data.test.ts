@@ -44,3 +44,46 @@ it.each([
 ])("rejects $reason before accepting the timings", ({ override }) => {
   expect(() => review(JSON.stringify({ ...localReport(10), ...override }))).toThrow();
 });
+
+function buildReport(revision?: string, day = 2) {
+  const report = localReport(10, day);
+  for (const phase of report.phases) {
+    for (const sample of phase.samples) sample.revision = revision;
+  }
+  return report;
+}
+
+it("compares two separately measured builds and leaves revision IDs out of PR Markdown", () => {
+  const current = review(JSON.stringify(buildReport("A".repeat(40))));
+  const baseline = review(JSON.stringify(buildReport("b".repeat(40), 1)));
+  expect(current.build).toEqual({ state: "consistent", revision: "a".repeat(40) });
+  const evidence: Evidence = { current, baseline, goal: "change", matched: true, limit: 30,
+    outcome: "passed", journey: "Open catalog", observation: "Catalog opened" };
+  const result = assess(evidence);
+  expect(result.deltas).toEqual([0, 0]);
+  const markdown = releaseReviewMarkdown(evidence, result);
+  expect(markdown).toContain("Every sample reported the same build revision.");
+  expect(markdown).not.toMatch(/a{12}|b{12}/);
+});
+
+it.each([
+  { revision: undefined, state: "partial" },
+  { revision: "b".repeat(40), state: "mixed" },
+])("withholds timing comparisons when the current or earlier build is $state", ({ revision, state }) => {
+  const report = buildReport("a".repeat(40));
+  report.phases[1].samples[0].revision = revision;
+  const run = review(JSON.stringify(report));
+  expect(run.build).toEqual({ state });
+  const evidence: Evidence = { current: run, goal: "launch", matched: true, limit: 30,
+    outcome: "passed", journey: "Open catalog", observation: "Catalog opened" };
+  expect(assess(evidence)).toMatchObject({ verdict: "Evidence missing", deltas: [] });
+  const newer = review(JSON.stringify(buildReport("c".repeat(40), 3)));
+  const result = assess({ ...evidence, goal: "change", current: newer, baseline: run });
+  expect(result).toMatchObject({ verdict: "Evidence missing", deltas: [] });
+  expect(result.gaps).toEqual([expect.stringContaining("Repeat the earlier run")]);
+});
+
+it("marks legacy reports as unknown and rejects malformed revision fields", () => {
+  expect(review(JSON.stringify(buildReport())).build).toEqual({ state: "unknown" });
+  expect(() => review(JSON.stringify(buildReport("untrusted header")))).toThrow();
+});

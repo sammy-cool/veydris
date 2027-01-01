@@ -4,7 +4,7 @@ import type { ReviewContext } from "@/lib/stress/localReview";
 import { useId, useRef, useState } from "react";
 import { LocalLaunchCheck } from "@/components/stress/LocalLaunchCheck";
 import { copyTextToClipboard } from "@/lib/utils";
-import { assess, goals, releaseReviewMarkdown, review, type Goal, type Outcome, type Run } from "@/lib/stress/localReview";
+import { assess, goals, measuredBuildLabel, releaseReviewMarkdown, review, type Goal, type Outcome, type Run } from "@/lib/stress/localReview";
 
 const instructions = {
   launch: "Start with the page a visitor needs most. If you used a site builder, export and run the app locally first.",
@@ -93,7 +93,10 @@ export function ReleaseReview({ context }: Readonly<{context?: ReviewContext}>) 
         const file = e.target.files?.[0]; e.target.value = ""; if (file) void load(file);
       }} /></label>
       {error && <p role="alert">{error}</p>}
-      {baseline && <p className="break-all">{baseline.path} · {baseline.started}</p>}
+      {baseline && <>
+        <p className="break-all">{baseline.path} · {baseline.started}</p>
+        <p>{measuredBuildLabel(baseline.build)}</p>
+      </>}
       {baseline && current && <label className="block"><input type="checkbox" checked={matched} onChange={e => setMatched(e.target.checked)} /> I used the same app, machine, test data and cache conditions.</label>}
       {result.deltas.map((delta, i) => <p key={i}>{current!.rows[i].parallel} at once · {baseline!.rows[i].p95} → {current!.rows[i].p95} ms ({delta > 0 ? "+" : ""}{delta} ms)</p>)}
     </section>}
