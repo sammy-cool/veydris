@@ -1,8 +1,9 @@
-import { resolveBuildRevision } from "./src/config/build-revision.mjs";
+import { BUILD_REVISION_HEADER, resolveBuildRevision } from "./src/config/build-revision.mjs";
 import { resolveTelemetryConfig } from "./src/config/telemetry-policy.mjs";
 
 /** @type {import('next').NextConfig} */
 const isProd = process.env.NODE_ENV === 'production';
+const buildRevision = resolveBuildRevision(process.env);
 
 const sentinelOrigin = resolveTelemetryConfig(process.env).origin;
 
@@ -37,7 +38,7 @@ const cspDirectives = [
 const nextConfig = {
   reactStrictMode: true,
   // Only validated public metadata is embedded in the compiled application.
-  env: { VEYDRIS_COMPILED_REVISION: resolveBuildRevision(process.env) ?? "" },
+  env: { VEYDRIS_COMPILED_REVISION: buildRevision ?? "" },
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
   experimental: {
@@ -48,6 +49,7 @@ const nextConfig = {
       {
         source: '/:path*',
         headers: [
+          ...(buildRevision ? [{ key: BUILD_REVISION_HEADER, value: buildRevision }] : []),
           {
             key: 'Content-Security-Policy',
             value: cspDirectives.join('; '),

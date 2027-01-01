@@ -13,6 +13,9 @@ test("a visitor discovers public pages and sees real HTTP results without signin
   await check.getByRole("button", { name: "Check website" }).click();
   const count = Object.keys(PUBLIC_PAGES).length;
   await expect(check.getByText(`${count} of ${count} checked pages returned HTML successfully.`)).toBeVisible();
+  if (process.env.VEYDRIS_TEST_EXPECTED_REVISION) {
+    await expect(check.getByText(process.env.VEYDRIS_TEST_EXPECTED_REVISION, { exact: true })).toBeVisible();
+  }
   await check.getByText("See checked pages").click();
   for (const { path } of Object.values(PUBLIC_PAGES)) {
     await expect(check.getByRole("listitem").filter({ has: page.getByText(path, { exact: true }) })).toContainText("HTTP 200");
@@ -58,4 +61,23 @@ test("a visitor can find the command for checking their own local application", 
   await expect(page).toHaveURL(/\/docs#local-route-check$/);
   await expect(page.getByRole("heading", { name: "Check your local app’s public routes" })).toBeVisible();
   await expect(page.getByText("node scripts/check-public-routes.mjs 3000", { exact: true })).toBeVisible();
+});
+
+test("warns when the sitemap and page responses came from different revisions", async ({ page, baseURL }) => {
+  const docs = new URL("/docs", baseURL!).href;
+  await page.route("**/sitemap.xml", route => route.fulfill({
+    contentType: "application/xml",
+    headers: { "X-Veydris-Build-Revision": "a".repeat(40) },
+    body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${docs}</loc></url></urlset>`,
+  }));
+  await page.route(docs, route => route.fulfill({
+    contentType: "text/html",
+    headers: { "X-Veydris-Build-Revision": "b".repeat(40) },
+    body: "<h1>Docs</h1>",
+  }));
+  await page.goto("/");
+  const check = page.getByRole("region", { name: "Check public pages" });
+  await check.getByRole("button", { name: "Check website" }).click();
+  await expect(check.getByText(/Different build revisions responded/)).toBeVisible();
+  await expect(check.getByText("Checked build")).toHaveCount(0);
 });

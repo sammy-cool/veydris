@@ -6,6 +6,12 @@ import { PUBLIC_PAGES } from "@/config/discovery";
 import { Button } from "@/components/ui/Button";
 import { checkPublicWebsite, matchesWebsite, type WebsiteCheck } from "@/lib/website-check/publicPages";
 
+const buildNotes = {
+  unknown: "Build revision unavailable. These HTTP results cannot identify a release.",
+  partial: "Some responses have no build revision. This run cannot be tied to one release.",
+  mixed: "Different build revisions responded. Wait for the rollout to finish, then check again.",
+};
+
 function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
   const failed = report.pages.find(page => !page.passed);
   const missing = report.omitted[0];
@@ -14,6 +20,9 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
     <div className="space-y-3 text-sm text-slate-200">
       <h2 className="text-lg font-semibold text-white">Public page results</h2>
       <p>{report.pages.filter(page => page.passed).length} of {report.pages.length} checked pages returned HTML successfully.</p>
+      {report.build.state === "matched"
+        ? <p>Checked build <code className="break-all">{report.build.revision}</code></p>
+        : <p>{buildNotes[report.build.state]}</p>}
       {firstFix && <p><strong>Start here</strong> {firstFix}</p>}
       {report.omitted.length > 0 && <p>Missing from the sitemap: {report.omitted.join(", ")}.</p>}
       {missing && !firstFix && <p><strong>Start here</strong> Add {missing} to the sitemap if it should be indexed.</p>}

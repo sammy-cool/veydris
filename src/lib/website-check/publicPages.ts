@@ -1,3 +1,4 @@
+import { BUILD_REVISION_HEADER, normalizeBuildRevision } from "@/config/build-revision.mjs";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES } from "@/config/discovery";
 import { readBoundedText } from "@/lib/scanner/responseLimits";
@@ -10,7 +11,16 @@ const sitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const requestTimeoutMs = 5000;
 
 export type PageCheck = { path: string; passed: boolean; observation: string; throttled?: boolean };
-export type WebsiteCheck = { pages: PageCheck[]; omitted: string[]; stopped: boolean };
+type ObservedBuild = { state: "matched"; revision: string } | { state: "unknown" | "partial" | "mixed" };
+export type WebsiteCheck = { pages: PageCheck[]; omitted: string[]; stopped: boolean; build: ObservedBuild };
+
+function observedBuild(revisions: Array<string | null>): ObservedBuild {
+  const known = new Set(revisions.filter(revision => revision !== null));
+  if (known.size > 1) return { state: "mixed" };
+  if (!known.size) return { state: "unknown" };
+  if (revisions.length < 2 || revisions.includes(null)) return { state: "partial" };
+  return { state: "matched", revision: [...known][0] };
+}
 
 function parseUrl(value: string) {
   try {
@@ -71,14 +81,14 @@ function observePage(path: string, response: Response): PageCheck {
   return { path, passed: true, observation: "HTTP 200 · HTML" };
 }
 
-async function checkPage(path: string, signal: AbortSignal, request: typeof fetch): Promise<PageCheck> {
+async function checkPage(path: string, signal: AbortSignal, request: typeof fetch): Promise<{ page: PageCheck; revision: string | null }> {
   try {
     const response = await request(path, requestOptions(signal));
     void response.body?.cancel().catch(() => {});
-    return observePage(path, response);
+    return { page: observePage(path, response), revision: normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER)) };
   } catch {
     signal.throwIfAborted();
-    return { path, passed: false, observation: "No response within the check. Open the route and check the connection." };
+    return { page: { path, passed: false, observation: "No response within the check. Open the route and check the connection." }, revision: null };
   }
 }
 
@@ -89,10 +99,12 @@ export async function checkPublicWebsite(origin: string, signal: AbortSignal, re
     throw new Error("The sitemap could not be opened. Check /sitemap.xml and try again.");
   }
   const paths = sitemapPaths(await readBoundedText(response, 32_768, requestTimeoutMs), origin);
+  const revisions = [normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER))];
   const pages: PageCheck[] = [];
   for (const path of paths) {
     signal.throwIfAborted();
-    const page = await checkPage(path, signal, request);
+    const { page, revision } = await checkPage(path, signal, request);
+    revisions.push(revision);
     pages.push(page);
     if (page.throttled) break;
   }
@@ -100,5 +112,6 @@ export async function checkPublicWebsite(origin: string, signal: AbortSignal, re
     pages,
     omitted: pagePaths.filter(path => !paths.has(path)),
     stopped: pages.length < paths.size,
+    build: observedBuild(revisions),
   };
 }

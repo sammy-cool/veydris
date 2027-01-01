@@ -39,3 +39,20 @@ it.each([new Response("<html></html>"), new Response("<urlset>", { status: 503 }
     expect(request).toHaveBeenCalledTimes(1);
   },
 );
+
+const revisionA = "a".repeat(40);
+const revisionB = "b".repeat(40);
+it.each([
+  [revisionA, revisionA, { state: "matched", revision: revisionA }],
+  [revisionA, revisionB, { state: "mixed" }],
+  [revisionA, null, { state: "partial" }],
+  [null, null, { state: "unknown" }],
+  [null, "not a revision", { state: "unknown" }],
+] as const)("reports the agreement of sitemap revision %s and route revision %s", async (listing, page, build) => {
+  const listingResponse = sitemap(origin + "/docs");
+  const pageResponse = new Response("<html></html>", { headers: { "Content-Type": "text/html" } });
+  if (listing) listingResponse.headers.set("X-Veydris-Build-Revision", listing);
+  if (page) pageResponse.headers.set("X-Veydris-Build-Revision", page);
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(listingResponse).mockResolvedValueOnce(pageResponse);
+  expect((await checkPublicWebsite(origin, new AbortController().signal, request)).build).toEqual(build);
+});
