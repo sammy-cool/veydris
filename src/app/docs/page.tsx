@@ -25,6 +25,7 @@ export default function DocsPage() {
         <details>
           <summary className="min-h-11 cursor-pointer">Open the result in Veydris</summary>
           <pre><code>node scripts/check-public-routes.mjs 3000 --json &gt; local-routes.json</code></pre>
+          <p>Open the newer report first. Choose <strong>Compare with an earlier run</strong> to compare matching routes from the same test setup.</p>
           <LocalRouteReportViewer />
         </details>
       </section>

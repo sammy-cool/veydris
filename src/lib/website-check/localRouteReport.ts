@@ -68,3 +68,70 @@ export function localRouteMarkdown(report: LocalRouteReport) {
   lines.push("Review route names before sharing. Browser behavior and traffic capacity were outside this check.");
   return lines.join("\n");
 }
+
+type RouteChange = {
+  path: string;
+  before: string;
+  after: string;
+  outcome: "regressed" | "recovered" | "still failing" | "missing evidence" | "still passing";
+};
+
+function routeOutcome(earlier: LocalRouteRow | undefined, current: LocalRouteRow | undefined): RouteChange["outcome"] {
+  if (!earlier || !current || earlier.status === "Unavailable" || current.status === "Unavailable") {
+    return "missing evidence";
+  }
+  if (earlier.html && !current.html) return "regressed";
+  if (!earlier.html && current.html) return "recovered";
+  return current.html ? "still passing" : "still failing";
+}
+
+function comparisonObservation(row?: LocalRouteRow): string {
+  if (!row) return "Not checked";
+  if (row.status !== 200) return String(row.status);
+  return row.html ? "200 HTML" : "200 non-HTML";
+}
+
+export function isEarlierLocalReport(earlier: LocalRouteReport, current: LocalRouteReport) {
+  return Date.parse(earlier.measuredAt) < Date.parse(current.measuredAt);
+}
+
+export function compareLocalRoutes(earlier: LocalRouteReport, current: LocalRouteReport): RouteChange[] {
+  if (!isEarlierLocalReport(earlier, current)) {
+    throw new Error("Choose a report from before the current run.");
+  }
+
+  const before = new Map(earlier.rows.map(row => [row.path, row]));
+  const after = new Map(current.rows.map(row => [row.path, row]));
+  return Array.from(new Set([...after.keys(), ...before.keys()]), path => {
+    const older = before.get(path);
+    const newer = after.get(path);
+    return { path, before: comparisonObservation(older), after: comparisonObservation(newer), outcome: routeOutcome(older, newer) };
+  });
+}
+
+export function localRouteComparisonSummary(changes: readonly RouteChange[]) {
+  return {
+    regressed: changes.filter(row => row.outcome === "regressed").length,
+    recovered: changes.filter(row => row.outcome === "recovered").length,
+    missing: changes.filter(row => row.outcome === "missing evidence").length,
+  };
+}
+
+export function localRouteComparisonMarkdown(earlier: LocalRouteReport, current: LocalRouteReport) {
+  const changes = compareLocalRoutes(earlier, current);
+  const { regressed, recovered, missing } = localRouteComparisonSummary(changes);
+  return [
+    "## Local public route comparison",
+    "",
+    `Earlier run ${earlier.measuredAt} · Current run ${current.measuredAt}`,
+    "",
+    `${regressed} regressed · ${recovered} recovered · ${missing} with missing evidence`,
+    "",
+    "| Route | Earlier HTTP | Current HTTP | Result |",
+    "| --- | --- | --- | --- |",
+    ...changes.filter(row => row.outcome !== "still passing")
+      .map(row => `| \`${row.path}\` | ${row.before} | ${row.after} | ${row.outcome} |`),
+    "",
+    "Scope: imported HEAD responses. Project and build identity were not verified.",
+  ].join("\n");
+}

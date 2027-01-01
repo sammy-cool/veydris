@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  compareLocalRoutes, localRouteComparisonMarkdown, localRouteComparisonSummary,
   localRouteMarkdown, localRouteObservation, localRouteSummary, parseLocalRouteReport,
 } from "@/lib/website-check/localRouteReport";
 
@@ -38,4 +39,41 @@ it("keeps throttling and unchecked routes visible in a partial report", () => {
   }));
   expect(localRouteObservation(parsed.rows[0])).toContain("Rate limited");
   expect(localRouteMarkdown(parsed)).toContain("Eligible routes unchecked: 2.");
+});
+
+it("compares exact routes without treating absent or unavailable evidence as failure", () => {
+  const earlier = parseLocalRouteReport(JSON.stringify({
+    ...report,
+    rows: [
+      { path: "/", status: 200, html: true },
+      { path: "/catalog", status: 404, html: false },
+      { path: "/removed", status: 200, html: true },
+      { path: "/unchanged", status: 200, html: true },
+      { path: "/still-missing", status: 404, html: false },
+      { path: "/unavailable", status: 200, html: true },
+    ],
+  }));
+  const current = parseLocalRouteReport(JSON.stringify({
+    ...report,
+    measuredAt: "2027-01-02T12:00:00.000Z",
+    rows: [
+      { path: "/", status: 200, html: false },
+      { path: "/catalog", status: 200, html: true },
+      { path: "/added", status: 200, html: true },
+      { path: "/unchanged", status: 200, html: true },
+      { path: "/still-missing", status: 500, html: false },
+      { path: "/unavailable", status: "Unavailable", html: false },
+    ],
+  }));
+  const changes = compareLocalRoutes(earlier, current);
+  expect(changes.map(row => [row.path, row.outcome])).toEqual([
+    ["/", "regressed"], ["/catalog", "recovered"], ["/added", "missing evidence"],
+    ["/unchanged", "still passing"], ["/still-missing", "still failing"],
+    ["/unavailable", "missing evidence"], ["/removed", "missing evidence"],
+  ]);
+  expect(localRouteComparisonSummary(changes)).toEqual({ regressed: 1, recovered: 1, missing: 3 });
+  expect(localRouteComparisonMarkdown(earlier, current)).toContain("| `/removed` | 200 HTML | Not checked | missing evidence |");
+  expect(localRouteComparisonMarkdown(earlier, current)).not.toContain("/unchanged");
+  expect(() => compareLocalRoutes(current, earlier)).toThrow(/before the current run/);
+  expect(() => compareLocalRoutes(current, current)).toThrow(/before the current run/);
 });
