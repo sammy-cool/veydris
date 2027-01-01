@@ -94,10 +94,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+        id: windows-dependencies
       - name: Windows smoke tests with failure evidence
         shell: pwsh
         run: |
-          npm run test:smoke 2>&1 | Tee-Object -FilePath windows-smoke.log
+          $tests = @(Get-ChildItem -LiteralPath scripts -Filter '*.test.mjs' -File | ForEach-Object { $_.FullName })
+          if ($tests.Count -eq 0) { throw 'No Windows smoke tests found.' }
+          node --test --test-reporter=tap @tests 2>&1 | Tee-Object -FilePath windows-smoke.log
           exit $LASTEXITCODE
       - name: Preserve Windows smoke failures
         if: failure()
@@ -107,7 +110,9 @@ jobs:
           path: windows-smoke.log
           retention-days: 7
           if-no-files-found: warn
-      - run: npm test -- src/tests/prisma-migration.test.ts src/tests/db-and-repositories-deep.test.ts src/tests/turso-adapter.test.ts
+      - name: Windows database regression tests
+        if: ${{ !cancelled() && steps.windows-dependencies.outcome == 'success' }}
+        run: npm test -- src/tests/prisma-migration.test.ts src/tests/db-and-repositories-deep.test.ts src/tests/turso-adapter.test.ts
 
   container-regression:
     name: Disposable Docker boot and restart
