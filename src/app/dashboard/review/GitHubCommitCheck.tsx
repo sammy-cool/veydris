@@ -54,6 +54,7 @@ export function GitHubCommitCheck({ targetId, commitUrl, evidence, onEvidence }:
         signal: controller.signal,
         cache: "no-store",
       });
+      if (controller.signal.aborted) return;
       if (response.status === 401) {
         window.location.assign("/review/session");
         return;

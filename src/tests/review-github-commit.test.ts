@@ -104,3 +104,24 @@ it.each([
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ basis: "PUBLIC_GITHUB_COMMIT", sha, checks });
 });
+
+it("denies an anonymous request and a malformed JSON body before provider access", async () => {
+  vi.mocked(validateRequestAuth).mockResolvedValueOnce({
+    authenticated: false, source: "unauthenticated", workspaceId: "workspace-a",
+  });
+  expect((await call()).status).toBe(401);
+  const broken = await POST(new Request(origin + "/api/review/github-commit", {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: "{",
+  }));
+  expect(broken.status).toBe(400);
+  expect((await call({ targetId: "project" })).status).toBe(400);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+it("fails closed if the shared rate limiter cannot be reached", async () => {
+  vi.mocked(checkPersistentRateLimit).mockRejectedValueOnce(new Error("private storage error"));
+  const response = await call();
+  expect(response.status).toBe(503);
+  expect(await response.text()).not.toContain("private storage error");
+  expect(upstream).not.toHaveBeenCalled();
+});
