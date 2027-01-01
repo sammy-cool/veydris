@@ -97,7 +97,7 @@ export function ReleaseReview({ context }: Readonly<{context?: ReviewContext}>) 
       {baseline && current && <label className="block"><input type="checkbox" checked={matched} onChange={e => setMatched(e.target.checked)} /> I used the same app, machine, test data and cache conditions.</label>}
       {result.deltas.map((delta, i) => <p key={i}>{current!.rows[i].parallel} at once · {baseline!.rows[i].p95} → {current!.rows[i].p95} ms ({delta > 0 ? "+" : ""}{delta} ms)</p>)}
     </section>}
-    <section className={panel}>
+    <section id="browser-check" tabIndex={-1} className={panel}>
       <h2 className="text-xl font-semibold text-white">Did the user task still work?</h2>
       <p>Try the task in a browser with test data. For example, apply a coupon and verify both the total and the contents of the cart. Leave out secrets and personal data.</p>
       <details>

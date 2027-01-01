@@ -38,8 +38,11 @@ test("a visitor measures a real page and reviews both phases without an account"
 
 test("public release review exports a failed journey even when HTTP is fast", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", {name:"Standalone check",exact:true}).click();
+  await page.getByRole("link", {name:"Start a release review",exact:true}).click();
   await expect(page).toHaveURL(/\/review$/);
+  await page.getByRole("link", { name: "Record a browser task" }).click();
+  await expect(page).toHaveURL(/#browser-check$/);
+  await expect(page.getByLabel("Task and expected result")).toBeInViewport();
   const links = page.getByRole("navigation", { name: "Review navigation" }).getByRole("link");
   await expect(links).toHaveCount(2);
   for (const link of await links.all()) {

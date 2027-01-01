@@ -653,7 +653,7 @@ test("Practice leaves history empty and an original review survives reload", asy
 
 test("release review follows login and exports only the selected workspace application", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link",{name:"Check my release",exact:true}).click();
+  await page.getByRole("link",{name:"Sign in for workspace review",exact:true}).click();
   await expect(page).toHaveURL(/login\?from=(%2F|\/)dashboard(%2F|\/)review/i);
   await page.locator('a[href="/register?from=/dashboard/review"]').first().click();
   await page.getByPlaceholder(/Alex Rivera/i).fill("Review Owner");

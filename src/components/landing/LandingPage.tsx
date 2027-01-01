@@ -128,18 +128,18 @@ export default function LandingPage() {
 
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-start gap-3 pt-1">
                 <Link
-                  href="/dashboard/review" prefetch={false}
+                  href="/review"
                   className={getButtonClassName({
                     size: "lg",
                     variant: "primary",
                     className: "w-full sm:w-auto min-h-[44px]",
                   })}
                 >
-                  Check my release
+                  Start a release review
                   <ArrowRight className="w-4 h-4 ml-2" />
                 </Link>
                 <Link
-                  href="/review"
+                  href="/dashboard/review"
                   prefetch={false}
                   className={getButtonClassName({
                     size: "lg",
@@ -147,7 +147,7 @@ export default function LandingPage() {
                     className: "w-full sm:w-auto min-h-[44px]",
                   })}
                 >
-                  Standalone check
+                  Sign in for workspace review
                 </Link>
                 <a
                   href={BRAND.githubRepoUrl}
@@ -165,7 +165,7 @@ export default function LandingPage() {
               </div>
 
               <p className="text-sm text-slate-300">
-                No account needed for the standalone check. Compare local timings and share the result in a pull request.
+                Review a browser task without an account. If your app runs locally, add HTTP timings to the summary.
                 {" "}<Link href={PUBLIC_PAGES.performance.path} className="text-brand-300 underline underline-offset-4">See the checkout example</Link>
               </p>
 
