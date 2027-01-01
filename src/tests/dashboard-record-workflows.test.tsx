@@ -230,6 +230,39 @@ describe("record reviews and exports", () => {
   const workspaceScope: ReportScope = { workspaceId: "workspace-a", targetId: null };
   const targetScope: ReportScope = { ...workspaceScope, targetId: target.id };
 
+  it("distinguishes truncated evidence from a complete report and preserves the review count", async () => {
+    const data = snapshot(workspaceScope);
+    const framework = data.frameworks[0];
+    framework.controls[0].status = "REVIEW_REQUIRED";
+    framework.reviewRequiredCount = 1;
+    framework.notAssessedCount = 0;
+    data.truncation = { targets: true, findings: true, codeAnalyses: true };
+    mockRequests((url) => {
+      if (url.pathname === "/api/targets") return inventory([]);
+      if (url.pathname === "/api/reports") return Response.json(data, { headers: scopeHeader(workspaceScope) });
+    });
+    render(<ReportsPage />);
+
+    expect(await screen.findByText(/Record limits reached: targets, findings within returned targets, code analyses/)).toBeTruthy();
+    expect(screen.getByText("Framework review · 1 to review / 0 not assessed")).toBeTruthy();
+  });
+
+  it("rejects a report when its control status has the wrong type", async () => {
+    const data = snapshot(workspaceScope);
+    const framework = data.frameworks[0];
+    mockRequests((url) => {
+      if (url.pathname === "/api/targets") return inventory([]);
+      if (url.pathname === "/api/reports") return Response.json({
+        ...data,
+        frameworks: [{ ...framework, controls: [{ ...framework.controls[0], status: ["NOT_ASSESSED"] }] }],
+      }, { headers: scopeHeader(workspaceScope) });
+    });
+    render(<ReportsPage />);
+
+    expect(await screen.findByText("Report records unavailable for this scope.")).toBeTruthy();
+    expect(screen.queryByText(/Framework review/)).toBeNull();
+  });
+
   it("stops a scoped export on target changes and discards its late response", async () => {
     const pending = Promise.withResolvers<Response>();
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});

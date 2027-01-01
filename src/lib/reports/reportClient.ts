@@ -30,7 +30,7 @@ function validTarget(value: unknown): boolean {
     Array.isArray(value.vulnerabilities) && value.vulnerabilities.length <= REPORT_LIMITS.findings && value.vulnerabilities.every(validFinding);
 }
 function validControl(value: unknown): boolean {
-  return record(value) && strings(value, ["id", "name", "note"]) && ["REVIEW_REQUIRED", "NOT_ASSESSED"].includes(String(value.status));
+  return record(value) && strings(value, ["id", "name", "note"]) && (value.status === "REVIEW_REQUIRED" || value.status === "NOT_ASSESSED");
 }
 function validFramework(value: unknown): boolean {
   if (!record(value) || !strings(value, ["id", "name", "status", "description"]) || value.complianceScore !== null || value.passingControls !== 0 ||
