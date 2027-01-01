@@ -8,6 +8,7 @@ import { validateRequestAuth } from "@/lib/auth/apiKeyValidator";
 import { logger } from "@/lib/logger";
 
 const noStore = { "Cache-Control": "no-store, private" };
+const buildRevision = process.env.VEYDRIS_COMPILED_REVISION || null;
 
 export async function HEAD() {
   try {
@@ -39,6 +40,7 @@ export async function GET(req: Request) {
       return NextResponse.json(
         {
           status: "unhealthy",
+          buildRevision,
           timestamp: new Date().toISOString(),
           error: "Database connection failure",
         },
@@ -55,6 +57,7 @@ export async function GET(req: Request) {
     timestamp: new Date().toISOString(),
     uptimeSec: Math.round(process.uptime()),
     version: APP_META.version,
+    buildRevision,
     database: {
       status: dbStatus,
       latencyMs: dbLatencyMs,

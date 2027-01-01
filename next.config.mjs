@@ -1,3 +1,4 @@
+import { resolveBuildRevision } from "./src/config/build-revision.mjs";
 import { resolveTelemetryConfig } from "./src/config/telemetry-policy.mjs";
 
 /** @type {import('next').NextConfig} */
@@ -35,6 +36,8 @@ const cspDirectives = [
 
 const nextConfig = {
   reactStrictMode: true,
+  // Only validated public metadata is embedded in the compiled application.
+  env: { VEYDRIS_COMPILED_REVISION: resolveBuildRevision(process.env) ?? "" },
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
   experimental: {

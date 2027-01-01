@@ -25,6 +25,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
 RUN npx prisma generate
+ARG VEYDRIS_BUILD_REVISION
 RUN DATABASE_URL=file:./dev.db npx next build
 
 # Production image, copy all the files and run next
@@ -47,7 +48,7 @@ COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
-COPY --from=builder /app/src/config/telemetry-policy.mjs ./src/config/telemetry-policy.mjs
+COPY --from=builder /app/src/config/telemetry-policy.mjs /app/src/config/build-revision.mjs ./src/config/
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/src/lib/db/connection.mjs ./src/lib/db/connection.mjs
 COPY --from=builder /app/scripts/seed.mjs /app/scripts/seed-policy.mjs /app/scripts/db-sync.mjs /app/scripts/verification-environment.mjs ./scripts/

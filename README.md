@@ -160,7 +160,7 @@ Use the [Render Blueprint](render.yaml) or configure a web service manually. Rev
 
 - Build: `npm ci --include=dev && npm run build && npm run db:sync`
 - Start: `npm run start`
-- Health check: `/api/health`; use `/api/health?strict=true` to require database readiness. Engine labels are configured availability, not engine test results.
+- Health check: `/api/health`; use `/api/health?strict=true` to require database readiness. Engine labels are configured availability, not engine test results. The JSON response includes `buildRevision`, embedded at build time from Render’s `RENDER_GIT_COMMIT` or an explicit `VEYDRIS_BUILD_REVISION`. Supply the latter as a Docker build argument when building from a known commit. Builds without a valid full SHA return `null`.
 - Tagged container releases require isolated boot/restart acceptance of the exact image before publishing. See [container acceptance](docs/CONTAINER-ACCEPTANCE.md).
 - After deployment, run `node scripts/smoke-live.mjs https://veydris.onrender.com` or manually dispatch the **Live Deployment Smoke Test** workflow. This checks the homepage, the public release review, all four public documentation pages, strict database readiness, the expected sitemap entries and robots directives, and the unauthenticated dashboard redirect; it does not verify authenticated functionality or scan engines.
 - With Chromium installed, run `node scripts/smoke-pages.mjs https://veydris.onrender.com` to check signed-out page navigation, return destinations and horizontal overflow at 320px and 1280px.

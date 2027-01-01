@@ -568,6 +568,7 @@ export async function GET() {
             status: { type: "string", example: "healthy" },
             uptimeSec: { type: "integer", example: 124 },
             version: { type: "string", example: APP_META.version },
+            buildRevision: { type: ["string", "null"], description: "Build-time commit SHA, or null when no valid revision was supplied." },
             database: {
               type: "object",
               properties: {
