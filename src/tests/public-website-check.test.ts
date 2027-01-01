@@ -83,6 +83,24 @@ it("keeps the HTTP observation when the HTML stream is interrupted", async () =>
   expect(report.pages).toEqual([{ path: "/docs", passed: true, observation: "HTTP 200 · HTML", title: "unknown" }]);
 });
 
+it.each([
+  ["a mixed-case exclusion", '<meta NAME="Robots" content="follow, NOINDEX">', "noindex"],
+  ["a second robots tag", '<meta name="robots" content="follow"><meta name="robots" content="none">', "none"],
+  ["a snippet directive", '<meta name="robots" content="max-image-preview:none">', undefined],
+  ["a crawler-specific tag", '<meta name="googlebot" content="noindex">', undefined],
+  ["a template tag", '<template><meta name="robots" content="noindex"></template>', undefined],
+  ["a tag with missing content", '<meta name="robots">', undefined],
+] as const)("handles %s in the returned HTML head", async (_name, tag, indexDirective) => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/docs"))
+    .mockResolvedValueOnce(new Response(`<head>${tag}</head>`, { headers: { "content-type": "text/html" } }));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(report.pages).toEqual([{ path: "/docs", passed: true, observation: "HTTP 200 · HTML", title: "missing", indexDirective }]);
+  expect(firstPublicFix(report)?.observation).toBe(indexDirective
+    ? `The sitemap lists this page, but its robots meta tag says ${indexDirective}.`
+    : "The HTML head has no page title.");
+});
+
 it.each([new Response("<html></html>"), new Response("<urlset>", { status: 503 })])(
   "reports an unavailable or invalid sitemap without checking any pages",
   async (response) => {

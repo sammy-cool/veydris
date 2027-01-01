@@ -43,11 +43,12 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
             {report.pages.map(page => <li key={page.path}>
               <code>{page.path}</code> · {page.observation}
               {page.passed && page.title && ` · ${titleNotes[page.title]}`}
+              {page.passed && page.indexDirective && <> · Robots meta tag: <code>{page.indexDirective}</code></>}
             </li>)}
           </ul>
         </details>
       )}
-      <p className="text-slate-300">Scope: public sitemap, HTTP responses and titles in the returned HTML. Page rendering, sign-in, security and traffic capacity are outside this check.</p>
+      <p className="text-slate-300">Scope: public sitemap, HTTP responses, page titles and robots meta tags in the returned HTML head. Search engine indexing, rendering, sign-in, security and traffic capacity are outside this check.</p>
     </div>
   );
 }

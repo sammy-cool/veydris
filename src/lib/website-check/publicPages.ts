@@ -10,11 +10,13 @@ const allowedPaths = new Set<string>(pagePaths);
 // eslint-disable-next-line sonarjs/no-clear-text-protocols
 const sitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const requestTimeoutMs = 5000;
-const pageTitleBytes = 64 * 1024;
+const htmlEvidenceBytes = 64 * 1024;
 
 type TitleEvidence = "present" | "missing" | "unknown";
+type IndexDirective = "noindex" | "none";
+type HtmlEvidence = { title: TitleEvidence; indexDirective?: IndexDirective };
 type PageCheck = { path: string; observation: string } & (
-  { passed: true; throttled?: never; title?: TitleEvidence } |
+  { passed: true; throttled?: never; title?: TitleEvidence; indexDirective?: IndexDirective } |
   { passed: false; nextStep: string; throttled?: boolean }
 );
 
@@ -22,6 +24,12 @@ export function firstPublicFix(report: WebsiteCheck) {
   const failed = report.pages.find(page => page.path === PUBLIC_PAGES.home.path && !page.passed)
     ?? report.pages.find(page => !page.passed);
   if (failed && !failed.passed) return failed;
+  const excluded = report.pages.find(page => page.passed && page.indexDirective);
+  if (excluded?.passed) return {
+    path: excluded.path,
+    observation: `The sitemap lists this page, but its robots meta tag says ${excluded.indexDirective}.`,
+    nextStep: "If this page should appear in search, remove the directive and recheck. If the exclusion is intentional, remove the URL from the sitemap.",
+  };
   const untitled = report.pages.find(page => page.passed && page.title === "missing");
   if (untitled) return {
     path: untitled.path,
@@ -111,20 +119,34 @@ function elementChild(parent: DefaultTreeAdapterTypes.ParentNode | undefined, na
     "tagName" in node && node.tagName === name);
 }
 
-async function observeTitle(response: Response, signal: AbortSignal): Promise<TitleEvidence> {
+function indexExclusion(head: DefaultTreeAdapterTypes.Element | undefined) {
+  for (const node of head?.childNodes ?? []) {
+    if (!("tagName" in node) || node.tagName !== "meta") continue;
+    const name = node.attrs.find(attribute => attribute.name === "name")?.value;
+    if (name?.trim().toLowerCase() !== "robots") continue;
+    const content = node.attrs.find(attribute => attribute.name === "content")?.value;
+    const directive = content?.toLowerCase().split(",").map(rule => rule.trim())
+      .find((rule): rule is IndexDirective => rule === "noindex" || rule === "none");
+    if (directive) return directive;
+  }
+}
+
+async function observeHtml(response: Response, signal: AbortSignal): Promise<HtmlEvidence> {
   try {
     const [{ text, complete }, { parse }] = await Promise.all([
-      readBoundedTextWithCompletion(response, pageTitleBytes, requestTimeoutMs),
+      readBoundedTextWithCompletion(response, htmlEvidenceBytes, requestTimeoutMs),
       import("parse5"),
     ]);
     signal.throwIfAborted();
     const root = elementChild(parse(text), "html");
-    const title = elementChild(elementChild(root, "head"), "title");
-    if (title?.childNodes.some(node => "value" in node && node.value.trim())) return "present";
-    return complete ? "missing" : "unknown";
+    const head = elementChild(root, "head");
+    const title = elementChild(head, "title");
+    const hasTitle = title?.childNodes.some(node => "value" in node && node.value.trim());
+    const titleAbsence = complete ? "missing" : "unknown";
+    return { title: hasTitle ? "present" : titleAbsence, indexDirective: indexExclusion(head) };
   } catch {
     signal.throwIfAborted();
-    return "unknown";
+    return { title: "unknown" };
   }
 }
 
@@ -133,8 +155,8 @@ async function checkPage(path: string, signal: AbortSignal, request: typeof fetc
     const response = await request(path, requestOptions(signal));
     const page = observePage(path, response);
     const revision = normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER));
-    if (page.passed) page.title = await observeTitle(response, signal);
-    else void response.body?.cancel().catch(() => {});
+    if (page.passed) return { page: { ...page, ...await observeHtml(response, signal) }, revision };
+    void response.body?.cancel().catch(() => {});
     return { page, revision };
   } catch {
     signal.throwIfAborted();

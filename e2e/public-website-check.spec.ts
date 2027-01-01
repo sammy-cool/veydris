@@ -165,6 +165,32 @@ test("explains an empty HTML title without loading resources from the response",
   expect(loads).toBe(0);
 });
 
+test("explains a sitemap noindex conflict and clears it after a recheck", async ({ page, baseURL }) => {
+  const docs = new URL("/docs", baseURL!).href;
+  let excluded = true;
+  await page.route("**/sitemap.xml", route => route.fulfill({
+    contentType: "application/xml",
+    body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${docs}</loc></url></urlset>`,
+  }));
+  await page.route(docs, route => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><head><title>Docs</title>${excluded ? '<meta name="robots" content="noindex">' : ""}</head>`,
+  }));
+  await page.goto("/");
+  const check = page.getByRole("region", { name: "Check public pages" });
+  await check.getByRole("button", { name: "Check website" }).click();
+  const finding = check.getByRole("region", { name: "Start here" });
+  await expect(finding).toContainText("its robots meta tag says noindex");
+  await expect(finding).toContainText("If the exclusion is intentional, remove the URL from the sitemap.");
+  await check.getByText("See checked pages").click();
+  await expect(check.getByRole("listitem")).toContainText("HTTP 200 · HTML · Page title present · Robots meta tag: noindex");
+
+  excluded = false;
+  await check.getByRole("button", { name: "Check again" }).click();
+  await expect(finding).toContainText("Missing from the sitemap.");
+  await expect(check.getByText("noindex", { exact: true })).toHaveCount(0);
+});
+
 test("warns when the sitemap and page responses came from different revisions", async ({ page, baseURL }) => {
   const docs = new URL("/docs", baseURL!).href;
   await page.route("**/sitemap.xml", route => route.fulfill({
