@@ -10,7 +10,7 @@
 
 [Live instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [Performance evidence](https://veydris.onrender.com/docs/performance-evidence) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
-The homepage check reads the Veydris instance’s sitemap and shows HTTP results, missing HTML page titles, and sitemap entries whose HTML head declares `noindex` or `none` in a robots meta tag. It reads up to 64 KiB of HTML per page. [Google Search documentation on robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag)
+The homepage check reads the Veydris instance’s sitemap and shows HTTP results and HTML head findings, including missing titles, robots indexing exclusions, and absolute canonical links that disagree with the sitemap. It reads up to 64 KiB of HTML per page. [Google Search robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Canonical URL guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
 
 [Run a free release review](https://veydris.onrender.com/review) to compare imported local HTTP timings, record your browser observations and copy a Markdown summary for a pull request. See the [checkout walkthrough](https://veydris.onrender.com/docs/performance-evidence) for an example.
 

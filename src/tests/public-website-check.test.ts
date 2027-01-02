@@ -110,6 +110,29 @@ it.each([new Response("<html></html>"), new Response("<urlset>", { status: 503 }
   },
 );
 
+const publishedDocs = new URL("/docs", BRAND.productionUrl).href;
+it.each([
+  ["a canonical matching the published sitemap", `<link rel="canonical" href="${publishedDocs}">`, undefined],
+  ["a different path", '<link rel="CANONICAL" href="https://other.example/docs-v2">', "https://other.example/docs-v2"],
+  ["query and fragment", `<link rel="canonical" href="${publishedDocs}?key=private#note">`, publishedDocs + " (query or fragment omitted)"],
+  ["relative canonical", '<link rel="canonical" href="/docs-v2">', undefined],
+  ["link inside a template", '<template><link rel="canonical" href="https://other.example/docs"></template>', undefined],
+  ["alternate annotation", '<link rel="canonical" media="screen" href="https://other.example/docs">', undefined],
+  ["embedded credentials", '<link rel="canonical" href="https://user:secret@other.example/docs">', undefined],
+] as const)("checks %s against the sitemap and never fetches the declared target", async (_name, tag, canonicalMismatch) => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(publishedDocs))
+    .mockResolvedValueOnce(new Response(`<head><title>Docs</title>${tag}</head>`, { headers: { "content-type": "text/html" } }));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/docs"]);
+  expect(report.pages[0]).toMatchObject({ path: "/docs", passed: true });
+  expect(report.pages[0]).toHaveProperty("canonicalMismatch", canonicalMismatch);
+  const fix = firstPublicFix(report);
+  expect(fix?.observation).toBe(canonicalMismatch
+    ? `The HTML canonical points to ${canonicalMismatch} instead of this sitemap URL.`
+    : "Missing from the sitemap.");
+});
+
 const revisionA = "a".repeat(40);
 const revisionB = "b".repeat(40);
 it.each([

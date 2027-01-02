@@ -209,3 +209,34 @@ test("warns when the sitemap and page responses came from different revisions", 
   await expect(check.getByText(/Different build revisions responded/)).toBeVisible();
   await expect(check.getByText("Checked build")).toHaveCount(0);
 });
+
+test("shows a different canonical URL without visiting it and clears the finding after correction", async ({ page, baseURL }) => {
+  const docs = new URL("/docs", baseURL!).href;
+  const otherUrl = new URL("/preferred-docs", baseURL!).href;
+  let preferred = otherUrl;
+  let visits = 0;
+  await page.route(otherUrl, async route => {
+    visits++;
+    await route.abort();
+  });
+  await page.route("**/sitemap.xml", route => route.fulfill({
+    contentType: "application/xml",
+    body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${docs}</loc></url></urlset>`,
+  }));
+  await page.route(docs, route => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><head><title>Docs</title><link rel="canonical" href="${preferred}"></head>`,
+  }));
+
+  await page.goto("/");
+  const check = page.getByRole("region", { name: "Check public pages" });
+  const finding = check.getByRole("region", { name: "Start here" });
+  await check.getByRole("button", { name: "Check website" }).click();
+  await expect(finding).toContainText(`The HTML canonical points to ${otherUrl}`);
+  await expect(finding).toContainText("use it in both the sitemap and the canonical link");
+
+  preferred = docs;
+  await check.getByRole("button", { name: "Check again" }).click();
+  await expect(finding).toContainText("Missing from the sitemap.");
+  expect(visits).toBe(0);
+});

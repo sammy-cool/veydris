@@ -14,9 +14,9 @@ const htmlEvidenceBytes = 64 * 1024;
 
 type TitleEvidence = "present" | "missing" | "unknown";
 type IndexDirective = "noindex" | "none";
-type HtmlEvidence = { title: TitleEvidence; indexDirective?: IndexDirective };
+type HtmlEvidence = { title: TitleEvidence; indexDirective?: IndexDirective; canonicalMismatch?: string };
 type PageCheck = { path: string; observation: string } & (
-  { passed: true; throttled?: never; title?: TitleEvidence; indexDirective?: IndexDirective } |
+  ({ passed: true; throttled?: never } & Partial<HtmlEvidence>) |
   { passed: false; nextStep: string; throttled?: boolean }
 );
 
@@ -29,6 +29,12 @@ export function firstPublicFix(report: WebsiteCheck) {
     path: excluded.path,
     observation: `The sitemap lists this page, but its robots meta tag says ${excluded.indexDirective}.`,
     nextStep: "If this page should appear in search, remove the directive and recheck. If the exclusion is intentional, remove the URL from the sitemap.",
+  };
+  const differentCanonical = report.pages.find(page => page.passed && page.canonicalMismatch);
+  if (differentCanonical?.passed) return {
+    path: differentCanonical.path,
+    observation: `The HTML canonical points to ${differentCanonical.canonicalMismatch} instead of this sitemap URL.`,
+    nextStep: "Choose the URL you want in search and use it in both the sitemap and the canonical link. Then check again.",
   };
   const untitled = report.pages.find(page => page.passed && page.title === "missing");
   if (untitled) return {
@@ -74,11 +80,13 @@ function sitemapPaths(xml: string, origin: string) {
   // Canonical production entries also describe the local build. Fetch only
   // known public paths on the current browser origin, never the sitemap URLs.
   const origins = new Set([origin, new URL(BRAND.productionUrl).origin]);
-  const paths = new Set<string>();
+  const paths = new Map<string, Set<string>>();
   for (const entry of root.getElementsByTagNameNS(sitemapNamespace, "loc")) {
     const url = parseUrl(entry.textContent?.trim() ?? "");
     if (url && origins.has(url.origin) && allowedPaths.has(url.pathname) && url.href === url.origin + url.pathname) {
-      paths.add(url.pathname);
+      const entries = paths.get(url.pathname) ?? new Set<string>();
+      entries.add(url.href);
+      paths.set(url.pathname, entries);
     }
   }
   return paths;
@@ -119,19 +127,36 @@ function elementChild(parent: DefaultTreeAdapterTypes.ParentNode | undefined, na
     "tagName" in node && node.tagName === name);
 }
 
+function attributeOf(node: DefaultTreeAdapterTypes.Element, name: string) {
+  return node.attrs.find(attribute => attribute.name === name)?.value;
+}
+
 function indexExclusion(head: DefaultTreeAdapterTypes.Element | undefined) {
   for (const node of head?.childNodes ?? []) {
     if (!("tagName" in node) || node.tagName !== "meta") continue;
-    const name = node.attrs.find(attribute => attribute.name === "name")?.value;
+    const name = attributeOf(node, "name");
     if (name?.trim().toLowerCase() !== "robots") continue;
-    const content = node.attrs.find(attribute => attribute.name === "content")?.value;
+    const content = attributeOf(node, "content");
     const directive = content?.toLowerCase().split(",").map(rule => rule.trim())
       .find((rule): rule is IndexDirective => rule === "noindex" || rule === "none");
     if (directive) return directive;
   }
 }
 
-async function observeHtml(response: Response, signal: AbortSignal): Promise<HtmlEvidence> {
+function differentCanonicalTarget(head: DefaultTreeAdapterTypes.Element | undefined, sitemapUrls: ReadonlySet<string>) {
+  for (const node of head?.childNodes ?? []) {
+    if (!("tagName" in node) || node.tagName !== "link") continue;
+    const rel = attributeOf(node, "rel")?.toLowerCase().split(/\s+/);
+    if (!rel?.includes("canonical") || node.attrs.some(({ name }) => ["hreflang", "lang", "media", "type"].includes(name))) continue;
+    const url = parseUrl(attributeOf(node, "href") ?? "");
+    if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password || sitemapUrls.has(url.href)) continue;
+    const target = url.origin + url.pathname;
+    const shortened = target.length > 160 ? target.slice(0, 160) + "…" : target;
+    return url.search || url.hash ? shortened + " (query or fragment omitted)" : shortened;
+  }
+}
+
+async function observeHtml(response: Response, signal: AbortSignal, sitemapUrls: ReadonlySet<string>): Promise<HtmlEvidence> {
   try {
     const [{ text, complete }, { parse }] = await Promise.all([
       readBoundedTextWithCompletion(response, htmlEvidenceBytes, requestTimeoutMs),
@@ -143,19 +168,23 @@ async function observeHtml(response: Response, signal: AbortSignal): Promise<Htm
     const title = elementChild(head, "title");
     const hasTitle = title?.childNodes.some(node => "value" in node && node.value.trim());
     const titleAbsence = complete ? "missing" : "unknown";
-    return { title: hasTitle ? "present" : titleAbsence, indexDirective: indexExclusion(head) };
+    return {
+      title: hasTitle ? "present" : titleAbsence,
+      indexDirective: indexExclusion(head),
+      canonicalMismatch: differentCanonicalTarget(head, sitemapUrls),
+    };
   } catch {
     signal.throwIfAborted();
     return { title: "unknown" };
   }
 }
 
-async function checkPage(path: string, signal: AbortSignal, request: typeof fetch): Promise<{ page: PageCheck; revision: string | null }> {
+async function checkPage(path: string, sitemapUrls: ReadonlySet<string>, signal: AbortSignal, request: typeof fetch): Promise<{ page: PageCheck; revision: string | null }> {
   try {
     const response = await request(path, requestOptions(signal));
     const page = observePage(path, response);
     const revision = normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER));
-    if (page.passed) return { page: { ...page, ...await observeHtml(response, signal) }, revision };
+    if (page.passed) return { page: { ...page, ...await observeHtml(response, signal, sitemapUrls) }, revision };
     void response.body?.cancel().catch(() => {});
     return { page, revision };
   } catch {
@@ -181,9 +210,9 @@ export async function checkPublicWebsite(
   onDiscovery?.(paths.size);
   const revisions = [normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER))];
   const pages: PageCheck[] = [];
-  for (const path of paths) {
+  for (const [path, sitemapUrls] of paths) {
     signal.throwIfAborted();
-    const { page, revision } = await checkPage(path, signal, request);
+    const { page, revision } = await checkPage(path, sitemapUrls, signal, request);
     revisions.push(revision);
     pages.push(page);
     if (page.throttled) break;

@@ -25,7 +25,7 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
       <h2 className="text-lg font-semibold text-white">Public page results</h2>
       {firstFix && <section aria-label="Start here" className="space-y-1 border-l-2 border-brand-400 pl-3">
         <h3 className="font-semibold text-white">Start here</h3>
-        <p><code>{firstFix.path}</code>: {firstFix.observation}</p>
+        <p className="break-words"><code>{firstFix.path}</code>: {firstFix.observation}</p>
         <p>{firstFix.nextStep}</p>
       </section>}
       {report.pages.length
@@ -40,15 +40,16 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
         <details>
           <summary className="flex min-h-11 cursor-pointer items-center text-brand-300 underline">See checked pages</summary>
           <ul className="space-y-1">
-            {report.pages.map(page => <li key={page.path}>
+            {report.pages.map(page => <li key={page.path} className="break-words">
               <code>{page.path}</code> · {page.observation}
               {page.passed && page.title && ` · ${titleNotes[page.title]}`}
               {page.passed && page.indexDirective && <> · Robots meta tag: <code>{page.indexDirective}</code></>}
+              {page.passed && page.canonicalMismatch && <> · Different HTML canonical: <code>{page.canonicalMismatch}</code></>}
             </li>)}
           </ul>
         </details>
       )}
-      <p className="text-slate-300">Scope: public sitemap, HTTP responses, page titles and robots meta tags in the returned HTML head. Search engine indexing, rendering, sign-in, security and traffic capacity are outside this check.</p>
+      <p className="text-slate-300">Scope: public sitemap, HTTP responses, page titles, robots meta tags and absolute canonical links in the returned HTML head. Search engine indexing, rendering, sign-in, security and traffic capacity are outside this check.</p>
     </div>
   );
 }
