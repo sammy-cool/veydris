@@ -146,7 +146,7 @@ Use the [Render Blueprint](render.yaml) or configure a web service manually. Rev
 - The Blueprint starts the app with `NODE_OPTIONS="--max-old-space-size=384" npm run start`. The heap cap applies at runtime.
 - The Blueprint checks `/api/health`. Use `/api/health?strict=true` to require database readiness. Engine labels report configured availability. The JSON response includes `buildRevision`, embedded at build time from Render’s `RENDER_GIT_COMMIT` or an explicit `VEYDRIS_BUILD_REVISION`. Supply the latter as a Docker build argument when building from a known commit. Builds without a valid full SHA return `null`.
 - Tagged container releases require isolated boot/restart acceptance of the exact image before publishing. See [container acceptance](docs/CONTAINER-ACCEPTANCE.md).
-- After an authorized deployment, run the read-only smoke check from the expected revision's checkout, or supply the full SHA as `expected_revision` when manually dispatching **Live Deployment Smoke Test**. It checks the homepage, public release review, four public documentation pages, strict database readiness, sitemap, robots directives, manifest and signed-out dashboard redirect.
+- After an authorized deployment, run the read-only smoke check from the expected revision's checkout, or supply the full SHA as `expected_revision` when manually dispatching **Live Deployment Smoke Test**. It checks the homepage link to the deployed-site checker, the checker’s browser policy, public release review, four documentation pages, strict database readiness, sitemap, robots directives, manifest and signed-out dashboard redirect.
 
   ```bash
   VEYDRIS_EXPECTED_REVISION="$(git rev-parse HEAD)" node scripts/smoke-live.mjs https://your-veydris-instance.example

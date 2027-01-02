@@ -30,10 +30,10 @@ jobs:
       - run: npm run build:verification
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:e2e
-      - name: Verify public reflow and workspace evidence across browser engines
+      - name: Verify deployed-site checks, public reflow and workspace evidence across browser engines
         env:
           VEYDRIS_E2E_EXTRA_BROWSERS: "true"
-        run: npm run test:e2e -- --project=desktop-firefox --project=desktop-webkit e2e/public-reflow.spec.ts e2e/page-checks.spec.ts
+        run: npm run test:e2e -- --project=desktop-firefox --project=desktop-webkit e2e/deployed-site-check.spec.ts e2e/public-reflow.spec.ts e2e/page-checks.spec.ts
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

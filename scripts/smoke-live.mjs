@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { BUILD_REVISION_HEADER, normalizeBuildRevision } from "../src/config/build-revision.mjs";
+import { SITE_CHECK_PATH } from "../src/config/site-check.mjs";
 
 const healthPath = "/api/health?strict=true";
 
@@ -35,8 +36,15 @@ export async function smokeLive(base, request = fetch, { expectedRevision } = {}
     ...publicPages.map(([path, heading]) => [path, 200, async (r) => {
       if (!r.headers.get("content-type")?.includes("text/html")) return false;
       const html = await r.text();
-      return html.includes(heading);
+      return html.includes(heading) && (path !== "/" || html.includes(`href="${SITE_CHECK_PATH}"`));
     }]),
+    [SITE_CHECK_PATH, 200, async (r) => {
+      if (!r.headers.get("content-type")?.includes("text/html")) return false;
+      const policy = r.headers.get("content-security-policy") ?? "";
+      if (!/(?:^|;)\s*connect-src\s+[^;]*\bhttps:(?:\s|;|$)/.test(policy) ||
+          r.headers.get("referrer-policy") !== "no-referrer") return false;
+      return (await r.text()).includes("Check your deployed site");
+    }],
     [healthPath, 200, async (r) => {
       const data = await r.json();
       healthRevision = normalizeBuildRevision(data.buildRevision);

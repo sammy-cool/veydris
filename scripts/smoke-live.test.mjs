@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { smokeLive } from "./smoke-live.mjs";
+import { SITE_CHECK_PATH } from "../src/config/site-check.mjs";
 
 const origin = "https://example.com";
 const pages = ["/", "/review", "/docs", "/docs/self-hosting", "/docs/performance-evidence", "/docs/security-scanning"];
@@ -8,7 +9,12 @@ const sitemap = (paths = pages) => `<urlset>${paths.map((path) => `<url><loc>${n
 const html = (title) => new Response(`<html><body><h1>${title}</h1></body></html>`, { headers: { "content-type": "text/html; charset=utf-8" } });
 function healthyResponse(url) {
   switch (url.pathname) {
-    case "/": return html("Veydris");
+    case "/": return html(`Veydris <a href="${SITE_CHECK_PATH}">Check your own deployed site</a>`);
+    case SITE_CHECK_PATH: return new Response("<h1>Check your deployed site</h1>", { headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'self'; connect-src 'self' https:; upgrade-insecure-requests",
+      "Referrer-Policy": "no-referrer",
+    } });
     case "/review": return html("What do you need to check?");
     case "/docs": return html("Veydris documentation");
     case "/docs/self-hosting": return html("Self-host Veydris");
@@ -29,8 +35,17 @@ test("all deployment smoke contracts pass", async () => {
     if (url.pathname === "/api/health") assert.equal(url.search, "?strict=true");
     return healthyResponse(url);
   });
-  assert.equal(results.length, 11);
+  assert.equal(results.length, 12);
   assert.ok(results.every((result) => result.passed));
+});
+
+test("reports a missing homepage entry or browser policy for the deployed-site workflow", async () => {
+  const results = await smokeLive(origin, async url => {
+    if (url.pathname === "/") return html("Veydris");
+    if (url.pathname === SITE_CHECK_PATH) return html("Check your deployed site");
+    return healthyResponse(url);
+  });
+  assert.deepEqual(results.filter(result => !result.passed).map(result => result.path), ["/", SITE_CHECK_PATH]);
 });
 
 test("rejects a missing manifest or a JSON document without the expected identity", async () => {
