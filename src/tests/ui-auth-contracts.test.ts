@@ -32,7 +32,8 @@ describe("UI Navigation, Auth Cookies & API Contract Alignment", () => {
     expect(pageSource).not.toMatch(/<Link\s+href="\/dashboard[^"]*"(?![^>]*prefetch=\{false\})/);
     expect(navbarSource).not.toMatch(/<Link\s+href="\/dashboard[^"]*"(?![^>]*prefetch=\{false\})/);
 
-    expect(registerSource).toContain('const destination = reviewReturn ? "/dashboard/review" : "/dashboard"');
+    expect(registerSource).toContain('requested === "/dashboard/review" || requested === SITE_CHECK_PATH');
+    expect(registerSource).toContain('const destination = returnPath ?? "/dashboard"');
     expect(registerSource).toContain("window.location.assign(destination)");
     expect(readRepoFile("src/app/review/page.tsx")).toContain('href="/dashboard/review" prefetch={false}');
     expect(registerSource).not.toContain('router.push("/dashboard")');

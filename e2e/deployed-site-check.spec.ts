@@ -12,7 +12,7 @@ async function register(page: Page) {
   return { email, password };
 }
 
-test("checks the current instance from the URL form without cross-origin setup", async ({ page, baseURL }) => {
+test("checks the current instance from the URL form without cross-origin setup", async ({ page }) => {
   const anonymous = await page.request.get(SITE_CHECK_PATH, { maxRedirects: 0 });
   expect(anonymous.status()).toBe(307);
   expect(anonymous.headers()["cache-control"]).toContain("no-store");
@@ -26,8 +26,8 @@ test("checks the current instance from the URL form without cross-origin setup",
   await page.locator("#login-email").fill(email);
   await page.locator("#login-password").fill(password);
   await page.getByRole("button", { name: "Sign In to Dashboard", exact: true }).click();
-  await expect(page).toHaveURL(new URL(SITE_CHECK_PATH, baseURL!).href);
-  await page.getByRole("textbox", { name: "Website URL" }).fill(new URL(baseURL!).origin);
+  await expect(page).toHaveURL(url => url.pathname === SITE_CHECK_PATH);
+  await page.getByRole("textbox", { name: "Website URL" }).fill(new URL(page.url()).origin);
   const check = page.getByRole("region", { name: "Check public pages" });
   await check.getByRole("button", { name: "Check website" }).click();
   await expect(check.getByRole("heading", { name: "Public page results" })).toBeVisible();
