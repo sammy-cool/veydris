@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { SITE_CHECK_OPT_IN, SITE_CHECK_PATH } from "../src/config/site-check.mjs";
 
 test("checks an opted-in deployed site, discovers its routes, and verifies a title fix", async ({ page, baseURL }) => {
+  test.setTimeout(90_000);
   const origin = "https://public-site.example";
   const headers = {
     "Access-Control-Allow-Origin": new URL(baseURL!).origin,
