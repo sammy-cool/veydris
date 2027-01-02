@@ -49,6 +49,12 @@ export async function smokeLive(base, request = fetch, { expectedRevision } = {}
         !lines.some((line) => /^Disallow:\s*\/docs(?:\/|$)/i.test(line));
     }],
     ["/sitemap.xml", 200, async (r) => hasExpectedSitemap(await r.text(), origin)],
+    ["/manifest.webmanifest", 200, async (r) => {
+      if (!r.headers.get("content-type")?.includes("json")) return false;
+      const manifest = await r.json();
+      return manifest.name === "Veydris" && manifest.start_url === "/" &&
+        Array.isArray(manifest.icons) && manifest.icons.some(icon => icon?.src === "/icon.svg");
+    }],
     ["/dashboard", 307, async (r) => {
       const location = r.headers.get("location");
       if (!location) return false;

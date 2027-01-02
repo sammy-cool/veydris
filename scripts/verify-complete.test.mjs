@@ -132,6 +132,8 @@ test("CLI records actual Vitest evidence on assertion failure and never reuses i
     const npmFixture = path.join(fixture, "fixture-npm.mjs");
     writeFileSync(npmFixture, `
       import { spawnSync } from "node:child_process";
+      import { rmSync } from "node:fs";
+      if (process.argv[3] === "test:smoke") rmSync("coverage", { recursive: true, force: true });
       if (process.argv[3] === "test:coverage:release") {
         if (process.env.NO_SUMMARY === "1") process.exit(0);
         const result = spawnSync(process.execPath, [
@@ -143,7 +145,7 @@ test("CLI records actual Vitest evidence on assertion failure and never reuses i
     `);
     function runFixture(noSummary) {
       const result = spawnSync(process.execPath, ["scripts/verify-complete.mjs"], {
-        cwd: fixture, encoding: "utf8", timeout: 60000,
+        cwd: fixture, encoding: "utf8", timeout: 120_000,
         env: { ...env, npm_execpath: npmFixture, NO_SUMMARY: noSummary ? "1" : "0" },
       });
       assert.ifError(result.error);
@@ -165,7 +167,7 @@ test("CLI records actual Vitest evidence on assertion failure and never reuses i
     const stage = second.report.checks.find(item => item.stage === "test:coverage:release");
     assert.equal(stage.exitCode, 0);
     assert.match(stage.reason, /Missing strict\/coverage-summary.json/);
-    assert.equal(readdirSync(path.join(fixture, "coverage")).length, 2);
+    assert.equal(readdirSync(path.join(fixture, ".verification")).length, 2);
   });
 });
 

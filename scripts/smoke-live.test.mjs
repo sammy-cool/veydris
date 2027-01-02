@@ -17,6 +17,7 @@ function healthyResponse(url) {
     case "/api/health": return Response.json({ status: "healthy", database: { status: "connected" } });
     case "/robots.txt": return new Response(`Disallow: /dashboard\nSitemap: ${origin}/sitemap.xml`);
     case "/sitemap.xml": return new Response(sitemap());
+    case "/manifest.webmanifest": return Response.json({ name: "Veydris", start_url: "/", icons: [{ src: "/icon.svg" }] });
     case "/dashboard": return new Response(null, { status: 307, headers: { location: "/login?from=%2Fdashboard" } });
     default: throw new Error("Unexpected route");
   }
@@ -28,8 +29,15 @@ test("all deployment smoke contracts pass", async () => {
     if (url.pathname === "/api/health") assert.equal(url.search, "?strict=true");
     return healthyResponse(url);
   });
-  assert.equal(results.length, 10);
+  assert.equal(results.length, 11);
   assert.ok(results.every((result) => result.passed));
+});
+
+test("rejects a missing manifest or a JSON document without the expected identity", async () => {
+  for (const invalid of [new Response(null, { status: 404 }), Response.json({ name: "Veydris", start_url: "/", icons: [] })]) {
+    const results = await smokeLive(origin, async url => url.pathname === "/manifest.webmanifest" ? invalid : healthyResponse(url));
+    assert.deepEqual(results.filter(result => !result.passed).map(result => result.path), ["/manifest.webmanifest"]);
+  }
 });
 
 test("rejects degraded health, wrong redirect and transport failures", async () => {

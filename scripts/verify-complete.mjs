@@ -96,7 +96,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!process.env.npm_execpath || process.argv.slice(2).some(flag => flag !== "--live")) {
     throw new Error("Use npm run verify:complete or npm run verify:complete -- --live");
   }
-  const parent = path.join(root, "coverage");
+  // A separate coverage invocation can clean Vitest's default output directory.
+  const parent = path.join(root, ".verification");
   mkdirSync(parent, { recursive: true });
   const runDir = mkdtempSync(path.join(parent, "verification-"));
   const output = path.join(runDir, "results.json");

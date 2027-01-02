@@ -5,6 +5,7 @@ node_modules/
 
 # Testing & Coverage
 coverage/
+/.verification/
 playwright-report/
 test-results/
 *.tsbuildinfo
