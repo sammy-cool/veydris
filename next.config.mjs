@@ -32,8 +32,9 @@ const cspDirectives = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  ...(isProd ? ['upgrade-insecure-requests'] : []),
 ];
+const contentSecurityPolicy = cspDirectives.join('; ');
+const loopbackHost = '(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::[0-9]+)?';
 
 const nextConfig = {
   reactStrictMode: true,
@@ -52,7 +53,7 @@ const nextConfig = {
           ...(buildRevision ? [{ key: BUILD_REVISION_HEADER, value: buildRevision }] : []),
           {
             key: 'Content-Security-Policy',
-            value: cspDirectives.join('; '),
+            value: isProd ? `${contentSecurityPolicy}; upgrade-insecure-requests` : contentSecurityPolicy,
           },
           {
             key: 'X-DNS-Prefetch-Control',
@@ -84,6 +85,12 @@ const nextConfig = {
           },
         ],
       },
+      // WebKit upgrades loopback subresources too, which breaks an HTTP-only local build.
+      ...(isProd ? [{
+        source: '/:path*',
+        has: [{ type: 'header', key: 'host', value: loopbackHost }],
+        headers: [{ key: 'Content-Security-Policy', value: contentSecurityPolicy }],
+      }] : []),
     ];
   },
 };

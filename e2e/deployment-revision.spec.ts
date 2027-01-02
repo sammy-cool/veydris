@@ -11,3 +11,14 @@ test("strict health exposes a full build revision or explicit unknown status", a
     expect(health.buildRevision).toBe(process.env.VEYDRIS_TEST_EXPECTED_REVISION);
   }
 });
+
+test("production CSP upgrades public hosts while local HTTP can load its assets", async ({ request }) => {
+  const loopback = await request.get("/");
+  const publicHost = await request.get("/", { headers: { Host: "veydris.example.test" } });
+  await expect(loopback).toBeOK();
+  await expect(publicHost).toBeOK();
+  const localPolicy = loopback.headers()["content-security-policy"];
+  const publicPolicy = publicHost.headers()["content-security-policy"];
+  expect(localPolicy).toContain("default-src 'self'");
+  expect(publicPolicy).toBe(`${localPolicy}; upgrade-insecure-requests`);
+});

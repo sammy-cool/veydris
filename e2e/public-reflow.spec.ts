@@ -12,6 +12,8 @@ for (const route of routes) {
     const response = await page.goto(route);
     expect(response?.status()).toBe(200);
     await expect(page.getByRole("main")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--background").trim()))
+      .toMatch(/\S/);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
     for (const viewport of [...widths.map(width => ({ width, height: 900 })), { width: 640, height: 320 }]) {
