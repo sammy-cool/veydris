@@ -12,25 +12,23 @@ import {
   FileCheck,
   Copy,
   Check,
-  GitBranch,
 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { copyTextToClipboard } from "@/lib/utils";
-import { ThreatShield3D, HeroTabId } from "@/components/landing/ThreatShield3D";
+import { WorkspaceEntry } from "@/components/landing/WorkspaceEntry";
 import { PublicWebsiteCheck } from "@/components/landing/PublicWebsiteCheck";
 import { HeroControlPlane } from "@/components/landing/HeroControlPlane";
 import { getButtonClassName } from "@/components/ui/Button";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
-import { WidgetErrorBoundary } from "@/components/ui/WidgetErrorBoundary";
 import { BRAND } from "@/config/brand";
-import { APP_META } from "@/constants";
 import { PUBLIC_PAGES } from "@/config/discovery";
-import { PUBLIC_POSITIONING } from "@/config/public-capabilities";
+import { type CapabilityView, PUBLIC_POSITIONING } from "@/config/public-capabilities";
 
 export default function LandingPage() {
-  const [activeHeroTab, setActiveHeroTab] = useState<HeroTabId>("dast");
+  const [activeHeroTab, setActiveHeroTab] = useState<CapabilityView>("dast");
   const [copiedClone, setCopiedClone] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [hostUrl, setHostUrl] = useState<string>(BRAND.productionUrl);
@@ -71,6 +69,10 @@ export default function LandingPage() {
 
   const faqs = [
     {
+      q: "Can I check my own website?",
+      a: "Run the local page checker against your app, then save its report in Page checks. After a fix, run it again on the same path and compare the evidence in your workspace.",
+    },
+    {
       q: `What does it cost to use ${BRAND.name}?`,
       a: `${BRAND.name} is MIT-licensed open-source software with no software subscription. You can run it locally with SQLite. Hosting, remote storage, and optional external services have their own costs and limits.`,
     },
@@ -96,147 +98,43 @@ export default function LandingPage() {
       <Navbar />
 
       <main id="main-content" tabIndex={-1} className="flex-1">
-      {/* Hero Section */}
-      <section className="relative pt-24 pb-14 md:pt-32 md:pb-20 overflow-hidden">
-        {/* Architectural Cyber Grid Backdrop */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 pointer-events-none opacity-15 [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_80%)]"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, rgba(51, 65, 85, 0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(51, 65, 85, 0.35) 1px, transparent 1px)",
-            backgroundSize: "48px 48px",
-          }}
-        />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {/* Left: Positioning, CTAs & Copyable Quickstart */}
-            <div className="lg:col-span-6 text-left space-y-5 min-w-0">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-400 text-xs font-medium max-w-full">
-                <span className="w-2 h-2 rounded-full bg-brand-500 shrink-0" />
-                <span className="truncate">{BRAND.name} v{APP_META.version} • Self-hosted application security • MIT licensed</span>
-                <InfoTooltip glossaryKey="devsecops" />
-              </div>
-
-              <h1 className="text-4xl sm:text-5xl lg:text-[2.75rem] xl:text-6xl font-semibold text-white tracking-tight leading-[1.1]">
-                {PUBLIC_POSITIONING.title}
-              </h1>
-
-              <p className="text-base text-slate-300 leading-relaxed max-w-xl">
-                {PUBLIC_POSITIONING.description}
-              </p>
-
-              <PublicWebsiteCheck />
-
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-start gap-3 pt-1">
-                <Link
-                  href="/review"
-                  className={getButtonClassName({
-                    size: "lg",
-                    variant: "outline",
-                    className: "w-full sm:w-auto min-h-[44px]",
-                  })}
-                >
-                  Start a release review
-                  <ArrowRight className="w-4 h-4 ml-2" />
-                </Link>
-                <Link
-                  href="/dashboard/review"
-                  prefetch={false}
-                  className={getButtonClassName({
-                    size: "lg",
-                    variant: "outline",
-                    className: "w-full sm:w-auto min-h-[44px]",
-                  })}
-                >
-                  Sign in for workspace review
-                </Link>
-                <a
-                  href={BRAND.githubRepoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={getButtonClassName({
-                    size: "lg",
-                    variant: "ghost",
-                    className: "w-full sm:w-auto min-h-[44px] gap-2",
-                  })}
-                >
-                  <GitBranch className="w-4 h-4" />
-                  <span>GitHub</span>
-                </a>
-              </div>
-
-              <p className="text-sm text-slate-300">
-                Review a browser task without an account. If your app runs locally, add HTTP timings to the summary.
-                {" "}<Link href={PUBLIC_PAGES.performance.path} className="text-brand-300 underline underline-offset-4">See the checkout example</Link>
-              </p>
-
-              {/* Source checkout and complete setup guide */}
-              <div className="w-full sm:w-auto max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1 py-1 text-left min-w-0">
-                <span className="text-brand-400 font-mono text-xs shrink-0">$</span>
-                <code className="text-[11px] sm:text-xs font-mono text-slate-300 overflow-x-auto whitespace-nowrap flex-1 min-w-0">
-                  {cloneCommand}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void copyCommand(cloneCommand, "clone")}
-                  aria-label={copiedClone ? "Repository clone command copied" : "Copy repository clone command"}
-                  className="min-h-[44px] min-w-[44px] rounded-lg bg-navy-800/80 hover:bg-navy-700 text-slate-200 flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                >
-                  {copiedClone ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                </button>
-              </div>
-              <p className="text-xs text-slate-400">
-                <a href={setupUrl} className="text-brand-300 underline underline-offset-4 hover:text-white">
-                  Follow the setup guide
-                </a>{" "}
-                to configure your database and start the console.
-              </p>
+      <section className="bg-editorial-paper text-editorial-ink">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:px-8 lg:py-24">
+          <div className="min-w-0">
+            <p className="font-mono text-xs font-semibold uppercase tracking-widest text-editorial-cobalt">{BRAND.descriptor}</p>
+            <h1 className="mt-5 text-[clamp(2.6rem,6.8vw,6rem)] font-semibold leading-[0.98] tracking-[-0.055em]">
+              {BRAND.motto[0]}{" "}
+              <span className="block font-serif font-normal text-editorial-cobalt">{BRAND.motto[1]}</span>
+            </h1>
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-editorial-muted">{PUBLIC_POSITIONING.description}</p>
+            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
+              <WorkspaceEntry />
+              <Link href="/review" className="inline-flex min-h-11 items-center font-semibold text-editorial-cobalt underline underline-offset-4">Start a release review</Link>
             </div>
-
-            {/* Right: Security illustration and capability controls */}
-            <div className="lg:col-span-6 min-w-0">
-              <WidgetErrorBoundary title="Security capabilities">
-                <ThreatShield3D activeTab={activeHeroTab} onSelectTab={setActiveHeroTab} />
-              </WidgetErrorBoundary>
-            </div>
+            <p className="mt-4 text-sm text-editorial-muted">{PUBLIC_POSITIONING.availability}</p>
           </div>
-
-          {/* Interactive 3-Tab Control Plane Preview */}
-          <HeroControlPlane activeTab={activeHeroTab} onSelectTab={setActiveHeroTab} />
-        </div>
-      </section>
-
-      {/* Trust & Stats Metrics Section */}
-      <section className="py-12 border-y border-navy-800 bg-navy-900/40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-            <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-white">MIT</div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">Open Source License</div>
-            </div>
-            <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-brand-400">DAST</div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">Sample Security Workflows</div>
-            </div>
-            <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-white inline-flex items-center gap-1.5">
-                <span>OWASP</span>
-                <InfoTooltip glossaryKey="dast" />
-              </div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">Selected Vulnerability Heuristics</div>
-            </div>
-            <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-emerald-400 inline-flex items-center gap-1.5">
-                <span>Self-hosted</span>
-                <InfoTooltip glossaryKey="zeroCc" />
-              </div>
-              <div className="text-xs sm:text-sm text-slate-400 font-medium">Choose Your Infrastructure</div>
-            </div>
+          <div className="min-w-0 border-t-4 border-editorial-accent bg-white p-5 shadow-sm sm:p-7">
+            <h2 className="text-xl font-semibold">What changed after your fix?</h2>
+            <dl className="mt-4 divide-y divide-stone-200">
+              <div className="py-3"><dt className="font-semibold">Check a page</dt><dd className="mt-1 text-editorial-muted">Save measured HTTP and HTML evidence for the exact path.</dd></div>
+              <div className="py-3"><dt className="font-semibold">Fix what matters</dt><dd className="mt-1 text-editorial-muted">See what was observed, why it matters and how to check again.</dd></div>
+              <div className="py-3"><dt className="font-semibold">Compare the recheck</dt><dd className="mt-1 text-editorial-muted">Confirm the fix against a compatible result.</dd></div>
+            </dl>
+            <Link href={PUBLIC_PAGES.performance.path} className="inline-flex min-h-11 items-center text-sm font-semibold text-editorial-cobalt underline underline-offset-4">How measurements are collected</Link>
           </div>
         </div>
       </section>
+      <section id="how-it-works" className="scroll-mt-4 bg-editorial-paper pb-12">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="rounded-xl bg-navy-950 p-4 sm:p-6">
+            <PublicWebsiteCheck />
+          </div>
+        </div>
+      </section>
+      <div className="mx-auto max-w-7xl space-y-4 px-4 pt-8 sm:px-6 lg:px-8">
+        <Link href="/dashboard/review" prefetch={false} className="inline-flex min-h-11 items-center text-brand-300 underline">Sign in for workspace review</Link>
+        <HeroControlPlane activeTab={activeHeroTab} onSelectTab={setActiveHeroTab} />
+      </div>
 
       {/* Platform Features Grid */}
       <section id="features" className="py-20 md:py-28 relative scroll-mt-20">
@@ -244,7 +142,7 @@ export default function LandingPage() {
           <div className="text-center max-w-2xl mx-auto space-y-4 mb-16">
             <Badge variant="INFO">Security & Compliance Tooling</Badge>
             <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight inline-flex flex-wrap items-center justify-center gap-2">
-              <span>Engineered for DevSecOps &amp; Security Engineers</span>
+              <span>Security and code review tools</span>
               <InfoTooltip glossaryKey="devsecops" />
             </h2>
             <p className="text-slate-400 text-sm sm:text-base">
@@ -310,7 +208,6 @@ export default function LandingPage() {
           <Link href={PUBLIC_PAGES.performance.path} className={getButtonClassName({ variant: "outline", className: "min-h-[44px] shrink-0" })}>Read performance guide <ArrowRight aria-hidden="true" className="w-4 h-4 ml-2" /></Link>
         </div>
       </section>
-      {/* Developer Terminal Showcase */}
       <section id="engine" className="py-16 bg-navy-900/50 border-y border-navy-800 scroll-mt-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
@@ -375,129 +272,29 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Ways to use the same open-source product */}
-      <section id="pricing" className="py-20 md:py-28">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto space-y-4 mb-16">
-            <Badge variant="success">One Open-Source Product</Badge>
-            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
-              Run Veydris Your Way
-            </h2>
-            <p className="text-slate-400 text-sm sm:text-base">
-              The same MIT-licensed codebase for individual projects and teams. Hosting, storage, and external services have their own costs and limits.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-            {/* Individual projects */}
-            <Card className="flex flex-col justify-between">
-              <CardContent className="p-6 space-y-6">
-                <div>
-                  <h3 className="text-lg font-bold text-white">Individual Projects</h3>
-                  <p className="text-xs text-slate-400 mt-1">For independent security researchers and developers.</p>
-                  <div className="mt-4 text-3xl font-extrabold text-white">
-                    $0 <span className="text-xs text-slate-400 font-normal">software license fee</span>
-                  </div>
-                </div>
-                <div className="space-y-3 text-xs text-slate-300">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Sample simulations with configurable profiles</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Selected local code analysis rules</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Persistent SQLite WAL / Turso libSQL storage</span>
-                  </div>
-                </div>
-                <Link
-                  href="/register"
-                  prefetch={false}
-                  className={getButtonClassName({ variant: "secondary", className: "w-full" })}
-                >
-                  Create Workspace
-                </Link>
-              </CardContent>
-            </Card>
-
-            {/* Team workflows */}
-            <Card className="border-brand-500/50 shadow-xl shadow-brand-500/10 flex flex-col justify-between relative">
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-brand-600 text-white text-[10px] font-bold uppercase tracking-wider">
-                Team Workflows
-              </div>
-              <CardContent className="p-6 space-y-6">
-                <div>
-                  <h3 className="text-lg font-bold text-white">Security Teams</h3>
-                  <p className="text-xs text-slate-400 mt-1">For shared review, finding triage and engineering evidence.</p>
-                  <div className="mt-4 text-3xl font-extrabold text-white">
-                    $0 <span className="text-xs text-slate-400 font-normal">software license fee</span>
-                  </div>
-                </div>
-                <div className="space-y-3 text-xs text-slate-300">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Sample simulations; automatic schedules paused</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Finding evidence and remediation guidance</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Control mappings and report exports</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Workspace roles and shared target inventory</span>
-                  </div>
-                </div>
-                <Link
-                  href="/dashboard"
-                  prefetch={false}
-                  className={getButtonClassName({ variant: "primary", className: "w-full" })}
-                >
-                  Open Team Console
-                </Link>
-              </CardContent>
-            </Card>
-
-            {/* Self-hosting */}
-            <Card className="flex flex-col justify-between">
-              <CardContent className="p-6 space-y-6">
-                <div>
-                  <h3 className="text-lg font-bold text-white">Your Infrastructure</h3>
-                  <p className="text-xs text-slate-400 mt-1">For teams choosing their own deployment and storage.</p>
-                  <div className="mt-4 text-3xl font-extrabold text-white">
-                    Self-Host <span className="text-xs text-slate-400 font-normal">on your own instance</span>
-                  </div>
-                </div>
-                <div className="space-y-3 text-xs text-slate-300">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Multi-tenant team role permissions</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>SQLite WAL &amp; Turso libSQL persistent storage</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Source available for inspection and modification</span>
-                  </div>
-                </div>
-                <Link
-                  href="/docs/self-hosting"
-                  className={getButtonClassName({ variant: "secondary", className: "w-full" })}
-                >
-                  Read Deployment Guide
-                </Link>
-              </CardContent>
-            </Card>
-          </div>
+      <section id="pricing" className="mx-auto max-w-7xl space-y-3 px-4 py-12 sm:px-6 lg:px-8">
+        <h2 className="text-2xl font-semibold text-white">Free and open source</h2>
+        {/* Source checkout and complete setup guide */}
+        <div className="w-full sm:w-auto max-w-full inline-flex items-center gap-2 bg-navy-900/90 border border-navy-800 rounded-xl pl-3 pr-1 py-1 text-left min-w-0">
+          <span className="text-brand-400 font-mono text-xs shrink-0">$</span>
+          <code className="text-[11px] sm:text-xs font-mono text-slate-300 overflow-x-auto whitespace-nowrap flex-1 min-w-0">
+            {cloneCommand}
+          </code>
+          <button
+            type="button"
+            onClick={() => void copyCommand(cloneCommand, "clone")}
+            aria-label={copiedClone ? "Repository clone command copied" : "Copy repository clone command"}
+            className="min-h-[44px] min-w-[44px] rounded-lg bg-navy-800/80 hover:bg-navy-700 text-slate-200 flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+          >
+            {copiedClone ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+          </button>
         </div>
+        <p className="text-xs text-slate-400">
+          <a href={setupUrl} className="text-brand-300 underline underline-offset-4 hover:text-white">
+            Follow the setup guide
+          </a>{" "}
+          to configure your database and start Veydris.
+        </p>
       </section>
 
       {/* FAQ Section */}
@@ -522,30 +319,6 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Blue CTA Banner */}
-      <section className="py-14 bg-brand-700 border-t border-brand-500/30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-            Start with evidence you can review
-          </h2>
-          <p className="text-sm text-blue-100 max-w-xl mx-auto">
-            Register assets, inspect supplied source and review measured performance evidence with your team.
-          </p>
-          <div className="pt-2">
-            <Link
-              href="/dashboard"
-              prefetch={false}
-              className={getButtonClassName({
-                size: "lg",
-                className: "bg-white text-brand-700 hover:bg-blue-50 font-bold shadow-xl",
-              })}
-            >
-              Open {BRAND.name} Security Console
-              <ArrowRight className="w-4 h-4 ml-2" />
-            </Link>
-          </div>
-        </div>
-      </section>
       </main>
 
       {/* Footer */}
@@ -553,14 +326,12 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-3">
-              <div className="w-7 h-7 rounded bg-brand-600 flex items-center justify-center text-white font-bold text-sm">
-                {BRAND.shortMark}
-              </div>
-              <span className="text-white font-semibold">{BRAND.name} Security Platform</span>
+              <BrandLogo size="sm" />
+              <span className="text-slate-300">{BRAND.descriptor}</span>
             </div>
             <div className="flex flex-wrap justify-center items-center gap-4 sm:gap-6">
               <Link href="/dashboard" prefetch={false} className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
-                Console
+                Workspace
               </Link>
               <Link href="/docs" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 Documentation
@@ -571,6 +342,7 @@ export default function LandingPage() {
               <Link href="/docs/self-hosting" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 Self-hosting guide
               </Link>
+              <a href={BRAND.githubRepoUrl} className="inline-flex min-h-11 items-center hover:text-white">GitHub</a>
               <a href="/.well-known/security.txt" className="min-h-[44px] inline-flex items-center hover:text-white transition-colors">
                 security.txt
               </a>
@@ -578,7 +350,7 @@ export default function LandingPage() {
             <p>© {new Date().getFullYear()} {BRAND.name}. Open-source under MIT License.</p>
           </div>
           <p className="text-xs text-slate-400 text-center sm:text-left border-t border-navy-900 pt-4">
-            Responsible use: review only assets and source you are authorized to assess. Live network scanning, scheduled execution and active traffic tests are paused.
+            Responsible use: review only assets and source you are authorized to assess. Hosted scanning, scheduled execution and hosted traffic tests are paused.
           </p>
         </div>
       </footer>

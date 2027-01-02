@@ -26,10 +26,10 @@ export async function GET() {
   const openApiSpec = {
     openapi: APP_META.apiSpecVersion,
     info: {
-      title: `${BRAND.name} Security & ASM API`,
+      title: `${BRAND.name} Developer API`,
       version: APP_META.version,
       description:
-        "Manage workspace inventory and findings, analyze supplied source files and manifests, and export review evidence. Live network scanning is paused.",
+        "Save local page check evidence, manage workspace inventory and findings, and review supplied source files and manifests. Hosted scanning is paused.",
       contact: {
         name: `${BRAND.name} Security Engineering`,
         url: BRAND.githubRepoUrl,

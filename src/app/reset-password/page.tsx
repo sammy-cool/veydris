@@ -156,7 +156,7 @@ function ResetPasswordForm({ token }: Readonly<{ token: string }>) {
       <div>
         <h1 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-brand-400" />
-          <span>{meta?.purpose === "INVITE" ? "Activate SecOps Account" : "Reset Account Password"}</span>
+          <span>{meta?.purpose === "INVITE" ? "Activate your account" : "Reset your password"}</span>
         </h1>
         {meta && (
           <p className="text-xs text-slate-400 mt-1">

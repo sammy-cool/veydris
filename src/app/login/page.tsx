@@ -179,7 +179,7 @@ export default function LoginPage() {
         <div className="min-w-0 [overflow-wrap:anywhere] p-5 sm:p-10 flex flex-col justify-center space-y-6">
           <div>
             <h2 className="text-lg font-bold text-white tracking-tight">
-              {requires2fa ? "Two-Factor Verification" : "Sign in to SecOps Console"}
+              {requires2fa ? "Two-Factor Verification" : "Sign in to Veydris"}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
               {requires2fa

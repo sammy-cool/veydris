@@ -105,12 +105,12 @@ test.describe("Veydris E2E: Security Headers, Auth Perimeter, Responsive UI & Ac
     if (await toggle.isVisible()) {
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      await expect(nav.getByRole("link", { name: "Sign In" })).toBeVisible();
+      await expect(nav.getByRole("link", { name: /^Sign in$/i })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await expect(toggle).toBeFocused();
     } else {
-      await expect(nav.getByRole("link", { name: "Sign In" })).toBeVisible();
+      await expect(nav.getByRole("link", { name: /^Sign in$/i })).toBeVisible();
     }
     await assertNoHorizontalOverflow(page, "/");
   });

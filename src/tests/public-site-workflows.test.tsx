@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import LandingPage from "@/components/landing/LandingPage";
 import { Navbar } from "@/components/layout/Navbar";
 import { BRAND } from "@/config/brand";
+import { WorkspaceEntry } from "@/components/landing/WorkspaceEntry";
 
 let viewport: MediaQueryList;
 beforeEach(() => {
@@ -33,7 +34,7 @@ it("links back to home sections from a documentation page", () => {
   history.replaceState(null, "", "/docs/self-hosting");
   render(<Navbar />);
   const { menu } = openMenu();
-  expect(within(menu).getByRole("link", { name: "Platform Features" }).getAttribute("href")).toBe("/#features");
+  expect(within(menu).getByRole("link", { name: "Engineering tools" }).getAttribute("href")).toBe("/#features");
   expect(within(menu).getByRole("link", { name: "Simulation API" }).getAttribute("href")).toBe("/#engine");
 });
 
@@ -63,7 +64,7 @@ it("closes mobile navigation at the desktop breakpoint and keeps it closed when 
   expect(menu.hidden).toBe(true);
 });
 
-it.each(["Docs", "Sign In", "Launch Console"])("dismisses mobile navigation after following %s", (name) => {
+it.each(["Docs", "Sign in", "Workspace"])("dismisses mobile navigation after following %s", (name) => {
   render(<Navbar />);
   const { toggle, menu } = openMenu();
   const link = within(menu).getByRole("link", { name });
@@ -71,6 +72,16 @@ it.each(["Docs", "Sign In", "Launch Console"])("dismisses mobile navigation afte
   fireEvent.click(link);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(menu.hidden).toBe(true);
+});
+
+it.each([
+  [{ authenticated: false, publicRegistrationEnabled: true }, "Get started free", "/register"],
+  [{ authenticated: false, publicRegistrationEnabled: false }, "Sign in", "/login"],
+  [{ authenticated: true, publicRegistrationEnabled: false }, "Open workspace", "/dashboard"],
+] as const)("offers the account action supported by the session", async (session, label, url) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(session)));
+  render(<WorkspaceEntry />);
+  expect((await screen.findByRole("link", { name: label })).getAttribute("href")).toBe(url);
 });
 
 it("updates the displayed capability panel with the keyboard and explains scan availability", () => {
@@ -111,7 +122,7 @@ it("copies the displayed offline example for this origin only after the clipboar
   const writeText = vi.fn<(value: string) => Promise<void>>()
     .mockRejectedValueOnce(new Error("Clipboard blocked")).mockResolvedValueOnce(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-  const fetch = vi.fn();
+  const fetch = vi.fn<(url: string) => Promise<Response>>().mockResolvedValue(new Response(null, { status: 503 }));
   vi.stubGlobal("fetch", fetch);
   render(<LandingPage />);
   const copy = screen.getByRole("button", { name: "Copy cURL" });
@@ -121,7 +132,8 @@ it("copies the displayed offline example for this origin only after the clipboar
   expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   expect(writeText.mock.calls[1][0]).toContain(window.location.origin);
   expect(writeText.mock.calls[1][0]).toContain('"mockMode": true');
-  expect(fetch).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toBe("/api/auth/session?bootstrap=1");
   await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(screen.getByRole("button", { name: "Copy cURL" })).toBeTruthy();
 });

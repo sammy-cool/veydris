@@ -1,4 +1,6 @@
-# Veydris — Open-source AppSec & Launch Readiness
+# Veydris | Open-source website release checks
+
+**Check your site. Verify the fix.**
 
 [![CI](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml/badge.svg)](https://github.com/sammy-cool/veydris/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -6,15 +8,17 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6.svg)](https://www.typescriptlang.org/)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1.0-6BA539.svg)](https://veydris.onrender.com/api/docs)
 
-**Veydris** is an open-source application security console for static code analysis, dependency auditing, finding triage and performance evidence review. Live network scanning is paused; DAST simulations are sample-only. Self-host with SQLite or configure remote libSQL storage. External integrations and hosting may incur costs.
+Start with the first-party website check preview. For your own site, check a page on a local build, import the evidence into your workspace, and repeat the check after a fix to compare results. Run a bounded local traffic smoke test when you need response and timing evidence. Hosted checks against user-supplied sites and hosted traffic execution are paused. The hosted scan API supports sample-only DAST simulations.
 
 [Live instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [Performance evidence](https://veydris.onrender.com/docs/performance-evidence) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
-The homepage check starts from the Veydris instance’s sitemap. When the homepage is checked, its HTML links can reveal other known public pages missing from the sitemap. Results include HTTP observations, missing titles, robots indexing exclusions, and absolute canonical links that disagree with the sitemap. It reads up to 64 KiB of HTML per page. [Google Search robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Canonical URL guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
+## First-party website check preview
+
+The homepage preview runs in your browser against the Veydris instance you are visiting. It starts from that instance’s sitemap. When the homepage is checked, its HTML links can reveal other known public pages missing from the sitemap. Results include HTTP observations, missing titles, robots indexing exclusions, and absolute canonical links that disagree with the sitemap. It reads up to 64 KiB of HTML per page. [Google Search robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Canonical URL guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
 
 Choose **Share summary** on the homepage report to copy the checked routes, first fix and evidence limits as Markdown. The summary omits the deployment hostname, raw HTML and declared canonical targets.
 
-### Page checks for your own app
+## Page checks for your own app
 
 Sign in and open **Page checks** from the dashboard. Start your app locally with test data and use its exact public page path.
 
@@ -30,7 +34,7 @@ For a local traffic smoke test, use an isolated, read-only fixture with a known 
 node scripts/traffic-smoke-local.mjs 3000 /release-notes --confirm --expect 'Release ready'
 ```
 
-The runner allows up to one GET per second, 30 seconds, 30 attempts and one in flight. Each attempt expects HTTP 200 and the exact supplied body or a body digest supplied with `--expect-sha256`. Ctrl+C saves a partial file. Open **Traffic test for this page** in a saved page report to review a matching-path file. The browser keeps the traffic file local. Hosted page collection and hosted traffic execution require an isolated worker and verified destination enforcement.
+The loopback runner allows up to one GET per second, 30 seconds, 30 attempts and one in flight. Each attempt expects HTTP 200 and the exact supplied body or a body digest supplied with `--expect-sha256`. Ctrl+C saves a partial file. Open **Traffic test for this page** in a saved page report to review a matching-path file. The browser keeps the traffic file local.
 
 Page evidence is stored in an additive SQLite/libSQL table. Synchronize the schema with `npm run db:sync` during setup. For rollback, restore the previous application revision and leave the additive table in place to preserve saved reports. Removing a target through inventory also removes its page runs. The title comparison only resolves measured absence followed by measured presence under the same report format, target, environment and path. See the [security boundary](SECURITY.md#owner-collected-page-and-traffic-evidence).
 
@@ -56,11 +60,13 @@ These screenshots predate the current review workflow. They are not current capa
 
 ---
 
-## Key Capabilities
+## Additional release and security tools
+
+Veydris also provides static code analysis, dependency auditing, finding triage and performance evidence review. Self-host with SQLite or configure remote libSQL storage. External integrations and hosting may incur costs.
 
 ### 1. Sample DAST simulations
 
-Live network scanning is paused. The scan API accepts explicit `mockMode: true` simulations and records the job as `SIMULATED`. Sample results leave stored findings and target posture unchanged. Generated CI DAST workflows are paused. Review previously copied workflows before using them as release gates.
+Hosted live network scanning is paused. The scan API accepts explicit `mockMode: true` simulations and records the job as `SIMULATED`. Sample results leave stored findings and target posture unchanged. Generated CI DAST workflows are paused. Review previously copied workflows before using them as release gates.
 
 ### 2. Static Application Security Testing (SAST) & Code Quality
 - **TypeScript Compiler AST Traversal**: Analyzes real Abstract Syntax Trees (`ts.createSourceFile`) for dangerous AST calls (`eval`, `Function()`, `innerHTML`, unsanitized SQL string concatenations).

@@ -17,10 +17,12 @@ const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 test('public metadata and structured data share truthful positioning', () => {
   const meta = publicMetadata(PUBLIC_PAGES.home);
   const software = homepageStructuredData('1.0.0')['@graph'][1];
-  assert.ok(meta.title.includes(PUBLIC_POSITIONING.title));
+  assert.equal(meta.title, "Veydris | Open-source Website Release Checks");
   assert.equal(meta.description, PUBLIC_POSITIONING.description);
   assert.equal(software.description, meta.description);
-  assert.match(meta.description, /Live network scanning is paused/);
+  assert.match(PUBLIC_POSITIONING.availability, /Hosted scanning and traffic tests are paused/);
+  assert.equal(software.applicationCategory, "DeveloperApplication");
+  assert.equal(software.offers.price, 0);
   assert.equal(software.aggregateRating, undefined);
 });
 test('public guides have distinct canonicals, metadata and source routes', () => {
@@ -78,10 +80,9 @@ test('keyboard capability navigation wraps and handles Home and End', () => {
 test('landing and social card consume the shared positioning and performance guide', () => {
   const landing = source('src/components/landing/LandingPage.tsx');
   const social = source('src/app/opengraph-image.tsx');
-  for (const value of [landing, social]) {
-    assert.match(value, /PUBLIC_POSITIONING.title/);
-    assert.match(value, /PUBLIC_POSITIONING.description/);
-  }
+  for (const value of [landing, social]) assert.match(value, /BRAND.motto/);
+  assert.match(landing, /PUBLIC_POSITIONING.description/);
+  assert.match(social, /BRAND.descriptor/);
   assert.match(landing, /PUBLIC_PAGES.performance.path/);
   assert.match(source('src/app/docs/layout.tsx'), /PUBLIC_PAGES.performance.path/);
   assert.match(source('src/app/docs/performance-evidence/page.tsx'), /does not run active load tests/);

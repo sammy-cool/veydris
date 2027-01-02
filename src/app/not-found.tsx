@@ -14,7 +14,7 @@ export default function NotFound() {
         Endpoint Outside Monitored Perimeter
       </h1>
       <p className="text-sm text-slate-400 max-w-md mx-auto mb-8 leading-relaxed">
-        The route you are attempting to access does not exist or has been relocated within the SecOps console.
+        This page may have moved or its address may have changed.
       </p>
       <div className="flex flex-wrap justify-center items-center gap-3">
         <Link

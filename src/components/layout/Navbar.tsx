@@ -7,9 +7,10 @@ import { getButtonClassName } from "@/components/ui/Button";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
 const NAV_LINKS = [
-  { href: "/#features", label: "Platform Features" },
+  { href: "/#how-it-works", label: "Check this site" },
+  { href: "/#features", label: "Engineering tools" },
   { href: "/#engine", label: "Simulation API" },
-  { href: "/docs/self-hosting", label: "Self-Hosting" },
+  { href: "/docs/self-hosting", label: "Self-host" },
   { href: "/docs", label: "Docs" },
 ] as const;
 
@@ -38,18 +39,18 @@ export function Navbar() {
   }, []);
 
   return (
-    <nav aria-label="Primary site navigation" className="fixed top-0 left-0 right-0 z-40 bg-navy-950/80 backdrop-blur-md border-b border-navy-800">
+    <nav aria-label="Primary site navigation" className="relative z-40 border-b border-stone-300 bg-editorial-paper text-editorial-ink">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo */}
-          <Link href="/" className="group">
-            <BrandLogo badge="SecOps" size="md" />
+          <Link href="/" className="inline-flex min-h-11 items-center">
+            <BrandLogo light size="md" />
           </Link>
 
           {/* Desktop Nav Links */}
-          <div className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-300">
+          <div className="hidden lg:flex items-center gap-6 text-sm font-medium text-editorial-muted">
             {NAV_LINKS.map((item) => (
-              <Link key={item.href} href={item.href} className="hover:text-white transition-colors">
+              <Link key={item.href} href={item.href} className="inline-flex min-h-11 items-center hover:text-editorial-cobalt">
                 {item.label}
               </Link>
             ))}
@@ -57,11 +58,11 @@ export function Navbar() {
 
           {/* Desktop CTA Actions & Mobile Toggle */}
           <div className="flex items-center gap-2 sm:gap-3">
-            <Link href="/login" className={getButtonClassName({ variant: "ghost", size: "sm", className: "hidden lg:inline-flex" })}>
-              Sign In
+            <Link href="/login" className={getButtonClassName({ variant: "ghost", size: "md", className: "hidden lg:inline-flex min-h-11 text-editorial-cobalt" })}>
+              Sign in
             </Link>
-            <Link href="/dashboard" prefetch={false} className={getButtonClassName({ variant: "primary", size: "sm", className: "hidden lg:inline-flex" })}>
-              Launch Console
+            <Link href="/dashboard" prefetch={false} className={getButtonClassName({ variant: "primary", size: "md", className: "hidden lg:inline-flex bg-editorial-cobalt hover:bg-blue-800" })}>
+              Workspace
               <ArrowRight className="w-3.5 h-3.5 ml-1.5" aria-hidden="true" />
             </Link>
 
@@ -70,7 +71,7 @@ export function Navbar() {
               type="button"
               ref={menuButtonRef}
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-navy-800 focus:outline-none focus:ring-2 focus:ring-brand-500/40 transition-colors"
+              className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg text-editorial-ink hover:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/40 transition-colors"
               aria-label="Toggle navigation menu"
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-site-navigation"
@@ -83,35 +84,35 @@ export function Navbar() {
 
       {/* Mobile Slide-down Drawer */}
       <div id="mobile-site-navigation" hidden={!isMobileMenuOpen}>
-        <div className="lg:hidden bg-navy-950 border-b border-navy-800 px-4 pt-3 pb-6 space-y-4 animate-in slide-in-from-top duration-200">
+        <div className="lg:hidden bg-editorial-paper border-b border-stone-300 px-4 pt-3 pb-6 space-y-4">
           <div className="flex flex-col space-y-1">
             {NAV_LINKS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="min-h-[44px] flex items-center px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white hover:bg-navy-900 transition-colors"
+                className="min-h-[44px] flex items-center px-3 py-2.5 rounded-lg text-sm font-medium text-editorial-ink hover:bg-white transition-colors"
               >
                 {item.label}
               </Link>
             ))}
           </div>
 
-          <div className="pt-3 border-t border-navy-800 flex flex-col gap-2.5">
+          <div className="pt-3 border-t border-stone-300 flex flex-col gap-2.5">
             <Link
               href="/login"
               onClick={() => setIsMobileMenuOpen(false)}
-              className={getButtonClassName({ variant: "ghost", size: "md", className: "w-full justify-center" })}
+              className={getButtonClassName({ variant: "ghost", size: "md", className: "w-full justify-center text-editorial-cobalt" })}
             >
-              Sign In
+              Sign in
             </Link>
             <Link
               href="/dashboard"
               prefetch={false}
               onClick={() => setIsMobileMenuOpen(false)}
-              className={getButtonClassName({ variant: "primary", size: "md", className: "w-full justify-center" })}
+              className={getButtonClassName({ variant: "primary", size: "md", className: "w-full justify-center bg-editorial-cobalt hover:bg-blue-800" })}
             >
-              Launch Console
+              Workspace
               <ArrowRight className="w-4 h-4 ml-2" />
             </Link>
           </div>

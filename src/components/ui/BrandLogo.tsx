@@ -1,11 +1,12 @@
 "use client";
 
 import React from "react";
+import Image from "next/image";
 import { BRAND } from "@/config/brand";
 
 interface BrandLogoProps {
   subtitle?: string;
-  badge?: string;
+  light?: boolean;
   size?: "sm" | "md" | "lg";
 }
 
@@ -18,23 +19,12 @@ const BOX_SIZE_MAP = {
 /**
  * Centralized Brand Logo & Title component driven by src/config/brand.ts.
  */
-export function BrandLogo({ subtitle, badge, size = "md" }: BrandLogoProps) {
+export function BrandLogo({ subtitle, light, size = "md" }: BrandLogoProps) {
   return (
     <div className="flex items-center gap-3">
-      <div
-        className={`${BOX_SIZE_MAP[size]} rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center shadow-md shadow-brand-500/20`}
-      >
-        <span className="text-white font-extrabold tracking-tighter">{BRAND.shortMark}</span>
-      </div>
+      <Image src={BRAND.logoPath} alt="" width={40} height={40} className={BOX_SIZE_MAP[size]} />
       <div className="flex flex-col">
-        <span className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-1.5">
-          {BRAND.name}
-          {badge && (
-            <span className="text-[10px] font-semibold text-brand-400 bg-brand-500/10 px-1.5 py-0.2 rounded border border-brand-500/20">
-              {badge}
-            </span>
-          )}
-        </span>
+        <span className={`text-base font-bold tracking-tight sm:text-lg ${light ? "text-editorial-ink" : "text-white"}`}>{BRAND.name}</span>
         {subtitle && <span className="text-[10px] text-slate-400 font-mono">{subtitle}</span>}
       </div>
     </div>

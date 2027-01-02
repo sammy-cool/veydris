@@ -9,7 +9,7 @@ export default function DocsPage() {
   return (
     <>
       <h1>Veydris documentation</h1>
-      <p>Veydris is an MIT-licensed, self-hostable application security console for developers and security teams. It combines static source-code analysis, secret detection, dependency auditing, finding management and performance evidence review. Live network scanning is paused; sample DAST workflows remain available. The source code is available on <a href={BRAND.githubRepoUrl}>GitHub</a>.</p>
+      <p>Veydris is an MIT-licensed tool for website release checks. Start by measuring a local page, saving its evidence in your workspace and comparing the same path after a fix. The workspace also supports static source analysis, dependency review and performance evidence. Hosted scanning and traffic tests are paused. The source code is available on <a href={BRAND.githubRepoUrl}>GitHub</a>.</p>
       <section>
         <h2>Choose your workflow</h2>
         <p><Link href={PUBLIC_PAGES.home.path}>Check this site’s public pages</Link> to see which sitemap entries return HTML. The preview runs in your browser on the current Veydris instance. It shows skipped and failed pages and what to check first. A build revision is shown only when the sitemap and checked responses report the same SHA.</p>

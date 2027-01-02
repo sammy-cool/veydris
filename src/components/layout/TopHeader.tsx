@@ -35,7 +35,7 @@ function getNotificationTextClasses(severity: string): string {
 export function TopHeader({
   workflow,
   onNewScanClick,
-  title = "Security Dashboard",
+  title = "Workspace",
   description,
   glossaryKey,
 }: TopHeaderProps) {

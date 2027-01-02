@@ -36,6 +36,14 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    id: "nav-page-checks",
+    name: "Page checks",
+    commandLabel: "Check a page and compare results",
+    href: "/dashboard/page-checks",
+    keywords: "website page title recheck traffic evidence",
+    icon: ClipboardCheck,
+  },
+  {
     id: "nav-vulns",
     name: "Vulnerabilities",
     commandLabel: "Vulnerabilities Backlog",

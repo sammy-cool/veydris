@@ -6,7 +6,7 @@ import { scanForHardcodedSecrets } from "../lib/sonar/secretScanner";
 import { auditWorkspaceDependencies } from "../lib/scanner/sbomSupplyChainEngine";
 import { BRAND } from "../config/brand";
 import { CodeIssue, IssueSeverity } from "../lib/sonar/types";
-import { AUTH_CONSTANTS } from "../constants";
+import { APP_META, AUTH_CONSTANTS } from "../constants";
 
 export interface CliOptions {
   command: "sast" | "dast" | "recover-admin" | "help" | "version" | "unknown";
@@ -230,7 +230,7 @@ export function formatSarifOutput(
         tool: {
           driver: {
             name: toolName,
-            version: "1.0.0",
+            version: APP_META.version,
             informationUri: BRAND.githubRepoUrl,
             rules: Array.from(rulesMap.values()),
           },
@@ -398,7 +398,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<{ exitCode: 
   const opts = parseCliArgs(argv);
 
   if (opts.command === "version") {
-    return { exitCode: 0, output: `${BRAND.name} CLI v1.0.0 (Enterprise SecOps Edition)` };
+    return { exitCode: 0, output: `${BRAND.name} CLI v${APP_META.version}` };
   }
 
   if (opts.command === "unknown") {

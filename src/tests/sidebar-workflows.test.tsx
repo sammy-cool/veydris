@@ -24,7 +24,7 @@ afterEach(() => {
 
 it("marks only the current destination and opens the assigned workspace role's permissions", () => {
   const view = render(<Sidebar />);
-  const nav = within(screen.getByRole("navigation", { name: "SecOps console navigation" }));
+  const nav = within(screen.getByRole("navigation", { name: "Workspace navigation" }));
   expect(nav.getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBe("page");
   expect(nav.getByText(workspaceSession.workspaceName)).toBeTruthy();
   expect(nav.getByText("PRO")).toBeTruthy();

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const launcher = fileURLToPath(new URL("../bin/veydris.mjs", import.meta.url));
+const { version: appVersion } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 function runCli(cwd, args) {
   const result = spawnSync(process.execPath, [launcher, ...args], {
@@ -32,7 +33,7 @@ test("CLI runs outside the checkout and preserves unsuccessful exit codes", () =
   try {
     const version = runCli(directory, ["--version"]);
     assert.equal(version.status, 0, version.stderr);
-    assert.match(version.stdout, /Veydris CLI/);
+    assert.equal(version.stdout.trim(), `Veydris CLI v${appVersion}`);
 
     const unknown = runCli(directory, ["unsupported-command"]);
     assert.equal(unknown.status, 1, unknown.stderr);
@@ -54,6 +55,7 @@ test("CLI preserves paths with spaces and the SAST failure threshold", () => {
     assert.equal(result.status, 1, result.stderr);
     const report = JSON.parse(readFileSync(outputPath, "utf8"));
     assert.equal(report.version, "2.1.0");
+    assert.equal(report.runs[0].tool.driver.version, appVersion);
     assert.ok(report.runs[0].results.length > 0);
     assert.equal(existsSync(path.join(directory, "cli-test.db")), false);
   } finally {

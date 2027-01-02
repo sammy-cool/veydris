@@ -1,5 +1,11 @@
 # Contributing to Veydris
 
+**Veydris | Open-source website release checks**
+
+**Check your site. Verify the fix.**
+
+For release-check changes, exercise the first-party preview and local workflows. Use a local fixture to collect page evidence, import it into a test workspace, then check the same path after a fix and compare the results. Use the bounded loopback runner for traffic smoke tests. Hosted checks against user-supplied sites and hosted traffic execution are paused. [First-party preview](README.md#first-party-website-check-preview) · [Local page checks](README.md#page-checks-for-your-own-app)
+
 Use a disposable local SQLite database and only test systems you are authorized to access. Report vulnerabilities privately via [SECURITY.md](SECURITY.md).
 
 ## Local setup

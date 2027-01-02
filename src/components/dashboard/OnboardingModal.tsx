@@ -175,7 +175,7 @@ function OnboardingWorkspace({ user }: Readonly<{ user: CurrentUserSession }>) {
     <Modal
       isOpen={isOpen}
       onClose={handleRemindLater}
-      title={`Welcome to ${BRAND.name} Security Console`}
+      title={`Welcome to ${BRAND.name}`}
       description="Check a release first, or use the workspace tools below. Live scanning is paused."
       className="max-w-2xl"
     >

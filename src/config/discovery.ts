@@ -3,7 +3,7 @@ import { BRAND } from "./brand";
 import { PUBLIC_POSITIONING } from "./public-capabilities";
 
 export const PUBLIC_SOCIAL_CARD = {
-  alt: `${BRAND.name} — ${BRAND.tagline}`,
+  alt: `${BRAND.name} — ${BRAND.descriptor}`,
   width: 1200,
   height: 630,
 } as const;
@@ -12,12 +12,12 @@ export const PUBLIC_SOCIAL_CARD = {
 export const PUBLIC_PAGES = {
   home: {
     path: "/",
-    title: `${BRAND.name} | ${PUBLIC_POSITIONING.title}`,
+    title: BRAND.searchTitle,
     description: PUBLIC_POSITIONING.description,
   },
   docs: {
     path: "/docs",
-    title: `${BRAND.name} Documentation | Open-source AppSec`,
+    title: `${BRAND.name} Documentation | Website Release Checks`,
     description: "Start a local release review without an account, or learn how to self-host Veydris and review source code, dependency manifests and findings in a workspace.",
   },
   hosting: {
@@ -91,7 +91,8 @@ export function homepageStructuredData(version: string) {
         url,
         sameAs: BRAND.githubRepoUrl,
         softwareVersion: version,
-        applicationCategory: "SecurityApplication",
+        applicationCategory: "DeveloperApplication",
+        offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
         operatingSystem: "Cross-platform",
         description: PUBLIC_PAGES.home.description,
         license: "https://opensource.org/license/mit",

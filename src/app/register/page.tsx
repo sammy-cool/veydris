@@ -143,7 +143,7 @@ export default function RegisterPage() {
 
             <div className="pt-8 space-y-3">
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
-                Create Free Security Workspace
+                Create your free workspace
               </h1>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 Keep your app inventory, findings and review history together.
@@ -184,7 +184,7 @@ export default function RegisterPage() {
                 This deployment already has an administrator and public registration is disabled (<code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=false</code>).
               </p>
               <p className="leading-relaxed">
-                To join an existing workspace, request a 24-hour onboarding link from your Administrator. To allow public users to create their own isolated Security Workspace as Owner (<code className="text-white font-mono">ADMIN</code>), set <code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=true</code> in your deployment environment variables.
+                To join an existing workspace, request a 24-hour onboarding link from your Administrator. To allow public users to create their own private workspace as Owner (<code className="text-white font-mono">ADMIN</code>), set <code className="text-white font-mono">ALLOW_PUBLIC_REGISTRATION=true</code> in your deployment environment variables.
               </p>
               <Link
                 href={alternate}
@@ -320,7 +320,7 @@ export default function RegisterPage() {
             </div>
 
             <AuthSubmitButton isLoading={isLoading}>
-              {isFirstRun ? "Launch First Security Workspace" : "Create Free Workspace"}
+              {isFirstRun ? "Create the first workspace" : "Create Free Workspace"}
             </AuthSubmitButton>
           </form>
 

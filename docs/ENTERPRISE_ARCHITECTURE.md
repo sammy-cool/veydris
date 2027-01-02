@@ -1,12 +1,18 @@
 # Veydris Enterprise Architecture & Infrastructure Specification
 
-This document defines the comprehensive system architecture, C4 architectural models, enterprise wireframes, data access strategies, and threat modeling for **Veydris** — the Autonomous DevSecOps & Attack Surface Management (ASM) platform.
+**Veydris | Open-source website release checks**
+
+**Check your site. Verify the fix.**
 
 ---
 
 ## 1. Executive Summary & Design Principles
 
-Veydris is engineered from the ground up to provide world-class, top-tier security intelligence with:
+The homepage preview checks the Veydris instance’s own public pages in the browser. For a developer’s site, `scripts/check-page.mjs` collects loopback HTTP and HTML observations. A workspace member with import access saves the report through `/api/page-checks` using the matching HTTPS page address. SQLite or libSQL stores the observation as local evidence, and **Page checks** compares title evidence for repeat runs of the same page. The bounded loopback traffic runner produces a separate file that the browser reads locally.
+
+Hosted checks against user-supplied sites, active traffic generation, and live network scanning are paused. The hosted scan API accepts sample-only DAST simulations. The specialized security diagrams and wireframes below include historical designs and illustrative outputs.
+
+The architecture follows these design goals.
 - **100% Free Open-Source Software (Zero CC / Zero Paid APIs)**: Completely self-contained with no external cloud API dependencies.
 - **Clean Architecture & Domain-Driven Design (DDD)**: Strict decoupling between the pure domain core (`Target`, `ScanJob`, `Vulnerability`, `ComplianceAudit`, `CVSSCalculator`), application use-case orchestrators, infrastructure adapters, and presentation layer.
 - **Centralized Single Source of Truth**: All configurations, schemas, system constants, stores, and rate-limiting sliding windows reside in centralized packages.
@@ -19,20 +25,24 @@ Veydris is engineered from the ground up to provide world-class, top-tier securi
 ### 2.1 System Context Diagram (Level 1)
 ```mermaid
 flowchart TD
-    User["Security Engineer / AppSec Lead"]
-    Dev["Software Developer / CI/CD"]
-    Veydris["Veydris Security Platform\n(Autonomous ASM & DevSecOps)"]
-    Targets["External & Internal Target Services\n(Web Apps, APIs, Microservices)"]
-    GitHub["GitHub Repository\n(PR Webhooks & Automated Remediation)"]
+    Visitor["Site Visitor"]
+    Dev["Developer"]
+    Preview["Veydris Homepage Preview"]
+    Local["Developer's Local Build"]
+    PageCheck["Local Page Check"]
+    Traffic["Bounded Local Traffic Runner"]
+    Workspace["Veydris Workspace Page Checks"]
 
-    User -->|"Manage Targets, Review Findings, Export Reports"| Veydris
-    Dev -->|"Push Code / Open PR"| GitHub
-    GitHub -->|"Trigger SAST Inspection"| Veydris
-    Veydris -->|"Dispatch DAST Probes & Crawlers"| Targets
-    Veydris -->|"Create Remediation Pull Requests"| GitHub
+    Visitor -->|"Check the current Veydris site"| Preview
+    Dev --> PageCheck
+    Dev --> Traffic
+    PageCheck -->|"Collect page evidence over loopback"| Local
+    Traffic -->|"Check a read-only fixture over loopback"| Local
+    Dev -->|"Import page reports and compare repeat checks"| Workspace
+    Dev -->|"Review matching traffic evidence in the browser"| Workspace
 ```
 
-### 2.2 Container Diagram (Level 2)
+### 2.2 Historical Security Container Diagram (Level 2)
 ```mermaid
 flowchart TD
     subgraph ClientLayer ["Client Browser Layer"]
@@ -76,7 +86,7 @@ flowchart TD
     StressEngine -.-> SQLite
 ```
 
-### 2.3 Component Diagram: Security Engines (Level 3)
+### 2.3 Historical Component Diagram: Security Engines (Level 3)
 ```mermaid
 flowchart LR
     subgraph DASTSuite ["Dynamic Application Security Testing (DAST)"]
@@ -139,7 +149,7 @@ flowchart LR
 
 ---
 
-## 3. Enterprise User Interface Wireframes
+## 3. Historical Security Interface Wireframes
 
 ### 3.1 Primary Navigation & Attack Surface Command Center
 ```text
@@ -267,7 +277,7 @@ The compliance engine evaluates vulnerability findings across 5 major regulatory
 
 ## 5. Breach & Attack Simulation (BAS) & Threat Emulation Engine
 
-The BAS engine (`threatSimulationEngine.ts`) transforms Veydris from a passive auditor into an active adversary emulation platform, validating Web Application Firewalls (WAFs), ingress rate limiters, and perimeter security controls against live attack techniques.
+This historical BAS design describes threat emulation for reviewing Web Application Firewalls (WAFs), ingress rate limiters, and perimeter security controls. Hosted traffic execution is paused. The hosted stress endpoint provides an offline model with synthetic outcomes.
 
 ```mermaid
 flowchart LR
@@ -321,16 +331,16 @@ The engine evaluates the Deflection Rate `(Blocked Payloads / Total Payloads) * 
 
 ---
 
-## 7. Live Production Infrastructure & Cloud Topology
+## 7. Production Deployment Reference
 
-Veydris is deployed and running live in production at:
+The repository’s default hosted origin and public reference URLs are listed below.
 - **Production Host**: [https://veydris.onrender.com](https://veydris.onrender.com)
 - **Live Health & Telemetry Endpoint**: [https://veydris.onrender.com/api/health](https://veydris.onrender.com/api/health)
 - **OpenAPI 3.1 Specification**: [https://veydris.onrender.com/api/docs](https://veydris.onrender.com/api/docs)
 - **RFC 9116 Security Policy**: [https://veydris.onrender.com/.well-known/security.txt](https://veydris.onrender.com/.well-known/security.txt)
 - **W3C Search Engine Sitemap**: [https://veydris.onrender.com/sitemap.xml](https://veydris.onrender.com/sitemap.xml)
 
-### 7.1 Edge Security, Ingress & Database Topology
+### 7.1 Reference Edge Security, Ingress & Database Topology
 ```mermaid
 flowchart LR
     Client["Client Browser / CI Runner"]
@@ -350,7 +360,7 @@ flowchart LR
 ```
 
 ### 7.2 Hardened Response Header Baseline
-Every live response from the production deployment enforces the following zero-trust header baseline:
+The Next.js production configuration sets the following response headers.
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (Zero SSL-stripping)
 - `X-Content-Type-Options: nosniff` (Zero MIME-sniffing execution)
 - `X-Frame-Options: DENY` (Strict clickjacking immunity)

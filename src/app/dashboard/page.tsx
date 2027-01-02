@@ -307,7 +307,7 @@ function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: Cur
   return (
     <div className="flex flex-col min-h-screen">
       <TopHeader workflow="overview"
-        title="Security Operations Overview"
+        title="Workspace overview"
         description="Review registered assets, recorded findings and local engineering evidence"
         glossaryKey="devsecops"
         onNewScanClick={canOperate ? () => setIsScanModalOpen(true) : undefined}

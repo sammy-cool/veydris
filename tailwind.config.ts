@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import { EDITORIAL_COLORS } from "./src/config/brand";
 
 const config: Config = {
   content: [
@@ -9,6 +10,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        editorial: EDITORIAL_COLORS,
         navy: {
           950: "#0b0f19",
           900: "#0f172a",

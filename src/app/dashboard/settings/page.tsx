@@ -1012,7 +1012,7 @@ function SettingsWorkspace({ sessionUser }: { sessionUser: CurrentUserSession })
         setTeamActionNotice({
           label: `User created (${inviteRole}). Share this 24-hour one-time activation link:`,
           link: fullLink,
-          shareMessage: `You have been invited to ${BRAND.name} SecOps Console as ${spec.role} (${spec.title}).\nCapabilities: ${spec.summary}\nActivate your account & set password (valid 24h): ${fullLink}`,
+          shareMessage: `You have been invited to a ${BRAND.name} workspace as ${spec.role} (${spec.title}).\nCapabilities: ${spec.summary}\nActivate your account & set password (valid 24h): ${fullLink}`,
         });
       }
       setInviteName("");

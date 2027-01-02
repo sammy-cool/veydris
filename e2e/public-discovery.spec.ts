@@ -2,13 +2,25 @@ import { expect, test } from "@playwright/test";
 import { BRAND } from "../src/config/brand";
 
 const publicPages = [
-  { path: "/", title: /Open-source AppSec & Launch Readiness/i },
+  { path: "/", title: /Open-source Website Release Checks/i },
   { path: "/docs", title: /Veydris Documentation/i },
   { path: "/docs/self-hosting", title: /Self-host Veydris/i },
   { path: "/docs/security-scanning", title: /SAST, SBOM & sample DAST guide/i },
   { path: "/docs/performance-evidence", title: /Launch readiness & performance evidence/i },
   { path: "/review", title: /Free Release Review/i },
 ];
+
+test("the landing page explains the current release workflow and offers the available account action", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(BRAND.motto.join(" "));
+  await expect(page.getByRole("link", { name: "Get started free", exact: true })).toHaveAttribute("href", "/register");
+  await expect(page.getByText(/Hosted scanning and traffic tests are paused/).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "View a sample report" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerWidth + 1),
+  );
+  await page.screenshot({ path: test.info().outputPath("landing.png") });
+});
 
 test("published sitemap and rendered pages agree on canonical public URLs", async ({ page, request }) => {
   const sitemap = await request.get("/sitemap.xml");
@@ -54,8 +66,11 @@ test("homepage publishes structured data and usable social images while auth pag
   const structured = JSON.parse(jsonLd ?? "");
   expect(structured["@graph"]).toEqual(expect.arrayContaining([
     expect.objectContaining({ "@type": "WebSite", url: new URL("/", BRAND.productionUrl).href }),
-    expect.objectContaining({ "@type": "SoftwareApplication", name: "Veydris" }),
+    expect.objectContaining({ "@type": "SoftwareApplication", name: BRAND.name, applicationCategory: "DeveloperApplication" }),
   ]));
+  const manifest = await request.get("/manifest.webmanifest");
+  await expect(manifest).toBeOK();
+  expect(await manifest.json()).toMatchObject({ name: BRAND.name, icons: [{ src: BRAND.logoPath }] });
 
   for (const selector of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
     const imageMeta = page.locator(selector);
@@ -69,6 +84,12 @@ test("homepage publishes structured data and usable social images while auth pag
     expect(image.headers()["content-type"]).toContain("image/png");
     expect(image.headers()["cache-control"]).toContain("max-age=86400");
     const png = await image.body();
+    if (imageUrl.pathname === "/opengraph-image") {
+      const { mkdir, writeFile } = await import("node:fs/promises");
+      const folder = test.info().outputDir;
+      await mkdir(folder, { recursive: true });
+      await writeFile(test.info().outputPath("social.png"), png);
+    }
     expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
   }
