@@ -314,6 +314,15 @@ function DashboardOverviewWorkspace({ sessionUser }: Readonly<{ sessionUser: Cur
       />
 
       <div className="p-4 sm:p-6 space-y-6 flex-1">
+        <section aria-labelledby="page-check-entry" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FAF9F6] p-4 text-[#191817]">
+          <div>
+            <h2 id="page-check-entry" className="text-xl font-semibold">Check a page</h2>
+            <p>Save local measurements and verify a fix across two releases.</p>
+          </div>
+          <Link href="/dashboard/page-checks" className="inline-flex min-h-11 items-center rounded bg-[#2548D8] px-4 font-semibold text-white">
+            Open page checks
+          </Link>
+        </section>
         {dashboardError && (
           <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-3">
             <span>{dashboardError}</span>

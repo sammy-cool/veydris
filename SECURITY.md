@@ -35,6 +35,14 @@ Patch 41 pauses request-originated live scanning on both scan API routes. Explic
 
 References: [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html) and [AbortSignal API](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal).
 
+### Owner-collected page and traffic evidence
+
+The page-check import API stores a versioned observation for an exact workspace target and path. It validates the supplied address as inventory metadata and makes no DNS, HTTP, or TLS requests to it. Import requires a current operator or administrator session and a matching browser origin. A transaction saves or reuses the target and inserts the immutable report under an actor- and workspace-scoped idempotency key. Reads verify workspace ownership of both the report and its target. The report retains measured booleans and counts, not response bodies, raw headers or redirect destinations. Imported evidence is a statement about the owner’s local run.
+
+The page and traffic scripts connect to `127.0.0.1` only. The traffic script uses an explicitly confirmed request, stops on failed assertions and preserves completed observations after Ctrl+C. Its JSON can be viewed against a matching saved page path and stays in that browser. Hosted execution still requires verified destination enforcement and worker isolation. Hosting permission and workload authorization must be established separately from domain control.
+
+See [OWASP guidance on verifying request origins](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin).
+
 ## Persisted authorization scope
 
 Outside the test environment, signed sessions require a user ID, workspace ID, session ID and non-negative integer token version. Protected API requests and session-status reads check current persisted identity, workspace membership, revocation and role. Invalid stored roles or missing workspace identifiers do not grant access. A workspace change requires a fresh login; global logout is conditionally scoped to the current workspace and token version. Explicit malformed Authorization headers do not fall back to cookie credentials in the API authentication gate. Stateless test fixtures remain test-only.

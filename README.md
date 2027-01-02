@@ -14,6 +14,26 @@ The homepage check starts from the Veydris instance’s sitemap. When the homepa
 
 Choose **Share summary** on the homepage report to copy the checked routes, first fix and evidence limits as Markdown. The summary omits the deployment hostname, raw HTML and declared canonical targets.
 
+### Page checks for your own app
+
+Sign in and open **Page checks** from the dashboard. Start your app locally with test data and use its exact public page path.
+
+```bash
+node scripts/check-page.mjs 3000 /release-notes > page-check.json
+```
+
+Save the file with the corresponding HTTPS page address. Veydris records the address as the workspace’s website identity and labels the observation as local. Fix the finding, measure the same local path again, and save the new report to compare the title check. One read-only request inspects up to 64 KiB of the response. Review the title and browser behavior separately. Downloaded JSON contains the measured path and bounded observations.
+
+For a local traffic smoke test, use an isolated, read-only fixture with a known response body.
+
+```bash
+node scripts/traffic-smoke-local.mjs 3000 /release-notes --confirm --expect 'Release ready'
+```
+
+The runner allows up to one GET per second, 30 seconds, 30 attempts and one in flight. Each attempt expects HTTP 200 and the exact supplied body or a body digest supplied with `--expect-sha256`. Ctrl+C saves a partial file. Open **Traffic test for this page** in a saved page report to review a matching-path file. The browser keeps the traffic file local. Hosted page collection and hosted traffic execution require an isolated worker and verified destination enforcement.
+
+Page evidence is stored in an additive SQLite/libSQL table. Synchronize the schema with `npm run db:sync` during setup. For rollback, restore the previous application revision and leave the additive table in place to preserve saved reports. Removing a target through inventory also removes its page runs. The title comparison only resolves measured absence followed by measured presence under the same report format, target, environment and path. See the [security boundary](SECURITY.md#owner-collected-page-and-traffic-evidence).
+
 [Run a free release review](https://veydris.onrender.com/review) to compare imported local HTTP timings, record your browser observations and copy a Markdown summary for a pull request. See the [checkout walkthrough](https://veydris.onrender.com/docs/performance-evidence) for an example.
 
 **Check your local app’s public routes.** After `npm ci`, run `node scripts/check-public-routes.mjs 3000` against your own local test build. If its sitemap lists your deployed URLs, add `--canonical-origin https://your-site.example` with the exact HTTPS origin. The command maps those sitemap entries to your local build and sends requests only to `127.0.0.1`. It prints a Markdown report for up to 20 routes using HEAD responses. Review route names before sharing it. Add `--json > local-routes.json` to open the report in the browser under **Docs → Check your local app’s public routes**.

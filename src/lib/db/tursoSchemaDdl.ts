@@ -3,6 +3,7 @@
  * Pure TypeScript constant - zero node:fs / node:path dependencies for safe webpack compilation.
  */
 export const TURSO_TABLE_STATEMENTS: readonly string[] = [
+  "CREATE TABLE IF NOT EXISTS \"PageEvidenceRun\" (\n    \"id\" TEXT NOT NULL PRIMARY KEY,\n    \"workspaceId\" TEXT NOT NULL,\n    \"targetId\" TEXT NOT NULL,\n    \"actorId\" TEXT NOT NULL,\n    \"requestKey\" TEXT NOT NULL,\n    \"fingerprint\" TEXT NOT NULL,\n    \"origin\" TEXT NOT NULL,\n    \"path\" TEXT NOT NULL,\n    \"environment\" TEXT NOT NULL,\n    \"evidence\" TEXT NOT NULL,\n    \"createdAt\" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    CONSTRAINT \"PageEvidenceRun_targetId_fkey\" FOREIGN KEY (\"targetId\") REFERENCES \"Target\" (\"id\") ON DELETE CASCADE ON UPDATE CASCADE\n)",
   "CREATE TABLE IF NOT EXISTS \"Workspace\" (\n    \"id\" TEXT NOT NULL PRIMARY KEY,\n    \"name\" TEXT NOT NULL,\n    \"slug\" TEXT NOT NULL,\n    \"plan\" TEXT NOT NULL DEFAULT 'FREE',\n    \"createdAt\" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    \"updatedAt\" DATETIME NOT NULL\n)",
   "CREATE TABLE IF NOT EXISTS \"User\" (\n    \"id\" TEXT NOT NULL PRIMARY KEY,\n    \"workspaceId\" TEXT NOT NULL DEFAULT 'ws_default',\n    \"email\" TEXT NOT NULL,\n    \"name\" TEXT NOT NULL,\n    \"passwordHash\" TEXT NOT NULL,\n    \"role\" TEXT NOT NULL DEFAULT 'ADMIN',\n    \"totpSecret\" TEXT,\n    \"totpEnabled\" BOOLEAN NOT NULL DEFAULT false,\n    \"disabled\" BOOLEAN NOT NULL DEFAULT false,\n    \"tokenVersion\" INTEGER NOT NULL DEFAULT 1,\n    \"recoveryCodesHash\" TEXT,\n    \"createdAt\" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    \"updatedAt\" DATETIME NOT NULL\n)",
   "CREATE TABLE IF NOT EXISTS \"Target\" (\n    \"id\" TEXT NOT NULL PRIMARY KEY,\n    \"workspaceId\" TEXT NOT NULL DEFAULT 'ws_default',\n    \"name\" TEXT NOT NULL,\n    \"url\" TEXT NOT NULL,\n    \"environment\" TEXT NOT NULL DEFAULT 'production',\n    \"securityScore\" INTEGER NOT NULL DEFAULT 100,\n    \"sslStatus\" TEXT NOT NULL DEFAULT 'Valid',\n    \"lastScannedAt\" DATETIME,\n    \"createdAt\" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    \"updatedAt\" DATETIME NOT NULL\n)",
@@ -114,6 +115,9 @@ export const TURSO_COLUMN_MIGRATIONS: ReadonlyArray<{
 ] as const;
 
 export const TURSO_INDEX_STATEMENTS: readonly string[] = [
+  "CREATE UNIQUE INDEX IF NOT EXISTS \"PageEvidenceRun_workspaceId_actorId_requestKey_key\" ON \"PageEvidenceRun\"(\"workspaceId\", \"actorId\", \"requestKey\")",
+  "CREATE INDEX IF NOT EXISTS \"PageEvidenceRun_workspaceId_createdAt_id_idx\" ON \"PageEvidenceRun\"(\"workspaceId\", \"createdAt\", \"id\")",
+  "CREATE INDEX IF NOT EXISTS \"PageEvidenceRun_targetId_path_environment_createdAt_id_idx\" ON \"PageEvidenceRun\"(\"targetId\", \"path\", \"environment\", \"createdAt\", \"id\")",
   "CREATE INDEX IF NOT EXISTS \"TargetControlChallenge_workspaceId_idx\" ON \"TargetControlChallenge\"(\"workspaceId\")",
   "CREATE INDEX IF NOT EXISTS \"TargetConsentRecord_workspaceId_idx\" ON \"TargetConsentRecord\"(\"workspaceId\")",
   "CREATE UNIQUE INDEX IF NOT EXISTS \"Workspace_slug_key\" ON \"Workspace\"(\"slug\")",

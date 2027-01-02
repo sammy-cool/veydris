@@ -326,3 +326,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS "SonarConfig_workspaceId_key" ON "SonarConfig"
 CREATE INDEX IF NOT EXISTS "TargetControlChallenge_workspaceId_idx" ON "TargetControlChallenge"("workspaceId");
 
 CREATE INDEX IF NOT EXISTS "TargetConsentRecord_workspaceId_idx" ON "TargetConsentRecord"("workspaceId");
+
+CREATE TABLE IF NOT EXISTS "PageEvidenceRun" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT NOT NULL,
+    "targetId" TEXT NOT NULL,
+    "actorId" TEXT NOT NULL,
+    "requestKey" TEXT NOT NULL,
+    "fingerprint" TEXT NOT NULL,
+    "origin" TEXT NOT NULL,
+    "path" TEXT NOT NULL,
+    "environment" TEXT NOT NULL,
+    "evidence" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "PageEvidenceRun_targetId_fkey" FOREIGN KEY ("targetId") REFERENCES "Target" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "PageEvidenceRun_workspaceId_actorId_requestKey_key" ON "PageEvidenceRun"("workspaceId", "actorId", "requestKey");
+
+CREATE INDEX IF NOT EXISTS "PageEvidenceRun_workspaceId_createdAt_id_idx" ON "PageEvidenceRun"("workspaceId", "createdAt", "id");
+
+CREATE INDEX IF NOT EXISTS "PageEvidenceRun_targetId_path_environment_createdAt_id_idx" ON "PageEvidenceRun"("targetId", "path", "environment", "createdAt", "id");

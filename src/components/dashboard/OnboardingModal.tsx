@@ -105,6 +105,8 @@ function OnboardingWorkspace({ user }: Readonly<{ user: CurrentUserSession }>) {
   const dismissKey = `veydris_onboarding_dismissed_${user.workspaceId}_${user.email}`;
   const laterKey = `veydris_onboarding_later_${user.workspaceId}_${user.email}`;
 
+  useEffect(() => { setIsOpen(false); }, [pathname]);
+
   useEffect(() => {
     let controller: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -94,6 +94,43 @@ export async function GET() {
           },
         },
       },
+      "/api/page-checks": {
+        get: {
+          summary: "Read private page check history",
+          description: "Returns up to 25 saved workspace observations. A run ID also returns the selected report and the preceding report for its exact target, environment and path.",
+          parameters: [{ name: "run", in: "query", schema: { type: "string" } }],
+          responses: {
+            "200": { description: "Private workspace history and the selected comparison, if requested" },
+            "400": { description: "Invalid run identifier" },
+            "401": { description: "Authentication required" },
+            "404": { description: "Run unavailable in this workspace" },
+          },
+        },
+        post: {
+          summary: "Save owner-collected page evidence",
+          description: "Requires an operator or administrator browser session. This endpoint records local evidence and performs no outbound requests.",
+          parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", format: "uuid" } }],
+          requestBody: { required: true, content: { "application/json": { schema: {
+            type: "object", required: ["url", "evidence"], additionalProperties: false,
+            properties: {
+              url: { type: "string", format: "uri", description: "Public HTTPS website identity with the exact measured path" },
+              evidence: { type: "object", required: ["format", "path", "observedAt", "revision", "status", "kind", "bytes", "checks"],
+                properties: { format: { const: "veydris-page-1" } },
+                description: "The JSON emitted by scripts/check-page.mjs" },
+            },
+          } } } },
+          responses: {
+            "200": { description: "Existing run ID for a replay of the same import" },
+            "201": { description: "Saved run ID" },
+            "400": { description: "Invalid evidence, idempotency key or URL" },
+            "401": { description: "Authentication required" },
+            "403": { description: "Same-origin operator or administrator session required" },
+            "409": { description: "Import key was already used for different evidence" },
+            "413": { description: "Submission exceeds the request limit" },
+            "429": { description: "Workspace import rate limited" },
+          },
+        },
+      },
       "/api/targets": {
         get: {
           summary: "List workspace targets",

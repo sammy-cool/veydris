@@ -53,10 +53,30 @@ model Target {
   codeAnalyses    CodeAnalysis[]
   controlChallenge TargetControlChallenge?
   consentRecord TargetConsentRecord?
+  pageEvidenceRuns PageEvidenceRun[]
 
   @@unique([workspaceId, url])
   @@index([workspaceId])
   @@index([workspaceId, lastScannedAt])
+}
+
+model PageEvidenceRun {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  targetId       String
+  target         Target   @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  actorId        String
+  requestKey     String
+  fingerprint    String
+  origin         String
+  path           String
+  environment    String
+  evidence       String
+  createdAt      DateTime @default(now())
+
+  @@unique([workspaceId, actorId, requestKey])
+  @@index([workspaceId, createdAt, id])
+  @@index([targetId, path, environment, createdAt, id])
 }
 
 // DNS control observation only; never an execution grant.
