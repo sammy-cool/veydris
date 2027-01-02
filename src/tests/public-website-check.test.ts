@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import { checkPublicWebsite, firstPublicFix, matchesWebsite } from "@/lib/website-check/publicPages";
-import { publicReportMarkdown } from "@/lib/website-check/publicSummary";
+import { checkPublicWebsite, firstPublicFix, type WebsiteCheck } from "@/lib/website-check/publicPages";
+import { comparePublicTitles, publicReportMarkdown } from "@/lib/website-check/publicSummary";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES } from "@/config/discovery";
 
@@ -11,11 +11,16 @@ function sitemap(...urls: string[]) {
   return new Response(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>`);
 }
 
-it("accepts only the current origin without a path, credentials, or query", () => {
-  expect(matchesWebsite(origin + "/", origin)).toBe(true);
-  for (const value of ["not a URL", origin + "/docs", origin + "?key=fixture", "https://name@self-hosted.example.test/"]) {
-    expect(matchesWebsite(value, origin)).toBe(false);
-  }
+it("compares title presence only for paths assessed twice and withholds a mixed-build comparison", () => {
+  const page = (path: string, title: "present" | "missing" | "unknown"): WebsiteCheck["pages"][number] =>
+    ({ path, title, passed: true, source: "sitemap", observation: "HTTP 200 · HTML" });
+  const earlier: WebsiteCheck = { checkedAt: "2026-01-01", omitted: [], stopped: false, build: { state: "unknown" },
+    pages: [page("/docs", "missing"), page("/review", "present"), page("/", "missing"), page("/docs/self-hosting", "present")] };
+  const current: WebsiteCheck = { ...earlier, checkedAt: "2026-01-02",
+    pages: [page("/docs", "present"), page("/review", "missing"), page("/", "unknown")] };
+  expect(comparePublicTitles(earlier, current)).toEqual({ compared: 2, resolved: ["/docs"], regressed: ["/review"] });
+  expect(comparePublicTitles(earlier, { ...current, build: { state: "mixed" } })).toEqual({ compared: 0, resolved: [], regressed: [] });
+  expect(publicReportMarkdown(current, "unavailable", earlier)).not.toContain("Title now present");
 });
 
 it("only fetches allowlisted paths and stops after a throttled response", async () => {

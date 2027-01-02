@@ -7,13 +7,15 @@
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1.0-6BA539.svg)](https://veydris.onrender.com/api/docs)
 
-Start with the first-party website check preview. For your own site, check a page on a local build, import the evidence into your workspace, and repeat the check after a fix to compare results. Run a bounded local traffic smoke test when you need response and timing evidence. Hosted checks against user-supplied sites and hosted traffic execution are paused. The hosted scan API supports sample-only DAST simulations.
+Run a one-click public page check on the Veydris instance you’re visiting. For your own app, run the checks against a local test build.
 
 [Hosted instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [Performance evidence](https://veydris.onrender.com/docs/performance-evidence) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
-## First-party website check preview
+## Check the current Veydris instance
 
-The homepage preview runs in your browser against the Veydris instance you are visiting. It starts from that instance’s sitemap. When the homepage is checked, its HTML links can reveal other known public pages missing from the sitemap. Results include HTTP observations, missing titles, robots indexing exclusions, and absolute canonical links that disagree with the sitemap. It reads up to 64 KiB of HTML per page. [Google Search robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Canonical URL guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
+On the homepage, select **Check website**. The check runs in your browser against the current instance, starting from its sitemap. When the homepage is checked, its HTML links can reveal other known public pages missing from the sitemap. Results include HTTP observations, missing titles, robots indexing exclusions, and absolute canonical links that disagree with the sitemap. The check reads up to 64 KiB of HTML per page. [Google Search robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Canonical URL guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
+
+Keep the homepage open and select **Check again** after a fix. Under **What changed?**, the same tab automatically shows whether an HTML title became present or missing on routes with title observations in both checks.
 
 Choose **Share summary** on the homepage report to copy the checked routes, first fix and evidence limits as Markdown. The summary omits the deployment hostname, raw HTML and declared canonical targets.
 
@@ -44,7 +46,7 @@ Page evidence is stored in an additive SQLite/libSQL table. Synchronize the sche
 
 For timing and browser evidence, open [Release review](https://veydris.onrender.com/review). Select **Verify a change** and run the downloadable `launch-check.mjs` against the same read-only page on both local builds. Open the newer JSON under **Local report** and the baseline under **Earlier report**. Confirm both runs used the same app, machine, test data and cache conditions to see the differences. Record the browser task and its outcome, then copy the Markdown for a pull request. The timing files stay in the browser. [Checkout walkthrough](https://veydris.onrender.com/docs/performance-evidence)
 
-**Check your local app’s public routes.** After `npm ci`, run `node scripts/check-public-routes.mjs 3000` against your own local test build. If its sitemap lists your deployed URLs, add `--canonical-origin https://your-site.example` with the exact HTTPS origin. The command maps those sitemap entries to your local build and sends requests only to `127.0.0.1`. It prints a Markdown report for up to 20 routes using HEAD responses. Review route names before sharing it. Add `--json > local-routes.json` to open the report in the browser under **Docs → Check your local app’s public routes**.
+**Check your local app’s public routes.** Use Node.js 24, clone Veydris, and run `npm ci` in the checkout. Start your own app separately with test data, listening over HTTP on `127.0.0.1`, and make sure `/sitemap.xml` serves a URL list. From the Veydris checkout, run `node scripts/check-public-routes.mjs 3000`, replacing `3000` with your app’s port. If its sitemap lists your deployed URLs, add `--canonical-origin https://your-site.example` with the exact HTTPS origin. The command maps those sitemap entries to your local build and sends requests only to `127.0.0.1`. It prints a Markdown report for up to 20 routes using HEAD responses. Review route names before sharing it. Add `--json > local-routes.json` to open the report in the browser under **Docs → Check your local app’s public routes**.
 
 Only scan systems you own or have explicit permission to test. Findings and compliance mappings are review aids, not guarantees of security or certification. The hosted instance is not a substitute for an isolated test environment.
 

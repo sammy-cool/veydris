@@ -80,11 +80,6 @@ function parseUrl(value: string, base?: string) {
   }
 }
 
-export function matchesWebsite(value: string, origin: string): boolean {
-  const url = parseUrl(value.trim());
-  return Boolean(url && url.href === origin + "/");
-}
-
 function sitemapPaths(xml: string, origin: string) {
   const document = new DOMParser().parseFromString(xml, "application/xml");
   const root = document.documentElement;

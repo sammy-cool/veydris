@@ -1,15 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { PUBLIC_PAGES } from "../src/config/discovery";
 
-test("a visitor discovers public pages and sees real HTTP results without signing in", async ({ page, baseURL }) => {
+test("a visitor discovers public pages and sees real HTTP results without signing in", async ({ page }) => {
   await page.goto("/");
   const check = page.getByRole("region", { name: "Check public pages" });
-  const address = check.getByRole("textbox", { name: "Website URL" });
-  await address.fill("https://example.test/");
-  await check.getByRole("button", { name: "Check website" }).click();
-  await expect(check.getByRole("alert")).toContainText("checks the Veydris site you are on");
-
-  await address.fill(baseURL!);
+  await expect(check.getByRole("textbox")).toHaveCount(0);
   await check.getByRole("button", { name: "Check website" }).click();
   const count = Object.keys(PUBLIC_PAGES).length;
   await expect(check.getByText(`${count} of ${count} checked pages returned HTML successfully.`)).toBeVisible();
@@ -148,6 +143,7 @@ test("explains an empty HTML title without loading resources from the response",
   const docs = new URL("/docs", baseURL!).href;
   const resource = new URL("/title-evidence-fixture.png", baseURL!).href;
   let loads = 0;
+  let fixed = false;
   await page.route(resource, async route => {
     loads++;
     await route.abort();
@@ -158,7 +154,7 @@ test("explains an empty HTML title without loading resources from the response",
   }));
   await page.route(docs, route => route.fulfill({
     contentType: "text/html",
-    body: `<!doctype html><html><head><title> </title></head><body><img src="${resource}" alt=""></body></html>`,
+    body: `<!doctype html><html><head><title>${fixed ? "Documentation" : " "}</title></head><body><img src="${resource}" alt=""></body></html>`,
   }));
   await page.goto("/");
   const check = page.getByRole("region", { name: "Check public pages" });
@@ -167,6 +163,11 @@ test("explains an empty HTML title without loading resources from the response",
   const finding = check.getByRole("region", { name: "Start here" });
   await expect(finding).toContainText("The HTML head has no page title.");
   await expect(finding).toContainText("Add a descriptive title in the page’s HTML head");
+  fixed = true;
+  await check.getByRole("button", { name: "Check again" }).click();
+  await expect(check.getByRole("region", { name: "Title changes since the previous check" })).toContainText("Title now present on /docs.");
+  await check.getByText("Share summary", { exact: true }).click();
+  await expect(check.getByRole("textbox", { name: "Public check Markdown" })).toHaveValue(/Title now present: `/);
   expect(loads).toBe(0);
 });
 

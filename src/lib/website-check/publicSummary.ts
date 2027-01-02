@@ -27,7 +27,25 @@ function pageLine(page: WebsiteCheck["pages"][number]) {
 
 export type PreviousReportReason = "rechecking" | "unavailable";
 
-export function publicReportMarkdown(report: WebsiteCheck, previous?: PreviousReportReason): string {
+export function comparePublicTitles(earlier: WebsiteCheck, current: WebsiteCheck) {
+  const comparison = { compared: 0, resolved: [] as string[], regressed: [] as string[] };
+  if (earlier.build.state === "mixed" || current.build.state === "mixed") return comparison;
+  const baseline = new Map(earlier.pages.map(page => [page.path, page]));
+  for (const page of current.pages) {
+    const before = baseline.get(page.path);
+    if (!before?.passed || !page.passed || !hasMeasuredTitle(before.title) || !hasMeasuredTitle(page.title)) continue;
+    comparison.compared++;
+    if (before.title === page.title) continue;
+    (page.title === "present" ? comparison.resolved : comparison.regressed).push(page.path);
+  }
+  return comparison;
+}
+
+function hasMeasuredTitle(title: keyof typeof publicTitleNotes | undefined) {
+  return title === "present" || title === "missing";
+}
+
+export function publicReportMarkdown(report: WebsiteCheck, previous?: PreviousReportReason, earlier?: WebsiteCheck): string {
   const { checkedAt, build, pages, omitted, stopped } = report;
   const buildNote = build.state === "matched" ? `Reported build: \`${build.revision}\`` : publicBuildNotes[build.state];
   const lines = [
@@ -48,6 +66,13 @@ export function publicReportMarkdown(report: WebsiteCheck, previous?: PreviousRe
   }
   if (omitted.length) lines.push(`Missing from the sitemap: ${omitted.map(path => "\`" + path + "\`").join(", ")}.`, "");
   if (stopped) lines.push("Stopped after rate limiting. Some discovered pages were not checked.", "");
+  if (earlier && !previous) {
+    const comparison = comparePublicTitles(earlier, report);
+    lines.push("### Compared with the previous check", "",
+      `${comparison.compared} pages with title evidence in both checks.`,
+      ...comparison.resolved.map(path => `- Title now present: \`${path}\``),
+      ...comparison.regressed.map(path => `- Title now missing: \`${path}\``), "");
+  }
   lines.push(publicScope, "");
   return lines.join("\n");
 }

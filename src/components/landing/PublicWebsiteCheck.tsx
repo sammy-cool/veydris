@@ -1,18 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PUBLIC_PAGES } from "@/config/discovery";
 import { Button } from "@/components/ui/Button";
 import { copyTextToClipboard } from "@/lib/utils";
-import { checkPublicWebsite, firstPublicFix, matchesWebsite, type WebsiteCheck } from "@/lib/website-check/publicPages";
-import { publicBuildNotes, publicReportMarkdown, publicScope, publicTitleNotes, type PreviousReportReason } from "@/lib/website-check/publicSummary";
+import { checkPublicWebsite, firstPublicFix, type WebsiteCheck } from "@/lib/website-check/publicPages";
+import { comparePublicTitles, publicBuildNotes, publicReportMarkdown, publicScope, publicTitleNotes, type PreviousReportReason } from "@/lib/website-check/publicSummary";
 
-function SharePublicReport({ report, previous }: Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason }>) {
+type ReportProps = Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason; earlier?: WebsiteCheck }>;
+
+function SharePublicReport({ report, previous, earlier }: ReportProps) {
   const [open, setOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<{ markdown: string; message: string }>();
   const copyRequest = useRef(0);
-  const markdown = open ? publicReportMarkdown(report, previous) : "";
+  const markdown = open ? publicReportMarkdown(report, previous, earlier) : "";
   return (
     <details className="space-y-2" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary className="flex min-h-11 cursor-pointer items-center text-brand-300 underline">Share summary</summary>
@@ -34,7 +36,19 @@ function SharePublicReport({ report, previous }: Readonly<{ report: WebsiteCheck
   );
 }
 
-function Results({ report, previous }: Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason }>) {
+function TitleChanges({ earlier, report }: Readonly<{ earlier: WebsiteCheck; report: WebsiteCheck }>) {
+  const { compared, resolved, regressed } = comparePublicTitles(earlier, report);
+  const pageLabel = compared === 1 ? "page" : "pages";
+  return <section aria-label="Title changes since the previous check" className="space-y-1 border-t border-navy-700 pt-3">
+    <h3 className="font-semibold text-white">What changed?</h3>
+    <p>{compared ? `Compared page titles on ${compared} ${pageLabel}.` : "No comparable page title evidence from the two checks."}</p>
+    {compared > 0 && !resolved.length && !regressed.length && <p>No change in title presence on the pages compared.</p>}
+    {resolved.map(path => <p key={path}>Title now present on <code>{path}</code>.</p>)}
+    {regressed.map(path => <p key={path}>Title now missing on <code>{path}</code>.</p>)}
+  </section>;
+}
+
+function Results({ report, previous, earlier }: ReportProps) {
   const firstFix = firstPublicFix(report);
   return (
     <div className="space-y-3 text-sm text-slate-200">
@@ -53,6 +67,7 @@ function Results({ report, previous }: Readonly<{ report: WebsiteCheck; previous
         : <p>{publicBuildNotes[report.build.state]}</p>}
       {report.omitted.length > 0 && <p>Missing from the sitemap: {report.omitted.join(", ")}.</p>}
       {report.stopped && <p>Stopped after rate limiting. Some discovered pages were not checked.</p>}
+      {earlier && !previous && <TitleChanges earlier={earlier} report={report} />}
       {report.pages.length > 0 && (
         <details>
           <summary className="flex min-h-11 cursor-pointer items-center text-brand-300 underline">See checked pages</summary>
@@ -67,16 +82,15 @@ function Results({ report, previous }: Readonly<{ report: WebsiteCheck; previous
           </ul>
         </details>
       )}
-      <SharePublicReport key={report.checkedAt} report={report} previous={previous} />
+      <SharePublicReport key={report.checkedAt} report={report} previous={previous} earlier={earlier} />
       <p className="text-slate-300">{publicScope}</p>
     </div>
   );
 }
 
 export function PublicWebsiteCheck() {
-  const [origin, setOrigin] = useState("");
-  const [value, setValue] = useState<string>();
-  const [report, setReport] = useState<WebsiteCheck>();
+  const [reports, setReports] = useState<{ current: WebsiteCheck; earlier?: WebsiteCheck }>();
+  const report = reports?.current;
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
   const [discovered, setDiscovered] = useState<number>();
@@ -84,32 +98,24 @@ export function PublicWebsiteCheck() {
   const outcome = useRef<HTMLDivElement>(null);
   const action = report ? "Check again" : "Check website";
   const pageLabel = discovered === 1 ? "page" : "pages";
-  useEffect(() => {
-    setOrigin(window.location.origin);
-    return () => active.current?.abort();
-  }, []);
+  useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
     if (report || error) outcome.current?.focus();
   }, [report, error]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!origin || active.current) return;
+  async function submit() {
+    if (active.current) return;
     setError("");
-    if (!matchesWebsite(value ?? origin, origin)) {
-      setError("This preview checks the Veydris site you are on. Use this website’s address.");
-      return;
-    }
 
     const controller = new AbortController();
     active.current = controller;
     setDiscovered(undefined);
     setRunning(true);
     try {
-      const result = await checkPublicWebsite(origin, controller.signal, fetch, count => {
+      const result = await checkPublicWebsite(window.location.origin, controller.signal, fetch, count => {
         if (!controller.signal.aborted) setDiscovered(count);
       });
-      if (!controller.signal.aborted) setReport(result);
+      if (!controller.signal.aborted) setReports(previous => ({ current: result, earlier: previous?.current }));
     } catch (failure) {
       if (!controller.signal.aborted) {
         const message = failure instanceof Error ? failure.message : "The website check could not finish. Try again.";
@@ -127,18 +133,11 @@ export function PublicWebsiteCheck() {
 
   return (
     <section aria-label="Check public pages" className="space-y-3 rounded-xl border border-navy-700 bg-navy-900 p-4">
-      <form className="space-y-2" onSubmit={submit}>
-        <label htmlFor="website-address" className="block text-sm font-semibold text-white">Website URL</label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input id="website-address" type="url" required maxLength={2048} value={value ?? origin}
-            onChange={event => setValue(event.target.value)} disabled={running || !origin} aria-describedby="website-scope"
-            className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-500 bg-navy-950 px-3 text-base text-white" />
-          <Button type="submit" isLoading={running} disabled={!origin} className="shrink-0 bg-brand-800 hover:bg-brand-900">
-            {running ? "Checking pages…" : action}
-          </Button>
-        </div>
-        <p id="website-scope" className="text-sm text-slate-300">Preview for this Veydris site. Checks public pages from its sitemap and looks for linked pages the sitemap missed.</p>
-      </form>
+      <h2 className="font-semibold text-white">Try a check on this site</h2>
+      <p id="website-scope" className="text-sm text-slate-300">Check this Veydris instance’s public pages and see what to fix first.</p>
+      <Button type="button" onClick={submit} aria-describedby="website-scope" isLoading={running} className="bg-brand-800 hover:bg-brand-900">
+        {running ? "Checking pages…" : action}
+      </Button>
       <Link href={PUBLIC_PAGES.docs.path + "#local-route-check"} className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">
         Check your own app locally
       </Link>
@@ -148,7 +147,7 @@ export function PublicWebsiteCheck() {
       <div ref={outcome} tabIndex={-1} hidden={!error && !report}>
         {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
         {report && previous && <p className="mb-2 text-sm font-semibold text-white">Previous result</p>}
-        {report && <Results report={report} previous={previous} />}
+        {report && <Results report={report} previous={previous} earlier={reports.earlier} />}
       </div>
     </section>
   );

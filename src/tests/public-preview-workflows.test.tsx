@@ -18,20 +18,15 @@ function sitemap(paths: string[], revision?: string) {
 
 function start(recheck = false) {
   const button = screen.getByRole("button", { name: recheck ? "Check again" : "Check website" });
-  fireEvent.submit(button.closest("form")!);
+  fireEvent.click(button);
 }
 
-it("rejects a foreign address without requests and focuses the explanation", () => {
+it("offers an explicit preview action without an editable target or automatic requests", () => {
   const fetch = vi.fn<typeof globalThis.fetch>();
   vi.stubGlobal("fetch", fetch);
   render(<PublicWebsiteCheck />);
-  const address = screen.getByRole("textbox", { name: "Website URL" });
-  expect((address as HTMLInputElement).value).toBe(location.origin);
-  fireEvent.change(address, { target: { value: "https://example.test/" } });
-  start();
-  const error = screen.getByRole("alert");
-  expect(error.textContent).toContain("Use this website’s address");
-  expect(document.activeElement).toBe(error.parentElement);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getByRole("button", { name: "Check website" }).getAttribute("aria-describedby")).toBe("website-scope");
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -46,9 +41,9 @@ it("reports first-party discovery, suppresses duplicate submissions, and aborts 
   start();
   expect(screen.getByRole("status", { name: "Website check progress" }).textContent).toBe("Reading the sitemap…");
   await waitFor(() => expect(screen.getByRole("status", { name: "Website check progress" }).textContent).toBe("Checking 1 public page…"));
-  const address = screen.getByRole<HTMLInputElement>("textbox", { name: "Website URL" });
-  expect(address.disabled).toBe(true);
-  fireEvent.submit(address.closest("form")!);
+  const running = screen.getByRole<HTMLButtonElement>("button", { name: "Checking pages…" });
+  expect(running.disabled).toBe(true);
+  fireEvent.click(running);
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/docs"]);
   first.unmount();
   expect(fetch.mock.calls[1][1]?.signal?.aborted).toBe(true);
