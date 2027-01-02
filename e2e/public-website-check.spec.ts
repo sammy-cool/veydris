@@ -240,3 +240,27 @@ test("shows a different canonical URL without visiting it and clears the finding
   await expect(finding).toContainText("Missing from the sitemap.");
   expect(visits).toBe(0);
 });
+
+test("finds a public page through a homepage link when the sitemap omits it", async ({ page, baseURL }) => {
+  const home = new URL("/", baseURL!).href;
+  const review = new URL("/review", baseURL!).href;
+  await page.route("**/sitemap.xml", route => route.fulfill({
+    contentType: "application/xml",
+    body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${home}</loc></url></urlset>`,
+  }));
+  await page.route(home, route => route.request().isNavigationRequest() ? route.continue() : route.fulfill({
+    contentType: "text/html",
+    body: '<title>Home</title><nav><a href="/review">Review</a></nav>',
+  }));
+  await page.route(review, route => route.fulfill({ contentType: "text/html", body: "<title>Review</title>" }));
+  await page.goto("/");
+  const check = page.getByRole("region", { name: "Check public pages" });
+  await check.getByRole("button", { name: "Check website" }).click();
+  await expect(check.getByText("2 of 2 checked pages returned HTML successfully.")).toBeVisible();
+
+  const finding = check.getByRole("region", { name: "Start here" });
+  await expect(finding).toContainText("/review: Missing from the sitemap.");
+  await check.getByText("See checked pages").click();
+  const row = check.getByRole("listitem").filter({ has: page.getByText("/review", { exact: true }) });
+  await expect(row).toContainText("Found on homepage · Missing from sitemap");
+});

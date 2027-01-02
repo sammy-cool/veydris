@@ -45,11 +45,12 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
               {page.passed && page.title && ` · ${titleNotes[page.title]}`}
               {page.passed && page.indexDirective && <> · Robots meta tag: <code>{page.indexDirective}</code></>}
               {page.passed && page.canonicalMismatch && <> · Different HTML canonical: <code>{page.canonicalMismatch}</code></>}
+              {page.source === "homepage" && " · Found on homepage · Missing from sitemap"}
             </li>)}
           </ul>
         </details>
       )}
-      <p className="text-slate-300">Scope: public sitemap, HTTP responses, page titles, robots meta tags and absolute canonical links in the returned HTML head. Search engine indexing, rendering, sign-in, security and traffic capacity are outside this check.</p>
+      <p className="text-slate-300">Scope: the public sitemap, links in the homepage HTML when checked, HTTP responses and metadata in returned HTML. Search engine indexing, rendering, sign-in, security and traffic capacity are outside this check.</p>
     </div>
   );
 }
@@ -114,7 +115,7 @@ export function PublicWebsiteCheck() {
             {running ? "Checking pages…" : action}
           </Button>
         </div>
-        <p id="website-scope" className="text-sm text-slate-300">Preview for this Veydris site. Finds public pages in its sitemap and checks whether they respond.</p>
+        <p id="website-scope" className="text-sm text-slate-300">Preview for this Veydris site. Checks public pages from its sitemap and looks for linked pages the sitemap missed.</p>
       </form>
       <Link href={PUBLIC_PAGES.docs.path + "#local-route-check"} className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">
         Check your own app locally

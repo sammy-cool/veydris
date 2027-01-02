@@ -19,12 +19,13 @@ type PageCheck = { path: string; observation: string } & (
   ({ passed: true; throttled?: never } & Partial<HtmlEvidence>) |
   { passed: false; nextStep: string; throttled?: boolean }
 );
+type DiscoveredPage = PageCheck & { source: "sitemap" | "homepage" };
 
 export function firstPublicFix(report: WebsiteCheck) {
   const failed = report.pages.find(page => page.path === PUBLIC_PAGES.home.path && !page.passed)
     ?? report.pages.find(page => !page.passed);
   if (failed && !failed.passed) return failed;
-  const excluded = report.pages.find(page => page.passed && page.indexDirective);
+  const excluded = report.pages.find(page => page.source === "sitemap" && page.passed && page.indexDirective);
   if (excluded?.passed) return {
     path: excluded.path,
     observation: `The sitemap lists this page, but its robots meta tag says ${excluded.indexDirective}.`,
@@ -42,12 +43,18 @@ export function firstPublicFix(report: WebsiteCheck) {
     observation: "The HTML head has no page title.",
     nextStep: "Add a descriptive title in the page’s HTML head, then check again.",
   };
-  const [path] = report.omitted;
-  return path ? { path, observation: "Missing from the sitemap.", nextStep: "Add this page to the sitemap if it should be indexed, then check again." } : null;
+  const linked = report.pages.find(page => page.source === "homepage" && page.passed && !page.indexDirective);
+  const excludedPaths = new Set(report.pages.filter(page => page.passed && page.indexDirective).map(page => page.path));
+  const path = linked?.path ?? report.omitted.find(path => !excludedPaths.has(path));
+  if (!path) return null;
+  const nextStep = linked
+    ? "Add this page to the sitemap if it should be indexed, then check again."
+    : "Verify that this page is public and intended for search before adding it to the sitemap.";
+  return { path, observation: "Missing from the sitemap.", nextStep };
 }
 
 type ObservedBuild = { state: "matched"; revision: string } | { state: "unknown" | "partial" | "mixed" };
-export type WebsiteCheck = { pages: PageCheck[]; omitted: string[]; stopped: boolean; build: ObservedBuild };
+export type WebsiteCheck = { pages: DiscoveredPage[]; omitted: string[]; stopped: boolean; build: ObservedBuild };
 
 function observedBuild(revisions: Array<string | null>): ObservedBuild {
   const known = new Set(revisions.filter(revision => revision !== null));
@@ -57,9 +64,9 @@ function observedBuild(revisions: Array<string | null>): ObservedBuild {
   return { state: "matched", revision: [...known][0] };
 }
 
-function parseUrl(value: string) {
+function parseUrl(value: string, base?: string) {
   try {
-    return new URL(value);
+    return new URL(value, base);
   } catch {
     return null;
   }
@@ -102,9 +109,9 @@ function requestOptions(signal: AbortSignal): RequestInit {
   };
 }
 
-function observePage(path: string, response: Response): PageCheck {
+function observePage(path: string, response: Response, reference: string): PageCheck {
   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
-    return { path, passed: false, observation: "Redirected.", nextStep: "Open the page to find its final URL. Publish that URL in the sitemap, then check again." };
+    return { path, passed: false, observation: "Redirected.", nextStep: `Open the page to find its final URL. Update the ${reference}, then check again.` };
   }
   if (response.status === 429) {
     return { path, passed: false, throttled: true, observation: "HTTP 429. Rate limited.",
@@ -113,11 +120,11 @@ function observePage(path: string, response: Response): PageCheck {
   if (response.status !== 200) {
     return { path, passed: false, observation: `HTTP ${response.status}.`, nextStep: response.status >= 500
       ? "Check the server logs for this route, then recheck after the error is fixed."
-      : "Open the route in a signed-out browser. Restore public access or remove the sitemap entry if the page should be private." };
+      : `Open the route in a signed-out browser. Restore public access or remove the ${reference} if the page should be private.` };
   }
   if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/html") {
     return { path, passed: false, observation: "HTTP 200 with a non-HTML content type.",
-      nextStep: "Check the response content type. Restore the HTML page or remove this entry if the URL is for data." };
+      nextStep: `Check the response content type. Restore the HTML page or remove the ${reference} if the URL is for data.` };
   }
   return { path, passed: true, observation: "HTTP 200 · HTML" };
 }
@@ -156,7 +163,31 @@ function differentCanonicalTarget(head: DefaultTreeAdapterTypes.Element | undefi
   }
 }
 
-async function observeHtml(response: Response, signal: AbortSignal, sitemapUrls: ReadonlySet<string>): Promise<HtmlEvidence> {
+function homepageAnchor(node: DefaultTreeAdapterTypes.Element, origin: string, base: string) {
+  if (attributeOf(node, "download") !== undefined) return;
+  const target = parseUrl(attributeOf(node, "href") ?? "#", base);
+  if (target?.origin === origin && allowedPaths.has(target.pathname) && target.href === origin + target.pathname) return target.pathname;
+}
+
+function homepageLinks(root: DefaultTreeAdapterTypes.Element | undefined, origin: string): string[] {
+  const pending = [...(root?.childNodes ?? [])].reverse();
+  const anchors: DefaultTreeAdapterTypes.Element[] = [];
+  let href: string | undefined;
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (!("tagName" in node)) continue;
+    for (let index = node.childNodes.length - 1; index >= 0; index--) pending.push(node.childNodes[index]);
+    if (node.tagName === "base" && node.namespaceURI === root?.namespaceURI) href ??= attributeOf(node, "href");
+    if (node.tagName === "a") anchors.push(node);
+  }
+  const base = parseUrl(href ?? "/", origin)?.href ?? origin;
+  const paths = anchors.map(anchor => homepageAnchor(anchor, origin, base)).filter(path => path !== undefined);
+  return [...new Set(paths)];
+}
+
+async function observeHtml(
+  response: Response, signal: AbortSignal, sitemapUrls: ReadonlySet<string> | null, linkOrigin?: string,
+): Promise<{ evidence: HtmlEvidence; links?: string[] }> {
   try {
     const [{ text, complete }, { parse }] = await Promise.all([
       readBoundedTextWithCompletion(response, htmlEvidenceBytes, requestTimeoutMs),
@@ -168,23 +199,29 @@ async function observeHtml(response: Response, signal: AbortSignal, sitemapUrls:
     const title = elementChild(head, "title");
     const hasTitle = title?.childNodes.some(node => "value" in node && node.value.trim());
     const titleAbsence = complete ? "missing" : "unknown";
-    return {
+    const evidence = {
       title: hasTitle ? "present" : titleAbsence,
       indexDirective: indexExclusion(head),
-      canonicalMismatch: differentCanonicalTarget(head, sitemapUrls),
-    };
+      canonicalMismatch: sitemapUrls ? differentCanonicalTarget(head, sitemapUrls) : undefined,
+    } satisfies HtmlEvidence;
+    return { evidence, links: linkOrigin ? homepageLinks(root, linkOrigin) : undefined };
   } catch {
     signal.throwIfAborted();
-    return { title: "unknown" };
+    return { evidence: { title: "unknown" } };
   }
 }
 
-async function checkPage(path: string, sitemapUrls: ReadonlySet<string>, signal: AbortSignal, request: typeof fetch): Promise<{ page: PageCheck; revision: string | null }> {
+async function checkPage(
+  path: string, sitemapUrls: ReadonlySet<string> | null, signal: AbortSignal, request: typeof fetch, origin: string,
+): Promise<{ page: PageCheck; revision: string | null; links?: string[] }> {
   try {
     const response = await request(path, requestOptions(signal));
-    const page = observePage(path, response);
+    const page = observePage(path, response, sitemapUrls ? "sitemap entry" : "homepage link");
     const revision = normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER));
-    if (page.passed) return { page: { ...page, ...await observeHtml(response, signal, sitemapUrls) }, revision };
+    if (page.passed) {
+      const { evidence, links } = await observeHtml(response, signal, sitemapUrls, path === PUBLIC_PAGES.home.path ? origin : undefined);
+      return { page: { ...page, ...evidence }, revision, links };
+    }
     void response.body?.cancel().catch(() => {});
     return { page, revision };
   } catch {
@@ -209,18 +246,24 @@ export async function checkPublicWebsite(
   signal.throwIfAborted();
   onDiscovery?.(paths.size);
   const revisions = [normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER))];
-  const pages: PageCheck[] = [];
-  for (const [path, sitemapUrls] of paths) {
+  const pages: DiscoveredPage[] = [];
+  const pending = new Map<string, ReadonlySet<string> | null>(paths);
+  for (const [path, sitemapUrls] of pending) {
     signal.throwIfAborted();
-    const { page, revision } = await checkPage(path, sitemapUrls, signal, request);
+    const { page, revision, links } = await checkPage(path, sitemapUrls, signal, request, origin);
     revisions.push(revision);
-    pages.push(page);
+    pages.push({ ...page, source: sitemapUrls ? "sitemap" : "homepage" });
     if (page.throttled) break;
+    const previousSize = pending.size;
+    for (const link of links ?? []) {
+      if (!pending.has(link)) pending.set(link, null);
+    }
+    if (pending.size > previousSize) onDiscovery?.(pending.size);
   }
   return {
     pages,
     omitted: pagePaths.filter(path => !paths.has(path)),
-    stopped: pages.length < paths.size,
+    stopped: pages.length < pending.size,
     build: observedBuild(revisions),
   };
 }

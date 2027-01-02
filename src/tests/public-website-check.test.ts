@@ -69,7 +69,7 @@ it.each([
     .mockResolvedValueOnce(sitemap(origin + "/docs"))
     .mockResolvedValueOnce(new Response(body, { headers: { "content-type": "text/html" } }));
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
-  expect(report.pages).toEqual([{ path: "/docs", passed: true, observation: "HTTP 200 · HTML", title }]);
+  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title }]);
   expect(firstPublicFix(report)?.observation).toBe(title === "missing"
     ? "The HTML head has no page title." : "Missing from the sitemap.");
 });
@@ -80,7 +80,7 @@ it("keeps the HTTP observation when the HTML stream is interrupted", async () =>
     .mockResolvedValueOnce(sitemap(origin + "/docs"))
     .mockResolvedValueOnce(new Response(body, { headers: { "content-type": "text/html" } }));
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
-  expect(report.pages).toEqual([{ path: "/docs", passed: true, observation: "HTTP 200 · HTML", title: "unknown" }]);
+  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title: "unknown" }]);
 });
 
 it.each([
@@ -95,7 +95,7 @@ it.each([
     .mockResolvedValueOnce(sitemap(origin + "/docs"))
     .mockResolvedValueOnce(new Response(`<head>${tag}</head>`, { headers: { "content-type": "text/html" } }));
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
-  expect(report.pages).toEqual([{ path: "/docs", passed: true, observation: "HTTP 200 · HTML", title: "missing", indexDirective }]);
+  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title: "missing", indexDirective }]);
   expect(firstPublicFix(report)?.observation).toBe(indexDirective
     ? `The sitemap lists this page, but its robots meta tag says ${indexDirective}.`
     : "The HTML head has no page title.");
@@ -131,6 +131,52 @@ it.each([
   expect(fix?.observation).toBe(canonicalMismatch
     ? `The HTML canonical points to ${canonicalMismatch} instead of this sitemap URL.`
     : "Missing from the sitemap.");
+});
+
+const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+
+it("adds only eligible homepage links missing from the sitemap without following links recursively", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/", origin + "/docs"))
+    .mockResolvedValueOnce(html(`<title>Home</title><nav>
+      <a href="/docs">Docs</a><a href="/review">Review</a><a href="${origin}/review">Same review</a>
+      <a href="/login">Login</a><a href="//other.example.test/docs/security-scanning">External</a>
+      <a href="/docs/self-hosting" download>Download</a><a href="/docs/security-scanning?key=fixture">Query</a>
+      <template><a href="/docs/performance-evidence">Hidden</a></template></nav>`))
+    .mockResolvedValueOnce(html("<title>Docs</title><a href='/docs/self-hosting'>Self-hosting</a>"))
+    .mockResolvedValueOnce(html("<title>Review</title><link rel='canonical' href='https://elsewhere.example/review'>"));
+  const discovery = vi.fn();
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request, discovery);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/", "/docs", "/review"]);
+  expect(discovery.mock.calls).toEqual([[2], [3]]);
+  const review = report.pages.at(-1);
+  expect(review).toMatchObject({ path: "/review", source: "homepage", passed: true });
+  expect(review).not.toHaveProperty("canonicalMismatch", expect.any(String));
+  expect(report.omitted).toContain("/review");
+  expect(firstPublicFix(report)).toMatchObject({ path: "/review", observation: "Missing from the sitemap." });
+});
+
+it("resolves relative links against the HTML base and stops when a homepage route is throttled", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/"))
+    .mockResolvedValueOnce(html("<title>Home</title><body><base href='https://elsewhere.example/'>"
+      + `<a href="/docs">External via base</a><a href="${origin}/review">Review</a><a href="${origin}/docs/self-hosting">Hosting</a>`))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/", "/review"]);
+  expect(report).toMatchObject({ stopped: true, pages: [{ path: "/" }, { path: "/review", source: "homepage", throttled: true }] });
+});
+
+it("reports a linked noindex page without proposing that it be added to the sitemap", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/"))
+    .mockResolvedValueOnce(html("<title>Home</title><a href='/docs'>Docs</a>"))
+    .mockResolvedValueOnce(html("<title>Docs</title><meta name='robots' content='noindex'>"));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(report.pages[1]).toMatchObject({ path: "/docs", source: "homepage", indexDirective: "noindex" });
+  expect(firstPublicFix(report)).toMatchObject({
+    path: "/docs/self-hosting", nextStep: expect.stringContaining("Verify that this page is public"),
+  });
 });
 
 const revisionA = "a".repeat(40);
