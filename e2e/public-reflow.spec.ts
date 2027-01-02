@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { SITE_CHECK_PATH } from "../src/config/site-check.mjs";
 
 const widths = [320, 360, 375, 390, 412, 430, 480, 768, 820, 1024, 1280, 1366, 1440, 1536, 1920, 2560];
 const routes = [
   "/", "/review", "/docs", "/docs/self-hosting", "/docs/performance-evidence",
-  "/docs/security-scanning", "/login", "/register", "/reset-password", SITE_CHECK_PATH,
+  "/docs/security-scanning", "/login", "/register", "/reset-password",
 ];
 
 for (const route of routes) {

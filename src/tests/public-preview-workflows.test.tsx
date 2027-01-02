@@ -40,7 +40,7 @@ it("reports first-party discovery, suppresses duplicate submissions, and aborts 
   const first = render(<PublicWebsiteCheck />);
   start();
   expect(screen.getByRole("status", { name: "Website check progress" }).textContent).toBe("Reading the sitemap…");
-  await waitFor(() => expect(screen.getByRole("status", { name: "Website check progress" }).textContent).toBe("Checking 1 public page…"));
+  await waitFor(() => expect(screen.getByRole("status", { name: "Website check progress" }).textContent).toBe("Checked 0 of 1 public page…"));
   const running = screen.getByRole<HTMLButtonElement>("button", { name: "Checking pages…" });
   expect(running.disabled).toBe(true);
   fireEvent.click(running);
@@ -48,6 +48,25 @@ it("reports first-party discovery, suppresses duplicate submissions, and aborts 
   first.unmount();
   expect(fetch.mock.calls[1][1]?.signal?.aborted).toBe(true);
   await act(async () => html.resolve(new Response(null, { status: 200 })));
+});
+
+it("cancels the active request and allows a fresh check", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const revision = "a".repeat(40);
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(sitemap(["/docs"], revision))
+    .mockResolvedValueOnce(new Response("<title>Docs</title>", { headers: { "Content-Type": "text/html" } }));
+  vi.stubGlobal("fetch", fetch);
+  render(<PublicWebsiteCheck />);
+  start();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel check" }));
+  expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  await act(async () => pending.reject(new DOMException("Cancelled", "AbortError")));
+  expect(screen.getByRole("status", { name: "Website check progress" }).textContent).toBe("Check cancelled.");
+  expect(screen.queryByRole("alert")).toBeNull();
+  start();
+  await screen.findByRole("heading", { name: "Public page results" });
 });
 
 it("shows actionable canonical evidence without sharing private query values and keeps the latest clipboard status", async () => {
@@ -109,7 +128,7 @@ it("discloses a partial check after a rate limit without fetching the remaining 
   vi.stubGlobal("fetch", fetch);
   render(<PublicWebsiteCheck />);
   start();
-  await waitFor(() => expect(screen.getByRole("status", { name: "Website check progress" }).textContent).toBe("Checking 2 public pages…"));
+  await waitFor(() => expect(screen.getByRole("status", { name: "Website check progress" }).textContent).toBe("Checked 0 of 2 public pages…"));
   await act(async () => request.resolve(new Response(null, { status: 429 })));
   expect((await screen.findByRole("region", { name: "Start here" })).textContent).toContain("HTTP 429");
   expect(screen.getByText("Stopped after rate limiting. Some discovered pages were not checked.")).toBeTruthy();

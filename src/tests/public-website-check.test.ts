@@ -133,7 +133,7 @@ it.each([
     .mockResolvedValueOnce(new Response(body, { headers: { "content-type": "text/html" } }));
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
   expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title,
-    ...(body.length < 65_536 && { completeHtml: true }) }]);
+    ...(body.length < 65_536 && { completeHtml: true, missingLanguage: true }) }]);
   expect(firstPublicFix(report)?.observation).toBe(title === "missing"
     ? "The HTML head has no page title." : "Missing from the sitemap.");
 });
@@ -159,7 +159,7 @@ it.each([
     .mockResolvedValueOnce(sitemap(origin + "/docs"))
     .mockResolvedValueOnce(new Response(`<head>${tag}</head>`, { headers: { "content-type": "text/html" } }));
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
-  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title: "missing", indexDirective, completeHtml: true }]);
+  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title: "missing", indexDirective, completeHtml: true, missingLanguage: true }]);
   expect(firstPublicFix(report)?.observation).toBe(indexDirective
     ? `The sitemap lists this page, but its robots meta tag says ${indexDirective}.`
     : "The HTML head has no page title.");

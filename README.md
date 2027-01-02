@@ -13,7 +13,7 @@ Run a one-click public page check on the Veydris instance you’re visiting, che
 
 ## Check the current Veydris instance
 
-To check your own deployed site, open **Check your own deployed site** from the homepage. Allow your Veydris origin to read the public sitemap and HTML responses as described on the check page. The browser examines up to six sitemap routes without credentials, redirects or a request through the Veydris server.
+To check your own deployed site, sign in and open **Page checks → Check a deployed website**, or follow the link from the homepage. Allow your Veydris origin to read the public sitemap and HTML responses as described on the check page. The browser examines up to six sitemap routes on another site without credentials or redirects. The report shows response and HTML findings with suggested fixes. Run it again in the same tab after deploying a fix to compare available evidence.
 
 On the homepage, select **Check website**. The check runs in your browser against the current instance, starting from its sitemap. When the homepage is checked, its HTML links can reveal other known public pages missing from the sitemap. Results include HTTP observations, missing titles, robots indexing exclusions, and absolute canonical links that disagree with the sitemap. The check reads up to 64 KiB of HTML per page. [Google Search robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Canonical URL guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
 

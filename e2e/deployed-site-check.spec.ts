@@ -1,8 +1,32 @@
-import { expect, test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
 import { SITE_CHECK_OPT_IN, SITE_CHECK_PATH } from "../src/config/site-check.mjs";
 
+async function register(page: Page) {
+  const email = `website-check-${randomUUID()}@veydris.test`;
+  const password = "WebsiteCheckE2E!2026";
+  const response = await page.request.post("/api/auth/session", {
+    data: { action: "register", name: "Website reviewer", email, password },
+  });
+  expect(response.ok()).toBe(true);
+  return { email, password };
+}
+
 test("checks the current instance from the URL form without cross-origin setup", async ({ page, baseURL }) => {
+  const anonymous = await page.request.get(SITE_CHECK_PATH, { maxRedirects: 0 });
+  expect(anonymous.status()).toBe(307);
+  expect(anonymous.headers()["cache-control"]).toContain("no-store");
+  const { email, password } = await register(page);
+  const cookies = await page.context().cookies();
+  expect((await page.request.delete("/api/auth/session")).ok()).toBe(true);
+  await page.context().addCookies(cookies);
   await page.goto(SITE_CHECK_PATH);
+  await expect(page).toHaveURL(/\/login\?from=/);
+  expect(new URL(page.url()).searchParams.get("from")).toBe(SITE_CHECK_PATH);
+  await page.locator("#login-email").fill(email);
+  await page.locator("#login-password").fill(password);
+  await page.getByRole("button", { name: "Sign In to Dashboard", exact: true }).click();
+  await expect(page).toHaveURL(new URL(SITE_CHECK_PATH, baseURL!).href);
   await page.getByRole("textbox", { name: "Website URL" }).fill(new URL(baseURL!).origin);
   const check = page.getByRole("region", { name: "Check public pages" });
   await check.getByRole("button", { name: "Check website" }).click();
@@ -31,14 +55,17 @@ test("checks an opted-in deployed site, discovers its routes, and verifies a tit
         contentType: "application/xml", body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locations}</urlset>` });
     }
     expect(path).toBe("/news");
-    return route.fulfill({ headers, contentType: "text/html", body: fixed ? "<title>News</title>" : "<h1>News</h1>" });
+    return route.fulfill({ headers, contentType: "text/html", body: fixed ? '<html lang="en"><title>News</title></html>' : "<h1>News</h1>" });
   });
 
+  await register(page);
   const homepage = await page.goto("/");
   expect(await homepage?.headerValue("content-security-policy")).not.toMatch(/connect-src[^;]*https:/);
   const pageResponse = page.waitForResponse(response => new URL(response.url()).pathname === SITE_CHECK_PATH && response.request().isNavigationRequest());
   await page.getByRole("link", { name: "Check your own deployed site" }).click();
-  expect(await (await pageResponse).headerValue("content-security-policy")).toContain("connect-src 'self' https:");
+  const checkedPage = await pageResponse;
+  expect(await checkedPage.headerValue("content-security-policy")).toContain("connect-src 'self' https:");
+  expect(await checkedPage.headerValue("referrer-policy")).toBe("no-referrer");
   await expect(page).toHaveURL(new URL(SITE_CHECK_PATH, baseURL!).href);
   const address = page.getByRole("textbox", { name: "Website URL" });
   // A browser-restored field can have a value before React receives a change event.
@@ -51,10 +78,19 @@ test("checks an opted-in deployed site, discovers its routes, and verifies a tit
   optedIn = true;
   await check.getByRole("button", { name: "Check website" }).click();
   await expect(check.getByRole("region", { name: "Start here" })).toContainText("The HTML head has no page title.");
+  await expect(check.getByRole("region", { name: "What this check found" })).toContainText("Missing page titles · 1");
+  await expect(check.getByText("Missing document language on /news.", { exact: false })).toBeVisible();
   fixed = true;
   await check.getByRole("button", { name: "Check again" }).click();
   await expect(check.getByRole("region", { name: "Changes since the previous check" })).toContainText("Title now present on /news.");
+  await expect(check.getByText("Missing document language on /news.", { exact: false })).toHaveCount(0);
   expect(requests).toEqual(["/sitemap.xml", "/sitemap.xml", "/news", "/sitemap.xml", "/news"]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+
+  const beforeLogout = requests.length;
+  expect((await page.request.delete("/api/auth/session")).ok()).toBe(true);
+  await check.getByRole("button", { name: "Check again" }).click();
+  await expect(page).toHaveURL(/\/login\?from=/);
+  expect(requests).toHaveLength(beforeLogout);
 });

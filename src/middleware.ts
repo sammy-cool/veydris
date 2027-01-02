@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifySignedSessionToken } from "@/lib/auth/sessionToken";
+import { SITE_CHECK_PATH } from "@/config/site-check.mjs";
 import { AUTH_CONSTANTS, PERIMETER_CONSTANTS } from "@/constants";
 
 function isPublicApiRoute(pathname: string): boolean {
@@ -44,7 +45,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // Protect all /dashboard routes
-  if (pathname.startsWith("/dashboard") && !isAuthenticated) {
+  if ((pathname.startsWith("/dashboard") || pathname === SITE_CHECK_PATH) && !isAuthenticated) {
     return buildLoginRedirect(request, pathname, Boolean(sessionCookie));
   }
 
@@ -59,7 +60,7 @@ export async function middleware(request: NextRequest) {
   const requestId = request.headers.get("x-request-id") || crypto.randomUUID();
   response.headers.set("X-Request-Id", requestId);
   for (const [header, value] of Object.entries(PERIMETER_CONSTANTS.BASELINE_SECURITY_HEADERS)) {
-    response.headers.set(header, value);
+    if (pathname !== SITE_CHECK_PATH || header !== "Referrer-Policy") response.headers.set(header, value);
   }
 
   return response;
@@ -68,6 +69,7 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/dashboard/:path*",
+    "/check-your-site",
     "/login",
     "/register",
     "/api/:path*",

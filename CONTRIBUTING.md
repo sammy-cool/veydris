@@ -66,3 +66,7 @@ For WebKit, use `npx playwright install --with-deps webkit` on a supported Linux
 - Check keyboard navigation, focus, responsive layouts and empty/error states for UI changes. WCAG 2.2 AA is a target, not a certification.
 - Use conventional commit prefixes such as `fix:`, `feat:`, `docs:` and `test:`.
 - Never include credentials, customer data or sensitive scan output in issues or pull requests.
+
+### Loading states
+
+Use the nearest App Router loading boundary for a route transition. Use the shared button loading state for an in-flight action and keep existing results visible during a refresh. Show an indeterminate status while discovering work and a progress bar only when the application can count completed work. For cancellable operations, abort the request and give cancellation its own message. Skeletons should match the incoming layout and respect reduced motion.

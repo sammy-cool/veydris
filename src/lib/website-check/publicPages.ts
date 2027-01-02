@@ -22,6 +22,7 @@ type HtmlEvidence = {
   canonicalMismatch?: string;
   canonicalMatchesSitemap?: true;
   completeHtml?: true;
+  missingLanguage?: true;
 };
 type PageCheck = { path: string; observation: string } & (
   ({ passed: true; throttled?: never } & Partial<HtmlEvidence>) |
@@ -241,6 +242,7 @@ async function observeHtml(
       canonicalMismatch: canonical.canonicalMismatch,
       ...(canonical.canonicalMatchesSitemap && { canonicalMatchesSitemap: true }),
       ...(complete && { completeHtml: true }),
+      ...(complete && root && !attributeOf(root, "lang")?.trim() && { missingLanguage: true }),
     } satisfies HtmlEvidence;
     return { evidence, links: linkOrigin ? homepageLinks(root, linkOrigin) : undefined };
   } catch {
@@ -296,6 +298,7 @@ export async function checkPublicWebsite(
   request = fetch,
   onDiscovery?: (count: number) => void,
   external = false,
+  onPageChecked?: (completed: number) => void,
 ): Promise<WebsiteCheck> {
   const { paths, revision: sitemapRevision } = await readSitemap(origin, signal, request, external);
   const selected = external ? [...paths].slice(0, SITE_CHECK_PAGE_LIMIT) : paths;
@@ -308,6 +311,7 @@ export async function checkPublicWebsite(
     const { page, revision, links } = await checkPage(path, sitemapUrls, signal, request, origin, external);
     revisions.push(revision);
     pages.push({ ...page, source: sitemapUrls ? "sitemap" : "homepage" });
+    onPageChecked?.(pages.length);
     if (page.throttled) break;
     const previousSize = pending.size;
     for (const link of links ?? []) {

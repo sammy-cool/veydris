@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_CHECK_PATH } from "@/config/site-check.mjs";
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Shield, Lock, Mail, User, AlertCircle, Sparkles, Building2 } from "lucide-react";
@@ -9,12 +10,13 @@ export default function RegisterPage() {
   const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
-  const [reviewReturn, setReviewReturn] = useState(false);
+  const [returnPath, setReturnPath] = useState<string>();
   useEffect(() => {
-    setReviewReturn(new URLSearchParams(window.location.search).get("from") === "/dashboard/review");
+    const requested = new URLSearchParams(window.location.search).get("from");
+    if (requested === "/dashboard/review" || requested === SITE_CHECK_PATH) setReturnPath(requested);
   }, []);
-  const alternate = reviewReturn ? "/login?from=/dashboard/review" : "/login";
-  const destination = reviewReturn ? "/dashboard/review" : "/dashboard";
+  const alternate = returnPath ? `/login?from=${returnPath}` : "/login";
+  const destination = returnPath ?? "/dashboard";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isFirstRun, setIsFirstRun] = useState(false);

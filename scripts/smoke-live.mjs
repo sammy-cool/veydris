@@ -38,12 +38,13 @@ export async function smokeLive(base, request = fetch, { expectedRevision } = {}
       const html = await r.text();
       return html.includes(heading) && (path !== "/" || html.includes(`href="${SITE_CHECK_PATH}"`));
     }]),
-    [SITE_CHECK_PATH, 200, async (r) => {
-      if (!r.headers.get("content-type")?.includes("text/html")) return false;
-      const policy = r.headers.get("content-security-policy") ?? "";
-      if (!/(?:^|;)\s*connect-src\s+[^;]*\bhttps:(?:\s|;|$)/.test(policy) ||
-          r.headers.get("referrer-policy") !== "no-referrer") return false;
-      return (await r.text()).includes("Check your deployed site");
+    [SITE_CHECK_PATH, 307, async (r) => {
+      const location = r.headers.get("location");
+      if (!location) return false;
+      const destination = new URL(location, origin);
+      return destination.origin === origin.origin && destination.pathname === "/login" &&
+        destination.searchParams.get("from") === SITE_CHECK_PATH &&
+        r.headers.get("cache-control")?.includes("no-store") === true;
     }],
     [healthPath, 200, async (r) => {
       const data = await r.json();
@@ -72,7 +73,7 @@ export async function smokeLive(base, request = fetch, { expectedRevision } = {}
   ];
   const results = [];
   for (const [path, status, validate] of checks) {
-    const verifyRevision = path !== "/dashboard" && expected !== null;
+    const verifyRevision = path !== "/dashboard" && path !== SITE_CHECK_PATH && expected !== null;
     const revisionEvidence = observedRevision => verifyRevision ? { expectedRevision: expected, observedRevision } : {};
     try {
       const response = await request(new URL(path, origin), {

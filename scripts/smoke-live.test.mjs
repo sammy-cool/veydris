@@ -10,10 +10,9 @@ const html = (title) => new Response(`<html><body><h1>${title}</h1></body></html
 function healthyResponse(url) {
   switch (url.pathname) {
     case "/": return html(`Veydris <a href="${SITE_CHECK_PATH}">Check your own deployed site</a>`);
-    case SITE_CHECK_PATH: return new Response("<h1>Check your deployed site</h1>", { headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "default-src 'self'; connect-src 'self' https:; upgrade-insecure-requests",
-      "Referrer-Policy": "no-referrer",
+    case SITE_CHECK_PATH: return new Response(null, { status: 307, headers: {
+      location: `/login?from=${encodeURIComponent(SITE_CHECK_PATH)}`,
+      "Cache-Control": "no-store, private",
     } });
     case "/review": return html("What do you need to check?");
     case "/docs": return html("Veydris documentation");
@@ -39,7 +38,7 @@ test("all deployment smoke contracts pass", async () => {
   assert.ok(results.every((result) => result.passed));
 });
 
-test("reports a missing homepage entry or browser policy for the deployed-site workflow", async () => {
+test("reports a missing homepage entry or sign-in gate for the deployed-site workflow", async () => {
   const results = await smokeLive(origin, async url => {
     if (url.pathname === "/") return html("Veydris");
     if (url.pathname === SITE_CHECK_PATH) return html("Check your deployed site");

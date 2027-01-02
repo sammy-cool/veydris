@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_CHECK_PATH } from "@/config/site-check.mjs";
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Shield, Lock, Mail, KeyRound, AlertCircle, Sparkles } from "lucide-react";
@@ -35,11 +36,12 @@ function persistSignedInUser(user: Record<string, unknown>, effectiveEmail: stri
 }
 
 export default function LoginPage() {
-  const [reviewReturn, setReviewReturn] = useState(false);
+  const [returnPath, setReturnPath] = useState<string>();
   useEffect(() => {
-    setReviewReturn(new URLSearchParams(window.location.search).get("from") === "/dashboard/review");
+    const requested = new URLSearchParams(window.location.search).get("from");
+    if (requested === "/dashboard/review" || requested === SITE_CHECK_PATH) setReturnPath(requested);
   }, []);
-  const alternate = reviewReturn ? "/register?from=/dashboard/review" : "/register";
+  const alternate = returnPath ? `/register?from=${returnPath}` : "/register";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
