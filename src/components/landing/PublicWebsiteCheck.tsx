@@ -11,6 +11,7 @@ import { publicBuildNotes, publicReportMarkdown, publicScope, publicTitleNotes, 
 function SharePublicReport({ report, previous }: Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason }>) {
   const [open, setOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<{ markdown: string; message: string }>();
+  const copyRequest = useRef(0);
   const markdown = open ? publicReportMarkdown(report, previous) : "";
   return (
     <details className="space-y-2" onToggle={event => setOpen(event.currentTarget.open)}>
@@ -21,8 +22,11 @@ function SharePublicReport({ report, previous }: Readonly<{ report: WebsiteCheck
             className="mt-1 block w-full rounded-lg border border-slate-500 bg-navy-950 p-2 font-mono text-sm text-slate-100" />
         </label>
         <Button type="button" variant="outline" onClick={async () => {
+          const request = ++copyRequest.current;
           const copied = await copyTextToClipboard(markdown);
-          setCopyStatus({ markdown, message: copied ? "Summary copied." : "Clipboard unavailable. Select and copy the Markdown above." });
+          if (request === copyRequest.current) {
+            setCopyStatus({ markdown, message: copied ? "Summary copied." : "Clipboard unavailable. Select and copy the Markdown above." });
+          }
         }}>Copy Markdown</Button>
         <p role="status" aria-label="Clipboard status">{copyStatus?.markdown === markdown ? copyStatus.message : ""}</p>
       </>}

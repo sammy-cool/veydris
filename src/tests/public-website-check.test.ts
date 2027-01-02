@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { checkPublicWebsite, firstPublicFix, matchesWebsite } from "@/lib/website-check/publicPages";
 import { publicReportMarkdown } from "@/lib/website-check/publicSummary";
 import { BRAND } from "@/config/brand";
+import { PUBLIC_PAGES } from "@/config/discovery";
 
 const origin = "https://self-hosted.example.test";
 function sitemap(...urls: string[]) {
@@ -112,10 +113,13 @@ it.each([new Response("<html></html>"), new Response("<urlset>", { status: 503 }
 );
 
 const publishedDocs = new URL("/docs", BRAND.productionUrl).href;
+const longCanonical = "https://other.example/" + "a".repeat(160);
 it.each([
   ["a canonical matching the published sitemap", `<link rel="canonical" href="${publishedDocs}">`, undefined],
   ["a different path", '<link rel="CANONICAL" href="https://other.example/docs-v2">', "https://other.example/docs-v2"],
   ["query and fragment", `<link rel="canonical" href="${publishedDocs}?key=private#note">`, publishedDocs + " (query or fragment omitted)"],
+  ["a long canonical target", `<link rel="canonical" href="${longCanonical}">`, longCanonical.slice(0, 160) + "…"],
+  ["a missing canonical href", '<link rel="canonical">', undefined],
   ["relative canonical", '<link rel="canonical" href="/docs-v2">', undefined],
   ["link inside a template", '<template><link rel="canonical" href="https://other.example/docs"></template>', undefined],
   ["alternate annotation", '<link rel="canonical" media="screen" href="https://other.example/docs">', undefined],
@@ -142,6 +146,52 @@ it.each([
 });
 
 const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+
+it.each([
+  {
+    kind: "a redirect",
+    response: () => Response.redirect(origin + "/docs", 302),
+    observation: "Redirected.",
+    nextStep: "Update the homepage link",
+  },
+  {
+    kind: "an HTTP 200 without a content type",
+    response: () => new Response(null, { status: 200 }),
+    observation: "HTTP 200 with a non-HTML content type.",
+    nextStep: "Restore the HTML page or remove the homepage link",
+  },
+])("reports $kind on a homepage link and checks the next discovered page", async ({ response, observation, nextStep }) => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/"))
+    .mockResolvedValueOnce(html('<title>Home</title><a href="/review">Review</a><a href="/docs">Docs</a>'))
+    .mockResolvedValueOnce(response())
+    .mockResolvedValueOnce(html("<title>Docs</title>"));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/", "/review", "/docs"]);
+  expect(report).toMatchObject({ stopped: false, pages: [
+    { path: "/", passed: true },
+    { path: "/review", source: "homepage", passed: false, observation },
+    { path: "/docs", source: "homepage", passed: true },
+  ] });
+  expect(firstPublicFix(report)).toMatchObject({ path: "/review", observation, nextStep: expect.stringContaining(nextStep) });
+  const markdown = publicReportMarkdown(report);
+  expect(markdown).toContain("HTML responses: 2/3.");
+  expect(markdown).toContain(`- \`/review\` (Homepage link): ${observation}\n`);
+});
+
+it("records a failed page request separately from HTTP responses and keeps checking", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/docs", origin + "/review"))
+    .mockRejectedValueOnce(new TypeError("Fixture connection failed"))
+    .mockResolvedValueOnce(html("<title>Review</title>"));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/docs", "/review"]);
+  expect(report).toMatchObject({ stopped: false, pages: [
+    { path: "/docs", source: "sitemap", passed: false, observation: "No response within the check." },
+    { path: "/review", passed: true, title: "present" },
+  ] });
+  expect(firstPublicFix(report)).toMatchObject({ path: "/docs", nextStep: expect.stringContaining("hosting logs") });
+});
 
 it("adds only eligible homepage links missing from the sitemap without following links recursively", async () => {
   const request = vi.fn<typeof fetch>()
@@ -180,6 +230,16 @@ it("resolves relative links against the HTML base and stops when a homepage rout
   expect(markdown).toContain("Stopped after rate limiting. Some discovered pages were not checked.");
 });
 
+it("falls back to the current origin for a malformed base and ignores anchors without href", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(sitemap(origin + "/"))
+    .mockResolvedValueOnce(html('<base href="https://["><title>Home</title><a>Placeholder</a><a href="docs">Docs</a>'))
+    .mockResolvedValueOnce(html("<title>Docs</title>"));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/", "/docs"]);
+  expect(report.pages[1]).toMatchObject({ path: "/docs", source: "homepage", passed: true });
+});
+
 it("reports a linked noindex page without proposing that it be added to the sitemap", async () => {
   const request = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(sitemap(origin + "/"))
@@ -190,10 +250,51 @@ it("reports a linked noindex page without proposing that it be added to the site
   expect(firstPublicFix(report)).toMatchObject({
     path: "/docs/self-hosting", nextStep: expect.stringContaining("Verify that this page is public"),
   });
+  expect(publicReportMarkdown(report)).toContain("- `/docs` (Homepage link): HTTP 200 · HTML · Page title present · Robots meta tag: `noindex`");
 });
 
 const revisionA = "a".repeat(40);
 const revisionB = "b".repeat(40);
+
+it("exports an empty report when the sitemap lists no eligible pages and labels previous results", async () => {
+  const listing = sitemap("https://elsewhere.example.test/docs", origin + "/login", origin + "/docs?preview=1");
+  listing.headers.set("X-Veydris-Build-Revision", revisionA);
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(listing);
+  const discovery = vi.fn();
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request, discovery);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml"]);
+  expect(discovery.mock.calls).toEqual([[0]]);
+  expect(report).toMatchObject({ pages: [], stopped: false, build: { state: "partial" } });
+  const markdown = publicReportMarkdown(report);
+  expect(markdown).toContain("No eligible public pages were listed in this sitemap.");
+  expect(markdown).toContain("Some responses have no build revision.");
+  expect(markdown).not.toContain("HTML responses:");
+  expect(markdown).not.toContain("**Previous result.**");
+  expect(publicReportMarkdown(report, "rechecking")).toContain("**Previous result.** A recheck was in progress");
+  expect(publicReportMarkdown(report, "unavailable")).toContain("**Previous result.** A more recent check did not produce a report.");
+});
+
+it("exports the matched revision and complete coverage when every public page passes", async () => {
+  const paths = Object.values(PUBLIC_PAGES).map(page => page.path);
+  const listing = sitemap(...paths.map(path => origin + path));
+  listing.headers.set("X-Veydris-Build-Revision", revisionA);
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(listing);
+  for (const page of Object.values(PUBLIC_PAGES)) {
+    const response = html(`<title>${page.title}</title>`);
+    response.headers.set("X-Veydris-Build-Revision", revisionA);
+    request.mockResolvedValueOnce(response);
+  }
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", ...paths]);
+  expect(report.omitted).toEqual([]);
+  expect(firstPublicFix(report)).toBeNull();
+  const markdown = publicReportMarkdown(report);
+  expect(markdown).toContain(`Reported build: \`${revisionA}\``);
+  expect(markdown).toContain(`HTML responses: ${paths.length}/${paths.length}.`);
+  expect(markdown).not.toContain("**Start here**");
+  expect(markdown).not.toContain("Missing from the sitemap:");
+});
+
 it.each([
   [revisionA, revisionA, { state: "matched", revision: revisionA }],
   [revisionA, revisionB, { state: "mixed" }],

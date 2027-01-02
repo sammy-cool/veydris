@@ -18,6 +18,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: npm run format:check
       - run: npm run audit:dependencies
       - name: Native smoke and CLI tests
         run: npm run test:smoke
@@ -27,8 +28,18 @@ jobs:
       - run: npm run lint
       - run: npm run scan:self
       - run: npm run build:verification
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:e2e
+      - name: Verify public reflow and workspace evidence across browser engines
+        env:
+          VEYDRIS_E2E_EXTRA_BROWSERS: "true"
+        run: npm run test:e2e -- --project=desktop-firefox --project=desktop-webkit e2e/public-reflow.spec.ts e2e/page-checks.spec.ts
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: release-browser-report
+          path: playwright-report/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:

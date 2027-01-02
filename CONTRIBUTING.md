@@ -57,7 +57,7 @@ npx playwright install firefox
 VEYDRIS_E2E_EXTRA_BROWSERS=true npm run test:e2e -- --project=desktop-firefox e2e/public-reflow.spec.ts e2e/page-checks.spec.ts
 ```
 
-For WebKit, use `npx playwright install webkit` and `--project=desktop-webkit`. If port 3100 is in use, set `VEYDRIS_E2E_PORT` to an unused loopback port. Playwright starts its own production server and verification database.
+For WebKit, use `npx playwright install --with-deps webkit` on a supported Linux test runner and select `--project=desktop-webkit`. The tagged release workflow runs the public reflow and saved page-check tests in both Firefox and WebKit after the Chromium suite. If port 3100 is in use, set `VEYDRIS_E2E_PORT` to an unused loopback port. Playwright starts its own production server and verification database.
 
 ## Engineering standards
 

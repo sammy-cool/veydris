@@ -38,6 +38,23 @@ describe("Category 1.3: Persistent Sliding Window Rate Limiting", () => {
     expect(r4.allowed).toBe(false);
     expect(r4.remaining).toBe(0);
   });
+
+  it("reopens an exhausted persistent quota at the stored reset boundary", async () => {
+    const key = "persistent-reset-boundary";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    try {
+      const options = { failClosed: true };
+      await expect(checkPersistentRateLimit(key, 1, 2000, options)).resolves.toEqual({ allowed: true, remaining: 0, resetSeconds: 2 });
+      vi.advanceTimersByTime(1999);
+      await expect(checkPersistentRateLimit(key, 1, 2000, options)).resolves.toEqual({ allowed: false, remaining: 0, resetSeconds: 1 });
+      vi.advanceTimersByTime(1);
+      await expect(checkPersistentRateLimit(key, 1, 2000, options)).resolves.toEqual({ allowed: true, remaining: 0, resetSeconds: 2 });
+    } finally {
+      vi.useRealTimers();
+      await prisma.rateLimitRecord.deleteMany({ where: { key } });
+    }
+  });
 });
 
 it("fails closed on sensitive writes while retaining a local read quota during database outages", async () => {
