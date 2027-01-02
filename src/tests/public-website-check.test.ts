@@ -45,7 +45,7 @@ it.each(["http://example.com", "https://127.0.0.1", "https://host.internal", "ht
 
 it("does not discover an external site's pages before explicit sitemap opt-in", async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValueOnce(sitemap(origin + "/docs"));
-  await expect(checkPublicWebsite(origin, new AbortController().signal, request, undefined, true)).rejects.toThrow("opt into");
+  await expect(checkPublicWebsite(origin, new AbortController().signal, request, undefined, true)).rejects.toThrow(`${SITE_CHECK_OPT_IN}: 1`);
   expect(request.mock.calls.map(([url]) => url)).toEqual([origin + "/sitemap.xml"]);
 });
 

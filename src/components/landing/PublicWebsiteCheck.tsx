@@ -10,9 +10,14 @@ import { comparePublicMetadata, comparePublicTitles, publicBuildNotes, publicRep
 
 type ReportProps = Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason; earlier?: WebsiteCheck }>;
 
-function checkError(failure: unknown, ownSite: boolean) {
+function targetOrigin(value: string, instance: string) {
+  const address = value.trim();
+  return address === instance || address === `${instance}/` ? instance : deployedSiteOrigin(address);
+}
+
+function checkError(failure: unknown, external: boolean) {
   if (failure instanceof TypeError) {
-    return ownSite ? "Your browser could not read the sitemap. Check the public URL and CORS setup below."
+    return external ? "Your browser could not read the sitemap. Check the public URL and CORS setup below."
       : "Could not reach the sitemap. Try again when this site is available.";
   }
   return failure instanceof Error ? failure.message : "The website check could not finish. Try again.";
@@ -107,7 +112,7 @@ export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boo
   const [discovered, setDiscovered] = useState<number>();
   const active = useRef<AbortController | null>(null);
   const outcome = useRef<HTMLDivElement>(null);
-  const action = report && (!ownSite || reports.origin === deployedSiteOrigin(address)) ? "Check again" : "Check website";
+  const action = report && (!ownSite || reports.origin === targetOrigin(address, reports.origin)) ? "Check again" : "Check website";
   const pageLabel = discovered === 1 ? "page" : "pages";
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
@@ -117,12 +122,14 @@ export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boo
   async function submit(submittedAddress = "") {
     if (active.current) return;
     setError("");
-    const origin = ownSite ? deployedSiteOrigin(submittedAddress) : window.location.origin;
+    const instance = window.location.origin;
+    const origin = ownSite ? targetOrigin(submittedAddress, instance) : instance;
     if (!origin) {
       setError("Enter the root HTTPS address of your public site, without a path, port or credentials.");
       return;
     }
     if (reports?.origin !== origin) setReports(undefined);
+    const external = origin !== instance;
 
     const controller = new AbortController();
     active.current = controller;
@@ -131,10 +138,10 @@ export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boo
     try {
       const result = await checkPublicWebsite(origin, controller.signal, fetch, count => {
         if (!controller.signal.aborted) setDiscovered(count);
-      }, ownSite);
+      }, external);
       if (!controller.signal.aborted) setReports(previous => ({ origin, current: result, earlier: previous?.current }));
     } catch (failure) {
-      if (!controller.signal.aborted) setError(checkError(failure, ownSite));
+      if (!controller.signal.aborted) setError(checkError(failure, external));
     } finally {
       active.current = null;
       if (!controller.signal.aborted) setRunning(false);
@@ -153,7 +160,7 @@ export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boo
     <section aria-label="Check public pages" className="space-y-3 rounded-xl border border-navy-700 bg-navy-900 p-4">
       <h2 className="font-semibold text-white">{ownSite ? "Run a public page check" : "Try a check on this site"}</h2>
       <p id="website-scope" className="text-sm text-slate-300">{ownSite
-        ? "Use your deployed site’s root URL after enabling browser access on its public sitemap."
+        ? "Check this Veydris instance directly. For another site, enable browser access on its sitemap first."
         : "Check this Veydris instance’s public pages and see what to fix first."}</p>
       {ownSite ? <form className="space-y-2" onSubmit={event => {
         event.preventDefault();
@@ -178,6 +185,7 @@ export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boo
       </p>
       <div ref={outcome} tabIndex={-1} hidden={!error && !report}>
         {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+        {error && ownSite && <a href="#browser-access" className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">See the required response headers</a>}
         {report && previous && <p className="mb-2 text-sm font-semibold text-white">Previous result</p>}
         {ownSite && reports && <p className="break-all text-sm text-slate-200">Checked site <code>{reports.origin}</code></p>}
         {report && <Results report={report} previous={previous} earlier={reports.earlier} />}

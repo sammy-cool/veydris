@@ -1,6 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { SITE_CHECK_OPT_IN, SITE_CHECK_PATH } from "../src/config/site-check.mjs";
 
+test("checks the current instance from the URL form without cross-origin setup", async ({ page, baseURL }) => {
+  await page.goto(SITE_CHECK_PATH);
+  await page.getByRole("textbox", { name: "Website URL" }).fill(new URL(baseURL!).origin);
+  const check = page.getByRole("region", { name: "Check public pages" });
+  await check.getByRole("button", { name: "Check website" }).click();
+  await expect(check.getByRole("heading", { name: "Public page results" })).toBeVisible();
+  await expect(check.getByRole("alert")).toHaveCount(0);
+});
+
 test("checks an opted-in deployed site, discovers its routes, and verifies a title fix", async ({ page, baseURL }) => {
   test.setTimeout(90_000);
   const origin = "https://public-site.example";
@@ -36,7 +45,8 @@ test("checks an opted-in deployed site, discovers its routes, and verifies a tit
   await address.evaluate((input: HTMLInputElement, value) => { input.value = value; }, origin);
   const check = page.getByRole("region", { name: "Check public pages" });
   await check.getByRole("button", { name: "Check website" }).click();
-  await expect(check.getByRole("alert")).toContainText("sitemap must opt into");
+  await expect(check.getByRole("alert")).toContainText(`could not read the required ${SITE_CHECK_OPT_IN}: 1`);
+  await expect(check.getByRole("link", { name: "See the required response headers" })).toHaveAttribute("href", "#browser-access");
   expect(requests).toEqual(["/sitemap.xml"]);
   optedIn = true;
   await check.getByRole("button", { name: "Check website" }).click();

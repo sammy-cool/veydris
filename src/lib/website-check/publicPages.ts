@@ -282,7 +282,7 @@ async function readSitemap(origin: string, signal: AbortSignal, request: typeof 
   }
   if (external && response.headers.get(SITE_CHECK_OPT_IN) !== "1") {
     void response.body?.cancel().catch(() => {});
-    throw new Error("Your sitemap must opt into the public page check. See the setup below.");
+    throw new Error(`The browser reached your sitemap, but it could not read the required ${SITE_CHECK_OPT_IN}: 1 response header.`);
   }
   const sitemap = await readBoundedTextWithCompletion(response, 32_768, requestTimeoutMs);
   if (!sitemap.complete) throw new Error("The sitemap exceeds the browser check’s 32 KiB limit.");
