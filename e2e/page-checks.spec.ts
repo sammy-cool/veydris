@@ -33,9 +33,10 @@ test("a workspace saves measured page evidence, rechecks a fix and keeps runs pr
     await register(page.request);
     await page.goto("/dashboard");
     const onboard = page.getByRole("dialog").filter({ hasText: /Welcome to Veydris/i });
+    await page.addLocatorHandler(onboard, async () => {
+      await onboard.getByRole("button", { name: /Maybe Later|Close/i }).first().click();
+    });
     const entry = page.getByRole("link", { name: "Open page checks" });
-    const appeared = await onboard.waitFor({ state: "visible", timeout: 3500 }).then(() => true, () => false);
-    if (appeared) await onboard.getByRole("button", { name: /Maybe Later|Close/i }).first().click();
     await entry.click();
     await expect(page.getByText("Your first report will appear here")).toBeVisible();
     const first = await observe();
