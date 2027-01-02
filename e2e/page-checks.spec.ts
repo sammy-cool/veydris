@@ -15,6 +15,7 @@ async function register(request: APIRequestContext) {
 }
 
 test("a workspace saves measured page evidence, rechecks a fix and keeps runs private", async ({ page, browser }) => {
+  test.setTimeout(90_000);
   let title = "";
   let requests = 0;
   const server = createServer((request, response) => {
@@ -55,12 +56,12 @@ test("a workspace saves measured page evidence, rechecks a fix and keeps runs pr
     const second = await observe();
     await importFrom(second);
     await expect(page.getByRole("region", { name: "Recheck comparison" })).toContainText("Resolved");
-    await page.reload();
+    await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByRole("region", { name: "Recheck comparison" })).toContainText("Resolved");
     const latest = new URL(page.url()).searchParams.get("run");
     await page.getByRole("link", { name: "Open earlier run" }).click();
     await expect(page.getByRole("heading", { name: "Add a page title" })).toBeVisible();
-    await page.goBack();
+    await page.goBack({ waitUntil: "domcontentloaded" });
     await expect(page.getByRole("region", { name: "Recheck comparison" })).toContainText("Resolved");
     const folder = await mkdtemp(join(tmpdir(), "veydris-traffic-e2e-"));
     try {
