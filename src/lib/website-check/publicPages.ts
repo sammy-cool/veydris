@@ -1,7 +1,8 @@
 import { BUILD_REVISION_HEADER, normalizeBuildRevision } from "@/config/build-revision.mjs";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES } from "@/config/discovery";
-import { readBoundedText, readBoundedTextWithCompletion } from "@/lib/scanner/responseLimits";
+import { SITE_CHECK_OPT_IN, SITE_CHECK_PAGE_LIMIT } from "@/config/site-check.mjs";
+import { readBoundedTextWithCompletion } from "@/lib/scanner/responseLimits";
 import type { DefaultTreeAdapterTypes } from "parse5";
 
 const pagePaths = Object.values(PUBLIC_PAGES).map(page => page.path);
@@ -11,6 +12,7 @@ const allowedPaths = new Set<string>(pagePaths);
 const sitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const requestTimeoutMs = 5000;
 const htmlEvidenceBytes = 64 * 1024;
+const reservedSegment = /^(?:admin|api|auth|cart|checkout|dashboard|login|logout|register|reset-password|settings|sign-in|signout)$/i;
 
 type TitleEvidence = "present" | "missing" | "unknown";
 type IndexDirective = "noindex" | "none";
@@ -62,6 +64,7 @@ export type WebsiteCheck = {
   omitted: string[];
   stopped: boolean;
   build: ObservedBuild;
+  unchecked?: number;
 };
 
 function observedBuild(revisions: Array<string | null>): ObservedBuild {
@@ -80,7 +83,22 @@ function parseUrl(value: string, base?: string) {
   }
 }
 
-function sitemapPaths(xml: string, origin: string) {
+export function deployedSiteOrigin(value: string) {
+  const address = value.trim();
+  if (address.length > 254 + 9 || !/^https:\/\/[a-z0-9.-]+\/?$/i.test(address)) return null;
+  const url = parseUrl(address);
+  if (!url || url.protocol !== "https:" || url.href !== url.origin + "/") return null;
+  const domain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i;
+  if (!domain.test(url.hostname) || /\.(?:local|localhost|internal|localdomain|lan|home\.arpa)$/i.test(url.hostname) || url.port) return null;
+  return url.origin;
+}
+
+function isPublicSitemapPath(path: string) {
+  return path.length <= 129 && /^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]*$/i.test(path)
+    && !path.split("/").some(segment => reservedSegment.test(segment));
+}
+
+function sitemapPaths(xml: string, origin: string, external: boolean) {
   const document = new DOMParser().parseFromString(xml, "application/xml");
   const root = document.documentElement;
   if (document.doctype || document.querySelector("parsererror") || root.localName !== "urlset" || root.namespaceURI !== sitemapNamespace) {
@@ -89,11 +107,12 @@ function sitemapPaths(xml: string, origin: string) {
 
   // Canonical production entries also describe the local build. Fetch only
   // known public paths on the current browser origin, never the sitemap URLs.
-  const origins = new Set([origin, new URL(BRAND.productionUrl).origin]);
+  const origins = new Set(external ? [origin] : [origin, new URL(BRAND.productionUrl).origin]);
   const paths = new Map<string, Set<string>>();
+  const permitsPath = external ? isPublicSitemapPath : (path: string) => allowedPaths.has(path);
   for (const entry of root.getElementsByTagNameNS(sitemapNamespace, "loc")) {
     const url = parseUrl(entry.textContent?.trim() ?? "");
-    if (url && origins.has(url.origin) && allowedPaths.has(url.pathname) && url.href === url.origin + url.pathname) {
+    if (url && origins.has(url.origin) && permitsPath(url.pathname) && url.href === url.origin + url.pathname) {
       const entries = paths.get(url.pathname) ?? new Set<string>();
       entries.add(url.href);
       paths.set(url.pathname, entries);
@@ -102,11 +121,12 @@ function sitemapPaths(xml: string, origin: string) {
   return paths;
 }
 
-function requestOptions(signal: AbortSignal): RequestInit {
+function requestOptions(signal: AbortSignal, external = false): RequestInit {
   return {
     cache: "no-store",
     credentials: "omit",
-    mode: "same-origin",
+    mode: external ? "cors" : "same-origin",
+    referrerPolicy: "no-referrer",
     redirect: "manual",
     signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]),
   };
@@ -216,13 +236,15 @@ async function observeHtml(
 
 async function checkPage(
   path: string, sitemapUrls: ReadonlySet<string> | null, signal: AbortSignal, request: typeof fetch, origin: string,
+  external: boolean,
 ): Promise<{ page: PageCheck; revision: string | null; links?: string[] }> {
   try {
-    const response = await request(path, requestOptions(signal));
+    const response = await request(external ? origin + path : path, requestOptions(signal, external));
     const page = observePage(path, response, sitemapUrls ? "sitemap entry" : "homepage link");
     const revision = normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER));
     if (page.passed) {
-      const { evidence, links } = await observeHtml(response, signal, sitemapUrls, path === PUBLIC_PAGES.home.path ? origin : undefined);
+      const linkOrigin = !external && path === PUBLIC_PAGES.home.path ? origin : undefined;
+      const { evidence, links } = await observeHtml(response, signal, sitemapUrls, linkOrigin);
       return { page: { ...page, ...evidence }, revision, links };
     }
     void response.body?.cancel().catch(() => {});
@@ -230,8 +252,27 @@ async function checkPage(
   } catch {
     signal.throwIfAborted();
     return { page: { path, passed: false, observation: "No response within the check.",
-      nextStep: "Open the route directly. If it also fails there, check the hosting logs and retry when the site responds." }, revision: null };
+      nextStep: external ? "Open the route directly and confirm that its public response permits this browser check."
+        : "Open the route directly. If it also fails there, check the hosting logs and retry when the site responds." }, revision: null };
   }
+}
+
+async function readSitemap(origin: string, signal: AbortSignal, request: typeof fetch, external: boolean) {
+  if (external && deployedSiteOrigin(origin) !== origin) throw new Error("Enter the root HTTPS address of your public site.");
+  const sitemapUrl = external ? origin + "/sitemap.xml" : "/sitemap.xml";
+  const response = await request(sitemapUrl, requestOptions(signal, external));
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
+    throw new Error("The sitemap could not be opened. Check /sitemap.xml and try again.");
+  }
+  if (external && response.headers.get(SITE_CHECK_OPT_IN) !== "1") {
+    void response.body?.cancel().catch(() => {});
+    throw new Error("Your sitemap must opt into the public page check. See the setup below.");
+  }
+  const sitemap = await readBoundedTextWithCompletion(response, 32_768, requestTimeoutMs);
+  if (!sitemap.complete) throw new Error("The sitemap exceeds the browser check’s 32 KiB limit.");
+  signal.throwIfAborted();
+  return { paths: sitemapPaths(sitemap.text, origin, external), revision: normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER)) };
 }
 
 export async function checkPublicWebsite(
@@ -239,21 +280,17 @@ export async function checkPublicWebsite(
   signal: AbortSignal,
   request = fetch,
   onDiscovery?: (count: number) => void,
+  external = false,
 ): Promise<WebsiteCheck> {
-  const response = await request("/sitemap.xml", requestOptions(signal));
-  if (!response.ok) {
-    void response.body?.cancel().catch(() => {});
-    throw new Error("The sitemap could not be opened. Check /sitemap.xml and try again.");
-  }
-  const paths = sitemapPaths(await readBoundedText(response, 32_768, requestTimeoutMs), origin);
-  signal.throwIfAborted();
-  onDiscovery?.(paths.size);
-  const revisions = [normalizeBuildRevision(response.headers.get(BUILD_REVISION_HEADER))];
+  const { paths, revision: sitemapRevision } = await readSitemap(origin, signal, request, external);
+  const selected = external ? [...paths].slice(0, SITE_CHECK_PAGE_LIMIT) : paths;
+  const pending = new Map<string, ReadonlySet<string> | null>(selected);
+  onDiscovery?.(pending.size);
+  const revisions = [sitemapRevision];
   const pages: DiscoveredPage[] = [];
-  const pending = new Map<string, ReadonlySet<string> | null>(paths);
   for (const [path, sitemapUrls] of pending) {
     signal.throwIfAborted();
-    const { page, revision, links } = await checkPage(path, sitemapUrls, signal, request, origin);
+    const { page, revision, links } = await checkPage(path, sitemapUrls, signal, request, origin, external);
     revisions.push(revision);
     pages.push({ ...page, source: sitemapUrls ? "sitemap" : "homepage" });
     if (page.throttled) break;
@@ -266,8 +303,9 @@ export async function checkPublicWebsite(
   return {
     checkedAt: new Date().toISOString(),
     pages,
-    omitted: pagePaths.filter(path => !paths.has(path)),
+    omitted: external ? [] : pagePaths.filter(path => !paths.has(path)),
     stopped: pages.length < pending.size,
     build: observedBuild(revisions),
+    ...(external ? { unchecked: paths.size - pending.size } : {}),
   };
 }

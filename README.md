@@ -7,11 +7,13 @@
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1.0-6BA539.svg)](https://veydris.onrender.com/api/docs)
 
-Run a one-click public page check on the Veydris instance you’re visiting. For your own app, run the checks against a local test build.
+Run a one-click public page check on the Veydris instance you’re visiting, check your own deployed HTTPS site with its public sitemap’s opt-in, or run the checks against a local test build.
 
 [Hosted instance](https://veydris.onrender.com/) · [Documentation](https://veydris.onrender.com/docs) · [Self-hosting](https://veydris.onrender.com/docs/self-hosting) · [Scanning guide](https://veydris.onrender.com/docs/security-scanning) · [Performance evidence](https://veydris.onrender.com/docs/performance-evidence) · [API specification](https://veydris.onrender.com/api/docs) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
 ## Check the current Veydris instance
+
+To check your own deployed site, open **Check your own deployed site** from the homepage. Allow your Veydris origin to read the public sitemap and HTML responses as described on the check page. The browser examines up to six sitemap routes without credentials, redirects or a request through the Veydris server.
 
 On the homepage, select **Check website**. The check runs in your browser against the current instance, starting from its sitemap. When the homepage is checked, its HTML links can reveal other known public pages missing from the sitemap. Results include HTTP observations, missing titles, robots indexing exclusions, and absolute canonical links that disagree with the sitemap. The check reads up to 64 KiB of HTML per page. [Google Search robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Canonical URL guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
 

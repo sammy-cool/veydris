@@ -1,5 +1,6 @@
 import { BUILD_REVISION_HEADER, resolveBuildRevision } from "./src/config/build-revision.mjs";
 import { resolveTelemetryConfig } from "./src/config/telemetry-policy.mjs";
+import { SITE_CHECK_PATH } from "./src/config/site-check.mjs";
 
 /** @type {import('next').NextConfig} */
 const isProd = process.env.NODE_ENV === 'production';
@@ -34,6 +35,7 @@ const cspDirectives = [
   "frame-ancestors 'none'",
 ];
 const contentSecurityPolicy = cspDirectives.join('; ');
+const siteCheckPolicy = contentSecurityPolicy.replace(`connect-src ${connectSrcDirectives.join(' ')}`, "connect-src 'self' https:");
 const loopbackHost = '(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::[0-9]+)?';
 
 const nextConfig = {
@@ -90,6 +92,16 @@ const nextConfig = {
         source: '/:path*',
         has: [{ type: 'header', key: 'host', value: loopbackHost }],
         headers: [{ key: 'Content-Security-Policy', value: contentSecurityPolicy }],
+      }] : []),
+      {
+        source: SITE_CHECK_PATH,
+        headers: [{ key: 'Content-Security-Policy', value: isProd ? `${siteCheckPolicy}; upgrade-insecure-requests` : siteCheckPolicy },
+          { key: 'Referrer-Policy', value: 'no-referrer' }],
+      },
+      ...(isProd ? [{
+        source: SITE_CHECK_PATH,
+        has: [{ type: 'header', key: 'host', value: loopbackHost }],
+        headers: [{ key: 'Content-Security-Policy', value: siteCheckPolicy }],
       }] : []),
     ];
   },

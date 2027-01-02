@@ -1,7 +1,7 @@
 /** Public capability descriptions track the functionality available today. */
 export const PUBLIC_POSITIONING = {
   description: "Review public pages on this Veydris instance, compare local releases and verify fixes with evidence you can inspect.",
-  availability: "Page evidence for your own site is collected locally. Hosted scanning and traffic tests are paused.",
+  availability: "Check an opted-in public site from your browser, or collect evidence locally. Hosted scanning and traffic tests are paused.",
 } as const;
 
 export const CAPABILITY_VIEWS = {

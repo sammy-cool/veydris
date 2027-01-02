@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LocalRouteReportViewer } from "@/components/website-check/LocalRouteReport";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES, publicMetadata } from "@/config/discovery";
+import { SITE_CHECK_PATH } from "@/config/site-check.mjs";
 
 export const metadata = publicMetadata(PUBLIC_PAGES.docs);
 
@@ -12,6 +13,7 @@ export default function DocsPage() {
       <p>Veydris is an MIT-licensed tool for website release checks. Try the one-click check on this instance or run checks against a local test build of your own app. The source code is available on <a href={BRAND.githubRepoUrl}>GitHub</a>.</p>
       <section>
         <h2>Choose your workflow</h2>
+        <p><a href={SITE_CHECK_PATH}>Check your deployed site</a> after opting in on your public sitemap. The browser discovers routes and reports the first issue it observes.</p>
         <p>On the <Link href={PUBLIC_PAGES.home.path}>homepage</Link>, select <strong>Check website</strong> to check the current Veydris instance in your browser. The report shows what the check observed on public routes, including HTML titles and what to fix first. A build revision is shown only when the sitemap and checked responses report the same SHA.</p>
         <p>Keep the homepage open and select <strong>Check again</strong> after a fix. Under <strong>What changed?</strong>, the same tab automatically shows whether an HTML title became present or missing on routes with title observations in both checks.</p>
         <p><Link href={PUBLIC_PAGES.review.path}>Start a local release review</Link> without an account. Import HTTP timing reports from your local builds, record what you observed in the browser and copy a Markdown summary for a pull request.</p>

@@ -1,14 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { PUBLIC_PAGES } from "@/config/discovery";
+import { SITE_CHECK_PATH } from "@/config/site-check.mjs";
 import { Button } from "@/components/ui/Button";
 import { copyTextToClipboard } from "@/lib/utils";
-import { checkPublicWebsite, firstPublicFix, type WebsiteCheck } from "@/lib/website-check/publicPages";
+import { checkPublicWebsite, deployedSiteOrigin, firstPublicFix, type WebsiteCheck } from "@/lib/website-check/publicPages";
 import { comparePublicTitles, publicBuildNotes, publicReportMarkdown, publicScope, publicTitleNotes, type PreviousReportReason } from "@/lib/website-check/publicSummary";
 
 type ReportProps = Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason; earlier?: WebsiteCheck }>;
+
+function checkError(failure: unknown, ownSite: boolean) {
+  if (failure instanceof TypeError) {
+    return ownSite ? "Your browser could not read the sitemap. Check the public URL and CORS setup below."
+      : "Could not reach the sitemap. Try again when this site is available.";
+  }
+  return failure instanceof Error ? failure.message : "The website check could not finish. Try again.";
+}
 
 function SharePublicReport({ report, previous, earlier }: ReportProps) {
   const [open, setOpen] = useState(false);
@@ -67,6 +75,7 @@ function Results({ report, previous, earlier }: ReportProps) {
         : <p>{publicBuildNotes[report.build.state]}</p>}
       {report.omitted.length > 0 && <p>Missing from the sitemap: {report.omitted.join(", ")}.</p>}
       {report.stopped && <p>Stopped after rate limiting. Some discovered pages were not checked.</p>}
+      {Boolean(report.unchecked) && <p>{report.unchecked} more eligible sitemap routes were outside this check’s page limit.</p>}
       {earlier && !previous && <TitleChanges earlier={earlier} report={report} />}
       {report.pages.length > 0 && (
         <details>
@@ -83,20 +92,21 @@ function Results({ report, previous, earlier }: ReportProps) {
         </details>
       )}
       <SharePublicReport key={report.checkedAt} report={report} previous={previous} earlier={earlier} />
-      <p className="text-slate-300">{publicScope}</p>
+      <p className="text-slate-300">{publicScope(report)}</p>
     </div>
   );
 }
 
-export function PublicWebsiteCheck() {
-  const [reports, setReports] = useState<{ current: WebsiteCheck; earlier?: WebsiteCheck }>();
+export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boolean }>) {
+  const [address, setAddress] = useState("");
+  const [reports, setReports] = useState<{ origin: string; current: WebsiteCheck; earlier?: WebsiteCheck }>();
   const report = reports?.current;
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
   const [discovered, setDiscovered] = useState<number>();
   const active = useRef<AbortController | null>(null);
   const outcome = useRef<HTMLDivElement>(null);
-  const action = report ? "Check again" : "Check website";
+  const action = report && (!ownSite || reports.origin === deployedSiteOrigin(address)) ? "Check again" : "Check website";
   const pageLabel = discovered === 1 ? "page" : "pages";
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
@@ -106,21 +116,24 @@ export function PublicWebsiteCheck() {
   async function submit() {
     if (active.current) return;
     setError("");
+    const origin = ownSite ? deployedSiteOrigin(address) : window.location.origin;
+    if (!origin) {
+      setError("Enter the root HTTPS address of your public site, without a path, port or credentials.");
+      return;
+    }
+    if (reports?.origin !== origin) setReports(undefined);
 
     const controller = new AbortController();
     active.current = controller;
     setDiscovered(undefined);
     setRunning(true);
     try {
-      const result = await checkPublicWebsite(window.location.origin, controller.signal, fetch, count => {
+      const result = await checkPublicWebsite(origin, controller.signal, fetch, count => {
         if (!controller.signal.aborted) setDiscovered(count);
-      });
-      if (!controller.signal.aborted) setReports(previous => ({ current: result, earlier: previous?.current }));
+      }, ownSite);
+      if (!controller.signal.aborted) setReports(previous => ({ origin, current: result, earlier: previous?.current }));
     } catch (failure) {
-      if (!controller.signal.aborted) {
-        const message = failure instanceof Error ? failure.message : "The website check could not finish. Try again.";
-        setError(failure instanceof TypeError ? "Could not reach the sitemap. Try again when this site is available." : message);
-      }
+      if (!controller.signal.aborted) setError(checkError(failure, ownSite));
     } finally {
       active.current = null;
       if (!controller.signal.aborted) setRunning(false);
@@ -131,22 +144,36 @@ export function PublicWebsiteCheck() {
   if (running) previous = "rechecking";
   else if (error) previous = "unavailable";
 
+  const checkButton = <Button type={ownSite ? "submit" : "button"} onClick={ownSite ? undefined : submit}
+    aria-describedby="website-scope" isLoading={running} className="bg-brand-800 hover:bg-brand-900">
+    {running ? "Checking pages…" : action}
+  </Button>;
   return (
     <section aria-label="Check public pages" className="space-y-3 rounded-xl border border-navy-700 bg-navy-900 p-4">
-      <h2 className="font-semibold text-white">Try a check on this site</h2>
-      <p id="website-scope" className="text-sm text-slate-300">Check this Veydris instance’s public pages and see what to fix first.</p>
-      <Button type="button" onClick={submit} aria-describedby="website-scope" isLoading={running} className="bg-brand-800 hover:bg-brand-900">
-        {running ? "Checking pages…" : action}
-      </Button>
-      <Link href={PUBLIC_PAGES.docs.path + "#local-route-check"} className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">
+      <h2 className="font-semibold text-white">{ownSite ? "Run a public page check" : "Try a check on this site"}</h2>
+      <p id="website-scope" className="text-sm text-slate-300">{ownSite
+        ? "Use your deployed site’s root URL after enabling browser access on its public sitemap."
+        : "Check this Veydris instance’s public pages and see what to fix first."}</p>
+      {ownSite ? <form className="space-y-2" onSubmit={event => { event.preventDefault(); void submit(); }}>
+        <label className="block" htmlFor="deployed-site-address">Website URL</label>
+        <input id="deployed-site-address" type="url" required disabled={running} value={address}
+          onChange={event => setAddress(event.target.value)} placeholder="https://your-site.example"
+          className="block min-h-11 w-full min-w-0 rounded border border-slate-500 bg-navy-950 px-3 text-base text-white" />
+        {checkButton}
+      </form> : <div className="flex flex-wrap items-center gap-x-4">
+        {checkButton}
+        <a href={SITE_CHECK_PATH} className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">Check your own deployed site</a>
+      </div>}
+      <a href={PUBLIC_PAGES.docs.path + "#local-route-check"} className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">
         Check your own app locally
-      </Link>
+      </a>
       <p role="status" aria-label="Website check progress" className="text-sm text-slate-200" hidden={!running}>
         {discovered === undefined ? "Reading the sitemap…" : `Checking ${discovered} public ${pageLabel}…`}
       </p>
       <div ref={outcome} tabIndex={-1} hidden={!error && !report}>
         {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
         {report && previous && <p className="mb-2 text-sm font-semibold text-white">Previous result</p>}
+        {ownSite && reports && <p className="break-all text-sm text-slate-200">Checked site <code>{reports.origin}</code></p>}
         {report && <Results report={report} previous={previous} earlier={reports.earlier} />}
       </div>
     </section>

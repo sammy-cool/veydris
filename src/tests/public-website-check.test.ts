@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import { checkPublicWebsite, firstPublicFix, type WebsiteCheck } from "@/lib/website-check/publicPages";
+import { checkPublicWebsite, deployedSiteOrigin, firstPublicFix, type WebsiteCheck } from "@/lib/website-check/publicPages";
+import { SITE_CHECK_OPT_IN, SITE_CHECK_PAGE_LIMIT } from "@/config/site-check.mjs";
 import { comparePublicTitles, publicReportMarkdown } from "@/lib/website-check/publicSummary";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES } from "@/config/discovery";
@@ -10,6 +11,39 @@ function sitemap(...urls: string[]) {
   const entries = urls.map(url => `<url><loc>${url}</loc></url>`).join("");
   return new Response(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>`);
 }
+
+it.each(["http://example.com", "https://127.0.0.1", "https://host.internal", "https://example.com:8443", "https://demo@example.com", "https://example.com/docs", "https://example.com/?key=1"])(
+  "rejects a non-public-root check destination (%s) before requesting a sitemap", async address => {
+    expect(deployedSiteOrigin(address)).toBeNull();
+    const request = vi.fn<typeof fetch>();
+    await expect(checkPublicWebsite(address, new AbortController().signal, request, undefined, true)).rejects.toThrow("root HTTPS");
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+it("does not discover an external site's pages before explicit sitemap opt-in", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(sitemap(origin + "/docs"));
+  await expect(checkPublicWebsite(origin, new AbortController().signal, request, undefined, true)).rejects.toThrow("opt into");
+  expect(request.mock.calls.map(([url]) => url)).toEqual([origin + "/sitemap.xml"]);
+});
+
+it("uses only a bounded set of same-origin public sitemap paths and never loads linked resources", async () => {
+  const pages = Array.from({ length: 9 }, (_, index) => `/article/${index + 1}`);
+  const map = sitemap(...pages.map(path => origin + path), origin + "/checkout", origin + "/user/logout",
+    origin + "/article/1?token=fixture", "https://different.example/hello");
+  map.headers.set(SITE_CHECK_OPT_IN, "1");
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(map).mockImplementation(async () => new Response(
+    `<title>Article</title><a href="/other">Other</a><img src="https://different.example/a">`,
+    { headers: { "Content-Type": "text/html" } },
+  ));
+  const report = await checkPublicWebsite(origin, new AbortController().signal, request, undefined, true);
+  expect(report.pages.map(page => page.path)).toEqual(pages.slice(0, SITE_CHECK_PAGE_LIMIT));
+  expect(report.unchecked).toBe(3);
+  expect(request.mock.calls.map(([url]) => url)).toEqual([origin + "/sitemap.xml", ...pages.slice(0, SITE_CHECK_PAGE_LIMIT).map(path => origin + path)]);
+  for (const [, options] of request.mock.calls) expect(options).toMatchObject({
+    credentials: "omit", mode: "cors", cache: "no-store", redirect: "manual", referrerPolicy: "no-referrer",
+  });
+});
 
 it("compares title presence only for paths assessed twice and withholds a mixed-build comparison", () => {
   const page = (path: string, title: "present" | "missing" | "unknown"): WebsiteCheck["pages"][number] =>

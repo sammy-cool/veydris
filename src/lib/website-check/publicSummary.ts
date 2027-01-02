@@ -12,7 +12,12 @@ export const publicTitleNotes = {
   unknown: "Page title could not be verified",
 };
 
-export const publicScope = "Scope: public sitemap, homepage HTML links when checked, HTTP responses and metadata in returned HTML. Search engine indexing, rendering, sign-in, security and traffic capacity are outside this check.";
+export function publicScope(report: WebsiteCheck) {
+  if (report.unchecked !== undefined) {
+    return "Scope: selected public sitemap routes, HTTP responses and returned HTML metadata. Search indexing, browser rendering, security and traffic capacity are outside this check.";
+  }
+  return "Scope: public sitemap, homepage HTML links when checked, HTTP responses and metadata in returned HTML. Search engine indexing, rendering, sign-in, security and traffic capacity are outside this check.";
+}
 
 function pageLine(page: WebsiteCheck["pages"][number]) {
   const source = page.source === "homepage" ? "Homepage link" : "Sitemap";
@@ -66,6 +71,7 @@ export function publicReportMarkdown(report: WebsiteCheck, previous?: PreviousRe
   }
   if (omitted.length) lines.push(`Missing from the sitemap: ${omitted.map(path => "\`" + path + "\`").join(", ")}.`, "");
   if (stopped) lines.push("Stopped after rate limiting. Some discovered pages were not checked.", "");
+  if (report.unchecked) lines.push(`${report.unchecked} more eligible sitemap routes were outside this check’s page limit.`, "");
   if (earlier && !previous) {
     const comparison = comparePublicTitles(earlier, report);
     lines.push("### Compared with the previous check", "",
@@ -73,6 +79,6 @@ export function publicReportMarkdown(report: WebsiteCheck, previous?: PreviousRe
       ...comparison.resolved.map(path => `- Title now present: \`${path}\``),
       ...comparison.regressed.map(path => `- Title now missing: \`${path}\``), "");
   }
-  lines.push(publicScope, "");
+  lines.push(publicScope(report), "");
   return lines.join("\n");
 }
