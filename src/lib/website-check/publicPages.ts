@@ -20,8 +20,9 @@ type PageCheck = { path: string; observation: string } & (
   { passed: false; nextStep: string; throttled?: boolean }
 );
 type DiscoveredPage = PageCheck & { source: "sitemap" | "homepage" };
+type PublicFix = { path: string; observation: string; nextStep: string; canonicalTarget?: string };
 
-export function firstPublicFix(report: WebsiteCheck) {
+export function firstPublicFix(report: WebsiteCheck): PublicFix | null {
   const failed = report.pages.find(page => page.path === PUBLIC_PAGES.home.path && !page.passed)
     ?? report.pages.find(page => !page.passed);
   if (failed && !failed.passed) return failed;
@@ -34,7 +35,8 @@ export function firstPublicFix(report: WebsiteCheck) {
   const differentCanonical = report.pages.find(page => page.passed && page.canonicalMismatch);
   if (differentCanonical?.passed) return {
     path: differentCanonical.path,
-    observation: `The HTML canonical points to ${differentCanonical.canonicalMismatch} instead of this sitemap URL.`,
+    observation: "The HTML canonical points to a different URL than the sitemap.",
+    canonicalTarget: differentCanonical.canonicalMismatch,
     nextStep: "Choose the URL you want in search and use it in both the sitemap and the canonical link. Then check again.",
   };
   const untitled = report.pages.find(page => page.passed && page.title === "missing");
@@ -54,7 +56,13 @@ export function firstPublicFix(report: WebsiteCheck) {
 }
 
 type ObservedBuild = { state: "matched"; revision: string } | { state: "unknown" | "partial" | "mixed" };
-export type WebsiteCheck = { pages: DiscoveredPage[]; omitted: string[]; stopped: boolean; build: ObservedBuild };
+export type WebsiteCheck = {
+  checkedAt: string;
+  pages: DiscoveredPage[];
+  omitted: string[];
+  stopped: boolean;
+  build: ObservedBuild;
+};
 
 function observedBuild(revisions: Array<string | null>): ObservedBuild {
   const known = new Set(revisions.filter(revision => revision !== null));
@@ -261,6 +269,7 @@ export async function checkPublicWebsite(
     if (pending.size > previousSize) onDiscovery?.(pending.size);
   }
   return {
+    checkedAt: new Date().toISOString(),
     pages,
     omitted: pagePaths.filter(path => !paths.has(path)),
     stopped: pages.length < pending.size,

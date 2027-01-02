@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
 import { checkPublicWebsite, firstPublicFix, matchesWebsite } from "@/lib/website-check/publicPages";
+import { publicReportMarkdown } from "@/lib/website-check/publicSummary";
 import { BRAND } from "@/config/brand";
 
 const origin = "https://self-hosted.example.test";
@@ -129,8 +130,15 @@ it.each([
   expect(report.pages[0]).toHaveProperty("canonicalMismatch", canonicalMismatch);
   const fix = firstPublicFix(report);
   expect(fix?.observation).toBe(canonicalMismatch
-    ? `The HTML canonical points to ${canonicalMismatch} instead of this sitemap URL.`
+    ? "The HTML canonical points to a different URL than the sitemap."
     : "Missing from the sitemap.");
+  expect(fix?.canonicalTarget).toBe(canonicalMismatch);
+  if (canonicalMismatch) {
+    const markdown = publicReportMarkdown(report);
+    expect(markdown).toContain("The HTML canonical points to a different URL than the sitemap.");
+    expect(markdown).not.toContain(canonicalMismatch);
+    expect(markdown).not.toContain("key=private");
+  }
 });
 
 const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
@@ -165,6 +173,11 @@ it("resolves relative links against the HTML base and stops when a homepage rout
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
   expect(request.mock.calls.map(([path]) => path)).toEqual(["/sitemap.xml", "/", "/review"]);
   expect(report).toMatchObject({ stopped: true, pages: [{ path: "/" }, { path: "/review", source: "homepage", throttled: true }] });
+  const markdown = publicReportMarkdown(report);
+  expect(markdown).not.toContain(origin);
+  expect(markdown).toContain(`Check finished: ${report.checkedAt}`);
+  expect(markdown).toContain("- \`/review\` (Homepage link): HTTP 429. Rate limited.");
+  expect(markdown).toContain("Stopped after rate limiting. Some discovered pages were not checked.");
 });
 
 it("reports a linked noindex page without proposing that it be added to the sitemap", async () => {

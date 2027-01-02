@@ -4,21 +4,33 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { PUBLIC_PAGES } from "@/config/discovery";
 import { Button } from "@/components/ui/Button";
+import { copyTextToClipboard } from "@/lib/utils";
 import { checkPublicWebsite, firstPublicFix, matchesWebsite, type WebsiteCheck } from "@/lib/website-check/publicPages";
+import { publicBuildNotes, publicReportMarkdown, publicScope, publicTitleNotes, type PreviousReportReason } from "@/lib/website-check/publicSummary";
 
-const buildNotes = {
-  unknown: "Build revision unavailable. These HTTP results cannot identify a release.",
-  partial: "Some responses have no build revision. This run cannot be tied to one release.",
-  mixed: "Different build revisions responded. Wait for the rollout to finish, then check again.",
-};
+function SharePublicReport({ report, previous }: Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason }>) {
+  const [open, setOpen] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<{ markdown: string; message: string }>();
+  const markdown = open ? publicReportMarkdown(report, previous) : "";
+  return (
+    <details className="space-y-2" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="flex min-h-11 cursor-pointer items-center text-brand-300 underline">Share summary</summary>
+      {open && <>
+        <label className="block">Public check Markdown
+          <textarea readOnly value={markdown} rows={7}
+            className="mt-1 block w-full rounded-lg border border-slate-500 bg-navy-950 p-2 font-mono text-sm text-slate-100" />
+        </label>
+        <Button type="button" variant="outline" onClick={async () => {
+          const copied = await copyTextToClipboard(markdown);
+          setCopyStatus({ markdown, message: copied ? "Summary copied." : "Clipboard unavailable. Select and copy the Markdown above." });
+        }}>Copy Markdown</Button>
+        <p role="status" aria-label="Clipboard status">{copyStatus?.markdown === markdown ? copyStatus.message : ""}</p>
+      </>}
+    </details>
+  );
+}
 
-const titleNotes = {
-  present: "Page title present",
-  missing: "Page title missing",
-  unknown: "Page title could not be verified",
-};
-
-function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
+function Results({ report, previous }: Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason }>) {
   const firstFix = firstPublicFix(report);
   return (
     <div className="space-y-3 text-sm text-slate-200">
@@ -26,6 +38,7 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
       {firstFix && <section aria-label="Start here" className="space-y-1 border-l-2 border-brand-400 pl-3">
         <h3 className="font-semibold text-white">Start here</h3>
         <p className="break-words"><code>{firstFix.path}</code>: {firstFix.observation}</p>
+        {firstFix.canonicalTarget && <p className="break-words">Declared canonical: <code>{firstFix.canonicalTarget}</code></p>}
         <p>{firstFix.nextStep}</p>
       </section>}
       {report.pages.length
@@ -33,7 +46,7 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
         : <p>No eligible public pages were listed in this sitemap.</p>}
       {report.build.state === "matched"
         ? <p>Checked build <code className="break-all">{report.build.revision}</code></p>
-        : <p>{buildNotes[report.build.state]}</p>}
+        : <p>{publicBuildNotes[report.build.state]}</p>}
       {report.omitted.length > 0 && <p>Missing from the sitemap: {report.omitted.join(", ")}.</p>}
       {report.stopped && <p>Stopped after rate limiting. Some discovered pages were not checked.</p>}
       {report.pages.length > 0 && (
@@ -42,7 +55,7 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
           <ul className="space-y-1">
             {report.pages.map(page => <li key={page.path} className="break-words">
               <code>{page.path}</code> · {page.observation}
-              {page.passed && page.title && ` · ${titleNotes[page.title]}`}
+              {page.passed && page.title && ` · ${publicTitleNotes[page.title]}`}
               {page.passed && page.indexDirective && <> · Robots meta tag: <code>{page.indexDirective}</code></>}
               {page.passed && page.canonicalMismatch && <> · Different HTML canonical: <code>{page.canonicalMismatch}</code></>}
               {page.source === "homepage" && " · Found on homepage · Missing from sitemap"}
@@ -50,7 +63,8 @@ function Results({ report }: Readonly<{ report: WebsiteCheck }>) {
           </ul>
         </details>
       )}
-      <p className="text-slate-300">Scope: the public sitemap, links in the homepage HTML when checked, HTTP responses and metadata in returned HTML. Search engine indexing, rendering, sign-in, security and traffic capacity are outside this check.</p>
+      <SharePublicReport key={report.checkedAt} report={report} previous={previous} />
+      <p className="text-slate-300">{publicScope}</p>
     </div>
   );
 }
@@ -103,6 +117,10 @@ export function PublicWebsiteCheck() {
     }
   }
 
+  let previous: PreviousReportReason | undefined;
+  if (running) previous = "rechecking";
+  else if (error) previous = "unavailable";
+
   return (
     <section aria-label="Check public pages" className="space-y-3 rounded-xl border border-navy-700 bg-navy-900 p-4">
       <form className="space-y-2" onSubmit={submit}>
@@ -120,13 +138,13 @@ export function PublicWebsiteCheck() {
       <Link href={PUBLIC_PAGES.docs.path + "#local-route-check"} className="inline-flex min-h-11 items-center text-sm text-brand-300 underline">
         Check your own app locally
       </Link>
-      <p role="status" className="text-sm text-slate-200" hidden={!running}>
+      <p role="status" aria-label="Website check progress" className="text-sm text-slate-200" hidden={!running}>
         {discovered === undefined ? "Reading the sitemap…" : `Checking ${discovered} public ${pageLabel}…`}
       </p>
       <div ref={outcome} tabIndex={-1} hidden={!error && !report}>
         {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
-        {report && (running || error) && <p className="mb-2 text-sm font-semibold text-white">Previous result</p>}
-        {report && <Results report={report} />}
+        {report && previous && <p className="mb-2 text-sm font-semibold text-white">Previous result</p>}
+        {report && <Results report={report} previous={previous} />}
       </div>
     </section>
   );

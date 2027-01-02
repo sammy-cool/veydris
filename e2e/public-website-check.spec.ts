@@ -112,15 +112,19 @@ test("keeps the previous report visible during a delayed recheck and after it fa
   const result = check.getByText("1 of 1 checked pages returned HTML successfully.");
   await check.getByRole("button", { name: "Check website" }).click();
   await expect(result).toBeVisible();
+  await check.getByText("Share summary", { exact: true }).click();
+  const markdown = check.getByRole("textbox", { name: "Public check Markdown" });
+  await expect(markdown).not.toHaveValue(/Previous result/);
 
   rechecking = true;
   try {
     await check.getByRole("button", { name: "Check again" }).click();
     await recheckRequested.promise;
-    const status = check.getByRole("status");
+    const status = check.getByRole("status", { name: "Website check progress" });
     await expect(status).toBeVisible();
     await expect(status).toHaveText("Reading the sitemap…");
     await expect(result).toBeVisible();
+    await expect(markdown).toHaveValue(/Previous result.*A recheck was in progress/);
     await expect(check.getByRole("alert")).toHaveCount(0);
   } finally {
     releaseRecheck.resolve();
@@ -129,6 +133,7 @@ test("keeps the previous report visible during a delayed recheck and after it fa
   await expect(check.getByRole("alert")).toContainText("The sitemap could not be opened");
   await expect(check.getByText("Previous result", { exact: true })).toBeVisible();
   await expect(result).toBeVisible();
+  await expect(markdown).toHaveValue(/Previous result.*A more recent check did not produce a report/);
 });
 
 test("a visitor can find the command for checking their own local application", async ({ page }) => {
@@ -210,7 +215,7 @@ test("warns when the sitemap and page responses came from different revisions", 
   await expect(check.getByText("Checked build")).toHaveCount(0);
 });
 
-test("shows a different canonical URL without visiting it and clears the finding after correction", async ({ page, baseURL }) => {
+test("shares a canonical finding and refreshes the summary after correction", async ({ page, context, baseURL }) => {
   const docs = new URL("/docs", baseURL!).href;
   const otherUrl = new URL("/preferred-docs", baseURL!).href;
   let preferred = otherUrl;
@@ -232,18 +237,38 @@ test("shows a different canonical URL without visiting it and clears the finding
   const check = page.getByRole("region", { name: "Check public pages" });
   const finding = check.getByRole("region", { name: "Start here" });
   await check.getByRole("button", { name: "Check website" }).click();
-  await expect(finding).toContainText(`The HTML canonical points to ${otherUrl}`);
+  await expect(finding).toContainText("The HTML canonical points to a different URL than the sitemap.");
+  await expect(finding).toContainText(`Declared canonical: ${otherUrl}`);
   await expect(finding).toContainText("use it in both the sitemap and the canonical link");
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await check.getByText("Share summary", { exact: true }).click();
+  const markdown = check.getByRole("textbox", { name: "Public check Markdown" });
+  await expect(markdown).toHaveValue(/The HTML canonical points to a different URL/);
+  const shared = await markdown.inputValue();
+  expect(shared).not.toContain(otherUrl);
+  expect(shared).not.toContain(new URL(baseURL!).origin);
+  await check.getByRole("button", { name: "Copy Markdown" }).click();
+  await expect(check.getByRole("status", { name: "Clipboard status" })).toHaveText("Summary copied.");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shared);
 
   preferred = docs;
   await check.getByRole("button", { name: "Check again" }).click();
   await expect(finding).toContainText("Missing from the sitemap.");
+  await check.getByText("Share summary", { exact: true }).click();
+  await expect(markdown).not.toHaveValue(/different URL/);
+  await expect(markdown).toHaveValue(/Missing from the sitemap/);
   expect(visits).toBe(0);
 });
 
 test("finds a public page through a homepage link when the sitemap omits it", async ({ page, baseURL }) => {
   const home = new URL("/", baseURL!).href;
   const review = new URL("/review", baseURL!).href;
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      writeText: () => Promise.reject(new DOMException("Clipboard denied", "NotAllowedError")),
+    } });
+  });
   await page.route("**/sitemap.xml", route => route.fulfill({
     contentType: "application/xml",
     body: `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${home}</loc></url></urlset>`,
@@ -263,4 +288,11 @@ test("finds a public page through a homepage link when the sitemap omits it", as
   await check.getByText("See checked pages").click();
   const row = check.getByRole("listitem").filter({ has: page.getByText("/review", { exact: true }) });
   await expect(row).toContainText("Found on homepage · Missing from sitemap");
+
+  await check.getByText("Share summary", { exact: true }).click();
+  const markdown = check.getByRole("textbox", { name: "Public check Markdown" });
+  await expect(markdown).toHaveValue(/`\/review` \(Homepage link\): HTTP 200/);
+  await check.getByRole("button", { name: "Copy Markdown" }).click();
+  await expect(check.getByRole("status", { name: "Clipboard status" })).toHaveText("Clipboard unavailable. Select and copy the Markdown above.");
+  await expect(markdown).toBeVisible();
 });
