@@ -13,6 +13,7 @@ export interface CurrentUserSession {
   workspaceName?: string;
   plan?: string;
   loaded: boolean;
+  verified?: boolean;
   publicRegistrationEnabled?: boolean;
 }
 
@@ -72,6 +73,7 @@ export function useCurrentUser(): CurrentUserSession {
     const loadSession = () => {
       const cached = readCachedSession();
       if (cached) setUser(cached);
+      else setUser((previous) => ({ ...previous, loaded: false, verified: false }));
 
       if (activeController) activeController.abort();
       activeController = new AbortController();
@@ -90,7 +92,7 @@ export function useCurrentUser(): CurrentUserSession {
         .then((result) => {
           if (controller.signal.aborted || result.status === "aborted") return;
           if (result.status === "transient_error") {
-            setUser((prev) => ({ ...prev, loaded: true }));
+            setUser((prev) => ({ ...prev, loaded: true, verified: false }));
             return;
           }
           const data = result.status === "ok" ? result.data : null;
@@ -114,6 +116,7 @@ export function useCurrentUser(): CurrentUserSession {
             workspaceName,
             plan,
             loaded: true,
+            verified: true,
             publicRegistrationEnabled: Boolean(data.publicRegistrationEnabled),
           });
           try {
@@ -130,7 +133,7 @@ export function useCurrentUser(): CurrentUserSession {
         .catch((err) => {
           if (controller.signal.aborted) return;
           if (err instanceof Error && err.name === "AbortError") return;
-          setUser((prev) => ({ ...prev, loaded: true }));
+          setUser((prev) => ({ ...prev, loaded: true, verified: false }));
         });
     };
 

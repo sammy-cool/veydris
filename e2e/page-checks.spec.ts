@@ -57,6 +57,11 @@ test("a workspace saves measured page evidence, rechecks a fix and keeps runs pr
     await expect(page.getByRole("region", { name: "Recheck comparison" })).toContainText("Resolved");
     await page.reload();
     await expect(page.getByRole("region", { name: "Recheck comparison" })).toContainText("Resolved");
+    const latest = new URL(page.url()).searchParams.get("run");
+    await page.getByRole("link", { name: "Open earlier run" }).click();
+    await expect(page.getByRole("heading", { name: "Add a page title" })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("region", { name: "Recheck comparison" })).toContainText("Resolved");
     const folder = await mkdtemp(join(tmpdir(), "veydris-traffic-e2e-"));
     try {
       const result = await promisify(execFile)(process.execPath,
@@ -99,6 +104,9 @@ test("a workspace saves measured page evidence, rechecks a fix and keeps runs pr
 
     const other = await browser.newContext({ baseURL: new URL(page.url()).origin });
     try {
+      const denied = await other.request.get("/api/page-checks");
+      expect(denied.status()).toBe(401);
+      expect(denied.headers()["cache-control"]).toBe("private, no-store");
       await register(other.request);
       expect((await other.request.get(`/api/page-checks?run=${original}`)).status()).toBe(404);
       expect(await (await other.request.get("/api/page-checks")).json()).toMatchObject({ recent: [] });
@@ -106,6 +114,15 @@ test("a workspace saves measured page evidence, rechecks a fix and keeps runs pr
       await other.close();
     }
     expect(requests).toBe(3);
+    await page.goto(`/dashboard/page-checks?run=${randomUUID().replaceAll("-", "")}`);
+    const recovery = page.getByRole("alert").filter({ hasText: "Open saved page checks" });
+    await expect(recovery).toContainText("Page check not found.");
+    await expect(page.getByRole("heading", { name: "/release-notes" })).toHaveCount(0);
+    await recovery.getByRole("link", { name: "Open saved page checks" }).click();
+    await expect(page.getByRole("heading", { name: "Saved page checks" })).toBeVisible();
+    await expect(recovery).toHaveCount(0);
+    await page.locator(`a[href="/dashboard/page-checks?run=${latest}"]`).click();
+    await expect(page.getByRole("region", { name: "Recheck comparison" })).toContainText("Resolved");
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

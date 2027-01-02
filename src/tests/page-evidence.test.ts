@@ -40,7 +40,8 @@ function traffic(samples: number) {
 }
 
 it("recomputes traffic denominators and nearest-rank statistics without a sparse tail estimate", () => {
-  expect(summarizeLocalTraffic(localTrafficSchema.parse(traffic(0)))).toEqual({ rate: 0, p50: null, p95: null });
+  expect(localTrafficSchema.safeParse(traffic(0)).success).toBe(false);
+  expect(summarizeLocalTraffic(localTrafficSchema.parse(traffic(1)))).toEqual({ rate: null, p50: 1, p95: null });
   expect(summarizeLocalTraffic(localTrafficSchema.parse(traffic(2)))).toEqual({ rate: 2 / 30, p50: 1, p95: null });
   expect(summarizeLocalTraffic(localTrafficSchema.parse(traffic(20)))).toEqual({ rate: 20 / 30, p50: 10, p95: 19 });
   const tampered = traffic(2);

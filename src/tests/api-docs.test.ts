@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { z } from "zod";
 import { BRAND } from "@/config/brand";
 import { GET } from "@/app/api/docs/route";
+import { pageEvidenceSchema } from "@/lib/website-check/pageEvidence";
 
 describe("OpenAPI specification", () => {
   it("serves the OpenAPI 3.1 specification with registered paths and schemas", async () => {
@@ -43,5 +45,32 @@ describe("OpenAPI specification", () => {
     // Verify component schemas
     expect(spec.components.schemas.HealthStatus).toBeDefined();
     expect(spec.components.schemas.Target).toBeDefined();
+  });
+
+  it("documents the compatible page-check payload, authentication and retry contract", async () => {
+    const spec = await (await GET()).json();
+    const path = spec.paths["/api/page-checks"];
+    expect(path.get.security).toEqual([{ cookieAuth: [] }, { bearerAuth: [] }]);
+    expect(path.post.security).toEqual([{ cookieAuth: [] }]);
+    expect(path.post.parameters.map((parameter: { name: string; required: boolean }) =>
+      [parameter.name, parameter.required])).toEqual([["Origin", true], ["Idempotency-Key", true]]);
+
+    const body = path.post.requestBody.content["application/json"].schema;
+    expect(body.required).toEqual(["url", "evidence"]);
+    expect(body.properties.evidence.$ref).toBe("#/components/schemas/PageEvidenceImport");
+    expect(spec.components.schemas.PageEvidence).toMatchObject(z.toJSONSchema(pageEvidenceSchema, { io: "input" }));
+    expect(spec.components.schemas.PageEvidenceImport.allOf[0]).toEqual({ $ref: "#/components/schemas/PageEvidence" });
+
+    const history = path.get.responses["200"].content["application/json"].schema;
+    expect(history.required).toEqual(["recent", "selected", "earlier"]);
+    expect(history.properties.recent.maxItems).toBe(25);
+    for (const key of ["selected", "earlier"]) {
+      expect(history.properties[key].anyOf).toContainEqual({ type: "null" });
+      expect(history.properties[key].anyOf[0].properties.evidence.$ref).toBe("#/components/schemas/PageEvidence");
+    }
+    expect(path.post.responses["200"].content).toEqual(path.post.responses["201"].content);
+    expect(path.post.responses["201"].content["application/json"].schema.required).toEqual(["id"]);
+    expect(path.post.responses["429"].headers["Retry-After"].schema.type).toBe("integer");
+    expect(Object.keys(path.post.responses)).toEqual(["200", "201", "400", "401", "403", "408", "409", "413", "429", "500"]);
   });
 });

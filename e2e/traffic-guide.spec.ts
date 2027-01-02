@@ -13,7 +13,7 @@ test("a signed-out visitor can diagnose checkout and demand independently", asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("a visitor measures a real page and reviews both phases without an account", async ({ page }, info) => {
+test("a visitor measures a real page and reviews both phases without an account", async ({ page, baseURL }, info) => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const { readFile, readdir } = await import("node:fs/promises");
@@ -27,7 +27,7 @@ test("a visitor measures a real page and reviews both phases without an account"
   expect(await readFile(await download.path(), "utf8")).toBe(await readFile(script, "utf8"));
   const directory = info.outputPath(".");
   await (await import("node:fs/promises")).mkdir(directory, { recursive: true });
-  await promisify(execFile)(process.execPath, [script, "3100", "/docs/performance-evidence"], {cwd:directory});
+  await promisify(execFile)(process.execPath, [script, new URL(baseURL!).port, "/docs/performance-evidence"], {cwd:directory});
   const report = (await readdir(directory)).find(file => /^launch-\d+\.json$/.test(file));
   expect(report).toBeTruthy();
   await panel.getByLabel("Local report").setInputFiles(resolve(directory, report!));

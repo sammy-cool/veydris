@@ -26,6 +26,16 @@ export const pageEvidenceSchema = z.strictObject({
 
 export type PageEvidence = z.infer<typeof pageEvidenceSchema>;
 
+// Apply the collector's response invariants to new imports. Older stored
+// reports continue to use the original v1 decoder.
+export const pageEvidenceImportSchema = pageEvidenceSchema.refine(run => {
+  if (run.kind === "unavailable") {
+    return run.status === null && run.bytes === null && run.revision === null
+      && Object.values(run.checks).every(value => value === null);
+  }
+  return run.status !== null && (run.kind !== "html" || Boolean(run.bytes));
+}, "Response observations require an HTTP response and HTML checks require a nonempty body.");
+
 export const pageTitleRule = {
   id: "title.present",
   version: 1,

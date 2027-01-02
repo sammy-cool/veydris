@@ -1,4 +1,5 @@
 import net from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
 import { prisma } from "@/lib/db/prisma";
 import { RATE_LIMIT_CONSTANTS } from "@/constants";
 
@@ -85,47 +86,56 @@ export async function checkPersistentRateLimit(
   windowMs: number = RATE_LIMIT_CONSTANTS.DEFAULT_WINDOW_MS,
   options: { failClosed?: boolean } = {}
 ): Promise<RateLimitResult> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await applyPersistentLimit(identifier, maxRequests, windowMs);
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : null;
+      if (attempt < 2 && (code === "P1008" || code === "P2034" || code === "P2002")) {
+        await delay(15 * (attempt + 1));
+        continue;
+      }
+      // Sensitive mutations require the shared limiter.
+      if (options.failClosed) throw new Error("Persistent rate limiter unavailable.", { cause: error });
+      return checkRateLimit(identifier, maxRequests, windowMs);
+    }
+  }
+}
+
+function applyPersistentLimit(identifier: string, maxRequests: number, windowMs: number): Promise<RateLimitResult> {
   const now = new Date();
   const resetTime = new Date(now.getTime() + windowMs);
 
-  try {
-    return await prisma.$transaction(async (tx) => {
-      const existing = await tx.rateLimitRecord.findUnique({ where: { key: identifier } });
-      if (!existing || existing.resetAt <= now) {
-        await tx.rateLimitRecord.upsert({
-          where: { key: identifier },
-          create: { key: identifier, count: 1, resetAt: resetTime },
-          update: { count: 1, resetAt: resetTime },
-        });
-        return {
-          allowed: true,
-          remaining: maxRequests - 1,
-          resetSeconds: Math.ceil(windowMs / 1000),
-        };
-      }
-
-      if (existing.count >= maxRequests) {
-        const resetSeconds = Math.max(1, Math.ceil((existing.resetAt.getTime() - now.getTime()) / 1000));
-        return { allowed: false, remaining: 0, resetSeconds };
-      }
-
-      const updated = await tx.rateLimitRecord.update({
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.rateLimitRecord.findUnique({ where: { key: identifier } });
+    if (!existing || existing.resetAt <= now) {
+      await tx.rateLimitRecord.upsert({
         where: { key: identifier },
-        data: { count: { increment: 1 } },
+        create: { key: identifier, count: 1, resetAt: resetTime },
+        update: { count: 1, resetAt: resetTime },
       });
-      const resetSeconds = Math.max(1, Math.ceil((updated.resetAt.getTime() - now.getTime()) / 1000));
       return {
         allowed: true,
-        remaining: Math.max(0, maxRequests - updated.count),
-        resetSeconds,
+        remaining: maxRequests - 1,
+        resetSeconds: Math.ceil(windowMs / 1000),
       };
+    }
+
+    if (existing.count >= maxRequests) {
+      const resetSeconds = Math.max(1, Math.ceil((existing.resetAt.getTime() - now.getTime()) / 1000));
+      return { allowed: false, remaining: 0, resetSeconds };
+    }
+
+    const updated = await tx.rateLimitRecord.update({
+      where: { key: identifier },
+      data: { count: { increment: 1 } },
     });
-  } catch {
-    // Sensitive mutations require the shared limiter, not a process-local fallback.
-    if (options.failClosed) throw new Error("Persistent rate limiter unavailable.");
-    // Graceful fallback to fast in-memory rate limiter if database is busy
-    return checkRateLimit(identifier, maxRequests, windowMs);
-  }
+    return {
+      allowed: true,
+      remaining: Math.max(0, maxRequests - updated.count),
+      resetSeconds: Math.max(1, Math.ceil((updated.resetAt.getTime() - now.getTime()) / 1000)),
+    };
+  });
 }
 
 /**

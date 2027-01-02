@@ -39,7 +39,7 @@ export async function middleware(request: NextRequest) {
   if (pathname.startsWith("/api/") && !isPublicApiRoute(pathname) && !isAuthenticated && !hasValidBearerHeader(request)) {
     return NextResponse.json(
       { error: "Unauthorized: Valid session or API bearer token required." },
-      { status: 401 }
+      { status: 401, headers: { "Cache-Control": "private, no-store" } }
     );
   }
 

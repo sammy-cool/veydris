@@ -1,6 +1,44 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { BRAND } from "@/config/brand";
 import { APP_META, AUTH_CONSTANTS, SCANNER_CONSTANTS } from "@/constants";
+import { pageEvidenceSchema, singlePagePath } from "@/lib/website-check/pageEvidence";
+
+const pageEvidenceRef = { $ref: "#/components/schemas/PageEvidence" };
+const nullObservation = { type: "null" };
+const htmlOnlyChecks = {
+  title: nullObservation, language: nullObservation, viewport: nullObservation,
+  headingCount: nullObservation, canonical: nullObservation, robotsNoindex: nullObservation,
+};
+const runId = { type: "string", pattern: "^[A-Za-z0-9]{20,40}$" };
+const pageRunFields = {
+  id: runId,
+  origin: { type: "string", format: "uri" },
+  path: { type: "string", pattern: singlePagePath.source, maxLength: 129 },
+  environment: { type: "string", description: "Target environment recorded at import. The observation itself came from a local file." },
+  createdAt: { type: "string", format: "date-time", description: "Workspace save time, distinct from the observation time in evidence." },
+};
+const pageRunSummary = { type: "object", required: Object.keys(pageRunFields), properties: pageRunFields };
+const pageRun = {
+  type: "object", required: [...pageRunSummary.required, "targetId", "evidence"],
+  properties: { ...pageRunFields, targetId: { type: "string" }, evidence: pageEvidenceRef },
+};
+const privateCache = {
+  "Cache-Control": { schema: { type: "string", const: "private, no-store" } },
+};
+const pageImportResult = {
+  headers: privateCache,
+  content: { "application/json": { schema: { type: "object", required: ["id"], properties: { id: runId } } } },
+};
+const pageErrorContent = {
+  "application/json": { schema: {
+    type: "object", required: ["error"], properties: { error: { type: "string" } },
+  } },
+};
+
+function pageError(description: string) {
+  return { description, headers: privateCache, content: pageErrorContent };
+}
 
 const analysisFields = { report: { type: "object" }, scope: { type: "object" } };
 const analysisResponses = {
@@ -53,9 +91,10 @@ export async function GET() {
           responses: { "200": { description: "Empty body. X-Veydris-Db-Status is reconnecting when the database probe fails." } },
         },
         get: {
-          summary: "System Health & Engine Telemetry",
-          description: "Reports database readiness and configured engine availability (not engine probes). Process memory stats require administrator authorization. Default GET returns 200 even when degraded; strict=true returns 503 on database failure.",
+          summary: "System health and database readiness",
+          description: "Reports database readiness and configured engine availability. Process memory stats require administrator authorization. Default GET returns 200 even when degraded; strict=true returns 503 on database failure.",
           tags: ["System"],
+          parameters: [{ name: "strict", in: "query", schema: { type: "boolean", default: false } }],
           responses: {
             "200": {
               description: "Service responding; inspect status and database status for readiness",
@@ -72,7 +111,7 @@ export async function GET() {
       "/api/docs": {
         get: {
           summary: "OpenAPI 3.1.0 JSON Specification",
-          description: "Serves the live OpenAPI 3.1.0 schema documenting all Veydris REST endpoints.",
+          description: "Serves the OpenAPI 3.1.0 document for the operations listed here.",
           tags: ["System"],
           responses: { "200": { description: "OpenAPI specification document" } },
         },
@@ -97,37 +136,67 @@ export async function GET() {
       "/api/page-checks": {
         get: {
           summary: "Read private page check history",
-          description: "Returns up to 25 saved workspace observations. A run ID also returns the selected report and the preceding report for its exact target, environment and path.",
-          parameters: [{ name: "run", in: "query", schema: { type: "string" } }],
+          description: "ADMIN, OPERATOR and AUDITOR can read their workspace history using a session or scoped API key. Recent lists up to 25 runs, newest save first. With a run ID, earlier is the preceding saved report for the same target, origin, environment and path, or null. Without a run ID, selected and earlier are both null.",
+          tags: ["Release Review"],
+          security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+          parameters: [{ name: "run", in: "query", description: "Supply at most one run ID.", schema: runId }],
           responses: {
-            "200": { description: "Private workspace history and the selected comparison, if requested" },
-            "400": { description: "Invalid run identifier" },
-            "401": { description: "Authentication required" },
-            "404": { description: "Run unavailable in this workspace" },
+            "200": {
+              description: "Private workspace history with optional run details.",
+              headers: privateCache,
+              content: { "application/json": { schema: {
+                type: "object",
+                required: ["recent", "selected", "earlier"],
+                properties: {
+                  recent: { type: "array", maxItems: 25, items: pageRunSummary },
+                  selected: { anyOf: [pageRun, { type: "null" }] },
+                  earlier: { anyOf: [pageRun, { type: "null" }] },
+                },
+              } } },
+            },
+            "400": pageError("Invalid run identifier"),
+            "401": pageError("Authentication required"),
+            "403": pageError("Workspace role rejected"),
+            "404": pageError("Run unavailable in this workspace"),
+            "500": pageError("Page checks could not be loaded"),
           },
         },
         post: {
           summary: "Save owner-collected page evidence",
-          description: "Requires an operator or administrator browser session. This endpoint records local evidence and performs no outbound requests.",
-          parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", format: "uuid" } }],
-          requestBody: { required: true, content: { "application/json": { schema: {
+          description: "Requires an ADMIN or OPERATOR browser session and a same-origin request. If Sec-Fetch-Site is present it must be same-origin or none. The URL is a workspace identity. The server stores the supplied local evidence without fetching the URL or verifying its provenance.",
+          tags: ["Release Review"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            { name: "Origin", in: "header", required: true, schema: { type: "string", format: "uri" },
+              description: "Origin of this Veydris instance, including its scheme and non-default port if any." },
+            { name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", format: "uuid" },
+              description: "Use the same UUID when retrying the same import. Keys are scoped to the workspace and user." },
+          ],
+          requestBody: { required: true, description: "JSON object up to 16,384 bytes. An exact retry of a previously accepted v1 report can use its original evidence with the same key.", content: { "application/json": { schema: {
             type: "object", required: ["url", "evidence"], additionalProperties: false,
             properties: {
-              url: { type: "string", format: "uri", description: "Public HTTPS website identity with the exact measured path" },
-              evidence: { type: "object", required: ["format", "path", "observedAt", "revision", "status", "kind", "bytes", "checks"],
-                properties: { format: { const: "veydris-page-1" } },
-                description: "The JSON emitted by scripts/check-page.mjs" },
+              url: { type: "string", format: "uri", maxLength: 2048, pattern: "^https://",
+                description: "HTTPS URL with a public-style hostname and the exact measured path. Omit credentials, non-default ports, query strings and fragments." },
+              evidence: { $ref: "#/components/schemas/PageEvidenceImport" },
             },
           } } } },
           responses: {
-            "200": { description: "Existing run ID for a replay of the same import" },
-            "201": { description: "Saved run ID" },
-            "400": { description: "Invalid evidence, idempotency key or URL" },
-            "401": { description: "Authentication required" },
-            "403": { description: "Same-origin operator or administrator session required" },
-            "409": { description: "Import key was already used for different evidence" },
-            "413": { description: "Submission exceeds the request limit" },
-            "429": { description: "Workspace import rate limited" },
+            "200": { description: "Existing run ID for a replay of the same import", ...pageImportResult },
+            "201": { description: "Saved run ID", ...pageImportResult },
+            "400": pageError("Invalid JSON, evidence, idempotency key or URL"),
+            "401": pageError("Authentication required"),
+            "403": pageError("Same-origin operator or administrator session required"),
+            "408": pageError("JSON request timed out or was cancelled during intake"),
+            "409": pageError("Import key was already used for different evidence"),
+            "413": pageError("Submission exceeds the request limit"),
+            "429": {
+              ...pageError("Workspace import temporarily limited. The limit is 30 requests per minute."),
+              headers: {
+                ...privateCache,
+                "Retry-After": { description: "Seconds before retrying.", schema: { type: "integer" } },
+              },
+            },
+            "500": pageError("Page evidence could not be saved. Retry the same import."),
           },
         },
       },
@@ -244,7 +313,7 @@ export async function GET() {
       "/api/scans": {
         get: {
           summary: "List Recent Scan Jobs",
-          description: "Retrieves historical and active DAST scanning jobs.",
+          description: "Lists recorded jobs, which may include historical scans and sample simulations. Live network scanning is paused.",
           tags: ["DAST Scanner"],
           responses: {
             "200": { description: "Array of scan jobs" },
@@ -599,6 +668,31 @@ export async function GET() {
         },
       },
       schemas: {
+        PageEvidence: {
+          ...z.toJSONSchema(pageEvidenceSchema, { io: "input" }),
+          description: "Versioned JSON emitted by scripts/check-page.mjs. Null marks an observation that was not measured.",
+          if: { properties: { kind: { const: "html" } } },
+          then: { properties: { status: { const: 200 }, bytes: { type: "integer" } } },
+          else: { properties: { checks: { properties: htmlOnlyChecks } } },
+        },
+        PageEvidenceImport: {
+          description: "Collector invariants enforced on new imports. Previously saved reports can still be read with the PageEvidence schema.",
+          allOf: [
+            pageEvidenceRef,
+            {
+              if: { properties: { kind: { const: "unavailable" } } },
+              then: { properties: {
+                status: nullObservation, bytes: nullObservation, revision: nullObservation,
+                checks: { additionalProperties: nullObservation },
+              } },
+              else: { properties: { status: { type: "integer" } } },
+            },
+            {
+              if: { properties: { kind: { const: "html" } } },
+              then: { properties: { bytes: { minimum: 1 } } },
+            },
+          ],
+        },
         HealthStatus: {
           type: "object",
           properties: {

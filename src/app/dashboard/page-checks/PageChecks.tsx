@@ -9,12 +9,19 @@ import { comparePageEvidence, pageTitleRule, type PageEvidence } from "@/lib/web
 import { TrafficEvidence } from "./TrafficEvidence";
 
 const basePath = "/dashboard/page-checks";
+const requestTimeout = 15_000;
 const field = "mt-1 block min-h-11 w-full min-w-0 rounded border border-stone-500 bg-white px-3 py-2 text-base";
-const action = "inline-flex min-h-11 items-center justify-center rounded bg-[#2548D8] px-4 py-2 font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2548D8] disabled:opacity-60";
-const link = "inline-flex min-h-11 items-center font-semibold text-[#2548D8] underline";
+const action = "inline-flex min-h-11 items-center justify-center rounded bg-editorial-cobalt px-4 py-2 font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-editorial-cobalt disabled:opacity-60";
+const link = "inline-flex min-h-11 items-center font-semibold text-editorial-cobalt underline";
 type Recent = { id: string; origin: string; path: string; environment: string; createdAt: string };
 type Saved = Recent & { evidence: PageEvidence };
 type Reports = { recent: Recent[]; selected: Saved | null; earlier: Saved | null };
+type ReportState = {
+  run: string | undefined;
+  refresh: number;
+  data?: Reports;
+  error?: string;
+};
 
 const responseKinds: Record<PageEvidence["kind"], string> = {
   html: "HTML response", redirect: "Redirect response", unsupported: "Unsupported content",
@@ -33,6 +40,11 @@ function observationLabel(value: boolean | number | null) {
   return value ? "Present" : "Absent";
 }
 
+function requestFailure(failure: unknown, timeout: AbortSignal, timedOut: string, fallback: string) {
+  if (timeout.aborted) return timedOut;
+  return failure instanceof Error ? failure.message : fallback;
+}
+
 function downloadEvidence(report: Saved) {
   const data = new Blob([JSON.stringify(report.evidence, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(data);
@@ -43,7 +55,7 @@ function downloadEvidence(report: Saved) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function ReportDetails({ report, earlier }: Readonly<{ report: Saved; earlier: Saved | null }>) {
+function ReportDetails({ report, earlier, canWrite }: Readonly<{ report: Saved; earlier: Saved | null; canWrite: boolean }>) {
   const evidence = report.evidence;
   const missingTitle = evidence.kind === "html" && evidence.checks.title === false;
   const comparison = earlier ? comparePageEvidence(earlier.evidence, evidence) : null;
@@ -55,7 +67,7 @@ function ReportDetails({ report, earlier }: Readonly<{ report: Saved; earlier: S
         {evidence.bytes !== null && ` · ${evidence.bytes} bytes`}</p>
       <p>Imported local measurement · <time dateTime={evidence.observedAt}>{evidence.observedAt}</time>
         {evidence.revision && <> · Reported build <code className="break-all">{evidence.revision}</code></>}</p>
-      {missingTitle && <div className="border-l-4 border-[#E76F51] bg-[#FBEFE8] p-4">
+      {missingTitle && <div className="border-l-4 border-editorial-accent bg-[#FBEFE8] p-4">
         <h3 className="font-semibold">Add a page title</h3>
         <p>The HTML head had no nonempty title. {pageTitleRule.impact}</p>
         <p>{pageTitleRule.fix}</p>
@@ -80,14 +92,18 @@ function ReportDetails({ report, earlier }: Readonly<{ report: Saved; earlier: S
       </details>
       <div className="flex flex-wrap gap-4">
         <button type="button" className={action} onClick={() => downloadEvidence(report)}>Download redacted JSON</button>
-        <a className={link} href="#import-page-evidence">Import a recheck</a>
+        {canWrite && <a className={link} href="#import-page-evidence">Import a recheck</a>}
       </div>
       <TrafficEvidence key={report.id} path={report.path} />
     </section>
   );
 }
 
-function ImportForm({ initialUrl, onSaved }: Readonly<{ initialUrl: string; onSaved: (id: string) => void }>) {
+function ImportForm({ initialUrl, path, onSaved }: Readonly<{
+  initialUrl: string;
+  path?: string;
+  onSaved: (id: string) => void;
+}>) {
   const [url, setUrl] = useState(initialUrl);
   const [file, setFile] = useState<File>();
   const [error, setError] = useState("");
@@ -100,6 +116,7 @@ function ImportForm({ initialUrl, onSaved }: Readonly<{ initialUrl: string; onSa
     event.preventDefault();
     if (!file || active.current) return;
     const controller = new AbortController();
+    const timeout = AbortSignal.timeout(requestTimeout);
     active.current = controller;
     setWorking(true);
     setError("");
@@ -111,14 +128,18 @@ function ImportForm({ initialUrl, onSaved }: Readonly<{ initialUrl: string; onSa
       let evidence: unknown;
       try { evidence = JSON.parse(await file.text()); } catch { throw Error("Choose the JSON created by the local page checker."); }
       const response = await fetch("/api/page-checks", {
-        method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        method: "POST", signal: AbortSignal.any([controller.signal, timeout]),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({ url: url.trim(), evidence }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || typeof result?.id !== "string") throw Error(result?.error ?? "Could not save the report. Try again.");
       onSaved(result.id);
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not save the report.");
+      if (!controller.signal.aborted) {
+        setError(requestFailure(failure, timeout, "Saving timed out. Retry with the same file to check whether it was saved.",
+          "Could not save the report."));
+      }
     } finally {
       if (!controller.signal.aborted) setWorking(false);
       active.current = undefined;
@@ -145,42 +166,50 @@ function ImportForm({ initialUrl, onSaved }: Readonly<{ initialUrl: string; onSa
     <details>
       <summary className="flex min-h-11 cursor-pointer items-center font-semibold">Measure a local page</summary>
       <p>From a Veydris checkout with Node 24 and dependencies installed, use your local app’s port and the same page path.</p>
-      <code className="block break-all py-2">node scripts/check-page.mjs 3000 /release-notes &gt; page-check.json</code>
+      <code className="block break-all py-2">node scripts/check-page.mjs 3000 {path ?? "/release-notes"} &gt; page-check.json</code>
     </details>
   </section>;
 }
 
 function WorkspaceReports({ run, canWrite }: Readonly<{ run?: string; canWrite: boolean }>) {
   const router = useRouter();
-  const [data, setData] = useState<Reports>();
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<ReportState>();
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/page-checks" + (run ? `?run=${encodeURIComponent(run)}` : ""), { signal: controller.signal, cache: "no-store" })
+    const timeout = AbortSignal.timeout(requestTimeout);
+    fetch("/api/page-checks" + (run ? `?run=${encodeURIComponent(run)}` : ""), {
+      signal: AbortSignal.any([controller.signal, timeout]), cache: "no-store",
+    })
       .then(async response => {
         const parsed = await response.json().catch(() => null);
         if (!response.ok || !parsed) throw Error(parsed?.error ?? "Could not load page checks.");
-        if (!controller.signal.aborted) setData(parsed);
+        if (!controller.signal.aborted) setState({ run, refresh, data: parsed });
       })
-      .catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load page checks."); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .catch(failure => {
+        if (controller.signal.aborted) return;
+        const error = requestFailure(failure, timeout, "Loading page checks timed out.", "Could not load page checks.");
+        setState({ run, refresh, error });
+      });
     return () => controller.abort();
   }, [run, refresh]);
 
+  const current = state?.run === run && state?.refresh === refresh ? state : undefined;
+  const data = current?.data;
+  const selected = data?.selected;
   return <div className="space-y-7">
-    {canWrite && <ImportForm key={data?.selected?.id ?? "new"} initialUrl={data?.selected ? data.selected.origin + data.selected.path : ""}
-      onSaved={id => {
-        setError(""); setLoading(true); setRefresh(value => value + 1);
-        router.replace(`${basePath}?run=${encodeURIComponent(id)}`);
-      }} />}
-    {loading && <p role="status">Loading saved page checks…</p>}
-    {error && <div role="alert" className="text-[#A32F1C]">
-      <p>{error}</p>
-      <button type="button" className={link} onClick={() => { setError(""); setLoading(true); setRefresh(value => value + 1); }}>Retry</button>
+    {!current && <p role="status">Loading saved page checks…</p>}
+    {current?.error && <div role="alert" className="text-[#A32F1C]">
+      <p>{current.error}</p>
+      <button type="button" className={link} onClick={() => setRefresh(value => value + 1)}>Retry</button>
+      {run && <Link className={`${link} ml-4`} href={basePath}>Open saved page checks</Link>}
     </div>}
-    {data?.selected && <ReportDetails report={data.selected} earlier={data.earlier} />}
+    {selected && <ReportDetails report={selected} earlier={data?.earlier ?? null} canWrite={canWrite} />}
+    {canWrite && data && <ImportForm key={selected?.id ?? "new"} initialUrl={selected ? selected.origin + selected.path : ""}
+      path={selected?.path} onSaved={id => {
+        if (id === run) setRefresh(value => value + 1);
+        else router.push(`${basePath}?run=${encodeURIComponent(id)}`);
+      }} />}
     {data && <section className="space-y-2 border-t border-stone-300 pt-5" aria-label="Saved page checks">
       <h2 className="text-xl font-semibold">Saved page checks</h2>
       {!data.recent.length && <p>Your first report will appear here when you save a page check.</p>}
@@ -196,13 +225,15 @@ function WorkspaceReports({ run, canWrite }: Readonly<{ run?: string; canWrite: 
 
 export function PageChecks({ run }: Readonly<{ run?: string }>) {
   const user = useCurrentUser();
-  return <div className="min-h-screen bg-[#FAF9F6] text-[#191817]">
+  const hasWorkspace = user.verified && user.workspaceId;
+  return <div className="min-h-screen bg-editorial-paper text-editorial-ink">
     <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
       <h1 className="text-3xl font-semibold sm:text-5xl">Check a page</h1>
       <p>Save measured evidence, fix the first issue, then check the same path again.</p>
       {!user.loaded && <p role="status">Loading workspace…</p>}
-      {user.loaded && !user.workspaceId && <p role="alert">Workspace unavailable. Sign in again.</p>}
-      {user.workspaceId && <WorkspaceReports key={user.workspaceId} run={run} canWrite={isOperatorOrAdmin(user.role)} />}
+      {user.loaded && !hasWorkspace && <p role="alert">Could not confirm workspace access. Reload the page or sign in again.</p>}
+      {user.loaded && hasWorkspace && <WorkspaceReports key={`${user.workspaceId}:${user.email}:${user.role}`}
+        run={run} canWrite={isOperatorOrAdmin(user.role)} />}
     </div>
   </div>;
 }

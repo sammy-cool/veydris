@@ -264,17 +264,18 @@ describe("Core Security, RBAC, Cookie & Recovery Helpers (100% Branch Coverage)"
     useCurrentUser();
     await new Promise((r) => setTimeout(r, 15));
     expect((states[0].value as { email: string; initials: string }).email).toBe("live@veydris.io");
+    expect(states[0].value).toMatchObject({ loaded: true, verified: true });
 
     // 401 clears cached session
     listeners.get("veydris:session-updated")?.();
     await new Promise((r) => setTimeout(r, 15));
     expect(store.has("veydris_user")).toBe(false);
 
-    // Corrupt localStorage fallback + 500 transient error
-    store.set("veydris_user", "{broken-json");
+    // A transient error preserves the display cache but never verifies it.
+    store.set("veydris_user", JSON.stringify({ email: "cached@veydris.io", role: "ADMIN", workspaceId: "cached-workspace" }));
     listeners.get("veydris:session-updated")?.();
     await new Promise((r) => setTimeout(r, 15));
-    expect((states[0].value as { loaded: boolean }).loaded).toBe(true);
+    expect(states[0].value).toMatchObject({ loaded: true, verified: false, workspaceId: "cached-workspace" });
 
     // Network rejection branch + cleanup abort
     store.set("veydris_user", JSON.stringify({ role: "AUDITOR" })); // missing email branch

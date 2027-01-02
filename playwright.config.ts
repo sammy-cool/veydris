@@ -3,9 +3,16 @@ import { assertVerificationEnvironment } from "./scripts/verification-environmen
 
 assertVerificationEnvironment();
 
-const PORT = 3100;
+const PORT = Number(process.env.VEYDRIS_E2E_PORT ?? "3100");
+if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65_535) {
+  throw new Error("VEYDRIS_E2E_PORT must be an available unprivileged TCP port (1024–65535).");
+}
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const E2E_SESSION_SECRET = process.env.SESSION_SECRET!;
+const extraBrowsers = process.env.VEYDRIS_E2E_EXTRA_BROWSERS === "true" ? [
+  { name: "desktop-firefox", use: devices["Desktop Firefox"] },
+  { name: "desktop-webkit", use: devices["Desktop Safari"] },
+] : [];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -38,6 +45,7 @@ export default defineConfig({
         viewport: { width: 320, height: 640 },
       },
     },
+    ...extraBrowsers,
   ],
   webServer: {
     command: `npm run start -- -p ${PORT} -H 127.0.0.1`,
