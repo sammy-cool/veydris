@@ -50,7 +50,7 @@ it("opens by shortcut, focuses search, and restores focus and the first option w
   await waitFor(() => expect(document.activeElement).toBe(input()));
   expect(selected().textContent).toContain("Overview");
   fireEvent.keyDown(input(), { key: "ArrowDown" });
-  expect(selected().textContent).toContain("Vulnerabilities Backlog");
+  expect(selected().textContent).toContain("Check a page and compare results");
   fireEvent.keyDown(input(), { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(trigger);

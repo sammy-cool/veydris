@@ -102,7 +102,7 @@ describe("sign-in and workspace registration", () => {
       .mockResolvedValueOnce(Response.json({ setupRequired: true, publicRegistrationEnabled: false }))
       .mockResolvedValueOnce(Response.json({ error: "The workspace name is already in use." }, { status: 409 }));
     render(<RegisterPage />);
-    const submit = await screen.findByRole("button", { name: "Launch First Security Workspace" });
+    const submit = await screen.findByRole("button", { name: "Create the first workspace" });
     expect(inputValue("Your Full Name")).toBe("Previous Profile");
     fireEvent.click(screen.getByRole("button", { name: "Use new email" }));
     expect(inputValue("Your Full Name")).toBe("");
