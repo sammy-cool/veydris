@@ -2,7 +2,7 @@
 import { expect, it, vi } from "vitest";
 import { checkPublicWebsite, deployedSiteOrigin, firstPublicFix, type WebsiteCheck } from "@/lib/website-check/publicPages";
 import { SITE_CHECK_OPT_IN, SITE_CHECK_PAGE_LIMIT } from "@/config/site-check.mjs";
-import { comparePublicTitles, publicReportMarkdown } from "@/lib/website-check/publicSummary";
+import { comparePublicMetadata, comparePublicTitles, publicReportMarkdown } from "@/lib/website-check/publicSummary";
 import { BRAND } from "@/config/brand";
 import { PUBLIC_PAGES } from "@/config/discovery";
 
@@ -11,6 +11,28 @@ function sitemap(...urls: string[]) {
   const entries = urls.map(url => `<url><loc>${url}</loc></url>`).join("");
   return new Response(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>`);
 }
+
+it("verifies canonical and robots changes from two complete responses without turning missing evidence into a fix", async () => {
+  const address = origin + "/docs";
+  async function run(head: string, suffix = "") {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(sitemap(address)).mockResolvedValueOnce(new Response(
+      `<head>${head}</head>${suffix}`, { headers: { "Content-Type": "text/html" } },
+    ));
+    return checkPublicWebsite(origin, new AbortController().signal, request);
+  }
+  const before = await run(`<link rel="canonical" href="${origin}/old"><meta name="robots" content="none">`);
+  const corrected = `<link rel="canonical" href="${address}">`;
+  const after = await run(corrected);
+  expect(comparePublicMetadata(before, after).map(change => change.label)).toEqual([
+    "HTML canonical now matches the sitemap", "Robots meta exclusion removed from the HTML head",
+  ]);
+  expect(comparePublicMetadata(after, before).map(change => change.label)).toEqual([
+    "HTML canonical now differs from the sitemap", "Robots meta exclusion added to the HTML head",
+  ]);
+  expect(comparePublicMetadata(before, await run(corrected, "x".repeat(65_536)))).toEqual([]);
+  expect(comparePublicMetadata(before, await run('<meta name="robots" content="noindex">'))).toEqual([]);
+  expect(comparePublicMetadata(before, { ...after, build: { state: "mixed" } })).toEqual([]);
+});
 
 it.each(["http://example.com", "https://127.0.0.1", "https://host.internal", "https://example.com:8443", "https://demo@example.com", "https://example.com/docs", "https://example.com/?key=1"])(
   "rejects a non-public-root check destination (%s) before requesting a sitemap", async address => {
@@ -110,7 +132,8 @@ it.each([
     .mockResolvedValueOnce(sitemap(origin + "/docs"))
     .mockResolvedValueOnce(new Response(body, { headers: { "content-type": "text/html" } }));
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
-  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title }]);
+  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title,
+    ...(body.length < 65_536 && { completeHtml: true }) }]);
   expect(firstPublicFix(report)?.observation).toBe(title === "missing"
     ? "The HTML head has no page title." : "Missing from the sitemap.");
 });
@@ -136,7 +159,7 @@ it.each([
     .mockResolvedValueOnce(sitemap(origin + "/docs"))
     .mockResolvedValueOnce(new Response(`<head>${tag}</head>`, { headers: { "content-type": "text/html" } }));
   const report = await checkPublicWebsite(origin, new AbortController().signal, request);
-  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title: "missing", indexDirective }]);
+  expect(report.pages).toEqual([{ path: "/docs", source: "sitemap", passed: true, observation: "HTTP 200 · HTML", title: "missing", indexDirective, completeHtml: true }]);
   expect(firstPublicFix(report)?.observation).toBe(indexDirective
     ? `The sitemap lists this page, but its robots meta tag says ${indexDirective}.`
     : "The HTML head has no page title.");

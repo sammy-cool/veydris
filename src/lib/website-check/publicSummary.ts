@@ -50,6 +50,22 @@ function hasMeasuredTitle(title: keyof typeof publicTitleNotes | undefined) {
   return title === "present" || title === "missing";
 }
 
+export function comparePublicMetadata(earlier: WebsiteCheck, current: WebsiteCheck) {
+  if (earlier.build.state === "mixed" || current.build.state === "mixed") return [];
+  const baseline = new Map(earlier.pages.map(page => [page.path, page]));
+  return current.pages.flatMap(page => {
+    const before = baseline.get(page.path);
+    if (!before?.passed || !page.passed || before.source !== "sitemap" || page.source !== "sitemap") return [];
+    if (!before.completeHtml || !page.completeHtml) return [];
+    const changes: { path: string; label: string }[] = [];
+    if (before.canonicalMismatch && page.canonicalMatchesSitemap) changes.push({ path: page.path, label: "HTML canonical now matches the sitemap" });
+    if (before.canonicalMatchesSitemap && page.canonicalMismatch) changes.push({ path: page.path, label: "HTML canonical now differs from the sitemap" });
+    if (before.indexDirective && !page.indexDirective) changes.push({ path: page.path, label: "Robots meta exclusion removed from the HTML head" });
+    if (!before.indexDirective && page.indexDirective) changes.push({ path: page.path, label: "Robots meta exclusion added to the HTML head" });
+    return changes;
+  });
+}
+
 export function publicReportMarkdown(report: WebsiteCheck, previous?: PreviousReportReason, earlier?: WebsiteCheck): string {
   const { checkedAt, build, pages, omitted, stopped } = report;
   const buildNote = build.state === "matched" ? `Reported build: \`${build.revision}\`` : publicBuildNotes[build.state];
@@ -77,7 +93,8 @@ export function publicReportMarkdown(report: WebsiteCheck, previous?: PreviousRe
     lines.push("### Compared with the previous check", "",
       `${comparison.compared} pages with title evidence in both checks.`,
       ...comparison.resolved.map(path => `- Title now present: \`${path}\``),
-      ...comparison.regressed.map(path => `- Title now missing: \`${path}\``), "");
+      ...comparison.regressed.map(path => `- Title now missing: \`${path}\``),
+      ...comparePublicMetadata(earlier, report).map(({ label, path }) => `- ${label}: \`${path}\``), "");
   }
   lines.push(publicScope(report), "");
   return lines.join("\n");

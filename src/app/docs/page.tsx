@@ -15,7 +15,7 @@ export default function DocsPage() {
         <h2>Choose your workflow</h2>
         <p><a href={SITE_CHECK_PATH}>Check your deployed site</a> after opting in on your public sitemap. The browser discovers routes and reports the first issue it observes.</p>
         <p>On the <Link href={PUBLIC_PAGES.home.path}>homepage</Link>, select <strong>Check website</strong> to check the current Veydris instance in your browser. The report shows what the check observed on public routes, including HTML titles and what to fix first. A build revision is shown only when the sitemap and checked responses report the same SHA.</p>
-        <p>Keep the homepage open and select <strong>Check again</strong> after a fix. Under <strong>What changed?</strong>, the same tab automatically shows whether an HTML title became present or missing on routes with title observations in both checks.</p>
+        <p>Keep the homepage open and select <strong>Check again</strong> after a fix. Under <strong>What changed?</strong>, the same tab shows observed changes to title presence, sitemap canonical matches and robots meta exclusions in the HTML head.</p>
         <p><Link href={PUBLIC_PAGES.review.path}>Start a local release review</Link> without an account. Import HTTP timing reports from your local builds, record what you observed in the browser and copy a Markdown summary for a pull request.</p>
         <p><Link href={PUBLIC_PAGES.hosting.path}>Self-host Veydris</Link> to configure storage, secrets and team registration on infrastructure you control.</p>
         <p><Link href={PUBLIC_PAGES.scanning.path}>Review security evidence</Link> to understand the differences between DAST, SAST and SBOM auditing, review evidence, and track remediation.</p>

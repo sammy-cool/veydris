@@ -43,7 +43,7 @@ test("checks an opted-in deployed site, discovers its routes, and verifies a tit
   await expect(check.getByRole("region", { name: "Start here" })).toContainText("The HTML head has no page title.");
   fixed = true;
   await check.getByRole("button", { name: "Check again" }).click();
-  await expect(check.getByRole("region", { name: "Title changes since the previous check" })).toContainText("Title now present on /news.");
+  await expect(check.getByRole("region", { name: "Changes since the previous check" })).toContainText("Title now present on /news.");
   expect(requests).toEqual(["/sitemap.xml", "/sitemap.xml", "/news", "/sitemap.xml", "/news"]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);

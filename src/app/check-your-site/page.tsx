@@ -6,7 +6,7 @@ import { SITE_CHECK_OPT_IN, SITE_CHECK_PAGE_LIMIT } from "@/config/site-check.mj
 
 export const metadata: Metadata = {
   title: "Check your deployed site | Veydris",
-  description: "Review public HTML pages from an opted-in website’s sitemap and verify title fixes in your browser.",
+  description: "Review public HTML pages from an opted-in website’s sitemap and verify HTML metadata fixes in your browser.",
   robots: { index: false, follow: true },
 };
 
@@ -15,7 +15,7 @@ export default function CheckYourSitePage() {
   return <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 text-slate-200 sm:px-8 sm:py-10">
     <a href={PUBLIC_PAGES.home.path} className="inline-flex min-h-11 items-center text-brand-300 underline">Back to Veydris</a>
     <h1 className="text-3xl font-semibold text-white sm:text-4xl">Check your deployed site</h1>
-    <p>Enter your site’s HTTPS address. Veydris finds up to {SITE_CHECK_PAGE_LIMIT} public pages in its sitemap, checks HTTP responses and HTML metadata, and shows what to fix first. Use the same tab to compare titles after you deploy a fix.</p>
+    <p>Enter your site’s HTTPS address. Veydris finds up to {SITE_CHECK_PAGE_LIMIT} public pages in its sitemap, checks HTTP responses and HTML metadata, and shows what to fix first. Use the same tab to recheck titles, sitemap canonical matches and robots meta exclusions after a fix.</p>
     <PublicWebsiteCheck ownSite />
     <details id="browser-access" className="space-y-3">
       <summary className="flex min-h-11 cursor-pointer items-center font-semibold">Set up browser access for your site</summary>

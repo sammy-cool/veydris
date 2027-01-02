@@ -16,7 +16,13 @@ const reservedSegment = /^(?:admin|api|auth|cart|checkout|dashboard|login|logout
 
 type TitleEvidence = "present" | "missing" | "unknown";
 type IndexDirective = "noindex" | "none";
-type HtmlEvidence = { title: TitleEvidence; indexDirective?: IndexDirective; canonicalMismatch?: string };
+type HtmlEvidence = {
+  title: TitleEvidence;
+  indexDirective?: IndexDirective;
+  canonicalMismatch?: string;
+  canonicalMatchesSitemap?: true;
+  completeHtml?: true;
+};
 type PageCheck = { path: string; observation: string } & (
   ({ passed: true; throttled?: never } & Partial<HtmlEvidence>) |
   { passed: false; nextStep: string; throttled?: boolean }
@@ -173,17 +179,23 @@ function indexExclusion(head: DefaultTreeAdapterTypes.Element | undefined) {
   }
 }
 
-function differentCanonicalTarget(head: DefaultTreeAdapterTypes.Element | undefined, sitemapUrls: ReadonlySet<string>) {
+function observeCanonical(head: DefaultTreeAdapterTypes.Element | undefined, sitemapUrls: ReadonlySet<string>) {
+  let matched = false;
   for (const node of head?.childNodes ?? []) {
     if (!("tagName" in node) || node.tagName !== "link") continue;
     const rel = attributeOf(node, "rel")?.toLowerCase().split(/\s+/);
     if (!rel?.includes("canonical") || node.attrs.some(({ name }) => ["hreflang", "lang", "media", "type"].includes(name))) continue;
     const url = parseUrl(attributeOf(node, "href") ?? "");
-    if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password || sitemapUrls.has(url.href)) continue;
+    if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password) continue;
+    if (sitemapUrls.has(url.href)) {
+      matched = true;
+      continue;
+    }
     const target = url.origin + url.pathname;
     const shortened = target.length > 160 ? target.slice(0, 160) + "…" : target;
-    return url.search || url.hash ? shortened + " (query or fragment omitted)" : shortened;
+    return { canonicalMismatch: url.search || url.hash ? shortened + " (query or fragment omitted)" : shortened };
   }
+  return matched ? { canonicalMatchesSitemap: true as const } : {};
 }
 
 function homepageAnchor(node: DefaultTreeAdapterTypes.Element, origin: string, base: string) {
@@ -222,10 +234,13 @@ async function observeHtml(
     const title = elementChild(head, "title");
     const hasTitle = title?.childNodes.some(node => "value" in node && node.value.trim());
     const titleAbsence = complete ? "missing" : "unknown";
+    const canonical = sitemapUrls ? observeCanonical(head, sitemapUrls) : {};
     const evidence = {
       title: hasTitle ? "present" : titleAbsence,
       indexDirective: indexExclusion(head),
-      canonicalMismatch: sitemapUrls ? differentCanonicalTarget(head, sitemapUrls) : undefined,
+      canonicalMismatch: canonical.canonicalMismatch,
+      ...(canonical.canonicalMatchesSitemap && { canonicalMatchesSitemap: true }),
+      ...(complete && { completeHtml: true }),
     } satisfies HtmlEvidence;
     return { evidence, links: linkOrigin ? homepageLinks(root, linkOrigin) : undefined };
   } catch {

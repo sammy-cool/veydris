@@ -165,7 +165,7 @@ test("explains an empty HTML title without loading resources from the response",
   await expect(finding).toContainText("Add a descriptive title in the page’s HTML head");
   fixed = true;
   await check.getByRole("button", { name: "Check again" }).click();
-  await expect(check.getByRole("region", { name: "Title changes since the previous check" })).toContainText("Title now present on /docs.");
+  await expect(check.getByRole("region", { name: "Changes since the previous check" })).toContainText("Title now present on /docs.");
   await check.getByText("Share summary", { exact: true }).click();
   await expect(check.getByRole("textbox", { name: "Public check Markdown" })).toHaveValue(/Title now present: `/);
   expect(loads).toBe(0);
@@ -194,6 +194,7 @@ test("explains a sitemap noindex conflict and clears it after a recheck", async 
   excluded = false;
   await check.getByRole("button", { name: "Check again" }).click();
   await expect(finding).toContainText("Missing from the sitemap.");
+  await expect(check.getByRole("region", { name: "Changes since the previous check" })).toContainText("Robots meta exclusion removed from the HTML head on /docs.");
   await expect(check.getByText("noindex", { exact: true })).toHaveCount(0);
 });
 
@@ -259,6 +260,7 @@ test("shares a canonical finding and refreshes the summary after correction", as
   await check.getByText("Share summary", { exact: true }).click();
   await expect(markdown).not.toHaveValue(/different URL/);
   await expect(markdown).toHaveValue(/Missing from the sitemap/);
+  await expect(markdown).toHaveValue(/HTML canonical now matches the sitemap: `\/docs`/);
   expect(visits).toBe(0);
 });
 

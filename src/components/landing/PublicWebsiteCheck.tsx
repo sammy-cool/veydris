@@ -6,7 +6,7 @@ import { SITE_CHECK_PATH } from "@/config/site-check.mjs";
 import { Button } from "@/components/ui/Button";
 import { copyTextToClipboard } from "@/lib/utils";
 import { checkPublicWebsite, deployedSiteOrigin, firstPublicFix, type WebsiteCheck } from "@/lib/website-check/publicPages";
-import { comparePublicTitles, publicBuildNotes, publicReportMarkdown, publicScope, publicTitleNotes, type PreviousReportReason } from "@/lib/website-check/publicSummary";
+import { comparePublicMetadata, comparePublicTitles, publicBuildNotes, publicReportMarkdown, publicScope, publicTitleNotes, type PreviousReportReason } from "@/lib/website-check/publicSummary";
 
 type ReportProps = Readonly<{ report: WebsiteCheck; previous?: PreviousReportReason; earlier?: WebsiteCheck }>;
 
@@ -44,15 +44,16 @@ function SharePublicReport({ report, previous, earlier }: ReportProps) {
   );
 }
 
-function TitleChanges({ earlier, report }: Readonly<{ earlier: WebsiteCheck; report: WebsiteCheck }>) {
+function PageChanges({ earlier, report }: Readonly<{ earlier: WebsiteCheck; report: WebsiteCheck }>) {
   const { compared, resolved, regressed } = comparePublicTitles(earlier, report);
   const pageLabel = compared === 1 ? "page" : "pages";
-  return <section aria-label="Title changes since the previous check" className="space-y-1 border-t border-navy-700 pt-3">
+  return <section aria-label="Changes since the previous check" className="space-y-1 border-t border-navy-700 pt-3">
     <h3 className="font-semibold text-white">What changed?</h3>
     <p>{compared ? `Compared page titles on ${compared} ${pageLabel}.` : "No comparable page title evidence from the two checks."}</p>
     {compared > 0 && !resolved.length && !regressed.length && <p>No change in title presence on the pages compared.</p>}
     {resolved.map(path => <p key={path}>Title now present on <code>{path}</code>.</p>)}
     {regressed.map(path => <p key={path}>Title now missing on <code>{path}</code>.</p>)}
+    {comparePublicMetadata(earlier, report).map(({ label, path }) => <p key={`${label}:${path}`}>{label} on <code>{path}</code>.</p>)}
   </section>;
 }
 
@@ -76,7 +77,7 @@ function Results({ report, previous, earlier }: ReportProps) {
       {report.omitted.length > 0 && <p>Missing from the sitemap: {report.omitted.join(", ")}.</p>}
       {report.stopped && <p>Stopped after rate limiting. Some discovered pages were not checked.</p>}
       {Boolean(report.unchecked) && <p>{report.unchecked} more eligible sitemap routes were outside this check’s page limit.</p>}
-      {earlier && !previous && <TitleChanges earlier={earlier} report={report} />}
+      {earlier && !previous && <PageChanges earlier={earlier} report={report} />}
       {report.pages.length > 0 && (
         <details>
           <summary className="flex min-h-11 cursor-pointer items-center text-brand-300 underline">See checked pages</summary>

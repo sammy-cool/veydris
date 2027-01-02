@@ -17,7 +17,7 @@ To check your own deployed site, open **Check your own deployed site** from the 
 
 On the homepage, select **Check website**. The check runs in your browser against the current instance, starting from its sitemap. When the homepage is checked, its HTML links can reveal other known public pages missing from the sitemap. Results include HTTP observations, missing titles, robots indexing exclusions, and absolute canonical links that disagree with the sitemap. The check reads up to 64 KiB of HTML per page. [Google Search robots directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Canonical URL guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
 
-Keep the homepage open and select **Check again** after a fix. Under **What changed?**, the same tab automatically shows whether an HTML title became present or missing on routes with title observations in both checks.
+Keep the homepage open and select **Check again** after a fix. Under **What changed?**, the same tab compares title presence, sitemap canonical matches and robots meta exclusions in the HTML head where both checks have comparable evidence.
 
 Choose **Share summary** on the homepage report to copy the checked routes, first fix and evidence limits as Markdown. The summary omits the deployment hostname, raw HTML and declared canonical targets.
 
