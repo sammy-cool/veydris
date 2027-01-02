@@ -6,6 +6,7 @@ node_modules
 .gemini
 brain
 scratch
+Veydris-CLI
 *.log
 
 # Environment secrets and local databases must not enter image layers.
@@ -19,5 +20,6 @@ scratch
 **/*.sqlite-*
 **/*.sqlite.*
 coverage
+.verification
 playwright-report
 test-results

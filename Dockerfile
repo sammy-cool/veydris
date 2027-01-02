@@ -1,4 +1,4 @@
-# Multi-stage production build for Veydris Web Security Platform
+# Multi-stage production build for Veydris
 FROM node:24-alpine AS base
 
 # Install dependencies only when needed
@@ -26,6 +26,7 @@ ENV NODE_ENV=production
 
 RUN npx prisma generate
 ARG VEYDRIS_BUILD_REVISION
+ARG NEXT_PUBLIC_APP_URL
 RUN DATABASE_URL=file:./dev.db npx next build
 
 # Production image, copy all the files and run next
