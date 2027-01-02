@@ -30,7 +30,9 @@ test("checks an opted-in deployed site, discovers its routes, and verifies a tit
   await page.getByRole("link", { name: "Check your own deployed site" }).click();
   expect(await (await pageResponse).headerValue("content-security-policy")).toContain("connect-src 'self' https:");
   await expect(page).toHaveURL(new URL(SITE_CHECK_PATH, baseURL!).href);
-  await page.getByRole("textbox", { name: "Website URL" }).fill(origin);
+  const address = page.getByRole("textbox", { name: "Website URL" });
+  // A browser-restored field can have a value before React receives a change event.
+  await address.evaluate((input: HTMLInputElement, value) => { input.value = value; }, origin);
   const check = page.getByRole("region", { name: "Check public pages" });
   await check.getByRole("button", { name: "Check website" }).click();
   await expect(check.getByRole("alert")).toContainText("sitemap must opt into");

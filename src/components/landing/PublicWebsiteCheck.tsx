@@ -113,10 +113,10 @@ export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boo
     if (report || error) outcome.current?.focus();
   }, [report, error]);
 
-  async function submit() {
+  async function submit(submittedAddress = "") {
     if (active.current) return;
     setError("");
-    const origin = ownSite ? deployedSiteOrigin(address) : window.location.origin;
+    const origin = ownSite ? deployedSiteOrigin(submittedAddress) : window.location.origin;
     if (!origin) {
       setError("Enter the root HTTPS address of your public site, without a path, port or credentials.");
       return;
@@ -144,7 +144,7 @@ export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boo
   if (running) previous = "rechecking";
   else if (error) previous = "unavailable";
 
-  const checkButton = <Button type={ownSite ? "submit" : "button"} onClick={ownSite ? undefined : submit}
+  const checkButton = <Button type={ownSite ? "submit" : "button"} onClick={ownSite ? undefined : () => void submit()}
     aria-describedby="website-scope" isLoading={running} className="bg-brand-800 hover:bg-brand-900">
     {running ? "Checking pages…" : action}
   </Button>;
@@ -154,9 +154,14 @@ export function PublicWebsiteCheck({ ownSite = false }: Readonly<{ ownSite?: boo
       <p id="website-scope" className="text-sm text-slate-300">{ownSite
         ? "Use your deployed site’s root URL after enabling browser access on its public sitemap."
         : "Check this Veydris instance’s public pages and see what to fix first."}</p>
-      {ownSite ? <form className="space-y-2" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      {ownSite ? <form className="space-y-2" onSubmit={event => {
+        event.preventDefault();
+        const value = String(new FormData(event.currentTarget).get("website") ?? "");
+        setAddress(value);
+        void submit(value);
+      }}>
         <label className="block" htmlFor="deployed-site-address">Website URL</label>
-        <input id="deployed-site-address" type="url" required disabled={running} value={address}
+        <input id="deployed-site-address" name="website" type="url" required disabled={running}
           onChange={event => setAddress(event.target.value)} placeholder="https://your-site.example"
           className="block min-h-11 w-full min-w-0 rounded border border-slate-500 bg-navy-950 px-3 text-base text-white" />
         {checkButton}
